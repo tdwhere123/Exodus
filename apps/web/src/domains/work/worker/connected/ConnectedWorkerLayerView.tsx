@@ -14,13 +14,14 @@ import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/
 import { isRemotePlacement, resolveWorkPlacement } from "@exodus/contracts/work";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext, type SpaceStore } from "~/space/spaceStore";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -52,16 +53,17 @@ import {
 export type ReadWorkerArtifact = (target: ArtifactResourceRef) => Promise<ResourceRef | null>;
 
 export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
+  const store = useContext(SpaceStoreContext);
   const open = useAtomCommand(exodusStreams.openDeepLink, { reportFailure: false });
   return async (target) => {
     if (!environmentId || readPrimaryEnvironmentId() !== environmentId) return null;
-    const revision = defaultSpaceStore.getSnapshot().revision;
+    const revision = store.getSnapshot().revision;
     const result = await open({ environmentId, input: makeMilestoneDeepLinkOpenRequest(target) });
     if (
       result._tag !== "Success" ||
       result.value.status !== "allowed" ||
       readPrimaryEnvironmentId() !== environmentId ||
-      defaultSpaceStore.getSnapshot().revision !== revision
+      store.getSnapshot().revision !== revision
     )
       return null;
     return result.value.route.resource;
@@ -69,6 +71,7 @@ export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): 
 }
 
 export interface WorkerLayerSurfaceProps {
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly readArtifact?: ReadWorkerArtifact | undefined;
   readonly domainState: DomainProjectionState;
   readonly workItemId: WorkItemId;
@@ -122,7 +125,8 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   );
 
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
-  const spaceStore = props.spaceStore ?? defaultSpaceStore;
+  const workspace = useContext(SpaceStoreContext);
+  const spaceStore = props.spaceStore ?? workspace;
   const createRequestId = props.createRequestId ?? newExodusRequestId;
   const loadStatus = props.status ?? "ready";
 
@@ -363,8 +367,20 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
         : {})}
       {...(projected.delegation.canRetry && props.dispatchCommand ? { onRetry: handleRetry } : {})}
       {...(projected.restrictedReason ? { restrictedReason: projected.restrictedReason } : {})}
-      {...(projected.traceSummary ? { traceSummary: projected.traceSummary } : {})}
-      {...(projected.steps.length > 0 ? { steps: projected.steps } : {})}
+      traceSlot={
+        projected.trace && (
+          <ConversationToolTrace
+            environmentId={props.environmentId}
+            summary={projected.trace.summary}
+            summaryStep={projected.trace.summaryStep}
+            status={projected.trace.status}
+            steps={projected.trace.steps}
+            {...(projected.trace.durationLabel
+              ? { durationLabel: projected.trace.durationLabel }
+              : {})}
+          />
+        )
+      }
       {...(requestsWithSubmitting.length > 0 ? { requests: requestsWithSubmitting } : {})}
       {...(props.dispatchCommand
         ? {
@@ -464,6 +480,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   return (
     <WorkerLayerSurface
       key={environmentId}
+      environmentId={environmentId}
       readArtifact={readArtifact}
       domainState={domain.state}
       workItemId={props.workItemId}

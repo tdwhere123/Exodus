@@ -2,6 +2,8 @@ import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 
 import { msg } from "gt-react";
+import { createContext } from "react";
+import { randomUUID } from "~/host/identity/clientIds";
 
 import { m } from "~/i18n/messages";
 import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
@@ -12,6 +14,8 @@ import {
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
+  defaultSpaceRecord,
+  nextCustomSpaceId,
   findViewLocation,
   getActivePaneView,
   getActiveResourceView,
@@ -130,6 +134,7 @@ export interface SpaceStore extends NavigationActions {
   focusConversationView(identityKey: string | null): void;
   releaseResourceFocus(): void;
   createSpace(options: CreateSpaceOptions): SpaceRecord;
+  moveSpace(spaceId: string, direction: -1 | 1): boolean;
   renameSpace(spaceId: string, name: string): boolean;
   duplicateSpace(spaceId: string, name?: string): SpaceRecord | null;
   deleteSpace(spaceId: string): boolean;
@@ -185,22 +190,6 @@ export interface SpaceStore extends NavigationActions {
   dispose(): void;
 }
 
-function defaultSpaceRecord(): SpaceRecord {
-  return {
-    id: DEFAULT_SPACE_ID,
-    name: m(msg("Default")),
-    isDefault: true,
-    saved: createDefaultSpaceLayout(),
-  };
-}
-
-function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
-  const used = new Set(spaces.map((space) => space.id));
-  let index = 1;
-  while (used.has(`space-${index}`)) index += 1;
-  return `space-${index}`;
-}
-
 export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storage = options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage;
   const persistence = createSpacePersistence({
@@ -211,7 +200,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   });
   const listeners = new Set<() => void>();
 
-  let spaces: SpaceRecord[] = [defaultSpaceRecord()];
+  let spaces: SpaceRecord[] = [defaultSpaceRecord(m(msg("Default")))];
   let activeSpaceId = DEFAULT_SPACE_ID;
   let focusedPaneKey: string | null = null;
   const activateSpace = (id: string, paneKey: string | null = null) => {
@@ -558,6 +547,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
             : createDefaultSpaceLayout();
       return appendCustomSpace(title, saved, activate);
     },
+    moveSpace: (spaceId, direction) => {
+      const index = spaces.findIndex((space) => space.id === spaceId);
+      const target = index + direction;
+      const space = spaces[index];
+      if (!space || !spaces[target]) return false;
+      spaces = spaces.toSpliced(index, 1).toSpliced(target, 0, space);
+      commit(true);
+      return true;
+    },
     renameSpace: (spaceId, name) => {
       const trimmed = name.trim();
       const target = spaces.find((space) => space.id === spaceId);
@@ -606,7 +604,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
           location.container === "resources" ? location.paneIndex : undefined,
         );
       }
-      const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
+      // A closed pane may still own a running PTY. Reuse its display number only.
+      const suffix = command.kind === "split-terminal" ? randomUUID() : undefined;
+      const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry, suffix);
       if (!next || next === snapshot.effectiveLayout) return false;
       if (
         command.kind !== "reorder-tab" &&
@@ -792,3 +792,4 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 }
 
 export const defaultSpaceStore = createSpaceStore();
+export const SpaceStoreContext = createContext(defaultSpaceStore);

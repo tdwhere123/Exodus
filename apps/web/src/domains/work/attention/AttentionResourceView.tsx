@@ -1,5 +1,7 @@
 import { T } from "gt-react";
+import { useContext } from "react";
 
+import { SpaceStoreContext } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { AttentionItemActions, type OpenAttentionSource } from "./AttentionItemActions";
@@ -61,6 +63,7 @@ export function AttentionWorkspace({
 }
 
 export default function AttentionResourceView(props: ViewProps<"attention">) {
+  const store = useContext(SpaceStoreContext);
   const { projection, status, dispatch, environmentId } = useAttentionController(
     undefined,
     props.visible,
@@ -71,7 +74,7 @@ export default function AttentionResourceView(props: ViewProps<"attention">) {
       pendingItems={projection.card.pendingItems}
       dispatch={dispatch}
       onOpenSource={(row) => {
-        openAttentionSource(row, environmentId, openWorkSource);
+        openAttentionSource(row, environmentId, (target) => openWorkSource(store, target));
       }}
     />
   );

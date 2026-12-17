@@ -30,6 +30,7 @@ export interface WorkerLocation {
 
 export interface WorkerStackItem extends WorkerIdentity {
   readonly id: string;
+  readonly dispatcherBotId?: string | null;
   readonly onOpenWorker: () => void;
   readonly elapsedLabel?: string;
   readonly detail?: string;

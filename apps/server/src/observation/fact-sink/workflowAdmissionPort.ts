@@ -19,6 +19,7 @@ export class AuthorizedObservationWorkflow extends Context.Reference<
       readonly name: string;
       readonly version: number;
       readonly key: string;
+      readonly subscriptionId?: string;
       readonly claimInTx: (
         runId: string,
       ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>;

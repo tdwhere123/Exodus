@@ -338,7 +338,8 @@ describe("ExodusCommandPalette", () => {
     expect(html).toContain("Save current layout as new space");
     expect(html).toContain("Open Settings");
     expect(html).toContain("Switch Theme");
-    expect(html).not.toContain("Devices");
+    expect(html).toContain("Devices &amp; Connections");
+    expect(html).not.toContain(">Devices<");
     expect(html).not.toMatch(/\stitle=/u);
     expect(html).not.toContain("Open terminal drawer");
   });
@@ -430,6 +431,7 @@ describe("ExodusCommandPalette", () => {
       );
 
       expect(openHtml).toContain("Lin");
+      expect(openHtml).toContain('data-catalog-id="ada"');
       expect(openHtml).toContain("Study Room");
       expect(openHtml).toContain("Focus Space");
       expect(openHtml).toContain("2 views");

@@ -22,6 +22,8 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
+import { readHistoryPreview, type ReadHistoryPreview } from "../history/historyCitation";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useProjects } from "~/environments/entities";
@@ -150,6 +152,9 @@ export function ConnectedConversationTimeline({
         });
   const cursor = selectConversationReadCursor(projection.state, conversationId);
   const ready = projection.status === "ready";
+  const readCitation: ReadHistoryPreview = useStableCallback((target, signal) =>
+    readHistoryPreview(projection.state, queries.windowAround, target, signal),
+  );
   const source: TimelineSource =
     projection.status === "error" || (ready && !conversation)
       ? { kind: "error" }
@@ -264,6 +269,7 @@ export function ConnectedConversationTimeline({
 
   return (
     <ConversationTimelineContent
+      enableMatters={ready && retentionKey !== null}
       {...(defaultEmptyState !== undefined ? { emptyState: defaultEmptyState } : {})}
       {...slots}
       onRespondRuntimeRequest={slots.onRespondRuntimeRequest ?? responder.respondToRuntimeRequest}
@@ -271,6 +277,7 @@ export function ConnectedConversationTimeline({
       environmentId={environmentId}
       visible={visible}
       source={source}
+      readHistoryPreview={visible && ready && retentionKey !== null ? readCitation : undefined}
       readState={readState ? { ...readState, cursor } : null}
       dispatch={async (envelope) => {
         const result = await dispatch(environmentId, envelope);

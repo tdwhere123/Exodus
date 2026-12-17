@@ -42,6 +42,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
+import { projectAttention } from "~/domains/work/attention/attentionController";
 
 import {
   ACTIVITY_ALERT_PREFERENCES_STORAGE_KEY,
@@ -550,6 +551,22 @@ describe("activityProjection", () => {
       now: Date.parse(T4) + 120_000,
     });
 
+    const notificationId = `obs-notification:${obsPrDeliveryId}`;
+    const inboxSource = (state: ObservationProjectionState) =>
+      projectAttention({ domainState, observationState: state }).card.activityEntries.find(
+        (entry) => entry.id === notificationId,
+      )?.alertSourceId;
+    expect(inboxSource(observationState)).toBe("pull_request");
+    expect(
+      inboxSource({
+        ...observationState,
+        subscriptions: {
+          ...observationState.subscriptions,
+          [subPrId]: { ...subPr, status: "revoked" },
+        },
+      }),
+    ).toBeUndefined();
+
     // In-progress section
     expect(projected.inProgress).toHaveLength(1);
     expect(projected.inProgress[0]).toMatchObject({
@@ -575,6 +592,19 @@ describe("activityProjection", () => {
     expect(projected.historyGaps[0]?.gapWindowLabel).toContain("to");
 
     // Host status summary
+    const scoped = projectActivityFeed({
+      domainState,
+      observationState,
+      physicalResource: makePhysicalFixture(),
+      filter: { subscriptionId: subPrId },
+    });
+    expect(scoped.hostStatus).toBeNull();
+    expect(scoped.inProgress).toEqual([]);
+    expect(scoped.historyGaps).toEqual([]);
+    expect(scoped.entries.map((entry) => entry.id)).toEqual([
+      `obs-notification:${obsPrDeliveryId}`,
+    ]);
+
     expect(projected.hostStatus).toMatchObject({
       status: "constrained",
       statusLabel: "Host constrained",
@@ -584,6 +614,27 @@ describe("activityProjection", () => {
     const ids = projected.entries.map((entry) => entry.id);
     expect(ids).toContain("host-notice:notice-pressure-1");
     expect(ids).toContain(`obs-execution:${obsExecDeliveryId}`);
+    const inbox = (domain: DomainProjectionState, observation = observationState) =>
+      projectAttention({
+        domainState: domain,
+        observationState: observation,
+      }).card.activityEntries.find((item) => item.id === `obs-execution:${obsExecDeliveryId}`);
+    expect(inbox(domainState)?.summary).toBe("Nightly summary report");
+    expect(inbox(domainState)?.alertSourceId).toBe("automations");
+    const noReport = { ...domainState, automationReports: {} };
+    expect(inbox(noReport)).toBeUndefined();
+    expect(
+      inbox(noReport, {
+        ...observationState,
+        deliveries: {
+          ...observationState.deliveries,
+          [obsExecDeliveryId]: {
+            ...observationState.deliveries[obsExecDeliveryId]!,
+            status: "denied_auth",
+          },
+        },
+      }),
+    ).toBeDefined();
     expect(ids).toContain(`obs-notification:${obsPrDeliveryId}`);
     expect(ids).toContain(`obs-gap:${subScheduleId}`);
     expect(ids).toContain(`work-delivery:${workDeliveryId}`);

@@ -322,9 +322,10 @@ for (const project of [false, true])
               workspaceRoot: pi.cwd,
             });
             const botId = bot.botId;
-            expect((yield* grantProject("grant-hooks", { botId, projectId })).outcome.kind).toBe(
-              "success",
-            );
+            expect(
+              (yield* grantProject("grant-hooks", { botId, projectId, access: "work" })).outcome
+                .kind,
+            ).toBe("success");
             yield* (yield* SqlClient.SqlClient).withTransaction(
               Effect.gen(function* () {
                 const now = DateTime.formatIso(yield* DateTime.now);

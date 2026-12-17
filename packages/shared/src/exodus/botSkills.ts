@@ -65,7 +65,7 @@ export function reviewedPiPackage(files: PiPackageFiles) {
 export function managedSkillDigest(document: string, files?: ManagedSkillFiles) {
   const encoder = new TextEncoder();
   const valid = (text: string) =>
-    text.isWellFormed() && !text.includes("\0") && encoder.encode(text).length <= 32_768;
+    !/\p{Surrogate}/u.test(text) && !text.includes("\0") && encoder.encode(text).length <= 32_768;
   if (!document || !valid(document)) throw new Error("Invalid SKILL.md");
   if (!files) return Hex.encode(sha256(encoder.encode(document)));
   const entries = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

@@ -152,10 +152,20 @@ export function PeriodDraftFields({
 export function mapPairedDevicesFromAccess(
   event: AuthAccessStreamEvent | null | undefined,
   gt: (text: string) => string,
-): ReadonlyArray<PairedDeviceItem> {
-  if (!event || event.type !== "snapshot") return [];
+): ReadonlyArray<PairedDeviceItem> | null {
+  if (!event || event.type !== "snapshot") return null;
   return event.payload.clientSessions.map(
-    ({ client: d, sessionId, subject, method, connected, lastConnectedAt, current }) => {
+    ({
+      client: d,
+      sessionId,
+      subject,
+      method,
+      connected,
+      lastConnectedAt,
+      current,
+      permissions,
+      expiresAt,
+    }) => {
       const platform = [d.deviceType, d.os, d.browser].filter(Boolean).join(" · ");
       const lastSeen = connected
         ? gt("Active")
@@ -164,6 +174,9 @@ export function mapPairedDevicesFromAccess(
           : undefined;
       return {
         id: sessionId,
+        connected,
+        permissions,
+        expiresAt: new Date(DateTime.toEpochMillis(expiresAt)).toLocaleString(),
         name: d.label ?? d.browser ?? subject,
         platform: platform || method,
         ...(lastSeen ? { lastSeen } : {}),

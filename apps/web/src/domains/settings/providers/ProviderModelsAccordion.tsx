@@ -2,8 +2,9 @@ import { T, useGT } from "gt-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
-import { CaretRight, Plus, Star, Trash } from "~/ui/icons";
+import { CaretRight, FileText, Plus, Star, Trash } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -15,6 +16,7 @@ import {
   type ProviderModelEntry,
 } from "../settingsTypes";
 import { providerModelKey, type ProviderModelTarget } from "./providerAuthModel";
+import { ModelCatalog } from "./ModelCatalog";
 import "../settings.css";
 
 const UI_TEXT = "text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal text-(--ex-text)";
@@ -61,8 +63,17 @@ const STATUS_MAP: Record<
   disconnected: { tone: "muted", label: <T>Not connected</T> },
 };
 
-export const renderProviderStatus = (status: ProviderConnectionStatus) => (
-  <StatusIndicator {...STATUS_MAP[status]} />
+export const renderProviderStatus = (status: ProviderConnectionStatus, compact = false) => (
+  <StatusIndicator
+    tone={STATUS_MAP[status].tone}
+    label={
+      compact ? (
+        <span className="sr-only">{STATUS_MAP[status].label}</span>
+      ) : (
+        STATUS_MAP[status].label
+      )
+    }
+  />
 );
 
 export const ProviderAuthBadge = ({ label }: { readonly label: string }) => (
@@ -112,114 +123,136 @@ export function ProviderModelsPanel({
     <>
       {filteredModels.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-px">
-          {filteredModels.map((model) => {
-            const isDefault = providerModelKey(model) === defaultModelKey;
-            const visible = model.visible ?? true;
-            const fav = model.favorite ?? false;
-            const cap = [
-              model.effortCount && model.effortCount > 0
-                ? gt("{count} levels", { count: formatCountValue(model.effortCount) })
-                : null,
-              model.supportsFastMode ? gt("Fast mode") : null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
+          <ModelCatalog
+            key={hasSearchFilter ? "search" : "directory"}
+            models={filteredModels}
+            filtered={hasSearchFilter}
+            manage
+          >
+            {(model) => {
+              const isDefault = providerModelKey(model) === defaultModelKey;
+              const visible = model.visible ?? true;
+              const fav = model.favorite ?? false;
+              const cap = [
+                model.effortCount && model.effortCount > 0
+                  ? gt("{count} levels", { count: formatCountValue(model.effortCount) })
+                  : null,
+                model.supportsFastMode ? gt("Fast mode") : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
 
-            return (
-              <div
-                key={model.id}
-                className="group/row -mx-2 flex min-h-9.5 items-center justify-between gap-3 rounded-(--ex-radius-control) px-2 py-1.5 transition-colors hover:bg-(--ex-hover-fill)"
-                data-slot="provider-model-row"
-                data-default-model={isDefault ? "" : undefined}
-                data-hidden-model={visible ? undefined : ""}
-              >
+              return (
                 <div
-                  className={`flex min-w-0 flex-col gap-0.5 transition-opacity ${visible ? "" : "opacity-56"}`}
-                  data-slot="provider-model-info"
+                  key={providerModelKey(model)}
+                  className="group/row -mx-2 flex min-h-9.5 items-center justify-between gap-3 rounded-(--ex-radius-control) px-2 py-1.5 transition-colors hover:bg-(--ex-hover-fill)"
+                  data-slot="provider-model-row"
+                  data-default-model={isDefault ? "" : undefined}
+                  data-hidden-model={visible ? undefined : ""}
                 >
-                  <div className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span
-                      className={`${UI_TEXT} ${isDefault ? "font-medium" : ""}`}
-                      data-slot="provider-model-name"
-                    >
-                      {model.name}
-                    </span>
-                    {model.badge === "new" ? (
-                      <Badge size="sm" variant="info">
-                        <T context="badge on a newly released model">New</T>
-                      </Badge>
-                    ) : null}
-                    {model.isCustom ? (
-                      <Badge size="sm" variant="secondary">
-                        <T>Custom</T>
-                      </Badge>
+                  <div
+                    className={`flex min-w-0 flex-col gap-0.5 transition-opacity ${visible ? "" : "opacity-56"}`}
+                    data-slot="provider-model-info"
+                  >
+                    <div className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Tooltip>
+                        <TooltipTrigger
+                          data-slot="provider-model-name"
+                          render={
+                            <span
+                              className={`${UI_TEXT} wrap-anywhere ${isDefault ? "font-medium" : ""}`}
+                            />
+                          }
+                        >
+                          {model.name}
+                        </TooltipTrigger>
+                        <TooltipPopup variant="code">{model.id}</TooltipPopup>
+                      </Tooltip>
+                      {model.badge === "new" ? (
+                        <Badge size="sm" variant="info">
+                          <T context="badge on a newly released model">New</T>
+                        </Badge>
+                      ) : null}
+                      {model.isCustom ? (
+                        <Badge size="sm" variant="secondary">
+                          <T>Custom</T>
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {model.contextWindow || cap ? (
+                      <div className={`inline-flex flex-wrap items-center gap-1.25 ${MUTED}`}>
+                        {model.contextWindow ? (
+                          <span data-slot="settings-mono-value">{model.contextWindow}</span>
+                        ) : null}
+                        {model.contextWindow && cap ? <span aria-hidden="true">·</span> : null}
+                        {cap ? <span>{cap}</span> : null}
+                      </div>
                     ) : null}
                   </div>
-                  {model.contextWindow || cap ? (
-                    <div className={`inline-flex flex-wrap items-center gap-1.25 ${MUTED}`}>
-                      {model.contextWindow ? (
-                        <span data-slot="settings-mono-value">{model.contextWindow}</span>
-                      ) : null}
-                      {model.contextWindow && cap ? <span aria-hidden="true">·</span> : null}
-                      {cap ? <span>{cap}</span> : null}
-                    </div>
-                  ) : null}
-                </div>
 
-                <div className="inline-flex flex-none items-center gap-2">
-                  <button
-                    type="button"
-                    className={`${ICON_BTN} opacity-45 hover:text-(--ex-text) data-[active]:opacity-100 data-[active]:text-(--ex-warning-text)`}
-                    data-slot="provider-model-star"
-                    data-active={fav ? "" : undefined}
-                    aria-pressed={fav}
-                    aria-label={
-                      fav
-                        ? gt("Remove {name} from favorites", { name: model.name })
-                        : gt("Add {name} to favorites", { name: model.name })
-                    }
-                    disabled={!onToggleModelFavorite}
-                    onClick={() => onToggleModelFavorite?.(model)}
-                  >
-                    <Star size={14} weight={fav ? "fill" : "regular"} aria-hidden="true" />
-                  </button>
-                  {isDefault ? (
-                    <Badge size="sm" variant="secondary">
-                      <T>Default</T>
-                    </Badge>
-                  ) : onChangeDefaultModel ? (
-                    <Button
-                      size="micro"
-                      variant="ghost-muted"
-                      onClick={() => onChangeDefaultModel(model)}
-                    >
-                      <T>Set default</T>
-                    </Button>
-                  ) : null}
-                  {model.isCustom && onDeleteCustomModel ? (
+                  <div className="inline-flex flex-none items-center gap-2">
                     <button
                       type="button"
-                      className={`${ICON_BTN} opacity-55 hover:text-(--ex-error)`}
-                      data-slot="provider-model-delete"
-                      aria-label={gt("Delete custom model {name}", { name: model.name })}
-                      onClick={() => onDeleteCustomModel(providerId, model.id)}
+                      className={`${ICON_BTN} opacity-45 hover:text-(--ex-text) data-[active]:opacity-100 data-[active]:text-(--ex-warning-text)`}
+                      data-slot="provider-model-star"
+                      data-active={fav ? "" : undefined}
+                      aria-pressed={fav}
+                      aria-label={
+                        fav
+                          ? gt("Remove {name} from favorites", { name: model.name })
+                          : gt("Add {name} to favorites", { name: model.name })
+                      }
+                      disabled={!onToggleModelFavorite}
+                      onClick={() => onToggleModelFavorite?.(model)}
                     >
-                      <Trash size={13} weight="regular" aria-hidden="true" />
+                      <Star size={14} weight={fav ? "fill" : "regular"} aria-hidden="true" />
                     </button>
-                  ) : null}
-                  {!model.isCustom ? (
-                    <Switch
-                      size="sm"
-                      checked={visible}
-                      aria-label={gt("Show {name} in model picker", { name: model.name })}
-                      disabled={!onToggleModelVisibility}
-                      onCheckedChange={(v) => onToggleModelVisibility?.(model, v)}
-                    />
-                  ) : null}
+                    {isDefault ? (
+                      <Badge size="sm" variant="secondary">
+                        <T>Text generation</T>
+                      </Badge>
+                    ) : onChangeDefaultModel ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={<Button size="icon-xs" variant="ghost-muted" />}
+                          data-model-text-action=""
+                          aria-label={gt("Use {name} for titles and Git text", {
+                            name: model.name,
+                          })}
+                          onClick={() => onChangeDefaultModel(model)}
+                        >
+                          <FileText aria-hidden="true" />
+                        </TooltipTrigger>
+                        <TooltipPopup>
+                          {gt("Use {name} for titles and Git text", { name: model.name })}
+                        </TooltipPopup>
+                      </Tooltip>
+                    ) : null}
+                    {model.isCustom && onDeleteCustomModel ? (
+                      <button
+                        type="button"
+                        className={`${ICON_BTN} opacity-55 hover:text-(--ex-error)`}
+                        data-slot="provider-model-delete"
+                        aria-label={gt("Delete custom model {name}", { name: model.name })}
+                        onClick={() => onDeleteCustomModel(providerId, model.id)}
+                      >
+                        <Trash size={13} weight="regular" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                    {!model.isCustom ? (
+                      <Switch
+                        size="sm"
+                        checked={visible}
+                        aria-label={gt("Show {name} in model picker", { name: model.name })}
+                        disabled={!onToggleModelVisibility}
+                        onCheckedChange={(v) => onToggleModelVisibility?.(model, v)}
+                      />
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            }}
+          </ModelCatalog>
         </div>
       ) : (
         <p className={`mt-1.5 mb-1 ${MUTED}`}>

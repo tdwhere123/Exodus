@@ -212,7 +212,10 @@ it("renders connected spine geometry and borderless recessed pads without rail b
   expect(traceCss).not.toContain('[data-kind="delegate"]');
   expect(traceCss).not.toContain('[data-kind="command"]');
   expect(traceCss).not.toContain('[data-status="running"]');
-  expect(traceCss).toContain('[data-slot="tool-trace-node"][data-status="error"]');
+  expect(traceCss).not.toContain('[data-slot="tool-trace-node"][data-status="error"]');
+  expect(traceCss).toMatch(
+    /\[data-slot="tool-trace-trigger"\] \[data-slot="tool-trace-error"\]::before\s*\{[^}]*background: var\(--ex-error\)/,
+  );
   expect(traceCss).toContain('[data-slot="tool-trace-step-node"][data-status="error"]:empty');
   expect(traceCss).toContain('[data-slot="tool-trace-detail"][data-kind="thinking"]');
   expect(traceCss).toContain("inset-inline-start: 13.5px;");

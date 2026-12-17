@@ -2,11 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import {
-  ThreadId,
-  TrimmedNonEmptyString,
-  TrimmedString,
-} from "../../protocol/identity/baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 import { SettingsSecretValue } from "../../host/settings/settingsSecretValue.ts";
 
 export const DevicePlatform = Schema.Literals(["ios", "android"]);
@@ -121,58 +117,6 @@ export const EasDeviceHostConfigs = Schema.Array(EasDeviceHostConfig).check(uniq
 /** Kept apart from the other host lists for the same reason as Expo hosts. */
 export const SimlockDeviceHostConfigs = Schema.Array(SimlockDeviceHostConfig).check(uniqueHostIds);
 
-export const DeviceEasAccountInput = Schema.Struct({
-  /** A saved Expo host whose stored token is checked when no new token is given. */
-  hostId: Schema.optional(DeviceHostId),
-  accessToken: Schema.optional(SettingsSecretValue),
-});
-export type DeviceEasAccountInput = typeof DeviceEasAccountInput.Type;
-
-export const DeviceEasAccount = Schema.Struct({
-  signedInAs: Schema.String,
-  credentialSource: Schema.Literals(["settings", "env", "eas-login"]),
-  apps: Schema.Array(Schema.Struct({ id: Schema.String, fullName: Schema.String })),
-});
-export type DeviceEasAccount = typeof DeviceEasAccount.Type;
-
-export const DeviceSimlockIdentityInput = Schema.Struct({
-  /** Without one, the gateway this machine's agent-device points at. */
-  gatewayUrl: Schema.optional(TrimmedString),
-  /** A saved Simlock host whose stored token is checked when no new token is given. */
-  hostId: Schema.optional(DeviceHostId),
-  agentToken: Schema.optional(SettingsSecretValue),
-});
-export type DeviceSimlockIdentityInput = typeof DeviceSimlockIdentityInput.Type;
-
-export const DeviceSimlockIdentity = Schema.Struct({
-  gatewayUrl: Schema.String,
-  /** The label the gateway gave the token. */
-  signedInAs: Schema.String,
-  /** `env`: this machine's AGENT_DEVICE_DAEMON_AUTH_TOKEN, used because it targets this gateway. */
-  tokenSource: Schema.Literals(["entered", "settings", "env"]),
-});
-export type DeviceSimlockIdentity = typeof DeviceSimlockIdentity.Type;
-
-export class DeviceSimlockIdentityError extends Schema.TaggedError<DeviceSimlockIdentityError>()(
-  "DeviceSimlockIdentityError",
-  { reason: Schema.String },
-) {
-  override get message(): string {
-    return this.reason;
-  }
-}
-
-/** Checking an Expo credential failed; no device host is involved yet. */
-export class DeviceEasAccountError extends Schema.TaggedError<DeviceEasAccountError>()(
-  "DeviceEasAccountError",
-  // No cause: this error reaches the browser, and the reason already says what Expo answered.
-  { reason: Schema.String },
-) {
-  override get message(): string {
-    return this.reason;
-  }
-}
-
 export const DeviceId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 export type DeviceId = typeof DeviceId.Type;
 
@@ -265,6 +209,22 @@ export const DeviceHostStatuses = Schema.Record(
 );
 
 const deviceServiceStateFields = {
+  development: Schema.optional(
+    Schema.Struct({
+      sdk: Schema.NullOr(Schema.String),
+      adb: Schema.Boolean,
+      emulator: Schema.Boolean,
+      manager: Schema.Boolean,
+      buildTools: Schema.Boolean,
+      kvm: Schema.NullOr(Schema.Boolean),
+      acceleration: Schema.NullOr(Schema.Boolean),
+      images: Schema.Array(Schema.String),
+      ios: Schema.NullOr(Schema.String),
+      projects: Schema.Array(
+        Schema.Struct({ id: ProjectId, title: Schema.String, root: Schema.String }),
+      ),
+    }),
+  ),
   supportsHostRetry: Schema.optional(Schema.Boolean),
   supportsToolUpdate: Schema.optional(Schema.Boolean),
   supportsToolInspection: Schema.optional(Schema.Boolean),
@@ -332,6 +292,31 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
 export type DeviceServiceState = typeof DeviceServiceState.Type;
 
 export const DeviceListInput = Schema.Struct({
+  development: Schema.optional(
+    Schema.Union([
+      Schema.Struct({ hostId: DeviceHostId, type: Schema.Literal("probe") }),
+      Schema.Struct({
+        hostId: DeviceHostId,
+        type: Schema.Literal("create"),
+        name: TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)),
+        image: TrimmedNonEmptyString,
+        confirmed: Schema.Literal(true),
+      }),
+      Schema.Struct({
+        hostId: DeviceHostId,
+        type: Schema.Literals(["install", "restart"]),
+        openedAt: Schema.String,
+        expoScheme: Schema.optional(
+          TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9+.-]{0,63}$/)),
+        ),
+        projectId: ProjectId,
+        root: TrimmedNonEmptyString,
+        deviceId: DeviceId,
+        threadId: ThreadId,
+        confirmed: Schema.Literal(true),
+      }),
+    ]),
+  ),
   updateTool: Schema.optional(Schema.Literals(["hub", "agent"])),
   inspectOnly: Schema.optional(Schema.Boolean),
   retryHostId: Schema.optional(DeviceHostId),

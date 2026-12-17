@@ -46,7 +46,7 @@ it("opens a Fork over the original draft and returns through nested Forks withou
           title={conversationId + " · 分支详情".repeat(18)}
           projectName="Exodus"
           sourceLabel="Main"
-          modeBadge={<span>Native branch</span>}
+          modeBadge={<span>Summary continuation</span>}
           statusBadge={<span>Active</span>}
           modelControlSlot={
             <div data-slot="fork-layer-model-indicator">
@@ -136,7 +136,7 @@ it("opens a Fork over the original draft and returns through nested Forks withou
   const menu = screen.getByTestId("space-switcher-trigger");
   const arranged = store.getSnapshot().effectiveLayout;
   await menu.click();
-  await page.getByRole("menuitem", { name: "Save current layout as new space" }).click();
+  await page.getByRole("menuitem", { name: "Save as new space" }).click();
   const copy = store.getSnapshot().activeSpace;
   expect(copy.isDefault).toBe(false);
   expect(copy.saved).toEqual(arranged);
@@ -153,8 +153,9 @@ it("opens a Fork over the original draft and returns through nested Forks withou
   const details = screen.getByRole("button", { name: new RegExp(`Branch details: ${childId}`) });
   (details.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText("Native branch", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("Project · Exodus")).toBeVisible();
+  await expect.element(page.getByText("Summary continuation", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Project", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Exodus", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/Default: long-model-identifier/)).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(details).toHaveFocus();

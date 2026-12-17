@@ -1,0 +1,19 @@
+[data-slot="environment-speech-settings"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ex-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="environment-speech-settings"] [data-slot="speech-model-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+[data-slot="environment-speech-settings"] [data-slot="speech-download-catalog"] {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ex-surface-subtle) 55%, var(--ex-surface));
+}

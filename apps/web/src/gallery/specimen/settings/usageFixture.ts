@@ -1,6 +1,7 @@
 import { BotId } from "@exodus/contracts/protocol/identity";
 import { periodSetDraft, type UsageSettingsData } from "~/domains/settings/settingsTypes";
 import type { SpecimenContext } from "../specimenData";
+import { sampleTokensPerTurn } from "./settingsData";
 
 // Illustrative prices and limits only. Split each sample day into whole turns so totals agree.
 const google = "Google";
@@ -31,11 +32,16 @@ export function usageFixture({
       const model = byModel[index]!;
       const rate = models[index]!.cents;
       model.records++;
-      model.tokens += (day.tokens ?? 0) / day.count;
+      model.tokens += sampleTokensPerTurn;
       model.costUsd += rate / 100;
       cents += rate;
     }
-    return { id: day.date, label: day.date, tokens: day.tokens ?? null, costUsd: cents / 100 };
+    return {
+      id: day.date,
+      label: day.date,
+      tokens: day.count * sampleTokensPerTurn,
+      costUsd: cents / 100,
+    };
   });
   const byProvider = [...new Set(models.map((m) => m.provider))].map((label) => {
     const rows = byModel.filter((row) => row.detail === label);

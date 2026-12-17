@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
@@ -18,6 +19,11 @@ import { createInteractionTargetStore } from "~/domains/interaction/target/inter
 import { CONV_MAIN, MAIN_TARGET, REQ_1, makeMemoryStorage } from "./composer.test-fixtures";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+const session = {
+  environmentId: EnvironmentId.make("draft-test"),
+  localSubjectId: "owner",
+  canSend: true,
+};
 
 it.each(["throws", "returns null", "returns undefined"])(
   "fails closed when the browser storage getter %s",
@@ -29,10 +35,10 @@ it.each(["throws", "returns null", "returns undefined"])(
       },
     });
     try {
-      const store = createInteractionTargetStore();
+      const store = createInteractionTargetStore({ session });
       store.setDraftText(CONV_MAIN, "Keep this draft");
       const submittedDraft = store.getDraft(CONV_MAIN);
-      const sendScope = getComposerSendScope(null, CONV_MAIN);
+      const sendScope = getComposerSendScope(session.environmentId, CONV_MAIN);
       const queueState = createDefaultQueueState(MAIN_TARGET);
       const built = buildComposerSendEnvelope({
         target: MAIN_TARGET,
@@ -58,6 +64,7 @@ it.each(["throws", "returns null", "returns undefined"])(
       const dispatchEnvelope = vi.fn();
       expect(
         await executeComposerSend({
+          environmentId: session.environmentId,
           target: MAIN_TARGET,
           store,
           requestId: REQ_1,

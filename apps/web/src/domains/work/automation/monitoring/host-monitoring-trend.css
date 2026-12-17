@@ -1,7 +1,7 @@
 [data-slot="host-monitoring-trend"] {
   display: grid;
   min-inline-size: 0;
-  gap: 14px;
+  gap: 9px;
   padding: 16px 18px;
   border-radius: var(--ex-radius-card);
   background: var(--ex-surface);
@@ -109,8 +109,8 @@
 }
 
 [data-slot="host-trend-reading-row"] strong {
-  font-size: var(--ex-text-display);
-  line-height: var(--ex-leading-display);
+  font-size: var(--ex-text-title);
+  line-height: var(--ex-leading-title);
   font-weight: var(--ex-weight-semibold);
 }
 
@@ -216,5 +216,25 @@
 @container local-monitoring (max-width: 390px) {
   [data-slot="host-monitoring-trend"] {
     padding: 14px;
+  }
+}
+
+[data-slot="host-trend-inspector"] {
+  position: relative;
+  min-width: 0;
+  &:focus-within {
+    outline: 2px solid var(--ex-focus-ring);
+    outline-offset: 3px;
+    border-radius: var(--ex-radius-control);
+  }
+  & input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: crosshair;
+    direction: ltr;
   }
 }

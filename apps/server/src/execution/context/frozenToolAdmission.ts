@@ -1,3 +1,4 @@
+import { projectWorkTools } from "../../access/project-grants/projectTools.ts";
 import {
   CreateBotsToolName,
   ListBotModelsToolName,
@@ -19,10 +20,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { hasExternalMcpGrant, type WorkerMcpAdmission } from "../../access/external-mcp/grants.ts";
 import {
   ExtensionAssistantToolName,
+  MatterToolName,
   ManagedSkillFileToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
-  FileDraftToolName,
+  OrganizeDocumentsToolName,
   HostsListToolName,
   RemoteWorkspaceReadToolName,
   RoomInviteMemberToolName,
@@ -57,6 +59,7 @@ const conversationCoreAndAttachmentTools = [
   mcp("exodus_environment_preferences_update"),
 ];
 const conversationTools = [
+  mcp(OrganizeDocumentsToolName),
   mcp(UpdateSelfAgreementToolName),
   mcp(UpdateSelfHabitsToolName),
   ...BotHistoryToolNames.map(mcp),
@@ -83,42 +86,10 @@ const workerProjectReadTools = [
   "exodus_project_read",
 ].map(mcp);
 const conversationProjectTools = [
-  mcp(FileDraftToolName),
   ...workerProjectReadTools,
-  ...[
-    "pull_request_create",
-    "pull_request_update",
-    "pull_request_respond",
-    "pull_request_review",
-    "pull_request_merge",
-    "ci_rerun",
-    "link_pull_request",
-    "link_pull_requests",
-    "unlink_pull_request",
-    "unlink_pull_requests",
-    "list_thread_pull_requests",
-    "write_pull_request_guides",
-    "create_issue",
-    "comment_on_issue",
-    "set_issue_state",
-    "link_issue",
-    "unlink_issue",
-    "list_thread_issues",
-    "preview_open",
-    "preview_dialog",
-    "preview_navigate",
-    "preview_resize",
-    "preview_set_appearance",
-    "preview_act",
-    "preview_evaluate",
-    "preview_wait_for",
-    "preview_recording_start",
-    "preview_recording_stop",
-    "exodus_preview_close",
-    "device_open",
-    "device_close",
-    "exodus_worktree_handoff",
-  ].map(mcp),
+  mcp("list_thread_pull_requests"),
+  mcp("list_thread_issues"),
+  ...projectWorkTools,
 ];
 const linkedEnvironmentTools = [
   mcp("exodus_environment_links"),
@@ -143,7 +114,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
-  if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName));
+  if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     if (

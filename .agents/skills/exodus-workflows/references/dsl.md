@@ -6,9 +6,9 @@
 
 ## 注入与加载
 
-`apps/server/src/workflow/run/WorkflowRuntime.ts:130–151` 向定义模块注入六个全局对象。`definition/api.ts` 组成 `T3`：
+`apps/server/src/workflow/run/WorkflowRuntime.ts:130–151` 向定义模块注入六个全局对象。`definition/api.ts` 组成 `Exodus`：
 
-| 类别          | 从 `T3` 取出的名字                                                                     |
+| 类别          | 从 `Exodus` 取出的名字                                                                 |
 | ------------- | -------------------------------------------------------------------------------------- |
 | 定义/步骤     | `workflow`, `step`, `title`, `stop`, `skip`, `sleep`, `wait`, `invoke`                 |
 | 人与模型步骤  | `ask`, `agent`                                                                         |

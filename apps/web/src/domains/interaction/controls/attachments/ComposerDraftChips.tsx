@@ -163,7 +163,7 @@ export function ComposerDraftChips({
               </DraftChip>
             </motion.div>
           )}
-          {attachments.map(({ id, mimeType, name, sizeBytes }) => {
+          {attachments.map(({ id, mimeType, name, sizeBytes, previewLabel }) => {
             const upload = uploads.get(id);
             const isImage = /^image\//i.test(mimeType);
             return (
@@ -213,6 +213,11 @@ export function ComposerDraftChips({
                     </div>
                   )}
                   <span>
+                    {previewLabel && (
+                      <code dir="ltr" className="block break-all">
+                        {previewLabel}
+                      </code>
+                    )}
                     {mimeType} · {formatBytes(sizeBytes)}
                   </span>
                 </DraftChip>

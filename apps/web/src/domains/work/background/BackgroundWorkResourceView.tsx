@@ -9,13 +9,13 @@ import type {
 import type { BackgroundWorkFilter } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import { T, useGT, useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { Activity, memo, type ReactElement, useContext, useId, useState } from "react";
 
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext, type SpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -24,7 +24,7 @@ import {
   useExodusDomainProjection,
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
-import { Clock, WarningCircle } from "~/ui/icons";
+import { ArrowSquareOut, Clock, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import {
   Empty,
@@ -61,10 +61,13 @@ import {
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "../worker/connected/workerProjection";
-import { BackgroundWorkSection } from "./BackgroundWorkList";
+import { BackgroundWorkSection, BackgroundWorkWidget } from "./BackgroundWorkList";
 import "./background-work.css";
 
 export interface BackgroundWorkWorkspaceProps {
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly compact?: ViewProps<"background-work">["compact"];
+  readonly onFloat?: ViewProps<"background-work">["onFloat"];
   readonly readArtifact?: ReadWorkerArtifact | undefined;
   readonly domainState: DomainProjectionState;
   readonly status?: "loading" | "ready" | "error" | undefined;
@@ -96,6 +99,12 @@ export interface BackgroundWorkWorkspaceProps {
   readonly onSelectedWorkItemChange?: ((workItemId: WorkItemId | null) => void) | undefined;
 }
 
+// Keep the open question form intact while Activity disconnects its effects and the thread subscription is off.
+const RetainedWorker = memo(
+  ({ children }: { readonly children: ReactElement | null }) => children,
+  (_, next) => next.children === null,
+);
+
 export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
   const gt = useGT();
   const resolveMessages = useMessages();
@@ -113,7 +122,8 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
-  const spaceStore = props.spaceStore ?? defaultSpaceStore;
+  const workspace = useContext(SpaceStoreContext);
+  const spaceStore = props.spaceStore ?? workspace;
   const createRequestId = props.createRequestId ?? newExodusRequestId;
   const loadStatus = props.status ?? "ready";
 
@@ -136,6 +146,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     resolve: resolveMessages,
   });
 
+  let detail = null;
   if (selectedWorkItemId !== null) {
     const selected = delegations.find((candidate) => candidate.id === selectedWorkItemId);
     const selectedThreadId = selected?.currentAttempt?.childThreadId;
@@ -144,30 +155,42 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
       : undefined;
     const openedDirectly = props.initialFilter?.workItemId === selectedWorkItemId;
 
-    return (
-      <WorkerLayerSurface
-        readArtifact={props.readArtifact}
-        domainState={props.domainState}
-        workItemId={selectedWorkItemId}
-        status={loadStatus}
-        physicalResourceWait={props.physicalResourceWait}
-        physicalResourceAdmission={props.physicalResourceAdmission}
-        threadDetail={selectedThreadDetail}
-        nowMs={props.nowMs}
-        interactionStore={interactionStore}
-        spaceStore={spaceStore}
-        dispatchCommand={props.dispatchCommand}
-        createRequestId={createRequestId}
-        onBack={() => {
-          if (openedDirectly && spaceStore.popTemporaryLayer()) return;
-          selectWorkItem(null);
-        }}
-      />
+    detail = (
+      <Activity key={selectedWorkItemId} mode={props.compact ? "hidden" : "visible"}>
+        <RetainedWorker>
+          {props.compact ? null : (
+            <WorkerLayerSurface
+              environmentId={props.environmentId}
+              readArtifact={props.readArtifact}
+              domainState={props.domainState}
+              workItemId={selectedWorkItemId}
+              status={loadStatus}
+              physicalResourceWait={props.physicalResourceWait}
+              physicalResourceAdmission={props.physicalResourceAdmission}
+              threadDetail={selectedThreadDetail}
+              nowMs={props.nowMs}
+              interactionStore={interactionStore}
+              spaceStore={spaceStore}
+              dispatchCommand={props.dispatchCommand}
+              createRequestId={createRequestId}
+              onBack={() => {
+                if (openedDirectly && spaceStore.popTemporaryLayer()) return;
+                selectWorkItem(null);
+              }}
+            />
+          )}
+        </RetainedWorker>
+      </Activity>
     );
   }
 
+  if (detail && !props.compact) return <>{detail}</>;
+
   const listFilter = props.initialFilter
     ? {
+        ...(props.compact && props.initialFilter.workItemId
+          ? { workItemId: props.initialFilter.workItemId }
+          : {}),
         ...(props.initialFilter.originConversationId
           ? { originConversationId: props.initialFilter.originConversationId }
           : {}),
@@ -181,6 +204,24 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     dispatcher: dispatcherFilter,
     responsibleBotId: botFilter,
   });
+
+  const { compact } = props;
+  if (compact) {
+    return (
+      <>
+        {detail}
+        <BackgroundWorkWidget
+          grouped={grouped}
+          status={loadStatus}
+          errorMessage={props.errorMessage}
+          onInspect={(id) => {
+            selectWorkItem(id);
+            compact.expand();
+          }}
+        />
+      </>
+    );
+  }
 
   const handleBringIntoConversation = (item: ProjectedWorkerDelegation) => {
     const result = bringWorkerIntoConversationDraft(interactionStore, {
@@ -246,6 +287,16 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
           <h2 data-slot="background-work-title">
             <T>Background work</T>
           </h2>
+          {props.onFloat && (
+            <Button
+              aria-label={gt("Show as widget")}
+              onClick={props.onFloat}
+              size="icon-xs"
+              variant="ghost-muted"
+            >
+              <ArrowSquareOut aria-hidden="true" size={14} />
+            </Button>
+          )}
           {loadStatus === "ready" && (
             <span data-slot="background-work-count">
               {gt("{filtered} of {total}", {
@@ -433,7 +484,11 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
     props.resource.filter.workItemId ?? null,
   );
 
-  const child = useWorkerThreadDetail(targetEnvironmentId, domain.state, selectedWorkItemId);
+  const child = useWorkerThreadDetail(
+    targetEnvironmentId,
+    domain.state,
+    props.compact ? null : selectedWorkItemId,
+  );
 
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
@@ -453,6 +508,9 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
 
   return (
     <BackgroundWorkWorkspace
+      environmentId={targetEnvironmentId}
+      compact={props.compact}
+      onFloat={props.onFloat}
       readArtifact={readArtifact}
       domainState={domain.state}
       status={status}

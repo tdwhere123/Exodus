@@ -17,6 +17,10 @@ import {
 } from "@exodus/contracts/work";
 import { msg } from "gt-react";
 
+import {
+  projectTurnItemsToToolTrace,
+  type ProjectedToolTraceGroup,
+} from "~/domains/conversation/trace/TurnToolTraceGroup";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -25,7 +29,6 @@ import type {
   WorkerLocation,
   WorkerResult,
   WorkerRuntimeRequest,
-  WorkerStep,
 } from "../workerTypes";
 import {
   projectWorkerDelegations,
@@ -43,8 +46,7 @@ export interface ProjectedWorkerReadOnlyView {
   readonly restrictedReason?: string | undefined;
   readonly waitingResourceNotice?: string | undefined;
   readonly unknownOutcomeNotice?: string | undefined;
-  readonly steps: ReadonlyArray<WorkerStep>;
-  readonly traceSummary?: string | undefined;
+  readonly trace: ProjectedToolTraceGroup | null;
   readonly requests: ReadonlyArray<WorkerRuntimeRequest>;
   readonly projectGrantRequestsById: Readonly<Record<string, ProjectGrantRequest>>;
   readonly result?: WorkerResult | undefined;
@@ -53,74 +55,6 @@ export interface ProjectedWorkerReadOnlyView {
 
 function resolveBotPortraitSrc(bot: Bot | undefined): string | undefined {
   return resolveNeighborPortrait(bot?.avatar, "headshot").src ?? undefined;
-}
-
-function mapTurnItemsToWorkerSteps(
-  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
-  resolve: MessageResolver,
-): ReadonlyArray<WorkerStep> {
-  const steps: WorkerStep[] = [];
-  for (const item of turnItems) {
-    const status: WorkerStep["status"] =
-      item.status === "running" || item.status === "pending" || item.status === "waiting"
-        ? "running"
-        : item.status === "failed"
-          ? "error"
-          : "done";
-    switch (item.type) {
-      case "reasoning":
-        steps.push({
-          id: item.id,
-          kind: "thinking",
-          label: resolve(msg("Reasoning")),
-          ...(item.text ? { detail: item.text } : {}),
-          status: item.streaming ? "running" : status,
-        });
-        break;
-      case "command_execution":
-        steps.push({
-          id: item.id,
-          kind: "command",
-          label: item.input || resolve(msg("Ran command")),
-          ...(item.executionLocation ? { executionLocation: item.executionLocation } : {}),
-          ...(item.output !== undefined ? { monoOutput: item.output } : {}),
-          status: item.outputIndicatesFailure ? "error" : status,
-        });
-        break;
-      case "file_change":
-        steps.push({
-          id: item.id,
-          kind: "edit",
-          label: resolve(msg("Edited {path}", { path: item.fileName })),
-          ...(item.diffStr ? { monoOutput: item.diffStr } : {}),
-          status,
-        });
-        break;
-      case "file_search":
-        steps.push({
-          id: item.id,
-          kind: "search",
-          label: item.pattern
-            ? resolve(msg("Searched files: {pattern}", { pattern: item.pattern }))
-            : resolve(msg("Searched files")),
-          status,
-        });
-        break;
-      case "web_search":
-        steps.push({
-          id: item.id,
-          kind: "search",
-          label: item.patterns?.length
-            ? resolve(msg("Searched web: {query}", { query: item.patterns.join(", ") }))
-            : resolve(msg("Searched web")),
-          status,
-        });
-        break;
-      default:
-        break;
-    }
-  }
-  return steps;
 }
 
 function formatUserInputAnswers(
@@ -344,7 +278,7 @@ export function projectWorkerReadOnlyView(input: {
   };
 
   const turnItems = input.threadDetail?.turnItems ?? [];
-  const steps = mapTurnItemsToWorkerSteps(turnItems, resolve);
+  const trace = projectTurnItemsToToolTrace(turnItems, { resolve, nowMs: input.nowMs });
   const { requests, projectGrantRequestsById } = projectWorkerRequests({
     workItem,
     domainState: input.domainState,
@@ -385,9 +319,6 @@ export function projectWorkerReadOnlyView(input: {
         }
       : undefined;
 
-  const traceSummary =
-    steps.length > 0 ? resolve(msg("{count} steps recorded", { count: steps.length })) : undefined;
-
   const unviewedDelivery =
     delegation.latestDelivery !== null &&
     delegation.latestDelivery.kind !== "archived_late_result" &&
@@ -419,8 +350,7 @@ export function projectWorkerReadOnlyView(input: {
     ...(delegation.unknownOutcomeNotice
       ? { unknownOutcomeNotice: delegation.unknownOutcomeNotice }
       : {}),
-    steps,
-    ...(traceSummary ? { traceSummary } : {}),
+    trace,
     requests,
     projectGrantRequestsById,
     ...(result ? { result } : {}),

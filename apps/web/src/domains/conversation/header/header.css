@@ -225,6 +225,9 @@ button[data-slot="conversation-header-project"]:hover,
 [data-slot="conversation-header"][data-companion-island] {
   display: grid;
   --header-wing: minmax(calc(30px + var(--ex-activity-actions-width, 0px)), 1fr);
+  --caption-height: calc(
+    1.3 * var(--ex-text-ui) + var(--ex-leading-caption) * var(--ex-text-caption)
+  );
   grid-template-columns: var(--header-wing) minmax(0, min(50%, 17rem)) var(--header-wing);
   gap: 6px;
   block-size: auto;
@@ -244,6 +247,10 @@ button[data-slot="conversation-header-project"]:hover,
 
     [data-slot="neighbor-avatar"] {
       zoom: calc(45 / 52);
+    }
+    [data-slot="conversation-header-title"] {
+      align-self: center;
+      max-inline-size: min(100%, 10em);
     }
   }
 
@@ -294,9 +301,7 @@ button[data-slot="conversation-header-project"]:hover,
   min-inline-size: 0;
   max-inline-size: 100%;
   text-align: center;
-  min-block-size: calc(
-    1.3 * var(--ex-text-ui) + var(--ex-leading-caption) * var(--ex-text-caption)
-  );
+  min-block-size: var(--caption-height);
 }
 
 [data-slot="companion-island-status"] {
@@ -674,4 +679,16 @@ button[data-slot="conversation-header-project"]:hover,
   [data-slot="conversation-header-subject"][aria-pressed="true"]
   [data-slot="conversation-header-title"] {
   visibility: hidden;
+}
+
+/* Anchor the card to the portrait but reserve the caption's space in the timeline. */
+[data-timeline-source-status="ready"]
+  > [data-companion-island]
+  [data-slot="conversation-header-subject"][aria-pressed="true"]:has(
+    [data-slot="companion-island-status"]:empty
+  ) {
+  margin-block-end: var(--caption-height);
+  [data-slot="companion-island-caption"] {
+    margin-block-end: calc(-1 * var(--caption-height));
+  }
 }

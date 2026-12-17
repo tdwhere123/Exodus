@@ -204,7 +204,31 @@ const RULER: TimelineRulerResponse = {
   anchors: [CHAPTER_MARK, FORK_ANCHOR, WORKER_ANCHOR],
 };
 
+let timestampFormat = "locale";
+vi.mock("~/environments/settings/clientSettings", () => ({
+  useClientSettings: (select: (settings: { timestampFormat: string }) => unknown) =>
+    select({ timestampFormat }),
+}));
+
 describe("ConversationBranchHistory", () => {
+  it("renders the selected clock format in turn labels", () => {
+    for (const format of ["12-hour", "24-hour", "locale"]) {
+      timestampFormat = format;
+      const html = render(
+        <ConversationBranchHistory
+          conversationId={CONV_ID}
+          ruler={RULER}
+          loadedItems={LOADED_ITEMS}
+        />,
+      );
+      const expected = new Intl.DateTimeFormat("en", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: format !== "24-hour",
+      }).format(new Date(ISO_TIME));
+      expect(html).toContain(expected);
+    }
+  });
   it("renders SmartBranchRail with chapter ticks, fork curves, and excludes worker anchors", () => {
     const html = render(
       <ConversationBranchHistory

@@ -1,9 +1,15 @@
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
+import lake from "~/assets/paintings/lake.webp";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { FormRow } from "~/ui/form/FormRow";
+import { Input } from "~/ui/primitives/input";
+import { Textarea } from "~/ui/primitives/textarea";
+import { SettingsGroup, SettingsSegmentedRow } from "./fields/SettingsFields";
 import {
   ArrowClockwise,
+  CaretRight,
   Check,
   GoogleLogo,
   Lock,
@@ -13,6 +19,7 @@ import {
 } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { ProfileShareDialog } from "./profile-share/ProfileShareDialog";
 import {
   formatCountValue,
   formatHandle,
@@ -27,84 +34,9 @@ import "./settings.css";
 const ROW_CLS = "flex flex-wrap items-center gap-1.5";
 const STATUS_CLS = `${ROW_CLS} text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)`;
 
-// The text measures the field in both modes, including wrapped lines and IME input.
-function InlineField({
-  label,
-  value,
-  display = value,
-  placeholder,
-  onChange,
-  multiline = false,
-  options,
-}: {
-  label: string;
-  value: string;
-  display?: string;
-  placeholder?: string;
-  onChange?: ((value: string) => void) | undefined;
-  multiline?: boolean;
-  options?: ReadonlyArray<readonly [string, string]>;
-}) {
-  const controlProps = {
-    "aria-label": label,
-    value,
-    "data-slot": "personal-field-control" as const,
-  };
-  return (
-    <span
-      className="relative inline-grid max-w-full min-w-10 px-1.25 py-0.5 align-middle"
-      data-slot="personal-field"
-      data-editable={onChange ? "" : undefined}
-    >
-      <span
-        className="whitespace-pre-wrap"
-        data-slot="personal-field-text"
-        aria-hidden={onChange && !options ? true : undefined}
-      >
-        {display || placeholder}
-        {multiline ? "\u200b" : ""}
-      </span>
-      {onChange &&
-        (options ? (
-          <select {...controlProps} onChange={(e) => onChange(e.currentTarget.value)}>
-            {options.map(([val, name]) => (
-              <option key={val} value={val}>
-                {name}
-              </option>
-            ))}
-          </select>
-        ) : multiline ? (
-          <textarea
-            {...controlProps}
-            placeholder={placeholder}
-            rows={1}
-            onChange={(e) => onChange(e.currentTarget.value)}
-          />
-        ) : (
-          <input
-            {...controlProps}
-            placeholder={placeholder}
-            onChange={(e) => onChange(e.currentTarget.value)}
-          />
-        ))}
-    </span>
-  );
-}
-
-export function PersonalCenterSection({
-  profile,
-  defaultEditing = false,
-  defaultHeatmapMode,
-  autosaveStatus = "idle",
-  autosaveError,
-  avatarUploading,
-  avatarError,
-  ...actions
-}: Pick<
+type PersonalSettingsProps = Pick<
   SettingsSurfaceProps,
   | "profile"
-  | "autosaveStatus"
-  | "autosaveError"
   | "defaultEditing"
   | "defaultHeatmapMode"
   | "onUpdateProfile"
@@ -118,24 +50,79 @@ export function PersonalCenterSection({
   | "googleSignInNotice"
   | "googleSignInPhase"
   | "googleSignInPending"
->) {
+>;
+
+export function ProfileAvatar({
+  profile,
+  avatarUploading,
+  onUploadAvatar,
+}: Pick<PersonalSettingsProps, "profile" | "avatarUploading" | "onUploadAvatar">) {
   const gt = useGT();
-  const [editing, setEditing] = useState(defaultEditing);
   const [failedUrl, setFailedUrl] = useState<string>();
-  const update = editing ? actions.onUpdateProfile : undefined;
-  const canEdit = Boolean(actions.onUpdateProfile || actions.onUploadAvatar);
-
-  const account = profile.googleAccount;
-  const signedAccount = account.signedIn ? account : undefined;
-  const email = signedAccount?.email;
-  const handle = formatHandle(profile.handle);
+  const signedAccount = profile.googleAccount.signedIn ? profile.googleAccount : undefined;
   const avatarUrl = profile.avatarUrl || signedAccount?.photoUrl;
-  const googlePhase = actions.googleSignInPhase ?? "idle";
+  return (
+    <div
+      className={`group/avatar relative mb-2 grid aspect-square place-items-center overflow-hidden rounded-full border-0 bg-(--ex-surface-subtle) ${avatarUploading ? "opacity-72" : ""}`}
+      data-slot="personal-avatar-shell"
+      data-uploading={avatarUploading ? "" : undefined}
+    >
+      {avatarUrl && avatarUrl !== failedUrl ? (
+        <img
+          src={avatarUrl}
+          referrerPolicy="no-referrer"
+          alt=""
+          className="h-full w-full object-cover"
+          data-slot="personal-avatar-image"
+          onError={() => setFailedUrl(avatarUrl)}
+        />
+      ) : (
+        <span
+          className="text-(length:--ex-text-display) font-medium text-(--ex-accent)"
+          aria-hidden="true"
+          data-slot="personal-avatar-monogram"
+        >
+          {resolveInitials(profile.displayName || signedAccount?.displayName || "")}
+        </span>
+      )}
+      {onUploadAvatar ? (
+        <button
+          type="button"
+          className="absolute inset-0 grid cursor-pointer place-items-center border-0 text-(--ex-text) opacity-0 transition-opacity duration-(--ex-duration-micro) ease-(--ex-ease-crisp) group-hover/avatar:opacity-100 focus-visible:opacity-100"
+          data-slot="personal-avatar-upload"
+          aria-label={avatarUploading ? gt("Uploading avatar") : gt("Upload avatar")}
+          disabled={avatarUploading}
+          onClick={onUploadAvatar}
+        >
+          <UploadSimple size={18} weight="regular" aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
+export function PersonalCenterSection({
+  profile,
+  defaultHeatmapMode,
+  onOpenAccount,
+  onOpenUsage,
+  usage,
+}: PersonalSettingsProps &
+  Pick<SettingsSurfaceProps, "usage"> & {
+    readonly onOpenAccount?: () => void;
+    readonly onOpenUsage?: () => void;
+  }) {
+  const gt = useGT();
+  const handle = formatHandle(profile.handle);
+  const [sharing, setSharing] = useState(false);
+  const partners = [...(usage?.botDetails ?? [])]
+    .filter(([, bot]) => bot.messages !== undefined)
+    .sort(([, a], [, b]) => (b.messages ?? 0) - (a.messages ?? 0) || a.name.localeCompare(b.name))
+    .slice(0, 5);
   const days = (count: number | null) =>
     count === null ? UNKNOWN_METRIC : gt("{count} d", { count: formatCountValue(count) });
   const metrics = [
-    [gt("Joined"), profile.stats.joinedAt ?? UNKNOWN_METRIC],
+    [gt("First record"), profile.stats.joinedAt ?? UNKNOWN_METRIC],
     [gt("Days together"), days(profile.stats.daysTogether)],
     [gt("Current streak"), days(profile.stats.currentStreakDays)],
     [gt("Conversations"), formatCountValue(profile.stats.conversationCount)],
@@ -144,6 +131,142 @@ export function PersonalCenterSection({
       formatTokenCount(profile.stats.totalTokens),
     ],
   ] as const;
+
+  return (
+    <div className="grid min-w-0 wrap-anywhere" data-slot="personal-center">
+      <header
+        className="grid min-w-0 justify-items-center gap-1 text-center"
+        data-slot="personal-hero"
+      >
+        <img data-slot="personal-landscape" src={lake} alt="" />
+        <ProfileAvatar profile={profile} />
+        <h1
+          className="m-0 max-w-full text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display)"
+          data-slot="personal-name"
+        >
+          {profile.displayName.trim() || gt("Personal profile")}
+        </h1>
+        {handle && (
+          <span className={STATUS_CLS} data-slot="personal-subtitle">
+            {handle}
+          </span>
+        )}
+        {profile.bio.trim() && (
+          <p
+            className="mt-2 mb-0 max-w-prose text-(length:--ex-text-ui) leading-(--ex-leading-body) whitespace-pre-wrap text-(--ex-text)"
+            data-slot="personal-bio"
+          >
+            {profile.bio}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap justify-center gap-1">
+          {onOpenAccount && (
+            <Button size="xs" variant="ghost-muted" onClick={onOpenAccount}>
+              <PencilSimple size={13} weight="regular" aria-hidden="true" />
+              <T>Edit profile</T>
+            </Button>
+          )}
+          <Button size="xs" variant="ghost-muted" onClick={() => setSharing(true)}>
+            <UploadSimple size={14} aria-hidden="true" />
+            <T>Share profile</T>
+          </Button>
+        </div>
+        {sharing && (
+          <ProfileShareDialog
+            profile={profile}
+            partner={partners[0]?.[1]}
+            windowDays={usage?.windowDays}
+            onClose={() => setSharing(false)}
+          />
+        )}
+      </header>
+      <div className="min-w-0" data-slot="personal-stats-container">
+        <dl
+          aria-label={gt("Personal summary")}
+          className="m-0 grid grid-cols-5 items-stretch border-0 py-3.5 tabular-nums"
+          data-slot="personal-stats-strip"
+        >
+          {metrics.map(([label, value]) => (
+            <div
+              key={label}
+              className="flex min-w-0 flex-col-reverse justify-end gap-1 text-center wrap-anywhere"
+              data-slot="personal-stat-item"
+            >
+              <dt
+                className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)"
+                data-slot="personal-stat-label"
+              >
+                {label}
+              </dt>
+              <dd
+                className="m-0 text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text) tabular-nums"
+                data-slot="personal-stat-value"
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      {profile.activityDays.length === 0 ? (
+        <p className={STATUS_CLS} data-slot="personal-activity-unavailable">
+          <T>Activity data unavailable</T>
+        </p>
+      ) : (
+        <ActivityHeatmap
+          days={profile.activityDays}
+          totalLabel={profile.activityTotalLabel}
+          defaultMode={defaultHeatmapMode}
+        />
+      )}
+      {partners.length > 0 && (
+        <section data-slot="frequent-partners">
+          <h2 className="m-0 text-(length:--ex-text-ui) font-medium">
+            <T>Often in conversation</T>
+          </h2>
+          <ul>
+            {partners.map(([id, bot]) => (
+              <li key={id}>
+                <NeighborAvatar name={bot.name} avatar={bot.avatar} size={38} />
+                <div className="min-w-0">
+                  <div className="truncate">{bot.name}</div>
+                  <span>
+                    {gt("{count} messages sent", { count: formatCountValue(bot.messages ?? null) })}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {onOpenUsage && (
+        <div className="justify-self-center">
+          <Button size="xs" variant="ghost-muted" onClick={onOpenUsage}>
+            <T>View usage</T>
+            <CaretRight size={12} aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AccountSettingsSection({
+  profile,
+  defaultEditing = true,
+  avatarUploading,
+  avatarError,
+  ...actions
+}: PersonalSettingsProps) {
+  const gt = useGT();
+  const canEdit = Boolean(actions.onUpdateProfile || actions.onUploadAvatar);
+  const [editing, setEditing] = useState(defaultEditing && canEdit);
+  const update = editing ? actions.onUpdateProfile : undefined;
+  const account = profile.googleAccount;
+  const email = account.signedIn ? account.email : undefined;
+  const handle = formatHandle(profile.handle);
+  const googlePhase = actions.googleSignInPhase ?? "idle";
 
   const replyStyles: Record<ReplyStylePreference, string> = {
     concise: gt("Concise"),
@@ -163,13 +286,18 @@ export function PersonalCenterSection({
 
   return (
     <div
-      className="grid min-w-0 wrap-anywhere"
-      data-slot="personal-center"
+      className="grid min-w-0 gap-6 wrap-anywhere"
+      data-slot="account-settings"
       data-editing={editing ? "" : undefined}
     >
       <div className={ROW_CLS} data-slot="personal-action-bar">
         {!account.signedIn ? (
-          <div data-slot="personal-google-sign-in">
+          <div className={STATUS_CLS} data-slot="personal-google-sign-in">
+            {account.linkState === "profile_only" ? (
+              <T>Saved Google profile only. Sign in to link it to this local account.</T>
+            ) : account.linkState === "unlinked" ? (
+              <T>Google is not linked to this local account.</T>
+            ) : null}
             <Button
               size="xs"
               variant="secondary"
@@ -216,6 +344,13 @@ export function PersonalCenterSection({
             <span className={STATUS_CLS} data-slot="personal-account-status">
               <GoogleLogo size={14} weight="regular" aria-hidden="true" />
               <T>Signed in with Google</T>
+              {account.linkState === "linked" ? (
+                <T>Linked to this local account</T>
+              ) : account.linkState ? (
+                <T>Not linked to this local account</T>
+              ) : (
+                <T>Link status unknown</T>
+              )}
             </span>
             <div className={ROW_CLS} data-slot="personal-account-actions">
               {account.photoUrl &&
@@ -229,7 +364,7 @@ export function PersonalCenterSection({
               {actions.onSignOutGoogle ? (
                 <Button size="xs" variant="ghost-muted" onClick={actions.onSignOutGoogle}>
                   <SignOut size={13} weight="regular" aria-hidden="true" />
-                  <T>Sign out</T>
+                  {account.linkState === "linked" ? <T>Sign out and unlink</T> : <T>Sign out</T>}
                 </Button>
               ) : null}
             </div>
@@ -260,45 +395,12 @@ export function PersonalCenterSection({
         </div>
       </div>
 
-      <header
-        className="grid min-w-0 justify-items-center gap-1 pb-1 text-center"
-        data-slot="personal-hero"
-      >
-        <div
-          className={`group/avatar relative mb-2 grid aspect-square place-items-center overflow-hidden rounded-full border-0 bg-(--ex-surface-subtle) ${avatarUploading ? "opacity-72" : ""}`}
-          data-slot="personal-avatar-shell"
-          data-uploading={avatarUploading ? "" : undefined}
-        >
-          {avatarUrl && avatarUrl !== failedUrl ? (
-            <img
-              src={avatarUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              data-slot="personal-avatar-image"
-              onError={() => setFailedUrl(avatarUrl)}
-            />
-          ) : (
-            <span
-              className="text-(length:--ex-text-display) font-medium text-(--ex-accent)"
-              aria-hidden="true"
-              data-slot="personal-avatar-monogram"
-            >
-              {resolveInitials(profile.displayName || signedAccount?.displayName || "")}
-            </span>
-          )}
-          {editing && actions.onUploadAvatar ? (
-            <button
-              type="button"
-              className="absolute inset-0 grid cursor-pointer place-items-center border-0 text-(--ex-text) opacity-0 transition-opacity duration-(--ex-duration-micro) ease-(--ex-ease-crisp) group-hover/avatar:opacity-100 focus-visible:opacity-100"
-              data-slot="personal-avatar-upload"
-              aria-label={avatarUploading ? gt("Uploading avatar") : gt("Upload avatar")}
-              disabled={avatarUploading}
-              onClick={actions.onUploadAvatar}
-            >
-              <UploadSimple size={18} weight="regular" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+      <header className="flex flex-wrap items-center gap-5" data-slot="account-identity">
+        <ProfileAvatar
+          profile={profile}
+          avatarUploading={avatarUploading}
+          {...(editing && actions.onUploadAvatar ? { onUploadAvatar: actions.onUploadAvatar } : {})}
+        />
         {avatarUploading ? (
           <span
             className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)"
@@ -316,153 +418,104 @@ export function PersonalCenterSection({
             {avatarError}
           </span>
         ) : null}
-        <h1
-          className="m-0 max-w-full text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display)"
-          data-slot="personal-name"
-        >
-          <InlineField
-            label={gt("Display name")}
-            value={profile.displayName}
-            placeholder={gt("Personal profile")}
-            onChange={update && ((displayName) => update({ displayName }))}
-          />
-        </h1>
-        <div
-          className="min-h-[1lh] max-w-full text-(length:--ex-text-ui) leading-(--ex-leading-caption) text-(--ex-text-muted)"
-          data-slot="personal-subtitle"
-        >
-          {(handle || update) && (
-            <InlineField
-              label={gt("Handle")}
-              value={profile.handle}
-              display={handle}
-              placeholder={gt("@handle")}
-              onChange={update && ((value) => update({ handle: value }))}
-            />
-          )}
-          {email && (
-            <span>
-              {(handle || update) && " · "}
-              {email}
-            </span>
-          )}
+        <div className="grid min-w-0 flex-1 gap-3">
+          <label className="grid min-w-0 gap-1.5">
+            <T>Display name</T>
+            {update ? (
+              <Input
+                size="sm"
+                aria-label={gt("Display name")}
+                value={profile.displayName}
+                placeholder={gt("Personal profile")}
+                onChange={(event) => update({ displayName: event.currentTarget.value })}
+              />
+            ) : (
+              <span>{profile.displayName}</span>
+            )}
+          </label>
+          <label className="grid min-w-0 gap-1.5">
+            <T>Handle</T>
+            {update ? (
+              <Input
+                size="sm"
+                aria-label={gt("Handle")}
+                value={profile.handle}
+                placeholder={gt("@handle")}
+                onChange={(event) => update({ handle: event.currentTarget.value })}
+              />
+            ) : (
+              <span>{handle || UNKNOWN_METRIC}</span>
+            )}
+          </label>
+          {email && <span className={STATUS_CLS}>{email}</span>}
         </div>
       </header>
-
-      <div className="min-w-0" data-slot="personal-stats-container">
-        <dl
-          aria-label={gt("Personal summary")}
-          className="m-0 grid grid-cols-5 items-stretch border-0 py-3.5 tabular-nums"
-          data-slot="personal-stats-strip"
-        >
-          {metrics.map(([label, value]) => (
-            <div
-              key={label}
-              className="flex min-w-0 flex-col-reverse justify-end gap-1 text-center wrap-anywhere [&+&]:border-s [&+&]:border-(--ex-border)"
-              data-slot="personal-stat-item"
-            >
-              <dt
-                className="text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)"
-                data-slot="personal-stat-label"
-              >
-                {label}
-              </dt>
-              <dd
-                className="m-0 text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text) tabular-nums"
-                data-slot="personal-stat-value"
-              >
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      <section
-        aria-label={gt("About me")}
-        className="grid min-w-0 gap-2.5 rounded-(--ex-radius-card) border-0 bg-(--ex-surface) px-5 py-4 shadow-(--ex-card-ring-shadow)"
-        data-slot="personal-about"
-      >
-        <div
-          className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
-          data-slot="personal-section-header"
-        >
-          <h2
-            className="m-0 text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium"
-            data-slot="personal-section-title"
-          >
-            <T>About me</T>
-          </h2>
-          <div className="inline-flex min-w-0 items-center gap-2" data-slot="settings-page-status">
-            <AutosaveStatus
-              status={autosaveStatus}
-              {...(autosaveError === undefined ? {} : { errorMessage: autosaveError })}
-            />
-            {autosaveStatus === "saved" && autosaveError ? (
-              <span data-slot="autosave-status-detail" role="status">
-                {autosaveError}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div
-          className="pt-2 pb-2.5 text-start text-(length:--ex-text-body) leading-(--ex-leading-body)"
-          data-slot="personal-bio"
-        >
-          <InlineField
-            label={gt("Bio")}
+      <section className="grid min-w-0 gap-3" aria-label={gt("About me")}>
+        <h2 className="m-0 text-(length:--ex-text-ui) font-medium">
+          <T>About me</T>
+        </h2>
+        {update ? (
+          <Textarea
+            size="sm"
+            rows={3}
+            aria-label={gt("Bio")}
             value={profile.bio}
             placeholder={gt("Short introduction")}
-            multiline
-            onChange={update && ((bio) => update({ bio }))}
+            onChange={(event) => update({ bio: event.currentTarget.value })}
           />
-        </div>
-        <div
-          className="flex flex-wrap justify-start gap-x-4.5 gap-y-1.5 border-t border-(--ex-border) pt-2.5 text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted) tabular-nums"
-          data-slot="personal-preferences-strip"
-        >
-          {(
-            [
-              ["language", gt("Preferred language")],
-              ["replyStyle", gt("Reply style")],
-              ["workingHours", gt("Working hours")],
-            ] as const
-          ).map(([key, prefLabel]) => (
-            <div
-              key={key}
-              className="inline-flex max-w-full items-baseline gap-1 text-start"
-              data-slot="personal-preference-item"
-            >
-              <span>{prefLabel}</span>
-              {key === "replyStyle" ? (
-                <InlineField
-                  label={prefLabel}
-                  value={profile.preferences.replyStyle}
-                  display={replyStyles[profile.preferences.replyStyle]}
-                  options={Object.entries(replyStyles)}
-                  onChange={
-                    update &&
-                    ((val) => update({ preferences: { replyStyle: val as ReplyStylePreference } }))
-                  }
-                />
-              ) : (
-                <InlineField
-                  label={prefLabel}
-                  value={profile.preferences[key]}
-                  placeholder={update ? gt("Add") : UNKNOWN_METRIC}
-                  onChange={update && ((val) => update({ preferences: { [key]: val } }))}
-                />
-              )}
-            </div>
-          ))}
-        </div>
+        ) : (
+          <p className="m-0 whitespace-pre-wrap">{profile.bio || UNKNOWN_METRIC}</p>
+        )}
       </section>
-
-      <ActivityHeatmap
-        days={profile.activityDays}
-        totalLabel={profile.activityTotalLabel}
-        defaultMode={defaultHeatmapMode}
-      />
+      <SettingsGroup title={<T>Communication preferences</T>}>
+        <FormRow
+          label={gt("Preferred language")}
+          control={
+            update ? (
+              <Input
+                size="sm"
+                aria-label={gt("Preferred language")}
+                value={profile.preferences.language}
+                placeholder={gt("Add")}
+                onChange={(event) =>
+                  update({ preferences: { language: event.currentTarget.value } })
+                }
+              />
+            ) : (
+              profile.preferences.language || UNKNOWN_METRIC
+            )
+          }
+        />
+        <SettingsSegmentedRow<ReplyStylePreference>
+          label={gt("Reply style")}
+          value={profile.preferences.replyStyle}
+          items={[
+            ["concise", replyStyles.concise],
+            ["balanced", replyStyles.balanced],
+            ["detailed", replyStyles.detailed],
+          ]}
+          disabled={!update}
+          onValueChange={(replyStyle) => update?.({ preferences: { replyStyle } })}
+        />
+        <FormRow
+          label={gt("Working hours")}
+          control={
+            update ? (
+              <Input
+                size="sm"
+                aria-label={gt("Working hours")}
+                value={profile.preferences.workingHours}
+                placeholder={gt("Add")}
+                onChange={(event) =>
+                  update({ preferences: { workingHours: event.currentTarget.value } })
+                }
+              />
+            ) : (
+              profile.preferences.workingHours || UNKNOWN_METRIC
+            )
+          }
+        />
+      </SettingsGroup>
     </div>
   );
 }

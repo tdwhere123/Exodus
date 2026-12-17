@@ -713,6 +713,27 @@
   }
 }
 
+[data-exodus-shell] [data-ex-floating-pane][data-ex-widget] {
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
+  border-color: var(--ex-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-exodus-shell] [data-ex-widget]:not([data-moving], [data-resizing]) {
+    transition:
+      width 210ms ease-out,
+      height 210ms ease-out,
+      transform 210ms ease-out;
+  }
+}
+
+[data-exodus-shell] [data-ex-widget="expanded"] [data-ex-floating-title] {
+  cursor: default;
+}
+
 [data-exodus-shell] [data-ex-floating-title] {
   touch-action: none;
   display: flex;

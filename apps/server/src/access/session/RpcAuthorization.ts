@@ -215,6 +215,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.contentConvert]: AuthFilesystemWriteScope,
   [WS_METHODS.contentProbeConverters]: AuthFilesystemReadScope,
   [WS_METHODS.backupCreate]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.backupManage]: AuthEnvironmentMaintainScope,
   [WS_METHODS.backupVerify]: AuthEnvironmentMaintainScope,
   [WS_METHODS.backupRestore]: AuthEnvironmentMaintainScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
@@ -330,8 +331,8 @@ export const layer = (
       : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
   });
 
-/** Retrying can install or restart tools even though ordinary listing is readable. */
+/** Development commands and tool maintenance can change the host or device. */
 export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironmentScope =>
-  input.retryHostId || input.updateTool
+  input.development || input.retryHostId || input.updateTool
     ? AuthOrchestrationOperateScope
     : AuthOrchestrationReadScope;

@@ -2,10 +2,10 @@ import type { EnvironmentSpeechModel } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 
 import { IDLE_SPEECH_CATALOG } from "~/domains/interaction/voice/speechCatalog";
-import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSettingsSection";
+import { GeneralSettingsSection } from "~/domains/settings/GeneralSettingsSection";
 import "~/index.css";
 import { render } from "../../render";
 
@@ -57,7 +57,7 @@ vi.mock("~/domains/interaction/voice/useSpeechCatalog", () => ({
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
-it("opens a short Devices page at 320px with a complete searchable model catalog and keyboard jumps", async () => {
+it("keeps the complete voice catalog searchable at 320px without embedding keyboard settings", async () => {
   await page.viewport(336, 692);
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -69,7 +69,7 @@ it("opens a short Devices page at 320px with a complete searchable model catalog
         data-slot="settings-surface"
         style={{ width: 320, height: 676, overflowY: "auto", paddingInline: 16 }}
       >
-        <DevicesSettingsSection
+        <GeneralSettingsSection
           environmentId={EnvironmentId.make("fixture-host")}
           devices={{
             hostName: "Fixture host",
@@ -78,9 +78,6 @@ it("opens a short Devices page at 320px with a complete searchable model catalog
             pairedDevices: [],
             speechEnabled: true,
           }}
-          keybindings={[
-            { id: "sidebar", key: "mod+b", command: "sidebar.toggle", source: "default" },
-          ]}
         />
       </div>
     </GTProvider>,
@@ -93,11 +90,7 @@ it("opens a short Devices page at 320px with a complete searchable model catalog
     screen.container.querySelectorAll('[data-slot="speech-model-actions"]').length;
   expect(count()).toBe(3);
   expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth + 1);
-  const shortcuts = screen.getByRole("button", { name: "Keyboard shortcuts" });
-  (shortcuts.element() as HTMLElement).focus();
-  await userEvent.keyboard("{Enter}");
-  expect(document.activeElement?.textContent).toBe("Keyboard shortcuts");
-  expect(document.activeElement?.getBoundingClientRect().top).toBeLessThan(size.clientHeight);
+  expect(screen.container.textContent).not.toContain("Keyboard shortcuts");
   expect(commands.download).not.toHaveBeenCalled();
   expect(commands.cancel).not.toHaveBeenCalled();
 

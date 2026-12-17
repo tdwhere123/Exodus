@@ -18,7 +18,6 @@ import {
   type BackupRestoreResult,
   type BackupVerifyRequest,
   type BackupVerifyResult,
-  type MissingProjectPath,
 } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isNetworkPath } from "@exodus/shared/path";
@@ -39,6 +38,8 @@ import {
 } from "./backupManifest.ts";
 import {
   CredentialCryptoError,
+  sealArchive,
+  openArchive,
   decryptCredentialPackage,
   encryptCredentialPackage,
 } from "./credentials.ts";
@@ -49,12 +50,18 @@ import {
   applyPathRemaps,
   clearClientTrust,
   integrityOk,
-  isAbsoluteArchivedPath,
   readProjectPaths,
   vacuumInto,
 } from "./snapshot.ts";
 
-const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
+import {
+  missingProjects,
+  validatePathRemaps,
+  previewProjectPaths,
+  rejectProtected,
+} from "./restoreProjectPaths.ts";
+
+const { isWithin } = makeProtectedPathPolicy(NodePath);
 
 const isBackupError = Schema.is(BackupError);
 const isCredentialCryptoError = Schema.is(CredentialCryptoError);
@@ -73,6 +80,7 @@ interface CreateInput {
   readonly buildMigrationHead: number;
   readonly includePiAgent?: boolean;
   readonly includeSecrets?: boolean;
+  readonly encryptArchive?: boolean;
   readonly passphrase?: string;
   readonly purpose?: "export" | "rollback";
 }
@@ -86,11 +94,6 @@ function assertReleaseDatabase(path: string): void {
 
 const asBackupError = (cause: unknown, code: BackupError["code"], detail: string) =>
   isBackupError(cause) ? cause : new BackupError({ code, detail });
-
-const rejectProtected = (candidate: string, homeDir: string) => {
-  const reason = protectionReason(candidate, homeDir);
-  if (reason !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: reason });
-};
 
 const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: string) => {
   const destination = NodePath.join(stageRoot, archivePath);
@@ -205,7 +208,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
   }
   const includeSecrets = input.includeSecrets === true || purpose === "rollback";
   if (
-    includeSecrets &&
+    (includeSecrets || input.encryptArchive) &&
     purpose === "export" &&
     (input.passphrase === undefined || input.passphrase.length === 0)
   ) {
@@ -318,15 +321,20 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
     await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
     await NodeFSP.mkdir(NodePath.dirname(outputPath), { recursive: true });
     await writeArchive(
-      outputPath,
+      input.encryptArchive ? NodePath.join(stageRoot, "plain.tar.gz") : outputPath,
       [
         ...staged.map((file) => ({ archivePath: file.path, sourcePath: file.stagedPath })),
         { archivePath: "manifest.json", sourcePath: manifestPath },
       ],
       createdAtMs,
     );
+    if (input.encryptArchive)
+      await sealArchive(NodePath.join(stageRoot, "plain.tar.gz"), outputPath, input.passphrase!);
     await NodeFSP.chmod(outputPath, 0o600);
-    const result: BackupCreateResult = { archivePath: outputPath, manifest: summaryOf(manifest) };
+    const result: BackupCreateResult = {
+      archivePath: outputPath,
+      manifest: { ...summaryOf(manifest), encrypted: !!input.encryptArchive },
+    };
     return result;
   } finally {
     await NodeFSP.rm(stageRoot, { recursive: true, force: true });
@@ -370,7 +378,15 @@ const verifyArchive = async (
   const stage = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-backup-verify-"));
   try {
     const members = new Set(["credentials.enc", DATABASE_MEMBER]);
-    const { manifest, files } = await collectArchive(localArchive, stage, members);
+    const before = await archiveStamp(localArchive);
+    const opened = await openArchive(localArchive, stage, input.passphrase);
+    const { manifest, files } = await collectArchive(opened, stage, members);
+    const digest = input.restorePreview ? (await hashFile(localArchive)).sha256 : undefined;
+    if (JSON.stringify(before) !== JSON.stringify(await archiveStamp(localArchive)))
+      throw new BackupError({
+        code: "CHECKSUM_MISMATCH",
+        detail: "Archive changed during verification.",
+      });
     assertManifest(manifest, files, input.buildMigrationHead);
     if (files.has(DATABASE_MEMBER)) assertReleaseDatabase(NodePath.join(stage, DATABASE_MEMBER));
     if (manifest.credentials.included) {
@@ -378,7 +394,8 @@ const verifyArchive = async (
     }
     return {
       valid: true,
-      manifest: summaryOf(manifest),
+      ...(digest ? { digest } : {}),
+      manifest: { ...summaryOf(manifest), encrypted: opened !== localArchive },
       ...(input.restorePreview === undefined
         ? {}
         : {
@@ -410,13 +427,22 @@ const stageVerifiedArchive = async (
   baseDir: string,
   buildMigrationHead: number,
   passphrase: string | undefined,
+  expectedDigest?: string,
 ) => {
   const resolved = NodePath.resolve(archivePath);
   rejectProtected(resolved, homeDir);
   const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
   try {
     const before = await archiveStamp(resolved);
-    const collected = await collectArchive(resolved, stageRoot);
+    if (expectedDigest && (await hashFile(resolved)).sha256 !== expectedDigest)
+      throw new BackupError({
+        code: "CHECKSUM_MISMATCH",
+        detail: "Archive changed since preview.",
+      });
+    const collected = await collectArchive(
+      await openArchive(resolved, stageRoot, passphrase),
+      stageRoot,
+    );
     assertManifest(collected.manifest, collected.files, buildMigrationHead);
     if (collected.files.has(DATABASE_MEMBER))
       assertReleaseDatabase(NodePath.join(stageRoot, DATABASE_MEMBER));
@@ -461,138 +487,7 @@ const causeText = (cause: unknown) => {
   return "unknown restore failure";
 };
 
-const missingProjects = async (
-  databasePath: string,
-  homeDir: string,
-): Promise<MissingProjectPath[]> => {
-  let projects: ReturnType<typeof readProjectPaths> = [];
-  try {
-    await NodeFSP.stat(databasePath);
-    projects = readProjectPaths(databasePath);
-  } catch {
-    return [];
-  }
-  const missing: MissingProjectPath[] = [];
-  for (const project of projects) {
-    if (
-      !NodePath.isAbsolute(project.workspaceRoot) ||
-      protectionReason(project.workspaceRoot, homeDir) !== undefined
-    ) {
-      missing.push(project);
-      continue;
-    }
-    try {
-      if (!(await NodeFSP.stat(project.workspaceRoot)).isDirectory()) missing.push(project);
-    } catch {
-      missing.push(project);
-    }
-  }
-  return missing;
-};
-
-const validatePathRemaps = (remaps: ReadonlyArray<BackupPathRemap>, homeDir: string) => {
-  for (const remap of remaps) {
-    rejectProtected(remap.from, homeDir);
-    rejectProtected(remap.to, homeDir);
-    if (!isAbsoluteArchivedPath(remap.from) || !NodePath.isAbsolute(remap.to)) {
-      throw new BackupError({
-        code: "RESTORE_FAILED",
-        detail: "Path remaps must be absolute paths.",
-      });
-    }
-  }
-};
-
-const MAX_PREVIEW_PROJECTS = 500;
-type RestorePreview = NonNullable<BackupVerifyResult["restorePreview"]>;
-type ProjectFolder = RestorePreview["projects"][number];
-
-const localProjectFolder = async (
-  path: string,
-  homeDir: string,
-  protectedBases: readonly string[],
-  platform: NodeJS.Platform,
-) => {
-  const protectedPath = (candidate: string) =>
-    protectionReason(candidate, homeDir) !== undefined ||
-    protectedBases.some((base) => isWithin(base, candidate));
-  if (
-    !NodePath.isAbsolute(path) ||
-    isNetworkPath(path) ||
-    (platform === "win32" && !/^[a-z]:[\\/]/iu.test(path)) ||
-    protectedPath(path)
-  ) {
-    return { status: "unavailable" } as const;
-  }
-  try {
-    const real = await NodeFSP.realpath(path);
-    if (isNetworkPath(real) || protectedPath(real)) {
-      return { status: "unavailable" } as const;
-    }
-    return (await NodeFSP.stat(real)).isDirectory()
-      ? ({ status: "present", real } as const)
-      : ({ status: "unavailable" } as const);
-  } catch (cause) {
-    return isEnoent(cause)
-      ? ({ status: "missing" } as const)
-      : ({ status: "unavailable" } as const);
-  }
-};
-
-const previewProjectPaths = async (
-  database: string,
-  homeDir: string,
-  remaps: ReadonlyArray<BackupPathRemap>,
-  protectedBases: readonly string[],
-  platform: NodeJS.Platform,
-): Promise<RestorePreview> => {
-  validatePathRemaps(remaps, homeDir);
-  if (!integrityOk(database)) {
-    throw new BackupError({
-      code: "ARCHIVE_INVALID",
-      detail: "The archived database failed its integrity check.",
-    });
-  }
-  const archived = readProjectPaths(database);
-  // Use the same remapper as offline restore, including longest-prefix precedence.
-  // This database belongs to the verifier's private staging directory, not the running host.
-  applyPathRemaps(database, remaps, (value) => rejectProtected(value, homeDir));
-  const mapped = new Map(
-    readProjectPaths(database).map((project) => [project.projectId, project.workspaceRoot]),
-  );
-  const rows: Array<ProjectFolder & { readonly targetKey: string }> = [];
-  const originalsByTarget = new Map<string, Set<string>>();
-  for (const project of archived.slice(0, MAX_PREVIEW_PROJECTS)) {
-    const originalPath = project.workspaceRoot;
-    const targetPath = mapped.get(project.projectId) ?? originalPath;
-    const folder = await localProjectFolder(targetPath, homeDir, protectedBases, platform);
-    const identity = "real" in folder ? folder.real : NodePath.normalize(targetPath);
-    const targetKey = platform === "win32" ? identity.toLowerCase() : identity;
-    const originals = originalsByTarget.get(targetKey) ?? new Set<string>();
-    originals.add(originalPath);
-    originalsByTarget.set(targetKey, originals);
-    rows.push({
-      projectId: project.projectId,
-      originalPath,
-      targetPath,
-      status: folder.status,
-      targetKey,
-    });
-  }
-  return {
-    databasePresent: true,
-    truncated: archived.length > rows.length,
-    projects: rows.map(({ targetKey, ...project }) => ({
-      ...project,
-      status:
-        project.status !== "unavailable" && (originalsByTarget.get(targetKey)?.size ?? 0) > 1
-          ? "conflict"
-          : project.status,
-    })),
-  };
-};
-
-// Only the offline CLI completes an install. The online RPC still refuses it.
+// Installation requires offline ownership after the running host releases the database.
 type OfflineBackupRestoreResult = BackupRestoreResult & {
   readonly layoutNotice?: SpaceRestoreNotice;
 };
@@ -606,6 +501,7 @@ const restoreArchive = async (
     readonly passphrase?: string;
     readonly remap?: ReadonlyArray<BackupPathRemap>;
     readonly snapshotRollback: boolean;
+    readonly expectedDigest?: string;
   },
   host: ArchiveHost,
 ) => {
@@ -627,6 +523,7 @@ const restoreArchive = async (
     baseDir,
     input.buildMigrationHead,
     input.passphrase,
+    input.expectedDigest,
   );
   const verified: BackupVerifyResult = { valid: true, manifest: summaryOf(staged.manifest) };
   const stageRoot = staged.stageRoot;
@@ -756,6 +653,7 @@ export const refuseOnlineRestore = Effect.fail(
 );
 
 export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input: {
+  readonly expectedDigest?: string;
   readonly baseDir: string;
   readonly archivePath: string;
   readonly homeDir: string;

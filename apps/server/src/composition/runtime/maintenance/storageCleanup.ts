@@ -1,3 +1,7 @@
+import { OfflineRestore } from "../../../platform/sqlite/backup/offlineRestore.ts";
+import { SqliteMigrator } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
+import { BackupError, type BackupManageRequest } from "@exodus/contracts/host";
+import { makeBackupHistory } from "../../../platform/sqlite/backup/backupHistory.ts";
 import { GitCommandError, type TerminalSummary } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -22,7 +26,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { StorageCleanup } from "../../../host/diagnostics/maintenancePorts.ts";
+import { StorageCleanup, ServerRestart } from "../../../host/diagnostics/maintenancePorts.ts";
 import * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflowService from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
@@ -352,8 +356,9 @@ const make = Effect.gen(function* () {
     now: number,
     rotatedLogs: boolean,
     removed: { files: number; bytes: number },
+    usage?: { bytes: number; eligible: number },
   ) {
-    if (days === null || !(yield* fs.exists(root))) return removed;
+    if ((!usage && days === null) || !(yield* fs.exists(root))) return removed;
     // A symlinked parent (a linked T3 home) is fine; a symlinked folder is not.
     const realRoot = yield* fs.realPath(root);
     const realParent = yield* fs.realPath(path.dirname(root));
@@ -367,11 +372,21 @@ const make = Effect.gen(function* () {
         const stat = yield* fs.lstat(target);
         if (stat.type === "SymbolicLink") continue;
         if ((yield* fs.realPath(target)) !== target) continue;
-        if (stat.type === "Directory" && rotatedLogs) {
+        if (stat.type === "Directory" && (rotatedLogs || usage)) {
           yield* visit(target);
-        } else if (stat.type === "File" && (!rotatedLogs || /\.(?:log|ndjson)\.\d+$/.test(name))) {
+        } else if (stat.type === "File") {
+          if (usage) usage.bytes += Number(stat.size);
+          if (
+            days === null ||
+            (rotatedLogs ? !/\.(?:log|ndjson)\.\d+$/.test(name) : directory !== realRoot)
+          )
+            continue;
           const modified = Option.getOrNull(stat.mtime);
           if (modified !== null && modified.getTime() < now - days * DAY_MS) {
+            if (usage) {
+              usage.eligible += Number(stat.size);
+              continue;
+            }
             const current = (yield* settingsService.getSettings).storageCleanup;
             if ((rotatedLogs ? current.logsAfterDays : current.browserArtifactsAfterDays) !== days)
               return;
@@ -595,7 +610,66 @@ const make = Effect.gen(function* () {
     );
   });
   yield* start();
+  const offline = yield* OfflineRestore;
+  const restart = yield* ServerRestart;
+  const history = yield* makeBackupHistory(config.baseDir);
+  yield* registerInterval({
+    name: "automatic-backup",
+    intervalMs: HOUR_MS / 12,
+    run: history.tick,
+  });
+  const measure = Effect.fn("StorageCleanup.measure")(function* (
+    root: string,
+    days: number | null,
+    now: number,
+    logs = false,
+  ) {
+    const usage = { bytes: 0, eligible: 0 };
+    return yield* cleanFiles(root, days, now, logs, { files: 0, bytes: 0 }, usage).pipe(
+      Effect.as(usage),
+      Effect.orElseSucceed(() => null),
+    );
+  });
+  const manageBackup = Effect.fn("StorageCleanup.manageBackup")(function* (
+    input: BackupManageRequest,
+  ) {
+    const state = yield* history.manage(input);
+    const now = yield* Clock.currentTimeMillis;
+    const failure = () =>
+      new BackupError({ code: "RESTORE_FAILED", detail: "Storage inspection or cleanup failed." });
+    const policy = (yield* settingsService.getSettings.pipe(Effect.mapError(failure)))
+      .storageCleanup;
+    if (input.action === "clearCache")
+      yield* cleanFiles(config.browserArtifactsDir, policy.browserArtifactsAfterDays, now, false, {
+        files: 0,
+        bytes: 0,
+      }).pipe(Effect.mapError(failure));
+    const result = {
+      ...state,
+      canRestore:
+        !!restart && !!offline && config.stateDir === path.join(config.baseDir, "userdata"),
+      lastRestore: offline ? yield* offline.last : null,
+      cache: yield* measure(config.browserArtifactsDir, policy.browserArtifactsAfterDays, now),
+      logs: yield* measure(config.logsDir, policy.logsAfterDays, now, true),
+      attachments: yield* measure(config.attachmentsDir, null, now),
+      workflows: yield* measure(config.workflowsDir, null, now),
+      documents: yield* measure(path.join(config.baseDir, "documents"), null, now),
+      persona: yield* measure(path.join(config.stateDir, "persona"), null, now),
+    };
+    if (input.action === "restore") {
+      const migrator = yield* SqliteMigrator;
+      if (!result.canRestore || !offline || !restart || !migrator) return yield* failure();
+      yield* Effect.uninterruptible(
+        offline
+          .queue(input, migrator.buildMigrationHead)
+          .pipe(Effect.andThen(restart.pipe(Effect.delay("500 millis"), Effect.forkDetach))),
+      );
+    }
+    return result;
+  });
   return StorageCleanup.of({
+    createBackup: history.create,
+    manageBackup,
     runNow,
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),

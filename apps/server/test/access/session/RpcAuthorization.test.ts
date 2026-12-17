@@ -167,6 +167,7 @@ describe("RPC authorization scopes", () => {
   it("requires maintenance permission for backup operations on both sides of the protocol", () => {
     for (const method of [
       WS_METHODS.backupCreate,
+      WS_METHODS.backupManage,
       WS_METHODS.backupVerify,
       WS_METHODS.backupRestore,
     ]) {

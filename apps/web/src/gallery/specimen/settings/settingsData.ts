@@ -33,13 +33,13 @@ function buildActivityDays(): ActivityHeatmapDay[] {
     return {
       date: day.toISOString().slice(0, 10),
       count,
-      tokens: count * 1832,
       level: count === 0 ? 0 : count < 3 ? 1 : count < 6 ? 2 : count < 9 ? 3 : 4,
     };
   });
 }
 
 const activityDays = buildActivityDays();
+export const sampleTokensPerTurn = 1832;
 
 export function profileFixture(locale: SpecimenLocale): UserProfileData {
   return {
@@ -57,10 +57,7 @@ export function profileFixture(locale: SpecimenLocale): UserProfileData {
       conversationCount: activityDays.reduce((n, day) => n + day.count, 0),
       totalTokens: activityDays
         .slice(-90)
-        .reduce<number | null>(
-          (n, day) => (n === null || day.tokens == null ? null : n + day.tokens),
-          0,
-        ),
+        .reduce((n, day) => n + day.count * sampleTokensPerTurn, 0),
     },
     preferences: {
       language: pick({ zh: "中文", en: "English" }, locale),
@@ -136,4 +133,4 @@ export function pendingFixtures(locale: SpecimenLocale): InboxPendingItem[] {
   ];
 }
 
-export const STORAGE = { databaseMB: 46, logsMB: 2 };
+export const STORAGE = { databaseMB: 46, cacheMB: 18, logsMB: 2 };

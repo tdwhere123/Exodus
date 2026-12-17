@@ -139,18 +139,6 @@ export interface RoomProjectGrantBlocker {
   readonly message: string;
 }
 
-export interface RoomCreateCandidateBot {
-  readonly botId: BotId;
-  readonly name: string;
-  readonly avatar: string | null;
-  readonly lifecycle: DomainBot["lifecycle"];
-}
-
-export interface RoomCreateCandidates {
-  readonly activeBots: ReadonlyArray<RoomCreateCandidateBot>;
-  readonly projectOptions: ReadonlyArray<RoomProjectOption>;
-}
-
 export interface RoomProjectedState {
   readonly room: DomainRoom;
   readonly roomId: RoomId;
@@ -305,9 +293,4 @@ export type RoomCommandDispatchOutcome =
       readonly message: string;
     };
 
-export type RoomManageIntent =
-  | "manage"
-  | "rename"
-  | "mount_project"
-  | "change_coordinator"
-  | "remove_member";
+export type RoomManageIntent = "manage" | "mount_project" | "change_coordinator" | "remove_member";

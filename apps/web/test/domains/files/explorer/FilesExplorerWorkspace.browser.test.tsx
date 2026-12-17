@@ -10,6 +10,35 @@ import zh from "~/i18n/translations/zh.json";
 import "~/index.css";
 
 describe("file tree resource actions", () => {
+  it("resizes the tree without hiding the file extension or resetting project tools", async () => {
+    await page.viewport(1180, 760);
+    const name = "meeting-notes-for-the-lake-trip.md";
+    await using screen = await render(
+      <FilesExplorerWorkspace
+        projectName="Lake"
+        onSelectFile={vi.fn()}
+        entries={[{ path: name, kind: "file" }]}
+        selectedPath={name}
+        fileStatus="ready"
+        previewContent={{ text: "Morning" }}
+        sidebarExtra={<input aria-label="Query" />}
+      />,
+      { router: false },
+    );
+    const tree = screen.getByRole("separator", { name: "File tree width" });
+    await tree.click();
+    tree.element().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(tree).toHaveAttribute("aria-valuenow", "268");
+    await expect.element(screen.getByRole("treeitem", { name })).toHaveTextContent(name);
+    const open = screen.getByText("Project tools");
+    await open.click();
+    const query = screen.getByRole("textbox", { name: "Query" });
+    await query.fill("notes");
+    await open.click();
+    await open.click();
+    await expect.element(query).toHaveValue("notes");
+  });
   it("opens a sibling through the file menu without replacing the preview on click", async () => {
     await page.viewport(1280, 800);
     const onSelectFile = vi.fn();

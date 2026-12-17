@@ -1,3 +1,4 @@
+import { chromium } from "playwright-core";
 import { it } from "@effect/vitest";
 import {
   PreviewTabId,
@@ -59,11 +60,16 @@ it.effect(
         for (const message of [
           { type: "takeControl" },
           { type: "key", action: "down", key: "a", text: "a" },
+          { type: "inspect", id: 1, x: 0.1, y: 0.1, details: true },
           { type: "resize", width: 390, height: 844 },
           { type: "viewport", setting: { _tag: "freeform", width: 390, height: 844 } },
         ])
           yield* viewer.input(message);
         expect(page.setViewportSize).not.toHaveBeenCalled();
+        expect(session.send).not.toHaveBeenCalledWith(
+          "Page.createIsolatedWorld",
+          expect.anything(),
+        );
         expect(session.send.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
         const outputs = yield* Stream.fromQueue(viewer.output).pipe(
           Stream.takeUntil((output) => output._tag === "frame"),
@@ -396,4 +402,39 @@ it.effect("a busy embedded frame does not hold a copy key back from the page", (
       ]);
     }),
   ).pipe(Effect.provide(layer)),
+);
+
+it.live("inspects visible bounds without activating the page or exposing its text", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const native = yield* Effect.acquireRelease(
+        Effect.promise(() => chromium.launch({ headless: true })),
+        (browser) => Effect.promise(() => browser.close()),
+      );
+      const context = yield* Effect.promise(() => native.newContext());
+      browserTestState.realContextOverride = context;
+      yield* Effect.gen(function* () {
+        const { browser, tabId } = yield* ready;
+        const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+        yield* viewer.input({ type: "takeControl" });
+        const page = context.pages()[0]!;
+        yield* Effect.promise(() =>
+          page.setContent(
+            '<button id="pick" data-component="Card" onclick="this.remove()" style="position:fixed;left:0;top:0;width:50vw;height:25vh">private</button>',
+          ),
+        );
+        yield* viewer.input({ type: "inspect", id: 5, x: 0.1, y: 0.1, details: true });
+        const outputs = yield* Stream.fromQueue(viewer.output).pipe(
+          Stream.takeUntil((out) => out._tag === "inspect"),
+          Stream.runCollect,
+        );
+        expect(outputs.at(-1)).toEqual({
+          _tag: "inspect",
+          id: 5,
+          result: { x: 0, y: 0, width: 0.5, height: 0.25, label: "#pick · Card" },
+        });
+        expect(yield* Effect.promise(() => page.locator("#pick").count())).toBe(1);
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
 );

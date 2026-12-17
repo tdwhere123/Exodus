@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import { Skeleton } from "~/ui/layout/skeleton";
@@ -7,7 +7,6 @@ import {
   buildHeatmapMonthMarkers,
   buildHeatmapWeeks,
   formatCountValue,
-  formatTokenCount,
   type ActivityHeatmapDay,
   type ActivityHeatmapMode,
   type ActivityHeatmapWeek,
@@ -30,7 +29,6 @@ interface ActivityPoint {
   row: number;
   date: string;
   count: number;
-  tokens?: number | null;
   level: ActivityLevel;
 }
 
@@ -46,22 +44,27 @@ function navigateMarks(event: KeyboardEvent<HTMLDivElement>, weekly: boolean) {
   const index = buttons.indexOf(event.target);
   if (index < 0) return;
   let next = index;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    const forward =
-      (event.key === "ArrowRight") !== (getComputedStyle(event.currentTarget).direction === "rtl");
+  const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+  if (weekly && vertical) return;
+  const forward = horizontal
+    ? (event.key === "ArrowRight") !== (getComputedStyle(event.currentTarget).direction === "rtl")
+    : event.key === "ArrowDown";
+  const major = "column";
+  const minor = "row";
+  if (horizontal) {
     const cur = buttons[index]!;
     const candidates = forward ? buttons.slice(index + 1) : buttons.slice(0, index).reverse();
-    const adjacent = candidates.find((b) => b.dataset.column !== cur.dataset.column);
+    const adjacent = candidates.find((b) => b.dataset[major] !== cur.dataset[major]);
     if (adjacent) {
-      const col = candidates.filter((b) => b.dataset.column === adjacent.dataset.column);
+      const col = candidates.filter((b) => b.dataset[major] === adjacent.dataset[major]);
       const dist = (b: HTMLButtonElement) =>
-        Math.abs(Number(b.dataset.row) - Number(cur.dataset.row));
+        Math.abs(Number(b.dataset[minor]) - Number(cur.dataset[minor]));
       next = buttons.indexOf(col.reduce((best, b) => (dist(b) < dist(best) ? b : best), adjacent));
     }
-  } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    if (weekly) return;
-    const adj = index + (event.key === "ArrowDown" ? 1 : -1);
-    if (buttons[adj]?.dataset.column === event.target.dataset.column) next = adj;
+  } else if (vertical) {
+    const adj = index + (forward ? 1 : -1);
+    if (buttons[adj]?.dataset[major] === event.target.dataset[major]) next = adj;
   } else if (event.key === "Home") next = 0;
   else if (event.key === "End") next = buttons.length - 1;
   else return;
@@ -71,27 +74,40 @@ function navigateMarks(event: KeyboardEvent<HTMLDivElement>, weekly: boolean) {
 
 function plotPoints(
   weeks: readonly ActivityHeatmapWeek[],
-  weekly: boolean,
+  mode: ActivityHeatmapMode,
 ): readonly ActivityPoint[] {
-  const start = weeks[0]?.startDate;
-  if (!start) return [];
-  if (weekly) {
+  if (mode === "weekly") {
     return weeks.map((w) => ({
       column: w.index + 1,
       row: 1,
       date: w.startDate === w.endDate ? w.startDate : `${w.startDate} / ${w.endDate}`,
       count: w.totalCount,
-      tokens: w.totalTokens,
       level: w.level,
     }));
   }
-  return weeks.flatMap((w) =>
+  const daily = weeks.flatMap((w) =>
     w.days.map((d) => ({
       ...d,
       column: w.index + 1,
-      row: (Math.round((Date.parse(d.date) - Date.parse(start)) / 86_400_000) % 7) + 1,
+      row: new Date(d.date).getUTCDay() + 1,
     })),
   );
+  if (mode !== "cumulative") return daily;
+  const total = weeks.reduce((sum, w) => sum + w.totalCount, 0);
+  let count = 0;
+  return daily.map((point) => {
+    count += point.count;
+    const level: ActivityLevel = !count
+      ? 0
+      : count <= total / 4
+        ? 1
+        : count <= total / 2
+          ? 2
+          : count <= (3 * total) / 4
+            ? 3
+            : 4;
+    return { ...point, count, level };
+  });
 }
 
 export function ActivityHeatmap({
@@ -110,7 +126,14 @@ export function ActivityHeatmap({
   const weekly = current === "weekly";
   const ready = !loading && !errorMessage && days.length > 0;
   const weeks = ready ? buildHeatmapWeeks(days) : [];
-  const points = plotPoints(weeks, weekly);
+  const weekCount = (weeks.at(-1)?.index ?? 0) + 1;
+  const points = plotPoints(weeks, current);
+  const locale = useLocale();
+  const shortDate = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
   const months = [
     gt("Jan"),
     gt("Feb"),
@@ -149,22 +172,16 @@ export function ActivityHeatmap({
           data-slot="heatmap-controls"
         >
           <div
-            className="inline-flex items-center gap-0.5 rounded-(--ex-radius-pill) border-0 bg-(--ex-well-bg) p-0.5"
+            className="inline-flex items-center gap-3"
             role="group"
             aria-label={gt("Activity granularity")}
             data-slot="heatmap-mode-track"
           >
-            {(["daily", "weekly"] as const).map((opt) => (
+            {(["daily", "weekly", "cumulative"] as const).map((opt) => (
               <button
                 type="button"
                 key={opt}
-                className={[
-                  "relative inline-flex h-5.5 items-center justify-center rounded-(--ex-radius-pill) px-2.5",
-                  "text-(length:--ex-text-caption) leading-none font-medium whitespace-nowrap text-(--ex-text-muted)",
-                  "enabled:not-aria-pressed:hover:text-(--ex-text) disabled:cursor-default disabled:opacity-45",
-                  "aria-pressed:bg-(--ex-segmented-thumb,var(--ex-surface)) aria-pressed:text-(--ex-text)",
-                  "aria-pressed:shadow-(--ex-pill-lift-shadow,var(--ex-shadow-subtle))",
-                ].join(" ")}
+                className="inline-flex h-6 items-center border-0 bg-transparent p-0 text-(length:--ex-text-ui) text-(--ex-text-muted) hover:text-(--ex-text) aria-pressed:font-medium aria-pressed:text-(--ex-text)"
                 aria-pressed={current === opt}
                 data-slot="heatmap-mode-button"
                 disabled={!ready || (mode !== undefined && !onModeChange)}
@@ -174,14 +191,20 @@ export function ActivityHeatmap({
                   onModeChange?.(opt);
                 }}
               >
-                {opt === "daily" ? <T>Daily</T> : <T>Weekly</T>}
+                {opt === "daily" ? (
+                  <T>Daily</T>
+                ) : opt === "weekly" ? (
+                  <T>Weekly</T>
+                ) : (
+                  <T>Cumulative</T>
+                )}
               </button>
             ))}
           </div>
-          {ready ? (
+          {ready && current === "cumulative" ? (
             <span className="text-(--ex-text-muted)" data-slot="heatmap-total">
               {totalLabel ??
-                gt("{count} turns", {
+                gt("{count} messages sent", {
                   count: formatCountValue(weeks.reduce((s, w) => s + w.totalCount, 0)),
                 })}
             </span>
@@ -201,10 +224,7 @@ export function ActivityHeatmap({
         </p>
       ) : (
         <div className="min-w-0 overflow-x-auto" data-slot="heatmap-scroll">
-          <div
-            data-slot="heatmap-canvas"
-            style={{ "--week-count": (weeks.at(-1)?.index ?? 0) + 1 } as CSSProperties}
-          >
+          <div data-slot="heatmap-canvas" style={{ "--week-count": weekCount } as CSSProperties}>
             <div
               role="group"
               aria-label={weekly ? gt("Weekly activity") : gt("Daily activity")}
@@ -220,17 +240,13 @@ export function ActivityHeatmap({
             >
               {points.map((pt, i) => {
                 const summary =
-                  pt.tokens !== undefined
-                    ? gt("{count} turns, {tokens} tokens", {
-                        count: formatCountValue(pt.count),
-                        tokens: formatTokenCount(pt.tokens),
-                      })
-                    : pt.count > 0
-                      ? gt("{count} turns", { count: formatCountValue(pt.count) })
-                      : gt("No recorded activity");
+                  pt.count === 1
+                    ? gt("1 message sent")
+                    : gt("{count} messages sent", { count: formatCountValue(pt.count) });
                 return (
                   <Tooltip key={pt.date}>
                     <TooltipTrigger
+                      delay={90}
                       render={
                         <button
                           type="button"
@@ -254,12 +270,13 @@ export function ActivityHeatmap({
                         </button>
                       }
                     />
-                    <TooltipPopup>
-                      <div className="grid gap-0.5 tabular-nums" data-slot="heatmap-tooltip">
-                        <span>{pt.date}</span>
-                        <span className="text-(--ex-text-muted)" data-slot="heatmap-tooltip-detail">
-                          {summary}
-                        </span>
+                    <TooltipPopup variant="inverse" sideOffset={7}>
+                      <div
+                        className="grid gap-0.5 px-1 py-0.5 tabular-nums"
+                        data-slot="heatmap-tooltip"
+                      >
+                        <span>{weekly ? pt.date : shortDate.format(new Date(pt.date))}</span>
+                        <span data-slot="heatmap-tooltip-detail">{summary}</span>
                       </div>
                     </TooltipPopup>
                   </Tooltip>

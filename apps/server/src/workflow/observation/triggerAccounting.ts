@@ -42,6 +42,9 @@ import { readWorkflowRunScope } from "../signal/runScope.ts";
 import type { WorkflowAgentAssignment } from "../step/WorkflowAgents.ts";
 
 type ObservedTrigger = ScheduleTrigger | WebhookTrigger | OpenedTrigger;
+export interface TriggerAdmission {
+  readonly checkInTx: Effect.Effect<void, WorkflowInputError, SqlClient.SqlClient>;
+}
 
 interface TriggerFact {
   readonly key: string;
@@ -165,10 +168,26 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
           createdAt: receivedAt,
           updatedAt: receivedAt,
         }));
+      // A pause or revocation between fact commit and run creation must win.
+      const checkInTx: TriggerAdmission["checkInTx"] = Effect.gen(function* () {
+        const current = yield* readSubscriptionInTx(subscriptionId).pipe(
+          Effect.mapError(
+            () => new WorkflowInputError({ problem: "Could not verify trigger subscription." }),
+          ),
+        );
+        if (
+          current?.status !== "active" ||
+          current.version !== subscription.version ||
+          !matchesWorkflowSubscriptionAuthority(current, authority)
+        )
+          return yield* new WorkflowInputError({
+            problem: "Workflow trigger subscription changed before admission.",
+          });
+      });
       const commitCoverage = commitTriggerCoverageInTx(subscriptionId, factSourceKind, coverage);
       if (fact === undefined) {
         yield* commitCoverage;
-        return true;
+        return { checkInTx };
       }
       const result = yield* recordObservationThroughSinkInTx({
         subscription,
@@ -186,7 +205,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
         notificationView: true,
       });
       if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* commitCoverage;
-      return true;
+      return { checkInTx };
     }),
   );
 });
@@ -230,7 +249,7 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
   ) {
-    if (!enabled) return true;
+    if (!enabled) return { checkInTx: Effect.void };
     const projectId = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
     if (projectId === undefined) {
       return yield* new WorkflowInputError({
@@ -250,13 +269,28 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
             workflow: args[0],
             error,
           }),
-          false,
+          false as const,
         ),
       ),
     );
   return {
     record,
     recordPolled,
+    ownsSubscription: Effect.fn("WorkflowTriggers.ownsSubscription")(function* (
+      workflow: string,
+      triggers: ReadonlyArray<ObservedTrigger>,
+      subscriptionId: string,
+    ) {
+      for (const trigger of triggers) {
+        const project = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
+        if (
+          project !== undefined &&
+          triggerSubscription(triggerTarget(workflow, trigger), project) === subscriptionId
+        )
+          return true;
+      }
+      return false;
+    }),
     runScope: (runId: string) =>
       readWorkflowRunScope(runId, store, definitions, (project) =>
         projectIdOf(project).pipe(Effect.orElseSucceed(() => undefined)),
@@ -338,8 +372,10 @@ export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(fun
     trigger: ObservedTrigger,
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
-  ) => Effect.Effect<boolean>;
-  readonly start: Workflows["Service"]["start"];
+  ) => Effect.Effect<false | TriggerAdmission>;
+  readonly start: (
+    ...args: [...Parameters<Workflows["Service"]["start"]>, TriggerAdmission]
+  ) => ReturnType<Workflows["Service"]["start"]>;
 }) {
   const now = yield* localNow;
   for (const definition of input.definitions) {
@@ -369,7 +405,12 @@ export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(fun
       if (due !== undefined && !missedFixed) {
         // The key is the time it was due, so a crash before the next line starts no second run.
         const started = yield* input
-          .start(definition.name, { scheduledAt: due }, { idempotencyKey: `trigger:${id}:${due}` })
+          .start(
+            definition.name,
+            { scheduledAt: due },
+            { idempotencyKey: `trigger:${id}:${due}` },
+            recorded,
+          )
           .pipe(
             Effect.as(true),
             Effect.catch((error) =>

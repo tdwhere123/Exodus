@@ -2,6 +2,7 @@ import { PopoverTrigger, type PopoverCreateHandle } from "~/ui/overlays/popover"
 import { useId, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { botNameLines } from "~/domains/relations/contacts/contactsTypes";
 import { RoomAvatarStack, type RoomAvatarMember } from "~/domains/relations/avatar/RoomAvatarStack";
 import { GitFork } from "~/ui/icons";
 
@@ -70,7 +71,8 @@ export function ConversationSubject({
 }) {
   const statusId = useId();
   const island = status != null;
-  const title = <span data-slot="conversation-header-title">{subject.name}</span>;
+  const label = island && subject.kind === "bot" ? botNameLines(subject.name).name : subject.name;
+  const title = <span data-slot="conversation-header-title">{label}</span>;
   const identity = (
     <>
       {subjectAvatar(subject, island)}

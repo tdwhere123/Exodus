@@ -29,8 +29,8 @@ import {
   attachUserShellTerminal,
   createTerminalSurfaceConnection,
   resolveTerminalWorkspaceTarget,
-  USER_TERMINAL_THREAD_ID,
 } from "~/domains/environment/terminal/terminalSessionAdapter";
+import { USER_TERMINAL_THREAD_ID } from "~/environments/workspace/terminalSessions";
 import TerminalResourceView, {
   ConnectedTerminalWorkspace,
 } from "~/domains/environment/terminal/TerminalResourceView";
@@ -74,6 +74,7 @@ vi.mock("~/environments/environments", () => ({
 }));
 
 vi.mock("~/environments/workspace/terminalSessions", () => ({
+  USER_TERMINAL_THREAD_ID: ThreadId.make("user-shell"),
   terminalEnvironment: {
     open: vi.fn(),
     write: vi.fn(),
@@ -202,7 +203,6 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
         visible={true}
         status="live"
         label="Build runner"
-        shellLabel="exodus"
         fontFamily="monospace"
         fontSize={13}
         connect={noopConnect}
@@ -211,10 +211,10 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
       />,
     );
     expect(liveHtml).toContain("Build runner");
-    expect(liveHtml).toContain("exodus");
-    expect(liveHtml).toContain("Live");
-    expect(liveHtml).toContain("Clear");
-    expect(liveHtml).toContain("Terminate session");
+    expect(liveHtml).not.toContain("terminal-utility-bar");
+    expect(liveHtml).not.toContain("Live");
+    expect(liveHtml).not.toContain("Clear");
+    expect(liveHtml).not.toContain("Terminate session");
     expect(liveHtml).toContain('data-terminal-surface="terminal-1"');
     expect(liveHtml).not.toMatch(/\stitle=/);
 
@@ -232,7 +232,7 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
         onTerminate={() => {}}
       />,
     );
-    expect(exitedHtml).toContain("Exited");
+    expect(exitedHtml).toContain("Session exited");
     expect(exitedHtml).toContain("137");
     expect(exitedHtml).toContain("Restart");
     expect(exitedHtml).not.toMatch(/\stitle=/);

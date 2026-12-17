@@ -1,4 +1,4 @@
-import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -9,6 +9,7 @@ import {
   lineRangeForOffsets,
   locateExcerpt,
   selectionFromOffer,
+  selectionTarget,
   spanFromOffsets,
   spanFromPlainText,
 } from "~/domains/interaction/selection/inlineSelection";
@@ -24,7 +25,7 @@ import {
 const conversationId = ConversationId.make("main-alex");
 const projectId = ProjectId.make("research");
 const space = { activeSpaceId: "reading", viewConversationId: null };
-const captured = { spaceId: space.activeSpaceId, conversationId };
+const captured = { spaceId: space.activeSpaceId, conversationId, session: undefined };
 
 describe("inline selection", () => {
   it("counts source lines for a real excerpt", () => {
@@ -101,6 +102,17 @@ describe("inline selection", () => {
     expect(store.getActiveTarget()).toEqual({ conversationId });
     expect(store.getDraft(conversationId)?.text).toBe("unsent note");
     expect(store.getDraft(conversationId)?.selection?.excerpt).toBe("export const value = 1;");
+    const owner = {
+      environmentId: EnvironmentId.make("host"),
+      localSubjectId: "owner",
+      canSend: true,
+    };
+    store.setSession(owner);
+    const origin = selectionTarget(space, store)!;
+    store.setSession({ ...owner, localSubjectId: "other" });
+    store.setExplicitTarget({ conversationId }, "user-select");
+    expect(selection && applyInlineSelection(store, selection, space, origin)).toBe(false);
+    expect(store.getDraft(conversationId)).toBeUndefined();
   });
 
   it("stamps project B when the same path is open in two projects", () => {

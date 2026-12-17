@@ -199,6 +199,8 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
   | { readonly status: "blocked" }
 > {
   const { store, target } = input;
+  const origin = store.getSession();
+  if (!store.canSend(input.environmentId)) return { status: "blocked" };
   const sendScope = getComposerSendScope(input.environmentId, target.conversationId);
   const phase = store.getComposerSendState(sendScope)?.phase;
   if (phase === "sending" || phase === "unknown") return { status: "blocked" };
@@ -210,6 +212,9 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
     return { status: "error", reason, classification } as const;
   };
   const currentDraft = store.getDraft(target.conversationId);
+  if (input.submittedDraft != null && input.submittedDraft !== currentDraft) {
+    return { status: "blocked" };
+  }
   const submittedDraft =
     input.submittedDraft === null ? undefined : (input.submittedDraft ?? currentDraft);
   // A storage update can reach the submit handler before the Room target is projected again.
@@ -279,6 +284,7 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
   const frozen = store.setFrozenSubmission(sendScope, submission);
   if (!frozen.ok) return fail(frozen.reason);
   input.onPhaseChange?.({ phase: "sending", requestId: input.requestId, submission });
+  if (store.getSession() !== origin) return { status: "blocked" };
   const classification = await dispatchFrozenComposerSend(
     submission,
     store,
@@ -304,7 +310,16 @@ export function retryComposerSend(
 ) {
   const state = store.getComposerSendState(scope);
   if (state?.phase !== "unknown") return null;
+  const session = store.getSession();
+  if (
+    session !== undefined &&
+    (typeof session === "string" ||
+      !session.canSend ||
+      scope !== getComposerSendScope(session.environmentId, state.submission.conversationId))
+  )
+    return null;
   const frozen = store.setFrozenSubmission(scope, state.submission);
+  if (store.getSession() !== session) return null;
   if (!frozen.ok) {
     store.markFrozenSubmissionUnknown(scope, { retryBlockedReason: frozen.reason });
     return Promise.resolve<SendError>({ kind: "error", accepted: false, reason: frozen.reason });
@@ -321,6 +336,7 @@ async function dispatchFrozenComposerSend(
   onPhaseChange?: (state: ComposerSendState) => void,
 ): Promise<ComposerSendReceiptClassification> {
   const { envelope, conversationId, submittedDraft } = submission;
+  const origin = store.getSession();
   const { requestId } = envelope;
   let classification: ComposerSendReceiptClassification;
   try {
@@ -329,6 +345,7 @@ async function dispatchFrozenComposerSend(
     classification = { kind: "unknown", accepted: false, requestId };
   }
 
+  if (origin !== store.getSession()) return classification;
   const current = store.getComposerSendState(scope);
   if (
     (current?.phase !== "sending" && current?.phase !== "unknown") ||

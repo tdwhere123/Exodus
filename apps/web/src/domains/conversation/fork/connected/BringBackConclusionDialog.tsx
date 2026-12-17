@@ -3,22 +3,28 @@ import type { ForkBringBackConclusionResult } from "@exodus/contracts/conversati
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { T, Var, useGT } from "gt-react";
-import { useId, useState } from "react";
+import { T, useGT } from "gt-react";
+import { useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { Check, WarningCircle } from "~/ui/icons";
+import { CaretDown, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {
   Dialog,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "~/ui/overlays/dialog";
-import { Badge } from "~/ui/primitives/badge";
+import {
+  Menu,
+  MenuTrigger,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+} from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 
@@ -83,12 +89,10 @@ export interface BringBackConclusionDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly forkConversationId: ConversationId;
-  readonly forkTitle: string;
+  readonly botName: string;
   readonly originLabel: string;
   readonly domainState?: DomainProjectionState | undefined;
-  readonly candidates?: ReadonlyArray<ForkBringBackCandidate> | undefined;
-  readonly initialCitedSource?: SourceRevisionRef | null | undefined;
-  readonly initialNote?: string | undefined;
+  readonly candidates: ReadonlyArray<ForkBringBackCandidate>;
   readonly onDispatchEnvelope?:
     | ((envelope: CommandEnvelope) => Promise<ForkDispatchInput>)
     | undefined;
@@ -99,26 +103,30 @@ export interface BringBackConclusionDialogProps {
 export function BringBackConclusionDialog({
   open,
   onOpenChange,
-  ...contentProps
+  ...props
 }: BringBackConclusionDialogProps) {
   const [busy, setBusy] = useState(false);
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (busy && !nextOpen) return;
-    if (!nextOpen) setBusy(false);
-    onOpenChange(nextOpen);
-  };
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup data-slot="fork-bring-back-dialog" showCloseButton={false}>
-        {open ? (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) onOpenChange(next);
+      }}
+    >
+      <DialogPopup
+        data-fork-dialog="bring-back"
+        showCloseButton={false}
+        bottomStickOnMobile={false}
+      >
+        {open && (
           <BringBackConclusionDialogContent
-            {...contentProps}
+            key={props.forkConversationId}
+            {...props}
+            submitting={busy}
             onBusyChange={setBusy}
-            onOpenChange={handleOpenChange}
+            onOpenChange={onOpenChange}
           />
-        ) : null}
+        )}
       </DialogPopup>
     </Dialog>
   );
@@ -126,69 +134,49 @@ export function BringBackConclusionDialog({
 
 function BringBackConclusionDialogContent({
   forkConversationId,
-  forkTitle,
+  botName,
   originLabel,
   domainState,
-  candidates = [],
-  initialCitedSource = null,
-  initialNote,
+  candidates,
   onDispatchEnvelope,
   onBroughtBack,
   createRequestId = randomUUID,
+  submitting,
   onBusyChange,
   onOpenChange,
 }: Omit<BringBackConclusionDialogProps, "open"> & {
+  readonly submitting: boolean;
   readonly onBusyChange: (busy: boolean) => void;
-  readonly onOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
-  const excerptId = useId();
-  const defaultCandidate = candidates.at(-1) ?? null;
-  const [selectedSourceId, setSelectedSourceId] = useState<string>(
-    initialCitedSource?.sourceId ?? defaultCandidate?.citedSource.sourceId ?? "",
-  );
-  const [note, setNote] = useState<string>(initialNote ?? defaultCandidate?.excerpt ?? "");
-  const [submitting, setSubmitting] = useState(false);
+  const latest = candidates.at(-1);
+  const [selectedId, setSelectedId] = useState(latest?.citedSource.sourceId);
+  const [drafts, setDrafts] = useState(() => new Map<SourceRevisionRef["sourceId"], string>());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const selectedCandidate =
-    candidates.find((candidate) => candidate.citedSource.sourceId === selectedSourceId) ??
-    (selectedSourceId === "" ? defaultCandidate : null);
-  const activeCitedSource: SourceRevisionRef | null =
-    selectedCandidate?.citedSource ??
-    (initialCitedSource && initialCitedSource.sourceId === selectedSourceId
-      ? initialCitedSource
-      : null);
-
-  const handleSelectCandidate = (candidate: ForkBringBackCandidate) => {
-    if (submitting) return;
-    setSelectedSourceId(candidate.citedSource.sourceId);
-    setNote(candidate.excerpt);
-    setErrorMessage(null);
-  };
+  const selected =
+    selectedId === undefined
+      ? latest
+      : candidates.find((candidate) => candidate.citedSource.sourceId === selectedId);
+  const note = selected ? (drafts.get(selected.citedSource.sourceId) ?? selected.excerpt) : "";
+  const canConfirm = !submitting && note.trim().length > 0 && onDispatchEnvelope !== undefined;
+  const selectionLabel = !selected
+    ? gt("Choose a reply")
+    : selected === latest
+      ? gt("Latest reply")
+      : selected.excerpt;
 
   const handleConfirm = async () => {
-    if (submitting) return;
-    if (activeCitedSource === null) {
-      setErrorMessage(gt("Select a completed Fork conclusion to cite before bringing it back."));
-      return;
-    }
-    if (!onDispatchEnvelope) {
-      setErrorMessage(gt("Command dispatch is unavailable."));
-      return;
-    }
-    setSubmitting(true);
+    if (!canConfirm || !selected || !onDispatchEnvelope) return;
     onBusyChange(true);
     setErrorMessage(null);
     const outcome = await submitBringBackConclusion({
       domainState,
       forkConversationId,
-      citedSource: activeCitedSource,
+      citedSource: selected.citedSource,
       note,
       onDispatchEnvelope,
       createRequestId,
     });
-    setSubmitting(false);
     onBusyChange(false);
     if (outcome.ok) {
       onBroughtBack?.(outcome.result);
@@ -201,126 +189,105 @@ function BringBackConclusionDialogContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          <T>Bring back conclusion</T>
-        </DialogTitle>
-        <DialogDescription>
-          <T>
-            Reference a conclusion from <Var>{forkTitle}</Var> back into <Var>{originLabel}</Var>.
-          </T>
-        </DialogDescription>
-      </DialogHeader>
-
-      <DialogPanel data-slot="fork-dialog-panel">
-        <div data-slot="fork-dialog-notice" role="status">
-          <div data-slot="fork-dialog-notice-copy">
-            <div>
-              <Badge variant="secondary" size="sm">
-                <T>Zero model execution</T>
-              </Badge>
-            </div>
-            <span>
-              <T>
-                Posts a source-cited note back to the origin conversation without invoking or waking
-                any model.
-              </T>
-            </span>
-          </div>
+        <div data-slot="fork-return-heading">
+          <DialogTitle>
+            <T>Bring back conclusion</T>
+          </DialogTitle>
+          <span>
+            {gt("Origin conversation")} · {originLabel}
+          </span>
         </div>
-
-        {candidates.length > 0 ? (
-          <div data-slot="fork-dialog-field">
-            <span data-slot="fork-dialog-label">
-              <T>Source citation</T>
-            </span>
-            <div
-              role="radiogroup"
-              aria-label={gt("Source citation")}
-              data-slot="fork-citation-list"
-            >
-              {candidates.map((candidate) => {
-                const selected = candidate.citedSource.sourceId === activeCitedSource?.sourceId;
-                return (
-                  <button
-                    key={candidate.turnItemId}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    data-slot="fork-citation-option"
-                    disabled={submitting}
-                    onClick={() => handleSelectCandidate(candidate)}
-                  >
-                    <span data-slot="fork-citation-source">
-                      <span>
-                        <T>
-                          <Var>{candidate.citedSource.sourceId}</Var> (rev{" "}
-                          <Var>{candidate.citedSource.revision}</Var>)
-                        </T>
-                      </span>
-                      {selected ? <Check size={13} aria-hidden="true" /> : null}
-                    </span>
-                    <p data-slot="fork-citation-preview">{candidate.excerpt}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : activeCitedSource !== null ? (
-          <div data-slot="fork-dialog-field">
-            <span data-slot="fork-dialog-label">
-              <T>Source citation</T>
-            </span>
-            <div data-slot="fork-citation-option" aria-checked="true">
-              <span data-slot="fork-citation-source">
-                <span>
-                  <T>
-                    <Var>{activeCitedSource.sourceId}</Var> (rev{" "}
-                    <Var>{activeCitedSource.revision}</Var>)
-                  </T>
-                </span>
+      </DialogHeader>
+      <DialogPanel>
+        {latest ? (
+          <div data-slot="fork-return-edit">
+            <div data-slot="fork-return-source">
+              <span>
+                <T>Quoted reply</T>
               </span>
+              {candidates.length > 1 || !selected ? (
+                <Menu>
+                  <MenuTrigger disabled={submitting} aria-label={gt("Choose a reply")}>
+                    <span>
+                      {botName} · {selectionLabel}
+                    </span>
+                    <CaretDown size={12} aria-hidden="true" />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuRadioGroup
+                      value={selected?.citedSource.sourceId ?? ""}
+                      onValueChange={(id) => {
+                        const candidate = candidates.find(
+                          (entry) => entry.citedSource.sourceId === id,
+                        );
+                        if (!candidate || submitting) return;
+                        setSelectedId(candidate.citedSource.sourceId);
+                        setErrorMessage(null);
+                      }}
+                    >
+                      {candidates.toReversed().map((candidate) => (
+                        <MenuRadioItem
+                          key={candidate.turnItemId}
+                          value={candidate.citedSource.sourceId}
+                          closeOnClick
+                        >
+                          <span data-slot="fork-return-option">
+                            <span>{candidate.excerpt.slice(0, 160)}</span>
+                            <MenuRadioItemIndicator />
+                          </span>
+                        </MenuRadioItem>
+                      ))}
+                    </MenuRadioGroup>
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <span>
+                  {botName} · {selectionLabel}
+                </span>
+              )}
             </div>
+            {selected && (
+              <Textarea
+                key={selected.citedSource.sourceId}
+                aria-label={gt("Conclusion excerpt")}
+                rows={4}
+                value={note}
+                disabled={submitting}
+                placeholder={gt("Summarize or edit the conclusion to bring back")}
+                onChange={(event) => {
+                  const id = selected.citedSource.sourceId;
+                  const value = event.target.value;
+                  setSelectedId(id);
+                  setDrafts((current) => new Map(current).set(id, value));
+                  setErrorMessage(null);
+                }}
+              />
+            )}
+            <DialogDescription>
+              <T>The original reply will be linked. The Bot won't respond automatically.</T>
+            </DialogDescription>
           </div>
         ) : (
-          <div data-slot="fork-dialog-notice" role="status">
-            <span>
-              <T>
-                Wait for a completed assistant reply in this Fork before bringing a conclusion back.
-              </T>
-            </span>
-          </div>
+          <DialogDescription>
+            <T>
+              Wait for a completed assistant reply in this Fork before bringing a conclusion back.
+            </T>
+          </DialogDescription>
         )}
-
-        <div data-slot="fork-dialog-field">
-          <label htmlFor={excerptId} data-slot="fork-dialog-label">
-            <T>Conclusion excerpt</T>
-          </label>
-          <Textarea
-            id={excerptId}
-            rows={4}
-            value={note}
-            disabled={submitting}
-            placeholder={gt("Summarize or edit the conclusion to bring back")}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </div>
-
-        {errorMessage !== null ? (
+        {(errorMessage || !onDispatchEnvelope) && (
           <div data-slot="fork-dialog-error" role="alert">
             <WarningCircle size={15} weight="fill" aria-hidden="true" />
-            <span>{errorMessage}</span>
+            <span>{errorMessage ?? gt("Command dispatch is unavailable.")}</span>
           </div>
-        ) : null}
+        )}
       </DialogPanel>
-
-      <DialogFooter>
+      <div data-slot="fork-return-actions">
         <Button variant="ghost-muted" disabled={submitting} onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
         <Button
-          variant="default"
           data-slot="dialog-action"
-          disabled={submitting || activeCitedSource === null || !onDispatchEnvelope}
+          disabled={!canConfirm}
           aria-busy={submitting}
           onClick={() => void handleConfirm()}
         >
@@ -330,10 +297,10 @@ function BringBackConclusionDialogContent({
               <T>Bringing back…</T>
             </>
           ) : (
-            <T>Bring back conclusion</T>
+            <T>Bring back</T>
           )}
         </Button>
-      </DialogFooter>
+      </div>
     </>
   );
 }

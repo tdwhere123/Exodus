@@ -7,10 +7,11 @@ const isCloudModelId = Schema.is(CloudSpeechModelId);
 
 /** Where this device sends finished recordings. Cloud keys stay on the environment. */
 export type SpeechEngine =
+  | { readonly kind: "off" }
   | { readonly kind: "environment" }
   | { readonly kind: "apple" }
   | { readonly kind: "cloud"; readonly provider: Exclude<CloudSpeechProvider, "openrouter"> }
-  | { readonly kind: "cloud"; readonly provider: "openrouter"; readonly model: string };
+  | { readonly kind: "cloud"; readonly provider: "openrouter"; readonly model: string | null };
 
 export interface SpeechRoute {
   readonly engine: SpeechEngine;
@@ -23,7 +24,7 @@ const DEFAULT_SPEECH_ROUTE: SpeechRoute = {
 };
 
 const StoredSpeechRoute = Schema.Struct({
-  engine: Schema.Literals(["environment", "apple", "openai", "xai", "openrouter"]),
+  engine: Schema.Literals(["off", "environment", "apple", "openai", "xai", "openrouter"]),
   openRouterModel: Schema.optionalKey(Schema.String),
   cleanupEnabled: Schema.Boolean,
 });
@@ -37,11 +38,15 @@ function decodeSpeechRoute(input: unknown): SpeechRoute {
   try {
     const stored = decodeStoredSpeechRoute(input);
     if (stored.engine === "openrouter") {
-      if (!stored.openRouterModel || !isCloudModelId(stored.openRouterModel)) {
-        return { ...DEFAULT_SPEECH_ROUTE, cleanupEnabled: stored.cleanupEnabled };
-      }
       return {
-        engine: { kind: "cloud", provider: "openrouter", model: stored.openRouterModel },
+        engine: {
+          kind: "cloud",
+          provider: "openrouter",
+          model:
+            stored.openRouterModel && isCloudModelId(stored.openRouterModel)
+              ? stored.openRouterModel
+              : null,
+        },
         cleanupEnabled: stored.cleanupEnabled,
       };
     }
@@ -65,7 +70,7 @@ function encodeSpeechRoute(route: SpeechRoute): unknown {
     return route.engine.provider === "openrouter"
       ? {
           engine: "openrouter",
-          openRouterModel: route.engine.model,
+          openRouterModel: route.engine.model ?? undefined,
           cleanupEnabled: route.cleanupEnabled,
         }
       : { engine: route.engine.provider, cleanupEnabled: route.cleanupEnabled };
@@ -122,6 +127,7 @@ export function setSpeechEngine(engine: SpeechEngine) {
   if (
     engine.kind === "cloud" &&
     engine.provider === "openrouter" &&
+    engine.model !== null &&
     !isCloudModelId(engine.model)
   ) {
     return;

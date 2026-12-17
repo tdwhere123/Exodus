@@ -93,6 +93,12 @@ vi.mock("~/ui/useSurfaceTheme", () => ({
   }),
 }));
 
+let diffIgnoreWhitespace = true;
+vi.mock("~/environments/settings/clientSettings", () => ({
+  useClientSettings: (select: (settings: { diffIgnoreWhitespace: boolean }) => unknown) =>
+    select({ diffIgnoreWhitespace }),
+}));
+
 vi.mock("~/environments/entities", () => ({
   useProjects: () => mockProjects,
   useAllEnvironmentProjectSnapshotsReady: () => mockProjectsReady,
@@ -114,11 +120,17 @@ vi.mock("~/environments/workspace/sourceControl", () => ({
     diffPreview: ({
       input,
     }: {
-      input: { cwd: string; sourceKind?: string; commitSha?: string; baseRef?: string };
+      input: {
+        ignoreWhitespace: boolean;
+        cwd: string;
+        sourceKind?: string;
+        commitSha?: string;
+        baseRef?: string;
+      };
     }) =>
       input.commitSha
-        ? `diffPreview:${input.cwd}:commit:${input.commitSha}`
-        : `diffPreview:${input.cwd}:${input.sourceKind}:${input.baseRef ?? ""}`,
+        ? `diffPreview:${input.ignoreWhitespace}:${input.cwd}:commit:${input.commitSha}`
+        : `diffPreview:${input.ignoreWhitespace}:${input.cwd}:${input.sourceKind}:${input.baseRef ?? ""}`,
   },
 }));
 
@@ -136,11 +148,17 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
         return ({
           input,
         }: {
-          input: { threadId: string; fromTurnCount: number; toTurnCount: number; runId?: string };
+          input: {
+            ignoreWhitespace: boolean;
+            threadId: string;
+            fromTurnCount: number;
+            toTurnCount: number;
+            runId?: string;
+          };
         }) =>
           input.runId
-            ? `run:${input.threadId}:${input.runId}`
-            : `turnDiff:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
+            ? `run:${input.ignoreWhitespace}:${input.threadId}:${input.runId}`
+            : `turnDiff:${input.ignoreWhitespace}:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
       }
       return actual.createEnvironmentRpcQueryAtomFamily(runtime as never, options as never);
     }) as typeof actual.createEnvironmentRpcQueryAtomFamily,
@@ -197,6 +215,7 @@ const SAMPLE_PATCH = [
 ].join("\n");
 
 beforeEach(() => {
+  diffIgnoreWhitespace = true;
   capturedDiffSurfaceProps = null;
   mockProjectsReady = true;
   mockAppearance = "light";
@@ -276,8 +295,8 @@ beforeEach(() => {
 
   mockQueries = new Map<string, MockQueryState<unknown>>([
     ["status:/repo/main", makeQuery(REPO_STATUS)],
-    ["diffPreview:/repo/main:working-tree:", makeQuery(wtPreview)],
-    [`turnDiff:${THREAD_ID}:1:2`, makeQuery(turnDiff)],
+    ["diffPreview:true:/repo/main:working-tree:", makeQuery(wtPreview)],
+    [`turnDiff:false:${THREAD_ID}:1:2`, makeQuery(turnDiff)],
   ]);
 });
 
@@ -300,7 +319,10 @@ describe("DiffResourceView & ConnectedDiffView", () => {
   });
 
   it("handles loading, project unavailable, non-repo, empty, and error+retry states", () => {
-    mockQueries.set("diffPreview:/repo/main:working-tree:", makeQuery(null, { isPending: true }));
+    mockQueries.set(
+      "diffPreview:true:/repo/main:working-tree:",
+      makeQuery(null, { isPending: true }),
+    );
     renderDiffView({
       resource: { kind: "diff", projectId: PROJECT_ID, scope: { kind: "working_tree" } },
       container: "resources",
@@ -392,8 +414,15 @@ describe("DiffResourceView & ConnectedDiffView", () => {
       toTurnCount: 9,
       diff: [SAMPLE_PATCH, SAMPLE_PATCH.replaceAll("Panel.tsx", "Second.tsx")].join("\n"),
     };
-    const key = `run:${THREAD_ID}:${runId}`;
+    const key = `run:false:${THREAD_ID}:${runId}`;
     mockQueries.set(key, makeQuery(response));
+    mockQueries.set(
+      `run:true:${THREAD_ID}:${runId}`,
+      makeQuery({ ...response, diff: SAMPLE_PATCH.replaceAll("Panel.tsx", "Second.tsx") }),
+    );
+    renderDiffView(props);
+    expect(capturedDiffSurfaceProps?.files).toHaveLength(1);
+    diffIgnoreWhitespace = false;
     renderDiffView(props);
     expect(capturedDiffSurfaceProps?.files).toHaveLength(2);
     expect(capturedDiffSurfaceProps?.selectedFileId).toBe(capturedDiffSurfaceProps?.files[1]?.id);
@@ -444,6 +473,7 @@ describe("DiffResourceView & ConnectedDiffView", () => {
     store.setExplicitTarget({ conversationId: CONV_ID }, "user-select");
     const spySetTarget = vi.spyOn(store, "setExplicitTarget");
 
+    diffIgnoreWhitespace = false;
     const turnHtml = renderDiffView({
       resource: {
         kind: "diff",

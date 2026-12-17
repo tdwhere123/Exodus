@@ -58,7 +58,7 @@ import {
 } from "./spaceLayout";
 import { SpaceLayoutConflictNotice } from "./SpaceLayoutConflictNotice";
 import { createSpaceLayoutServerPort } from "./persistence/spaceLayoutServerPort";
-import { defaultSpaceStore, type SpaceStore } from "./spaceStore";
+import { defaultSpaceStore, SpaceStoreContext, type SpaceStore } from "./spaceStore";
 import type { ViewRegistry } from "./viewRegistry";
 
 export interface SpaceWorkspaceProps {
@@ -361,7 +361,23 @@ export function SpaceWorkspace({
     (anchor && !anchorViewRef ? getActivePaneView(effectiveLayout.activity.extras) : null);
   const activeActivityView = activeExtraView ?? anchorViewRef;
   const panes = resourcePanes(effectiveLayout.resources);
+  const [expandedWidget, setExpandedWidget] = useState<string | null>(null);
+  const compactViews = new Map<string, { expand: () => void }>();
+  const widgets = new Map<string, NonNullable<FloatingPaneChrome["widget"]>>();
+  for (const pane of effectiveLayout.floating) {
+    const view = getActivePaneView(pane.viewGroup);
+    if (!view || !registry.get(view.resource.kind)?.compactSize) continue;
+    const key = JSON.stringify([snapshot.activeSpaceId, pane.paneId, view.identityKey]);
+    const expanded = !pane.minimized && expandedWidget === key;
+    const toggle = () => setExpandedWidget(expanded ? null : key);
+    widgets.set(pane.paneId, { expanded, toggle });
+    if (!expanded) compactViews.set(view.identityKey, { expand: toggle });
+  }
+  if (expandedWidget && ![...widgets.values()].some((widget) => widget.expanded)) {
+    setExpandedWidget(null);
+  }
   const placements = resolveKeepAlivePlacements({
+    compactViews,
     snapshot:
       effectiveLayout === snapshot.effectiveLayout ? snapshot : { ...snapshot, effectiveLayout },
     anchorViewRef,
@@ -463,6 +479,7 @@ export function SpaceWorkspace({
         {
           paneId: pane.paneId,
           title,
+          widget: widgets.get(pane.paneId),
           ...(onTitleDrag ? { onTitleDrag } : {}),
           ...(moving?.paneId === pane.paneId ? { movingBounds: moving.bounds } : {}),
           header: null,
@@ -652,13 +669,15 @@ export function SpaceWorkspace({
       ) : null}
 
       {store === defaultSpaceStore && <SpaceLayoutServerSync />}
-      <KeepAliveViewHost
-        controller={keepAliveController}
-        placements={placements}
-        registry={registry}
-        viewAvailabilityOverrides={snapshot.viewAvailabilityOverrides}
-        onEnableKind={(kind: ResourceRefKind) => store.setViewKindEnabled(kind, true)}
-      />
+      <SpaceStoreContext value={store}>
+        <KeepAliveViewHost
+          controller={keepAliveController}
+          placements={placements}
+          registry={registry}
+          viewAvailabilityOverrides={snapshot.viewAvailabilityOverrides}
+          onEnableKind={(kind: ResourceRefKind) => store.setViewKindEnabled(kind, true)}
+        />
+      </SpaceStoreContext>
     </div>
   );
 }

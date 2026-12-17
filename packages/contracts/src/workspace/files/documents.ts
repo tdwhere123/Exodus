@@ -33,12 +33,27 @@ export const WorkbenchDocument = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   updatedAt: Schema.String,
   recoveryRequired: Schema.optionalKey(Schema.Literal(true)),
+  folder: Schema.optionalKey(Schema.NonEmptyString),
+  byteSize: Schema.optionalKey(Schema.NullOr(FileContentRevision.fields.byteSize)),
+  trashToken: Schema.optionalKey(Schema.NonEmptyString),
   sharedWith: Schema.Array(BotId),
 });
 export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("trash"), documentId }),
+  strictCommandStruct({
+    action: Schema.Literal("restore"),
+    documentId,
+    trashToken: Schema.NonEmptyString,
+  }),
+  strictCommandStruct({
+    action: Schema.Literal("purge"),
+    documentId,
+    trashToken: Schema.NonEmptyString,
+    confirmed: Schema.Literal(true),
+  }),
   strictCommandStruct({ action: Schema.Literal("applyReply"), ...revisionChange, runId: RunId }),
   strictCommandStruct({
     action: Schema.Literal("locate"),
@@ -64,7 +79,11 @@ export const WorkbenchDocumentCommand = Schema.Union([
   strictCommandStruct({ action: Schema.Literal("link"), documentId, source: SourceRevisionRef }),
   strictCommandStruct({ action: Schema.Literal("history"), documentId }),
   strictCommandStruct({ action: Schema.Literal("version"), documentId, digest }),
-  strictCommandStruct({ action: Schema.Literal("list"), botId: Schema.optionalKey(BotId) }),
+  strictCommandStruct({
+    action: Schema.Literal("list"),
+    includeTrash: Schema.optionalKey(Schema.Boolean),
+    botId: Schema.optionalKey(BotId),
+  }),
   strictCommandStruct({
     action: Schema.Literals(["read", "reveal"]),
     documentId,

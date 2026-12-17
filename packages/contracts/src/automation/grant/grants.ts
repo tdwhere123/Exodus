@@ -31,31 +31,36 @@ export const AutomationAudience = Schema.Union([
 ]);
 export type AutomationAudience = typeof AutomationAudience.Type;
 
+const subscription = Schema.optionalKey(
+  Schema.Struct({
+    subscriptionId: ObservationSubscriptionId,
+    ruleId: ObservationRuleId,
+    targetKey: TrimmedNonEmptyString,
+    filterDigest: TrimmedNonEmptyString,
+  }),
+);
+
 export const AutomationSourceSelector = Schema.Union([
   Schema.Struct({
     ownerKind: Schema.Literal("user_private"),
+    subscription,
     sourceKind: Schema.optionalKey(ObservationSourceKind),
   }),
   Schema.Struct({
     ownerKind: Schema.Literal("project"),
-    subscription: Schema.optionalKey(
-      Schema.Struct({
-        subscriptionId: ObservationSubscriptionId,
-        ruleId: ObservationRuleId,
-        targetKey: TrimmedNonEmptyString,
-        filterDigest: TrimmedNonEmptyString,
-      }),
-    ),
+    subscription,
     projectId: ProjectId,
     sourceKind: Schema.optionalKey(ObservationSourceKind),
   }),
   Schema.Struct({
     ownerKind: Schema.Literal("room"),
+    subscription,
     roomId: RoomId,
     sourceKind: Schema.optionalKey(ObservationSourceKind),
   }),
   Schema.Struct({
     ownerKind: Schema.Literal("bot_private"),
+    subscription,
     botId: BotId,
     sourceKind: Schema.optionalKey(ObservationSourceKind),
   }),

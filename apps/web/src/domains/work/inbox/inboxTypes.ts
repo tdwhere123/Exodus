@@ -64,10 +64,13 @@ export interface InboxObservedSource {
 }
 
 export interface InboxActivityEntry {
+  readonly alertSourceId?: string;
+  readonly occurredAt?: string;
   readonly id: string;
   readonly summary: string;
   readonly sourceLabel: string;
   readonly timestampLabel: string;
+  readonly fullTimestampLabel?: string;
   readonly tone?: InboxActivityTone;
   readonly inboxNotification?: InboxNotificationReference;
   readonly inboxObservationTarget?: ResourceRefOf<"observation">;

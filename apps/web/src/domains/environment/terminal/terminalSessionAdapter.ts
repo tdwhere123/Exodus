@@ -14,7 +14,7 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@exodus/client-runtime/workspace";
-import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import {
   chunkTerminalWrite,
@@ -30,7 +30,10 @@ import type { AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import { synchronizeTerminalSession } from "~/domains/environment/terminal/terminalOutput";
-import { attachedTerminalSessionAtom } from "~/environments/workspace/terminalSessions";
+import {
+  attachedTerminalSessionAtom,
+  USER_TERMINAL_THREAD_ID,
+} from "~/environments/workspace/terminalSessions";
 import type { TerminalSurface, TerminalTheme } from "./terminalSurface";
 
 export type TerminalWorkspaceResolution =
@@ -59,9 +62,6 @@ export type TerminalWorkspaceResolution =
       readonly reason: "shell_directory" | "disconnected" | "missing_environment";
       readonly label: string;
     };
-
-/** Stable thread key for a user terminal that is not tied to a conversation thread. */
-export const USER_TERMINAL_THREAD_ID = ThreadId.make("user-shell");
 
 // A system terminal starts in the user's home. `.do-it` is not that directory.
 const DENIED_SHELL_DIRECTORY_SEGMENTS = new Set([".do-it", "do-it"]);
@@ -108,16 +108,6 @@ export interface AttachedStatusSnapshot {
   readonly exitSignal: number | null;
   readonly label: string | null;
   readonly cwd: string | null;
-}
-
-export function formatShellLabel(
-  cwd: string | null,
-  shellLabel: string | null | undefined,
-): string | null {
-  if (shellLabel && shellLabel.trim().length > 0) return shellLabel.trim();
-  if (!cwd) return null;
-  const parts = cwd.split(/[\\/]/).filter(Boolean);
-  return parts.at(-1) ?? cwd;
 }
 
 function resolveActiveConversationThread(input: {

@@ -18,7 +18,9 @@ import {
   type WorkspaceWatchPorts,
 } from "./workspaceWatchModel";
 
+import { formatSourceKindLabel } from "../connected/automationDisplayHelpers";
 import "./local-workspace-monitoring.css";
+import "./monitoring-overview.css";
 
 interface MonitorHost {
   readonly label: string;
@@ -114,7 +116,17 @@ export function LocalWorkspaceMonitoring({
       data-slot="local-workspace-monitoring"
       aria-label={t(msg("Local workspace monitoring"))}
     >
-      <MonitorHostSummary host={host} />
+      <div data-slot="monitoring-overview">
+        <MonitorHostSummary host={host} />
+        <SourceSummary
+          subscriptions={readiness === "ready" ? subscriptions : null}
+          events={events}
+          onOpen={(id) => {
+            if (!openSource(id))
+              setFailure(t(msg("Could not open this source in the current workspace.")));
+          }}
+        />
+      </div>
       {resourceTrendSlot}
       <section
         data-slot="local-watch-files"
@@ -296,8 +308,37 @@ export function LocalWorkspaceMonitoring({
   );
 }
 
+function ResourceDial({ fraction }: { fraction: number | null }) {
+  if (fraction === null) return null;
+  return (
+    <svg
+      viewBox="0 0 36 36"
+      width="38"
+      height="38"
+      fill="none"
+      strokeWidth="3.5"
+      aria-hidden="true"
+    >
+      <circle cx="18" cy="18" r="15" stroke="currentColor" opacity=".13" />
+      <circle
+        cx="18"
+        cy="18"
+        r="15"
+        pathLength="1"
+        transform="rotate(-90 18 18)"
+        stroke="currentColor"
+        strokeDasharray={`${fraction} 1`}
+      />
+    </svg>
+  );
+}
+
 function MonitorHostSummary({ host }: { readonly host: MonitorHost }) {
   const { sample } = host;
+  const memoryFraction =
+    sample?.total && sample.available !== null && sample.available <= sample.total
+      ? sample.available / sample.total
+      : null;
   return (
     <details data-slot="local-watch-host-details">
       <summary data-slot="local-watch-host-line">
@@ -310,6 +351,27 @@ function MonitorHostSummary({ host }: { readonly host: MonitorHost }) {
         <span data-slot="local-watch-disclosure-label">
           <T>Host details</T>
           <CaretDown size={12} aria-hidden="true" />
+        </span>
+        <span data-slot="monitoring-readings">
+          <span>
+            <ResourceDial fraction={sample?.cpu ?? null} />
+            <T>CPU</T>
+            <strong>
+              {sample?.cpu == null ? <T>Unknown</T> : (sample.cpu * 100).toFixed(1) + "%"}
+            </strong>
+          </span>
+          <span>
+            <ResourceDial fraction={memoryFraction} />
+            <T>Available memory</T>
+            <strong>
+              {sample?.available == null ? <T>Unknown</T> : formatBytes(sample.available)}
+            </strong>
+          </span>
+          {sample?.stale && (
+            <span>
+              <T>Stale</T>
+            </span>
+          )}
         </span>
       </summary>
       <div data-slot="local-watch-host-facts">
@@ -351,6 +413,11 @@ function MonitorHostSummary({ host }: { readonly host: MonitorHost }) {
                 </>
               )}
             </span>
+            {sample.disk.state === "measured" && (
+              <span>
+                <T>Disk available</T> · {formatBytes(sample.disk.bytes)}
+              </span>
+            )}
             {sample.available !== null && (
               <span>
                 <T>
@@ -370,6 +437,80 @@ function MonitorHostSummary({ host }: { readonly host: MonitorHost }) {
           <p data-slot="local-watch-sample">
             <T>No measured Host sample available.</T>
           </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function SourceSummary({
+  subscriptions,
+  events,
+  onOpen,
+}: {
+  subscriptions: readonly ObservationSubscription[] | null;
+  events: readonly ObservationEvent[];
+  onOpen: (id: ObservationSubscriptionId) => void;
+}) {
+  const t = useMessages();
+  const current = subscriptions?.filter(
+    (row) => row.status === "active" || row.status === "paused",
+  );
+  const active = current?.filter((row) => row.status === "active").length;
+  const counts = new Map<ObservationSubscriptionId, number>();
+  for (const event of events)
+    counts.set(event.subscriptionId, (counts.get(event.subscriptionId) ?? 0) + 1);
+  return (
+    <details>
+      <summary data-slot="local-watch-host-line">
+        <strong>
+          <T>Observation subscriptions</T>
+        </strong>
+        <span data-slot="local-watch-disclosure-label">
+          <T>Source details</T>
+          <CaretDown size={12} aria-hidden="true" />
+        </span>
+        <span data-slot="monitoring-readings">
+          <span>
+            <T>Active</T>
+            <strong>{active ?? <T>Unknown</T>}</strong>
+          </span>
+          <span>
+            <T>Paused</T>
+            <strong>
+              {current && active !== undefined ? current.length - active : <T>Unknown</T>}
+            </strong>
+          </span>
+          <span>
+            <T>Loaded events</T>
+            <strong>
+              {current ? (
+                current.reduce((sum, row) => sum + (counts.get(row.subscriptionId) ?? 0), 0)
+              ) : (
+                <T>Unknown</T>
+              )}
+            </strong>
+          </span>
+        </span>
+      </summary>
+      <div data-slot="local-watch-host-facts">
+        {!current ? (
+          <T>Source details unavailable.</T>
+        ) : !current.length ? (
+          <T>No active observation subscriptions.</T>
+        ) : (
+          current.map((row) => (
+            <div data-slot="local-watch-row" key={row.subscriptionId}>
+              <InlineButton onClick={() => onOpen(row.subscriptionId)}>
+                {formatSourceKindLabel(row.sourceKind, t)} ·{" "}
+                <WatchTimestamp value={row.updatedAt} />
+              </InlineButton>
+              <span>
+                {row.status === "active" ? <T>Active</T> : <T>Paused</T>} · <T>Loaded events</T>{" "}
+                {counts.get(row.subscriptionId) ?? 0}
+              </span>
+            </div>
+          ))
         )}
       </div>
     </details>

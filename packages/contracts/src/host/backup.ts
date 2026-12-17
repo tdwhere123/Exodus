@@ -25,6 +25,7 @@ export const BackupExclusion = Schema.Struct({
 export type BackupExclusion = typeof BackupExclusion.Type;
 
 export const BackupManifestSummary = Schema.Struct({
+  encrypted: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.optionalKey(Schema.String),
   formatVersion: Schema.Number,
   databaseMigrationHead: Schema.Number,
@@ -35,6 +36,7 @@ export const BackupManifestSummary = Schema.Struct({
 export type BackupManifestSummary = typeof BackupManifestSummary.Type;
 
 export const BackupCreateRequest = Schema.Struct({
+  encryptArchive: Schema.optionalKey(Schema.Boolean),
   confirmed: Schema.Literal(true),
   outputPath: Schema.String,
   includePiAgent: Schema.optionalKey(Schema.Boolean),
@@ -66,6 +68,7 @@ export const BackupVerifyRequest = Schema.Struct({
 export type BackupVerifyRequest = typeof BackupVerifyRequest.Type;
 
 export const BackupVerifyResult = Schema.Struct({
+  digest: Schema.optionalKey(Schema.String),
   valid: Schema.Literal(true),
   manifest: BackupManifestSummary,
   restorePreview: Schema.optionalKey(
@@ -106,3 +109,54 @@ export const BackupRestoreResult = Schema.Struct({
   appliedRemaps: Schema.Array(BackupPathRemap),
 });
 export type BackupRestoreResult = typeof BackupRestoreResult.Type;
+
+const schedule = Schema.Struct({
+  folder: Schema.String,
+  days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })),
+  keep: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+});
+export const BackupManageRequest = Schema.Union([
+  Schema.Struct({
+    confirmed: Schema.Literal(true),
+    action: Schema.Literal("restore"),
+    request: BackupRestoreRequest,
+    digest: Schema.String,
+  }),
+  Schema.Struct({ confirmed: Schema.Literal(true), action: Schema.Literal("inspect") }),
+  Schema.Struct({ confirmed: Schema.Literal(true), action: Schema.Literal("clearCache") }),
+  Schema.Struct({
+    confirmed: Schema.Literal(true),
+    action: Schema.Literal("schedule"),
+    schedule: Schema.NullOr(schedule),
+  }),
+  Schema.Struct({
+    confirmed: Schema.Literal(true),
+    action: Schema.Literal("delete"),
+    id: Schema.String,
+  }),
+]);
+export type BackupManageRequest = typeof BackupManageRequest.Type;
+const usage = Schema.Struct({ bytes: Schema.Number, eligible: Schema.Number });
+export const BackupManageResult = Schema.Struct({
+  canRestore: Schema.Boolean,
+  lastRestore: Schema.NullOr(Schema.String),
+  schedule: Schema.NullOr(schedule),
+  history: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      archivePath: Schema.String,
+      createdAt: Schema.String,
+      bytes: Schema.Number,
+      automatic: Schema.Boolean,
+      encrypted: Schema.Boolean,
+      digest: Schema.String,
+    }),
+  ),
+  cache: Schema.NullOr(usage),
+  logs: Schema.NullOr(usage),
+  attachments: Schema.NullOr(usage),
+  workflows: Schema.NullOr(usage),
+  documents: Schema.NullOr(usage),
+  persona: Schema.NullOr(usage),
+});
+export type BackupManageResult = typeof BackupManageResult.Type;

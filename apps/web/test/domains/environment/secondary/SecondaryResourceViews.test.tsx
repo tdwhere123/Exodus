@@ -9,10 +9,41 @@ import DeviceResourceView from "~/domains/environment/secondary/DeviceResourceVi
 import IssueResourceView from "~/domains/environment/secondary/IssueResourceView";
 import PullRequestResourceView from "~/domains/environment/secondary/PullRequestResourceView";
 import WorkflowResourceView from "~/domains/environment/secondary/WorkflowResourceView";
+import { createViewRef } from "~/space/spaceLayout";
+import { makeIssueBrowserResource, makePullRequestBrowserResource } from "~/space/viewRegistry";
 
 initializeGT({ defaultLocale: "en", locales: ["en"] });
 
 describe("Secondary optional resource views", () => {
+  it("keeps the PR and Issue filters but omits the switcher only for matching project tabs", () => {
+    const project = ProjectId.make("project");
+    const pr = makePullRequestBrowserResource(project);
+    const issue = makeIssueBrowserResource(project);
+    for (const other of [project, ProjectId.make("another")]) {
+      const markup = renderToStaticMarkup(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <PullRequestResourceView
+            resource={pr}
+            container="resources"
+            visible
+            tabs={[createViewRef(pr), createViewRef(makeIssueBrowserResource(other))]}
+          />
+          <IssueResourceView
+            resource={issue}
+            container="resources"
+            visible
+            tabs={[createViewRef(issue), createViewRef(makePullRequestBrowserResource(other))]}
+          />
+        </GTProvider>,
+      );
+      expect(markup.match(/aria-label="Source control views"/g) ?? []).toHaveLength(
+        other === project ? 0 : 2,
+      );
+      expect(markup).toContain("Search issues");
+      expect(markup).toContain("Search pull requests");
+    }
+  });
+
   it("renders PR, Issue, Workflow, and Device resource views without mutating active target", () => {
     const before = defaultInteractionTargetStore.getActiveTarget();
 

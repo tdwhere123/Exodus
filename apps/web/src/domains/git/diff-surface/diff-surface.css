@@ -1,4 +1,15 @@
-/* Cursor-minimalist unified DiffSurface: calm opaque reading surface, 28px headers, hairline borders. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-ex-desktop]:not([data-exodus-theme="dark"]) [data-slot="diff-surface"] {
+    --ex-code-bg: var(--ex-surface);
+    &:not([data-diff-colors="blue-orange"]) {
+      --ex-diff-add-bg: color-mix(in srgb, var(--ex-diff-add) 6%, var(--ex-surface));
+      --ex-diff-del-bg: color-mix(in srgb, var(--ex-diff-del) 6%, var(--ex-surface));
+      --ex-diff-add-emph: color-mix(in srgb, var(--ex-diff-add) 18%, var(--ex-surface));
+      --ex-diff-del-emph: color-mix(in srgb, var(--ex-diff-del) 18%, var(--ex-surface));
+    }
+  }
+}
+
 [data-slot="diff-surface"][data-diff-colors="blue-orange"] {
   --ex-diff-add: var(--ex-info);
   --ex-diff-add-fg: var(--ex-info);
@@ -13,6 +24,8 @@
 }
 
 [data-slot="diff-surface"] {
+  --ex-text-code: max(10px, calc(var(--desk-code-size) - 1px));
+  --ex-code-row-height: round(up, calc(var(--ex-text-code) * var(--ex-leading-code)), 1px);
   container: diff-surface / inline-size;
   display: flex;
   height: 100%;

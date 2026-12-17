@@ -1,3 +1,4 @@
+import { DeviceOperationError } from "@exodus/contracts/workspace";
 import { FormatConversionError, type FormatConversionRequest } from "@exodus/contracts/content";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
@@ -17,7 +18,7 @@ import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileS
 import type * as ServerBrowser from "../../../workspace/preview/browser/ServerBrowser.ts";
 import * as PreviewManager from "../../../workspace/preview/session/Manager.ts";
 import * as PortScanner from "../../../workspace/preview/session/PortScanner.ts";
-import type * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
+import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { threadWorkspaceRoot } from "../../../workspace/project/worktrees/threadWorkspaceRoot.ts";
 import {
   authorizeScopedEffect,
@@ -38,6 +39,7 @@ export interface WorkspacePreviewRpcDependencies {
 export const makeWorkspacePreviewHandlers = Effect.fn("ws.handlers.workspacePreview")(function* (
   deps: WorkspacePreviewRpcDependencies,
 ) {
+  const projects = yield* ProjectService.ProjectService;
   const deviceService = yield* DeviceService.DeviceService;
   const previewManager = yield* PreviewManager.PreviewManager;
   const portDiscovery = yield* PortScanner.PortDiscovery;
@@ -57,16 +59,39 @@ export const makeWorkspacePreviewHandlers = Effect.fn("ws.handlers.workspacePrev
     [WS_METHODS.deviceEasAccount]: (input) => deviceService.easAccount(input),
     [WS_METHODS.deviceSimlockIdentity]: (input) => deviceService.simlockIdentity(input),
     [WS_METHODS.deviceList]: (input) =>
-      input.inspectOnly && !input.updateTool
+      input.inspectOnly && !input.updateTool && !input.development
         ? deviceService.inspect
         : authorizeScopedEffect(
             deps.currentSession.scopes,
             requiredScopeForDeviceList(input),
-            input.updateTool
-              ? deviceService.updateTool(input.updateTool)
-              : input.retryHostId
-                ? deviceService.retryHost(input.retryHostId)
-                : deviceService.list,
+            input.development
+              ? deviceService.develop(
+                  input.development,
+                  projects.listShells().pipe(
+                    Effect.map((rows) =>
+                      rows
+                        .filter((row) => !row.archivedAt)
+                        .map(({ id, title, workspaceRoot }) => ({
+                          id,
+                          title,
+                          root: workspaceRoot,
+                        })),
+                    ),
+                    Effect.mapError(
+                      (cause) =>
+                        new DeviceOperationError({
+                          operation: "projects",
+                          reason: "request_failed",
+                          cause,
+                        }),
+                    ),
+                  ),
+                )
+              : input.updateTool
+                ? deviceService.updateTool(input.updateTool)
+                : input.retryHostId
+                  ? deviceService.retryHost(input.retryHostId)
+                  : deviceService.list,
           ),
     [WS_METHODS.deviceOpen]: (input) =>
       threadWorkspaceRoot(input.threadId).pipe(

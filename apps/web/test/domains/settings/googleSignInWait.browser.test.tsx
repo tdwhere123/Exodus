@@ -24,7 +24,8 @@ const profile = vi.hoisted(() => ({
   persistPreference: vi.fn<() => Promise<unknown>>(),
 }));
 
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (original) => ({
+  ...(await original<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: (command: { readonly label: string }) => {
     if (command.label.includes("start-google-sign-in")) {
       return async () => {

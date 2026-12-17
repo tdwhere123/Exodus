@@ -305,7 +305,12 @@
   }
 }
 
-@container git-history (min-width: 680px) {
+@container git-history (600px <= width < 680px) {
+  [data-slot="git-graph-author"] {
+    width: 68px;
+  }
+}
+@container git-history (min-width: 600px) {
   [data-slot="git-graph-date"] {
     display: block;
   }

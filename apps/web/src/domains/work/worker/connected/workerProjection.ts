@@ -68,7 +68,7 @@ export function toWorkerStackItems(
       delegation.status === "waiting_approval" ||
       delegation.status === "waiting_question"
     ) {
-      quickActionLabel = resolve(msg("Inspect Worker"));
+      quickActionLabel = resolve(msg("View request"));
       onQuickAction = () => handlers.onInspectWorker(delegation.id);
     }
 
@@ -76,6 +76,7 @@ export function toWorkerStackItems(
       id: delegation.id,
       title: delegation.row.title,
       status: delegation.status,
+      dispatcherBotId: delegation.dispatcherBotId,
       dispatchedByName: delegation.dispatchedByName,
       responsibleBotName: delegation.responsibleBotName,
       ...(delegation.responsibleBotPortraitSrc

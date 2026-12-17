@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
+import { ActivityAlertSettings } from "~/domains/work/activity/ActivityAlertSettings";
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { defaultSpaceStore } from "~/space/spaceStore";
@@ -14,6 +15,7 @@ type SettingsOverlayProps = ComponentProps<typeof ConnectedSettingsOverlay>;
 
 export function WorkspaceSettingsOverlay({
   environmentId,
+  onManageViews,
   onManageSkills,
   activeSection,
   route,
@@ -21,7 +23,10 @@ export function WorkspaceSettingsOverlay({
   domainState,
   observationState,
   workspaceLoading,
-}: Pick<SettingsOverlayProps, "environmentId" | "activeSection" | "onManageSkills"> &
+}: Pick<
+  SettingsOverlayProps,
+  "environmentId" | "activeSection" | "onManageSkills" | "onManageViews"
+> &
   Pick<AutomationProps, "domainState" | "observationState"> & {
     readonly route: SettingsSectionId | SettingsRowNavigation | null;
     readonly selectSection: (section: SettingsSectionId | null) => void;
@@ -30,6 +35,7 @@ export function WorkspaceSettingsOverlay({
   return (
     <ConnectedSettingsOverlay
       environmentId={environmentId}
+      onManageViews={onManageViews}
       onManageSkills={
         onManageSkills
           ? (botId) => {
@@ -43,6 +49,7 @@ export function WorkspaceSettingsOverlay({
       rowNavigation={typeof route === "object" ? (route ?? undefined) : undefined}
       onSelectSection={selectSection}
       onClose={() => selectSection(null)}
+      sourceAlertsSlot={<ActivityAlertSettings observation={observationState} />}
       automationsSlot={
         <Suspense fallback={workspaceLoading}>
           <LazyGlobalAutomations domainState={domainState} observationState={observationState} />

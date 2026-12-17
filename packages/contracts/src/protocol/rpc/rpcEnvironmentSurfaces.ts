@@ -3,14 +3,19 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import {
+  DeviceEasAccount,
+  DeviceEasAccountError,
+  DeviceEasAccountInput,
+  DeviceSimlockIdentity,
+  DeviceSimlockIdentityError,
+  DeviceSimlockIdentityInput,
+} from "../../workspace/device/accounts.ts";
+import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
   DeviceDetail,
   DeviceDetailInput,
-  DeviceEasAccount,
-  DeviceEasAccountError,
-  DeviceEasAccountInput,
   DeviceError,
   DeviceHostAmbiguousError,
   DeviceHostSummary,
@@ -20,9 +25,6 @@ import {
   DeviceServiceState,
   DeviceSession,
   DeviceShutdownInput,
-  DeviceSimlockIdentity,
-  DeviceSimlockIdentityError,
-  DeviceSimlockIdentityInput,
   SshDeviceHostConfig,
 } from "../../workspace/device/device.ts";
 import {

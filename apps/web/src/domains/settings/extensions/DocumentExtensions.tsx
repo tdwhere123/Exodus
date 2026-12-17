@@ -1,8 +1,8 @@
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { useInventoryDrop } from "./InventoryAssignment";
+import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { sameExtensionSection } from "~/space/spaceLayout";
 import { ManualPreview } from "./DocumentPreview";
 import {
-  InstallAction,
   PackageEditor,
   PackagePermissions,
   RequestPackage,
@@ -14,8 +14,8 @@ import type {
   DocumentExtensionRequest,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { Var, T, useGT } from "gt-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
@@ -25,139 +25,35 @@ import {
 import { useEnvironmentScope } from "~/environments/access";
 import { useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
+import { ExtensionAudience } from "./ExtensionAudience";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { Button } from "~/ui/primitives/button";
-import { Textarea } from "~/ui/primitives/textarea";
-
-function Release({
-  entry,
-  release,
-  pending,
-  request,
-}: Actions & {
-  readonly entry: DocumentExtensionState;
-  readonly release: DocumentExtensionState["releases"][number];
-}) {
-  const gt = useGT();
-  const [json, setJson] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const installed = entry.releases.find((item) => item.digest === entry.installedDigest);
-  const current = entry.installedDigest === release.digest;
-  const target = { id: entry.id, expectedRevision: entry.revision, digest: release.digest };
-  async function viewSource() {
-    const result = await request({ action: "export", digest: release.digest });
-    if (result?.kind === "package") setJson(result.json);
-  }
-  return (
-    <div className="grid min-w-0 gap-1">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="tabular-nums">{release.version}</span>
-        <span className="text-(--ex-text-muted)">{release.digest.slice(0, 10)}</span>
-        <span className="text-(--ex-text-muted)">
-          {release.source === "bundled" ? (
-            <T>Exodus · bundled</T>
-          ) : release.source === "local" ? (
-            <T>Local catalog</T>
-          ) : release.source === "registry" ? (
-            <>
-              <T>Registry</T>
-              {release.origin && (
-                <>
-                  {" "}
-                  · <bdi>{release.origin}</bdi>
-                </>
-              )}
-            </>
-          ) : (
-            <T>Private</T>
-          )}
-          {release.source !== "bundled" && release.author && (
-            <T> · Listed author: {release.author}</T>
-          )}
-        </span>
-        <PackagePermissions target={release} />
-        {release.withdrawn ? (
-          <T>Withdrawn</T>
-        ) : (
-          <>
-            {current ? (
-              <T>Installed</T>
-            ) : (
-              <InstallAction
-                entry={entry}
-                target={release}
-                pending={pending}
-                onInstall={(consent) => void request({ action: "install", ...target, ...consent })}
-              >
-                {!installed ? (
-                  <T>Install</T>
-                ) : release.version.localeCompare(installed.version, "en", { numeric: true }) >
-                  0 ? (
-                  <T>Upgrade</T>
-                ) : (
-                  <T>Roll back</T>
-                )}
-              </InstallAction>
-            )}
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={pending}
-              onClick={() => (json ? setJson(null) : void viewSource())}
-            >
-              {json ? <T>Hide source</T> : <T>View source</T>}
-            </Button>
-            {release.source === "local" && !confirm && (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={pending}
-                onClick={() => setConfirm(true)}
-              >
-                <T>Withdraw</T>
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-      {confirm && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p>
-            <T>This version cannot be published again.</T>{" "}
-            {current && <T>It will also be uninstalled.</T>}
-          </p>
-          <Button
-            variant="ghost-destructive"
-            size="xs"
-            disabled={pending}
-            onClick={() => void request({ action: "withdraw", ...target })}
-          >
-            <T>Confirm withdrawal</T>
-          </Button>
-          <Button variant="ghost" size="xs" onClick={() => setConfirm(false)}>
-            <T>Cancel</T>
-          </Button>
-        </div>
-      )}
-      {json && (
-        <>
-          <Textarea size="sm" rows={5} aria-label={gt("Package source")} readOnly value={json} />
-          <a
-            className="w-fit text-(--ex-accent) underline"
-            download={`${entry.id}-${release.version}.json`}
-            href={`data:application/json;charset=utf-8,${encodeURIComponent(json)}`}
-          >
-            <T>Export package</T>
-          </a>
-        </>
-      )}
-    </div>
-  );
+import {
+  CaretDown,
+  CaretRight,
+  Plus,
+  DotsThree,
+  FileText,
+  Lightning,
+  ListBullets,
+  PuzzlePiece,
+  SidebarSimple,
+} from "~/ui/icons";
+import { DocumentRelease } from "./DocumentRelease";
+function packageSummary(entry: DocumentExtensionState) {
+  const installed = entry.releases.find((release) => release.digest === entry.installedDigest);
+  const current =
+    installed ?? entry.releases.find((release) => !release.withdrawn) ?? entry.releases[0];
+  return { installed, current };
 }
 
 function ExtensionRow({
   environmentId,
+  installedOnly,
+  standalone,
+  onMonitoring,
+  spaceStore,
   entry,
   catalog,
   bots,
@@ -166,22 +62,41 @@ function ExtensionRow({
 }: Actions & {
   readonly entry: DocumentExtensionState;
   readonly catalog: readonly DocumentExtensionState[];
+  readonly installedOnly: boolean;
+  readonly standalone: boolean;
+  readonly onMonitoring: (() => void) | undefined;
+  readonly spaceStore: SpaceStore;
   readonly bots: Bots;
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
   const target = { id: entry.id, expectedRevision: entry.revision };
-  const selected = entry.releases.find((item) => item.digest === entry.installedDigest);
-  const title = selected?.title ?? entry.releases[0]?.title ?? entry.id;
+  const { installed: selected, current } = packageSummary(entry);
+  const title = current?.title ?? entry.id;
+  const Icon = current?.navigation
+    ? SidebarSimple
+    : current?.summary
+      ? Lightning
+      : current?.view === "lines"
+        ? ListBullets
+        : current?.preview
+          ? FileText
+          : PuzzlePiece;
+  const features = [
+    current?.navigation && gt("Space view"),
+    current?.preview && (current.view === "lines" ? gt("List preview") : gt("Manual input")),
+    current?.summary && gt("Event titles"),
+  ].filter(Boolean);
+
   const ref = {
     environmentId,
     extensionId: entry.id,
     sectionId: selected?.provides.name ?? "",
   };
   const layout = useSyncExternalStore(
-    defaultSpaceStore.subscribe,
-    defaultSpaceStore.getSnapshot,
-    defaultSpaceStore.getSnapshot,
+    spaceStore.subscribe,
+    spaceStore.getSnapshot,
+    spaceStore.getSnapshot,
   ).effectiveLayout;
   const sections = layout.navigation.extensionSections ?? [];
   const added = sections.some((item) => sameExtensionSection(item, ref));
@@ -192,19 +107,20 @@ function ExtensionRow({
       !sameExtensionSection(item, ref),
   );
   const [full, setFull] = useState(false);
-  return (
-    <article className="grid min-w-0 gap-2 py-2" aria-label={title}>
-      <div className="flex flex-wrap items-center gap-2">
-        <strong>{title}</strong>
-        <span className="text-(--ex-text-muted)">{entry.id}</span>
-        {!selected ? <T>Not installed</T> : entry.enabled ? <T>Enabled</T> : <T>Disabled</T>}
-      </div>
-      {(added || (entry.enabled && selected?.navigation)) && (
-        <div>
+  const [chosen, setChosen] = useState<NonNullable<Bots>[number]["botId"] | null>(null);
+  const recipient = bots?.find((bot) => bot.botId === chosen);
+  const body = (
+    <div data-extension-package-body="">
+      {(added || (entry.enabled && selected?.navigation && !selected.withdrawn)) && (
+        <div data-extension-placement="">
+          <span>
+            <SidebarSimple size={16} aria-hidden="true" />
+            <T>Show in space navigation</T>
+          </span>
           <Button
             size="xs"
             variant="secondary"
-            onClick={() => setFull(!defaultSpaceStore.setExtensionSection(ref, !added))}
+            onClick={() => setFull(!spaceStore.setExtensionSection(ref, !added))}
           >
             {added ? <T>Remove from this space</T> : <T>Add to this space</T>}
           </Button>
@@ -220,102 +136,246 @@ function ExtensionRow({
           <Button
             size="xs"
             variant="ghost-muted"
-            onClick={() => defaultSpaceStore.setExtensionSection(section, false)}
+            onClick={() => spaceStore.setExtensionSection(section, false)}
           >
-            <T>Remove {section.sectionId} from this space</T>
+            <T>
+              Remove <Var>{section.sectionId}</Var> from this space
+            </T>
           </Button>
         </div>
       ))}
-      {selected && (
+      {selected ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={pending}
-              onClick={() =>
-                void request({ ...target, action: entry.enabled ? "disable" : "enable" })
-              }
-            >
-              {entry.enabled ? <T>Disable</T> : <T>Enable</T>}
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              disabled={pending}
-              onClick={() => void request({ ...target, action: "uninstall" })}
-            >
-              <T>Uninstall</T>
-            </Button>
-            <p className="text-(--ex-text-muted)">
-              <T>Changing versions or uninstalling clears Bot access.</T>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              <T>Selected text</T>
-            </span>
-            {bots === null ? (
-              <T>Bot list unavailable</T>
-            ) : bots.length === 0 ? (
-              <T>No active Bots</T>
-            ) : (
-              bots.map(({ botId, name }) => {
-                const granted = entry.botIds.includes(botId);
-                return (
-                  <div key={botId} className="flex min-w-0 items-center gap-1">
-                    <span className="min-w-0">{name}</span>
-                    <Button
-                      size="xs"
-                      variant={granted ? "secondary" : "ghost"}
-                      disabled={pending}
-                      aria-label={
-                        granted
-                          ? gt("Revoke access for {name}", { name })
-                          : gt("Allow {name}", { name })
-                      }
-                      onClick={() =>
-                        void request({ ...target, action: granted ? "revoke" : "grant", botId })
-                      }
-                    >
-                      {granted ? <T>Revoke</T> : <T>Allow</T>}
-                    </Button>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          <ExtensionAudience
+            title={standalone ? title : gt("Bot access")}
+            bots={bots}
+            active={entry.botIds}
+            disabled={pending}
+            withdrawn={selected.withdrawn}
+            onChange={(botId, enabled) => {
+              setChosen(null);
+              void request({ ...target, action: enabled ? "grant" : "revoke", botId });
+            }}
+          />
+          <p>
+            <T>Choose who can use this extension on text you share. Project access is separate.</T>
+          </p>
         </>
+      ) : (
+        standalone &&
+        current &&
+        !current.withdrawn && (
+          <ExtensionAudience
+            title={title}
+            bots={bots}
+            active={[]}
+            disabled={pending}
+            beforeInstall
+            chosen={chosen}
+            onChange={(id) => setChosen(id === chosen ? null : id)}
+          />
+        )
+      )}
+      {recipient && !entry.botIds.includes(recipient.botId) && (
+        <div data-extension-detail-actions="">
+          {selected ? (
+            <p role="status">
+              {gt("Installed. Select {name} above to confirm access.", { name: recipient.name })}
+            </p>
+          ) : (
+            <p role="status">
+              {gt(
+                "Review a version below before installing for {name}. Access stays off until you confirm.",
+                { name: recipient.name },
+              )}
+            </p>
+          )}
+          <Button size="xs" variant="ghost" onClick={() => setChosen(null)}>
+            <T>Cancel</T>
+          </Button>
+        </div>
+      )}
+      {current?.summary && onMonitoring && (
+        <div>
+          <Button size="sm" variant="secondary" onClick={onMonitoring}>
+            <T>Set up environment monitoring</T>
+          </Button>
+        </div>
       )}
       {entry.enabled && selected?.preview && !selected.withdrawn && (
-        <ManualPreview
-          key={`${selected.digest}:${entry.revision}`}
-          entry={entry}
-          catalog={catalog}
-          release={selected}
-          pending={pending}
-          request={request}
-        />
+        <div data-extension-preview="">
+          <h4>
+            <T>Try with sample text</T>
+          </h4>
+          <ManualPreview
+            key={`${selected.digest}:${entry.revision}`}
+            entry={entry}
+            catalog={catalog}
+            release={selected}
+            pending={pending}
+            request={request}
+          />
+        </div>
       )}
-      {entry.releases.map((release) => (
-        <Release
-          key={`${release.digest}:${entry.revision}`}
-          entry={entry}
-          release={release}
-          pending={pending}
-          request={request}
-        />
-      ))}
+      <div data-extension-versions="">
+        <h4>
+          <T>Versions and permissions</T>
+        </h4>
+        <span>{entry.id}</span>
+        {installedOnly
+          ? selected && (
+              <div className="grid gap-1">
+                {selected.withdrawn && <T>Withdrawn</T>}
+                <PackagePermissions target={selected} />
+              </div>
+            )
+          : entry.releases.map((release) => (
+              <DocumentRelease
+                key={`${release.digest}:${entry.revision}`}
+                entry={entry}
+                release={release}
+                pending={pending}
+                request={request}
+              />
+            ))}
+      </div>
+      {selected && (
+        <div data-extension-lifecycle="">
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={pending || (selected.withdrawn && !entry.enabled)}
+            onClick={() =>
+              void request({ ...target, action: entry.enabled ? "disable" : "enable" })
+            }
+          >
+            {entry.enabled ? <T>Disable</T> : <T>Enable</T>}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={pending}
+            onClick={() => void request({ ...target, action: "uninstall" })}
+          >
+            <T>Uninstall</T>
+          </Button>
+          <p className="text-(--ex-text-muted)">
+            <T>Changing versions or uninstalling clears Bot access.</T>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <article className="min-w-0" aria-label={title}>
+      {standalone ? (
+        <div data-market-package="">
+          <header>
+            <span
+              data-view-mark={
+                current?.navigation ? "file" : current?.summary ? "observation" : "artifact"
+              }
+            >
+              <Icon size="1em" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 data-extension-detail-heading="" tabIndex={-1}>
+                {title}
+              </h2>
+              <p>{features.join(" · ") || gt("Selected text")}</p>
+            </div>
+            <span data-extension-state="">
+              {current?.withdrawn
+                ? gt("Withdrawn")
+                : !selected
+                  ? gt("Not installed")
+                  : entry.enabled
+                    ? gt("Enabled")
+                    : gt("Disabled")}
+            </span>
+          </header>
+          {entry.id === "exodus.markdown" && current?.source === "bundled" && (
+            <p>
+              <T>
+                Select a Markdown passage in the editor to extract plain text. Try a sample below,
+                then copy the result or share the selection with an authorized Bot.
+              </T>
+            </p>
+          )}{" "}
+          {body}
+        </div>
+      ) : (
+        <details data-document-package="">
+          {" "}
+          <summary data-extension-row="">
+            <span
+              data-extension-mark=""
+              data-kind={current?.navigation ? "view" : current?.summary ? "automation" : "plugin"}
+            >
+              <Icon size={19} aria-hidden="true" />
+            </span>
+            <span data-extension-item-copy="">
+              <strong>{title}</strong>
+              <span>
+                {[features.length ? features.join(" · ") : gt("Selected text"), current?.version]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+            <span data-extension-state="" data-active={entry.enabled ? "" : undefined}>
+              {current?.withdrawn ? (
+                <T>Withdrawn</T>
+              ) : !selected ? (
+                <T>Not installed</T>
+              ) : entry.enabled ? (
+                <T>Enabled</T>
+              ) : (
+                <T>Disabled</T>
+              )}
+            </span>
+            <CaretDown size={14} aria-hidden="true" />
+          </summary>
+          {body}
+        </details>
+      )}
     </article>
   );
 }
 
-function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId }) {
+interface DocumentExtensionsProps {
+  readonly environmentId: EnvironmentId;
+  readonly assignedTo?: BotId | null;
+  readonly importOnly?: boolean;
+  readonly selectedId?: string;
+  readonly onMonitoring?: (() => void) | undefined;
+  readonly spaceStore?: SpaceStore;
+  readonly onSelect?: (id: string, name: string) => void;
+  readonly onBrowse?: (() => void) | undefined;
+  readonly matchesInstalled?: (terms: readonly string[]) => boolean;
+  readonly matchesCatalog?: (terms: readonly string[]) => boolean;
+  readonly capability?: "all" | "view" | "automation";
+}
+
+function HostPackages({
+  environmentId,
+  matchesInstalled,
+  assignedTo,
+  importOnly,
+  selectedId,
+  onMonitoring,
+  spaceStore = defaultSpaceStore,
+  onSelect,
+  onBrowse,
+  matchesCatalog,
+  capability,
+}: DocumentExtensionsProps) {
   const gt = useGT();
   const projection = useExodusDomainProjection(environmentId);
   const bots =
     projection.status === "ready"
-      ? Object.values(projection.state.bots).filter((bot) => bot.lifecycle === "active")
+      ? Object.values(projection.state.bots).filter(
+          (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
+        )
       : null;
   const invalidate = useInvalidateDocumentCatalog(environmentId);
   const run = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
@@ -384,75 +444,265 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
     };
   }, [request]);
 
+  if (importOnly)
+    return (
+      <div data-extension-import="">
+        <p>
+          <T>Review a JSON package from your device or start with an example.</T>
+        </p>
+        <PackageEditor catalog={catalog} pending={pending} request={request} />
+        {error && (
+          <div role="alert">
+            {error}
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => void request({ action: "list" })}
+            >
+              <T>Refresh</T>
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  const match = matchesInstalled ?? matchesCatalog;
+  const visible = catalog?.filter((entry) => {
+    const { installed, current } = packageSummary(entry);
+    if (selectedId) return entry.id === selectedId;
+    if (assignedTo && !entry.botIds.includes(assignedTo)) return false;
+    if (matchesInstalled && !installed) return false;
+    if (capability === "view" && !current?.navigation) return false;
+    if (capability === "automation" && !current?.summary) return false;
+    if (!match) return true;
+    const releases = matchesInstalled && installed ? [installed] : entry.releases;
+    return match([
+      entry.id,
+      ...releases.flatMap((release) => [
+        release.title,
+        release.version,
+        release.author ?? "",
+        release.provides.name,
+        release.origin ?? "",
+        release.source,
+        release.navigation ? gt("Space view") : "",
+        release.summary ? gt("Event titles") : "",
+        release.preview ? gt("Manual input") : "",
+        release.view === "lines" ? gt("List preview") : "",
+      ]),
+    ]);
+  });
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="xs"
-          variant="secondary"
-          disabled={pending}
-          onClick={() => void request({ action: "list" })}
-        >
-          <T>Refresh</T>
-        </Button>
-        <Button
-          size="xs"
-          variant="secondary"
-          disabled={pending}
-          onClick={() => void request({ action: "discover" })}
-        >
-          <T>Discover from registry</T>
-        </Button>
-        {pending && (
-          <span role="status">
-            <T>Checking with the Host…</T>
-          </span>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      {catalog?.length === 0 && (
+      {((!matchesInstalled && !selectedId) || pending || error) && (
+        <div data-extension-catalog-actions="">
+          {matchesCatalog && (
+            <h2>
+              {onBrowse ? (
+                <button type="button" data-market-more="" onClick={onBrowse}>
+                  {gt("Browse plugins")}
+                  <CaretRight size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <T>Extension catalog</T>
+              )}
+            </h2>
+          )}
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={pending}
+            onClick={() => void request({ action: "list" })}
+          >
+            <T>Refresh</T>
+          </Button>
+          {!matchesInstalled && (
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={pending}
+              onClick={() => void request({ action: "discover" })}
+            >
+              <T>Discover from registry</T>
+            </Button>
+          )}
+          {pending && (
+            <span role="status">
+              <T>Checking with the Host…</T>
+            </span>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </div>
+      )}
+      {visible?.length === 0 && (
         <p>
-          <T>No document packages yet.</T>
+          {match && catalog?.length ? (
+            <T>No matching extensions.</T>
+          ) : (
+            <T>No document packages yet.</T>
+          )}
         </p>
       )}
-      {catalog?.map((entry) => (
-        <ExtensionRow
-          environmentId={environmentId}
-          key={entry.id}
-          entry={entry}
-          catalog={catalog}
-          bots={bots}
-          pending={pending}
-          request={request}
-        />
-      ))}
-      <RequestPackage environmentId={environmentId} bots={bots} />
-      <PackageEditor catalog={catalog} pending={pending} request={request} />
+      <div data-extension-packages="" data-market-grid={onSelect ? "" : undefined}>
+        {catalog &&
+          visible?.map((entry) => {
+            if (onSelect) {
+              return (
+                <PackageTile
+                  key={entry.id}
+                  entry={entry}
+                  matchesInstalled={!!matchesInstalled}
+                  onSelect={onSelect}
+                  request={request}
+                  pending={pending}
+                />
+              );
+            }
+            return (
+              <ExtensionRow
+                spaceStore={spaceStore}
+                standalone={!!selectedId}
+                onMonitoring={onMonitoring}
+                environmentId={environmentId}
+                installedOnly={matchesInstalled !== undefined}
+                key={entry.id}
+                entry={entry}
+                catalog={catalog}
+                bots={bots}
+                pending={pending}
+                request={request}
+              />
+            );
+          })}
+      </div>
+      {!matchesInstalled && !matchesCatalog && !selectedId && (
+        <div data-extension-create="">
+          <RequestPackage environmentId={environmentId} bots={bots} />
+          <details data-document-editor="">
+            <summary>
+              <T>Import or create a package</T>
+            </summary>
+            <PackageEditor catalog={catalog} pending={pending} request={request} />
+          </details>
+        </div>
+      )}
     </>
   );
 }
 
-export function DocumentExtensions({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function DocumentExtensions(props: DocumentExtensionsProps) {
+  const { environmentId, matchesInstalled, matchesCatalog } = props;
   const host = useEnvironment(environmentId);
   const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   return (
     <section className="grid min-w-0 gap-3 text-xs wrap-anywhere">
-      <div className="grid gap-1">
-        <h3 className="font-medium">
-          <T>Document extensions</T> · {host?.label ?? environmentId}
-        </h3>
-        <p className="text-(--ex-text-muted)">
-          <T>Choose an enabled extension when sharing selected text with an authorized Bot.</T>
-        </p>
-      </div>
+      {!matchesCatalog && !props.selectedId && !props.importOnly && (
+        <div className="grid gap-1">
+          {props.onSelect ? (
+            <h2 data-market-more="">
+              <T>Plugins</T>
+            </h2>
+          ) : (
+            <h3 className="font-medium">
+              <T>Document extensions</T> · {host?.label ?? environmentId}
+            </h3>
+          )}
+          {!matchesInstalled && (
+            <p className="text-(--ex-text-muted)">
+              <T>Choose an enabled extension when sharing selected text with an authorized Bot.</T>
+            </p>
+          )}
+        </div>
+      )}
       {host?.connection.phase !== "connected" ? (
         <T>Host disconnected</T>
       ) : !write || !operate ? (
         <T>Managing packages requires Host settings and operation access.</T>
       ) : (
-        <HostPackages key={environmentId} environmentId={environmentId} />
+        <HostPackages key={environmentId} {...props} />
       )}
     </section>
+  );
+}
+
+function PackageTile({
+  entry,
+  matchesInstalled,
+  onSelect,
+  request,
+  pending,
+}: Actions & {
+  entry: DocumentExtensionState;
+  matchesInstalled: boolean;
+  onSelect: NonNullable<DocumentExtensionsProps["onSelect"]>;
+}) {
+  const gt = useGT();
+  const { current, installed } = packageSummary(entry);
+  const drop = useInventoryDrop(
+    entry.botIds,
+    matchesInstalled && installed && !installed.withdrawn && entry.enabled && !pending
+      ? (bot) =>
+          void request({
+            id: entry.id,
+            expectedRevision: entry.revision,
+            action: "grant",
+            botId: bot.botId,
+          })
+      : undefined,
+  );
+  const title = current?.title ?? entry.id;
+  const Icon = current?.navigation
+    ? SidebarSimple
+    : current?.summary
+      ? Lightning
+      : current?.view === "lines"
+        ? ListBullets
+        : FileText;
+  const description = current?.withdrawn
+    ? gt("Withdrawn")
+    : matchesInstalled && installed
+      ? [installed.version, entry.enabled ? gt("Enabled") : gt("Disabled")].join(" · ")
+      : entry.id === "exodus.markdown" && current?.source === "bundled"
+        ? gt("Extract readable text from Markdown selections.")
+        : current?.navigation
+          ? gt("Add a panel to your space")
+          : current?.summary
+            ? gt("Organize titles from monitored events")
+            : current?.preview
+              ? gt("Try a transformation on your own text")
+              : gt("Process text you select in a document");
+  return (
+    <article aria-label={title}>
+      <button
+        type="button"
+        data-market-item=""
+        {...drop}
+        data-extension-origin={"package:" + entry.id}
+        onClick={() => onSelect(entry.id, title)}
+      >
+        <span
+          data-view-mark={
+            current?.navigation ? "file" : current?.summary ? "observation" : "artifact"
+          }
+        >
+          <Icon size="1em" aria-hidden="true" />
+        </span>
+        <span data-extension-item-copy="">
+          <strong>{title}</strong>
+          <span>
+            {description}
+            {matchesInstalled && entry.botIds.length > 0 && (
+              <> · {gt("{count} assigned", { count: entry.botIds.length })}</>
+            )}
+          </span>
+        </span>
+        {installed || current?.withdrawn ? (
+          <DotsThree size={18} aria-hidden="true" />
+        ) : (
+          <Plus size={17} aria-hidden="true" />
+        )}
+      </button>
+    </article>
   );
 }

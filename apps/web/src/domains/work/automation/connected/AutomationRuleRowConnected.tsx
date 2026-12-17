@@ -7,9 +7,12 @@ import type {
   SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
+import { useState } from "react";
 
 import {
   CheckCircle,
+  CaretDown,
+  FlowArrow,
   Lock,
   LockOpen,
   PencilSimple,
@@ -42,6 +45,8 @@ import "../automation.css";
 export const SECTION_SENTINEL_NONE = "__none__";
 
 export interface AutomationSectionHandlers {
+  readonly onGrantWorkflow: (item: ProjectedAutomationRule) => void;
+  readonly openWorkflow?: ((tag: string) => void) | undefined;
   readonly pendingKeys: ReadonlySet<string>;
   readonly highlightedRuleId?: ObservationRuleId | null | undefined;
   readonly activeBots: ReadonlyArray<AutomationBotOption>;
@@ -148,11 +153,18 @@ export function RuleDetailsRow({
 }) {
   const t = useMessages();
   const isHighlighted = handlers.highlightedRuleId === item.ruleId;
+  const [expanded, setExpanded] = useState(false);
   const lifecycle = lifecycleBadge(item.lifecycleState, t);
   const grantBadge = continuousGrantLabel(item.continuousGrantStatus, t);
   const disclosureBadge = disclosureLabel(item.disclosureStatus, t);
-  const approvableGrantId = item.matchingActiveGrants[0]?.grantId ?? groupGrantId;
+  const approvableGrantId =
+    item.matchingActiveGrants[0]?.grantId ??
+    (item.executorKind === "bot_worker" ? groupGrantId : null);
   const isBusy = handlers.pendingKeys.has(item.ruleId);
+  const workflowTag =
+    item.rule.workflowName && item.rule.action.workflowVersion
+      ? `${item.rule.workflowName}@${item.rule.action.workflowVersion}`
+      : null;
 
   const targetOptions = [
     { value: SECTION_SENTINEL_NONE, label: t(msg("No report target")) },
@@ -161,6 +173,13 @@ export function RuleDetailsRow({
       label: target.label,
     })),
   ];
+  const compact =
+    workflowTag &&
+    (item.lifecycleState === "active" || item.lifecycleState === "paused") &&
+    !item.historyGap &&
+    !isHighlighted &&
+    item.continuousGrantStatus === "granted" &&
+    (item.disclosureStatus === "not_required" || item.disclosureStatus === "granted");
 
   return (
     <div
@@ -169,180 +188,245 @@ export function RuleDetailsRow({
       data-lifecycle-state={item.lifecycleState}
       data-highlighted={isHighlighted ? "true" : undefined}
     >
-      <AutomationRow
-        rule={item.summary}
-        showOwner={false}
-        togglePending={isBusy}
-        onToggleEnabled={(_, enabled) => handlers.onToggleRule(item, enabled)}
-        onReviewApproval={
-          item.lifecycleState === "awaiting_approval" && approvableGrantId
-            ? () => handlers.onApproveProposal(item, approvableGrantId)
-            : undefined
-        }
-        onInspectRule={() => handlers.onEditRule(item)}
-      />
-
-      <div data-slot="automation-row-tags">
-        <Badge variant={lifecycle.variant} size="sm" data-testid={`rule-status-${item.ruleId}`}>
-          {lifecycle.label}
-        </Badge>
-        <Badge variant="secondary" size="sm">
-          {item.executorKind === "bot_worker" ? <T>Bot Worker</T> : <T>Deterministic</T>}
-        </Badge>
-        {grantBadge ? (
-          <Badge variant={grantBadge.variant} size="sm">
-            {grantBadge.label}
-          </Badge>
-        ) : null}
-        {disclosureBadge ? (
-          <Badge variant={disclosureBadge.variant} size="sm">
-            {item.disclosureStatus === "granted" ? <LockOpen size={10} /> : <Lock size={10} />}
-            {disclosureBadge.label}
-          </Badge>
-        ) : null}
-        {item.historyGap ? (
-          <Badge variant="warning" size="sm" data-testid={`history-gap-${item.subscriptionId}`}>
-            <Warning size={10} />
-            {item.historyGapReason
-              ? t(msg("History gap: {reason}"), { reason: item.historyGapReason })
-              : t(msg("History gap"))}
-          </Badge>
-        ) : null}
-
-        {item.lifecycleState !== "revoked" && item.lifecycleState !== "unbound" ? (
-          <div data-slot="automation-target-select">
-            <Select<string>
-              value={item.reportTarget?.conversationId ?? SECTION_SENTINEL_NONE}
-              onValueChange={(next) => {
-                if (next === null) return;
-                handlers.onChangeReportTarget(
-                  item,
-                  next === SECTION_SENTINEL_NONE ? null : (next as ConversationId),
-                );
-              }}
-              items={targetOptions}
-              disabled={isBusy}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label={t(msg("Report delivery target for {name}"), { name: item.title })}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {targetOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-        ) : null}
-
-        {item.lifecycleState === "awaiting_approval" ? (
-          <>
-            {approvableGrantId ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                disabled={isBusy}
-                onClick={() => handlers.onApproveProposal(item, approvableGrantId)}
-              >
-                <CheckCircle size={12} />
-                <T>Approve rule</T>
-              </Button>
-            ) : groupObj ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                disabled={
-                  !groupObj.botActive || handlers.pendingKeys.has(`grant:${groupObj.botId}`)
-                }
-                onClick={() => handlers.onApproveContinuousGrant(groupObj)}
-              >
-                <ShieldCheck size={12} />
-                <T>Approve grant first</T>
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="ghost-muted"
-              size="xs"
-              disabled={isBusy}
-              onClick={() => handlers.onRejectProposal(item)}
-            >
-              <XCircle size={12} />
-              <T>Reject</T>
-            </Button>
-          </>
-        ) : null}
-
-        {item.subscription?.ownerKind === "user_private" &&
-        item.responsibleBotId !== null &&
-        item.disclosureStatus !== "granted" ? (
+      <div className="flex min-w-0 items-center gap-1">
+        <AutomationRow
+          className="flex-1"
+          rule={item.summary}
+          showOwner={false}
+          togglePending={isBusy}
+          onToggleEnabled={(_, enabled) => handlers.onToggleRule(item, enabled)}
+          onReviewApproval={
+            item.lifecycleState === "awaiting_approval" && approvableGrantId
+              ? () => handlers.onApproveProposal(item, approvableGrantId)
+              : undefined
+          }
+          onInspectRule={() =>
+            workflowTag && handlers.openWorkflow
+              ? handlers.openWorkflow(workflowTag)
+              : handlers.onEditRule(item)
+          }
+        />
+        {workflowTag && handlers.openWorkflow ? (
           <Button
-            type="button"
-            variant="secondary"
             size="xs"
-            disabled={isBusy}
-            onClick={() => {
-              if (item.subscription && item.responsibleBotId) {
-                handlers.onGrantDisclosure(item.subscription, item.responsibleBotId, item.ruleId);
-              }
-            }}
-          >
-            <LockOpen size={12} />
-            <T>Grant disclosure</T>
-          </Button>
-        ) : null}
-
-        {item.disclosureGrant && item.disclosureGrant.revokedAt === null ? (
-          <Button
             type="button"
             variant="ghost-muted"
-            size="xs"
-            disabled={handlers.pendingKeys.has(item.disclosureGrant.disclosureId)}
-            onClick={() => {
-              if (item.disclosureGrant) {
-                handlers.onRevokeDisclosure(item.disclosureGrant.disclosureId);
-              }
-            }}
+            onClick={() => handlers.openWorkflow?.(workflowTag)}
           >
-            <Lock size={12} />
-            <T>Revoke disclosure</T>
+            <FlowArrow size={13} />
+            <span className="max-w-28 truncate">{workflowTag}</span>
           </Button>
-        ) : null}
+        ) : (
+          (workflowTag ?? item.rule.workflowName)
+        )}
+        {compact && (
+          <Button
+            size="icon-xs"
+            type="button"
+            variant="ghost-muted"
+            aria-label={t(msg("Rule settings for {name}"), { name: item.title })}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <CaretDown size={13} className={expanded ? "rotate-180" : undefined} />
+          </Button>
+        )}
+      </div>
+      {(!compact || expanded) && (
+        <div data-slot="automation-row-tags">
+          <Badge variant={lifecycle.variant} size="sm" data-testid={`rule-status-${item.ruleId}`}>
+            {lifecycle.label}
+          </Badge>
+          {!workflowTag && (
+            <Badge variant="secondary" size="sm">
+              {item.executorKind === "bot_worker" ? <T>Bot Worker</T> : <T>Deterministic</T>}
+            </Badge>
+          )}
+          {grantBadge ? (
+            <Badge variant={grantBadge.variant} size="sm">
+              {grantBadge.label}
+            </Badge>
+          ) : null}
+          {disclosureBadge ? (
+            <Badge variant={disclosureBadge.variant} size="sm">
+              {item.disclosureStatus === "granted" ? <LockOpen size={10} /> : <Lock size={10} />}
+              {disclosureBadge.label}
+            </Badge>
+          ) : null}
+          {item.historyGap ? (
+            <Badge variant="warning" size="sm" data-testid={`history-gap-${item.subscriptionId}`}>
+              <Warning size={10} />
+              {item.historyGapReason
+                ? t(msg("History gap: {reason}"), { reason: item.historyGapReason })
+                : t(msg("History gap"))}
+            </Badge>
+          ) : null}
 
-        {item.lifecycleState !== "revoked" ? (
-          <>
-            {item.lifecycleState !== "unbound" ? (
+          {item.lifecycleState !== "revoked" && item.lifecycleState !== "unbound" ? (
+            <div data-slot="automation-target-select">
+              <Select<string>
+                value={item.reportTarget?.conversationId ?? SECTION_SENTINEL_NONE}
+                onValueChange={(next) => {
+                  if (next === null) return;
+                  handlers.onChangeReportTarget(
+                    item,
+                    next === SECTION_SENTINEL_NONE ? null : (next as ConversationId),
+                  );
+                }}
+                items={targetOptions}
+                disabled={isBusy}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label={t(msg("Report delivery target for {name}"), { name: item.title })}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {targetOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          ) : null}
+
+          {item.lifecycleState === "awaiting_approval" ? (
+            <>
+              {approvableGrantId ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={isBusy}
+                  onClick={() => handlers.onApproveProposal(item, approvableGrantId)}
+                >
+                  <CheckCircle size={12} />
+                  <T>Approve rule</T>
+                </Button>
+              ) : workflowTag && groupObj ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={isBusy || !groupObj.botActive || item.subscription?.status !== "active"}
+                  onClick={() => handlers.onGrantWorkflow(item)}
+                >
+                  <ShieldCheck size={12} />
+                  <T>Authorize this workflow version</T>
+                </Button>
+              ) : groupObj ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={
+                    !groupObj.botActive || handlers.pendingKeys.has(`grant:${groupObj.botId}`)
+                  }
+                  onClick={() => handlers.onApproveContinuousGrant(groupObj)}
+                >
+                  <ShieldCheck size={12} />
+                  <T>Approve grant first</T>
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost-muted"
                 size="xs"
                 disabled={isBusy}
-                onClick={() => handlers.onEditRule(item)}
+                onClick={() => handlers.onRejectProposal(item)}
               >
-                <PencilSimple size={12} />
-                <T>Edit</T>
+                <XCircle size={12} />
+                <T>Reject</T>
               </Button>
-            ) : null}
+            </>
+          ) : null}
+
+          {workflowTag &&
+            groupObj &&
+            item.continuousGrant?.revokedAt === null &&
+            item.continuousGrant.ceiling.sourceSelectors.some(
+              (source) => source.subscription?.ruleId === item.ruleId,
+            ) && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost-muted"
+                disabled={handlers.pendingKeys.has(`grant:${groupObj.botId}`)}
+                onClick={() => {
+                  if (item.continuousGrant)
+                    handlers.onRevokeContinuousGrant(item.continuousGrant.grantId, groupObj);
+                }}
+              >
+                <T>Revoke grant</T>
+              </Button>
+            )}
+          {item.subscription?.ownerKind === "user_private" &&
+          item.responsibleBotId !== null &&
+          item.disclosureStatus !== "granted" ? (
             <Button
               type="button"
-              variant="ghost-destructive"
+              variant="secondary"
               size="xs"
               disabled={isBusy}
-              onClick={() => handlers.onDeleteRule(item)}
+              onClick={() => {
+                if (item.subscription && item.responsibleBotId) {
+                  handlers.onGrantDisclosure(item.subscription, item.responsibleBotId, item.ruleId);
+                }
+              }}
             >
-              <Trash size={12} />
-              <T>Revoke</T>
+              <LockOpen size={12} />
+              <T>Grant disclosure</T>
             </Button>
-          </>
-        ) : null}
-      </div>
+          ) : null}
+
+          {item.disclosureGrant && item.disclosureGrant.revokedAt === null ? (
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="xs"
+              disabled={handlers.pendingKeys.has(item.disclosureGrant.disclosureId)}
+              onClick={() => {
+                if (item.disclosureGrant) {
+                  handlers.onRevokeDisclosure(item.disclosureGrant.disclosureId);
+                }
+              }}
+            >
+              <Lock size={12} />
+              <T>Revoke disclosure</T>
+            </Button>
+          ) : null}
+
+          {item.lifecycleState !== "revoked" ? (
+            <>
+              {item.lifecycleState !== "unbound" ? (
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="xs"
+                  disabled={isBusy}
+                  onClick={() => handlers.onEditRule(item)}
+                >
+                  <PencilSimple size={12} />
+                  <T>Edit</T>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost-destructive"
+                size="xs"
+                disabled={isBusy}
+                onClick={() => handlers.onDeleteRule(item)}
+              >
+                <Trash size={12} />
+                <T>Revoke</T>
+              </Button>
+            </>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

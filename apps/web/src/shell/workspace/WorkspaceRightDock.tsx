@@ -52,7 +52,7 @@ export function renderWorkspaceCompanion({
   ) => void;
   readonly selectBot: (botId: BotId) => boolean;
   readonly setRightDockSlot: (slot: RightDockSlot) => void;
-  readonly setSettingsSection: (section: "models" | "projects") => void;
+  readonly setSettingsSection: (section: "projects") => void;
   readonly openResource: (resource: ResourceRef) => void;
   readonly handleCreateFork: () => void;
   readonly createAutomation: (botId: BotId) => void;
@@ -87,10 +87,6 @@ export function renderWorkspaceCompanion({
           }
           projection={projection}
           onManageBot={openBotConfig}
-          onSelectModel={() => {
-            setSettingsSection("models");
-            setRightDockSlot(null);
-          }}
           onSelectProject={() => {
             const projectView = viewPool.find(({ kind }) => kind === "file" || kind === "git");
             if (projectView) openResource(projectView.resource);

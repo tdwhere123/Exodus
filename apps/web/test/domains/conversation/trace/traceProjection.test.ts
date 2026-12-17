@@ -95,7 +95,7 @@ describe("traceProjection", () => {
         exitCode: 0,
       },
       {
-        ...baseFields("edit-1", 3),
+        ...baseFields("edit-1", 3, { title: "write" }),
         type: "file_change",
         fileName: "/work/exodus/src/sort.ts",
         additions: 5,
@@ -195,16 +195,60 @@ describe("traceProjection", () => {
       ["todo-1", "thinking", "done"],
     ]);
     expect(first.steps[0]?.label).toBe("Inspecting order");
-    expect(first.steps[2]?.label).toBe("Edited exodus/src/sort.ts");
+    expect(first.steps[2]?.label).toBe("write exodus/src/sort.ts");
     expect(first.steps[2]?.lineStats).toEqual({ additions: 5, deletions: 2 });
-    expect(first.steps[5]?.label).toBe("Read exodus/src/sort.ts");
-    expect(first.steps[5]?.detail).toBeUndefined();
+    expect(first.steps[5]?.label).toBe("read_file exodus/src/sort.ts");
+    expect(first.steps[5]?.detail).toBe("path: /work/exodus/src/sort.ts");
+    expect(first.summary).toBe("Tool calls · 5");
     expect(first.steps[6]?.monoOutput).toBe("All edge cases covered");
     expect(first.steps[7]?.label).toBe("Checkpoint (1 file)");
     expect(first.steps[8]?.label).toBe("Updated task list (1/2)");
   });
 
-  it("only omits the read path already in the title, retaining alternate targets and other evidence", () => {
+  it.each([
+    ["fffind", { query: "RoomCompanionCard", note: "details only" }, "fffind RoomCompanionCard"],
+    ["mcp__github__list_issues", { repo: "Exodus" }, "GitHub · list_issues Exodus"],
+    [
+      "mcp__exodus__exodus_mcp_call",
+      { serverId: "codegraph", tool: "explore", argumentsJson: '{"query":"TraceStep"}' },
+      "CodeGraph · explore TraceStep",
+    ],
+    [
+      "mcp__other__exodus_mcp_call",
+      { serverId: "github", tool: "explore" },
+      "other · exodus_mcp_call",
+    ],
+    ["mcp__x__my__function", {}, "x · my__function"],
+    [
+      "exodus_mcp_call",
+      { serverId: "files", tool: "grep", argumentsJson: '{"query":' },
+      "files · grep",
+    ],
+  ] as const)(
+    "displays the actual %s call and keeps other arguments out of the live row",
+    (toolName, input, label) => {
+      const item = {
+        ...baseFields("plugin", 0, {
+          status: "running",
+          completedAt: null,
+          title: "Translated title",
+        }),
+        type: "dynamic_tool" as const,
+        toolName,
+        input,
+      };
+      const group = projectTurnItemsToToolTrace([item])!;
+      expect(group.summary).toBe(label);
+      expect(group.steps[0]?.label).toBe(label);
+      const html = renderWithLocale(createElement(TurnToolTraceGroup, { items: [item] }));
+      expect(html).not.toContain("details only");
+      expect(html).not.toContain("Translated title");
+      expect(html).not.toContain('data-slot="tool-trace-live-preview"');
+      expect(html).toContain('data-slot="activity-shimmer"');
+    },
+  );
+
+  it("keeps original paths and alternate targets in the full arguments", () => {
     const path = "/work/exodus/src/sort.ts";
     const item: OrchestrationV2TurnItem = {
       ...baseFields("read-targets", 0),
@@ -220,8 +264,8 @@ describe("traceProjection", () => {
       output: "export const sort = new Intl.Collator();",
     };
     const step = projectTurnItemsToToolTrace([item], { workspaceRoot: "/work/exodus" })?.steps[0];
-    expect(step?.label).toBe("Read exodus/src/sort.ts +2 more");
-    expect(step?.detail).not.toMatch(/^path: /m);
+    expect(step?.label).toBe("read_file exodus/src/sort.ts +2");
+    expect(step?.detail).toContain(`path: ${path}`);
     expect(step?.detail).toContain("filePath: /work/exodus/src/alternate/sort.ts");
     expect(step?.detail).toContain("src/sort.test.ts");
     expect(step?.detail).toContain("offset: 20");
@@ -261,7 +305,16 @@ describe("traceProjection", () => {
     const partialProjection = projectTurnItemsToToolTrace([completedWithoutTimestamp])!;
     expect(partialProjection.status).toBe("running");
     expect(partialProjection.steps[0]?.status).toBe("running");
-    expect(partialProjection.summary).toBe("Reading 1 file");
+    expect(partialProjection.summary).toBe("read_file src/sort.ts");
+    const readFailure = projectTurnItemsToToolTrace([
+      { ...completedWithoutTimestamp, completedAt: END_DT },
+      {
+        ...completedWithoutTimestamp,
+        ...baseFields("read-missing", 3, { status: "failed", completedAt: END_DT }),
+        input: { path: "missing.md" },
+      },
+    ])!;
+    expect(readFailure.summary).toBe("read_file missing.md");
 
     const streamingReasoning: OrchestrationV2TurnItem = {
       ...baseFields("reason-live", 2, { status: "completed", completedAt: END_DT }),
@@ -427,14 +480,14 @@ describe("traceProjection", () => {
 
     const items: readonly OrchestrationV2TurnItem[] = [
       {
-        ...baseFields("cmd-1", 0),
+        ...baseFields("cmd-1", 0, { title: "bash" }),
         type: "command_execution",
         input: "vp test run src/sort.test.ts",
         output: "8 passed",
         exitCode: 0,
       },
       {
-        ...baseFields("edit-1", 1),
+        ...baseFields("edit-1", 1, { title: "edit" }),
         type: "file_change",
         fileName: "src/sort.ts",
         additions: 3,
@@ -452,7 +505,7 @@ describe("traceProjection", () => {
     expect(collapsedHtml).toContain('data-slot="turn-tool-trace-group"');
     expect(collapsedHtml).toContain('data-status="done"');
     expect(collapsedHtml).toContain('aria-expanded="false"');
-    expect(collapsedHtml).toContain("Ran 1 command and edited 1 file");
+    expect(collapsedHtml).toContain("Tool calls · 2");
     expect(collapsedHtml).toContain("4.2s");
     expect(collapsedHtml).not.toContain("8 passed");
     expect(collapsedHtml).not.toContain(" title=");
@@ -471,8 +524,10 @@ describe("traceProjection", () => {
     );
     expect(expandedHtml).toContain('aria-expanded="true"');
     expect(expandedHtml).toContain('data-slot="reveal-disclosure"');
-    expect(expandedHtml).toContain("Ran vp");
-    expect(expandedHtml).toContain("Edited src/sort.ts");
+    expect(expandedHtml).toContain(">bash<");
+    expect(expandedHtml).toContain("vp test run src/sort.test.ts");
+    expect(expandedHtml).toContain(">edit<");
+    expect(expandedHtml).toContain("src/sort.ts");
     expect(expandedHtml).toContain(">Open file</button>");
     expect(expandedHtml).not.toContain(" title=");
 
@@ -482,6 +537,7 @@ describe("traceProjection", () => {
         items: [
           {
             ...baseFields("cmd-live", 0, {
+              title: "powershell",
               status: "running",
               completedAt: null,
               updatedAt: START_DT,
@@ -494,7 +550,8 @@ describe("traceProjection", () => {
     );
     expect(runningHtml).toContain('data-status="running"');
     expect(runningHtml).toContain('aria-label="Running"');
-    expect(runningHtml).toContain("Running 1 command");
+    expect(runningHtml).toContain(">powershell<");
+    expect(runningHtml).toContain("vp test");
     expect(runningHtml).not.toContain("Completed");
 
     const errorHtml = renderWithLocale(
@@ -526,7 +583,7 @@ it("counts only active operations and never hides earlier failures behind a late
     input: "pnpm test",
   }));
   const projection = projectTurnItemsToToolTrace(entries)!;
-  expect(projection.summary).toBe("Running 1 command");
+  expect(projection.summary).toBe("command_execution pnpm test");
   const html = renderWithLocale(
     createElement(TurnToolTraceGroup, { items: entries, visibility: "hideAll" }),
   );

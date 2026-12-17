@@ -1,0 +1,340 @@
+[data-slot="daily-files"] {
+  container: daily / inline-size;
+  height: 100%;
+  min-height: 0;
+  font: var(--ex-text-caption)/var(--ex-leading-body) var(--ex-font-sans);
+  color: var(--ex-text);
+  background: var(--ex-surface);
+}
+[data-slot="daily-layout"] {
+  display: flex;
+  height: 100%;
+  position: relative;
+  --daily-narrow: 0;
+  & :is(button, input):focus-visible {
+    outline: 2px solid var(--ex-focus-ring);
+    outline-offset: -2px;
+  }
+  & :is(strong, h2, h3) {
+    font-weight: var(--ex-weight-medium);
+  }
+  & header {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 14px 18px;
+    flex: none;
+  }
+  & header :is(h2, strong) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & header h2 {
+    font-size: var(--ex-text-title);
+  }
+  & :is(nav button, [data-slot="daily-row"], [data-slot="daily-cover"]) {
+    cursor: pointer;
+    min-width: 0;
+    border-radius: var(--ex-radius-row);
+    text-align: start;
+    transition: background var(--ex-duration-micro) var(--ex-ease-crisp);
+  }
+  & :is(nav button, [data-slot="daily-row"]):enabled:hover {
+    background: var(--ex-hover-fill);
+  }
+  & nav button[aria-pressed="true"],
+  & button[aria-pressed="true"] {
+    background: var(--ex-selected-fill);
+    font-weight: var(--ex-weight-medium);
+    color: var(--ex-text);
+  }
+  &
+    :is(
+      nav button > span:not([data-slot="neighbor-avatar"]),
+      small,
+      time,
+      [data-slot="daily-row"] strong,
+      [data-slot="daily-cover"] strong
+    ) {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    min-width: 0;
+  }
+  & :is(small, time, h3) {
+    font-size: var(--ex-text-micro);
+    font-weight: 400;
+    color: var(--ex-text-muted);
+  }
+  & time {
+    font-variant-numeric: tabular-nums;
+  }
+  & [role="alert"] {
+    color: var(--ex-error);
+    padding: 10px 18px 0;
+  }
+  & [role="status"] {
+    text-align: center;
+    margin: 32px auto;
+    color: var(--ex-text-muted);
+  }
+}
+[data-slot="daily-sidebar"] {
+  width: clamp(145px, 22cqi, 184px);
+  flex: none;
+  background: var(--ex-rail);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  & header {
+    padding: 10px 12px 10px 19px;
+    font-size: var(--ex-text-ui);
+  }
+  & nav {
+    overflow: auto;
+    scrollbar-width: thin;
+    padding: 0 10px 18px;
+  }
+  & nav button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 33px;
+    width: 100%;
+    padding: 4px 8px;
+  }
+  & nav button > svg {
+    color: var(--ex-text-muted);
+    flex: none;
+  }
+  & nav button > span:not([data-slot="neighbor-avatar"]) {
+    flex: 1;
+  }
+  & h3 {
+    margin: 16px 10px 5px;
+  }
+}
+[data-slot="daily-content"],
+[data-slot="daily-document"] {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+[data-slot="daily-search"] {
+  width: clamp(92px, 20cqi, 170px);
+}
+@container daily (width >= 560px) {
+  [data-slot="daily-layout"]:has([data-slot="daily-search"]) [data-slot="daily-sidebar"] {
+    & header {
+      display: none;
+    }
+    & nav {
+      padding-top: 12px;
+    }
+  }
+  [data-slot="daily-content"] > header {
+    padding: 11px 20px 18px 16px;
+  }
+}
+[data-slot="daily-content"] form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 19px 12px;
+}
+[data-slot="daily-content"] form > span:first-child {
+  font-size: var(--ex-text-micro);
+  color: var(--ex-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 34%;
+  overflow-wrap: anywhere;
+  flex: none;
+}
+[data-slot="daily-scroll"] {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 2px 21px 20px;
+}
+[data-slot="daily-covers"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 26px;
+}
+[data-slot="daily-cover"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 4px;
+  & strong {
+    grid-column: 1/-1;
+    margin-block: 10px 2px;
+  }
+  &:enabled:hover strong {
+    color: var(--ex-accent);
+  }
+  &:disabled {
+    grid-template-columns: 1fr;
+  }
+  &:disabled small {
+    display: none;
+  }
+}
+[data-slot="daily-art"] {
+  grid-column: 1/-1;
+  height: clamp(64px, 13cqi, 132px);
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-surface-subtle) url("../../../assets/paintings/lake.webp") center 56% / cover;
+  box-shadow: 0 2px 3px color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent);
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+[data-slot="daily-cover"]:nth-child(2) [data-slot="daily-art"] {
+  background-image: url("../../../assets/paintings/riverbank.webp");
+}
+[data-slot="daily-cover"]:nth-child(3) [data-slot="daily-art"] {
+  background-image: url("../../../assets/paintings/moonlight.webp");
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="daily-cover"]:enabled:hover [data-slot="daily-art"] {
+    transform: translateY(-2px);
+  }
+}
+[data-slot="daily-list"] h3 {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 5px;
+}
+[data-slot="daily-row"] {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 20%) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 37px;
+  padding: 4px 5px;
+}
+[data-slot="daily-row"] time {
+  min-width: 6em;
+  text-align: end;
+}
+[data-slot="daily-document"] {
+  & header {
+    padding: 9px 12px;
+  }
+  & :is([data-slot="markdown-wysiwyg"], [data-slot="project-file-editor-source"]) {
+    flex: 1;
+    min-height: 0;
+  }
+  & [data-slot="markdown-wysiwyg"] .ProseMirror {
+    padding: 16px max(7%, calc((100% - 550px) / 2)) 48px;
+    font: var(--ex-text-caption)/var(--ex-leading-reading) var(--ex-font-sans);
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  & .ProseMirror :is(p, ul, ol, pre, blockquote) {
+    margin-block: 0 1em;
+  }
+  & .ProseMirror :is(h1, h2, h3, h4) {
+    font-weight: 600;
+    margin-bottom: 0.75em;
+    font-size: var(--ex-text-ui);
+  }
+  & .ProseMirror h1 {
+    font-size: var(--ex-text-title);
+  }
+  & .ProseMirror ul {
+    padding-inline-start: 1.5em;
+    list-style: disc;
+  }
+  & .ProseMirror ol {
+    padding-inline-start: 1.5em;
+    list-style: decimal;
+  }
+  & .ProseMirror img {
+    max-width: 100%;
+  }
+}
+[data-slot="daily-dismiss"],
+[data-slot="daily-layout"][data-rail="hide"] [data-slot="daily-sidebar"] {
+  display: none;
+}
+[data-slot="daily-show"] {
+  display: flex;
+}
+@container daily (width < 560px) {
+  [data-slot="daily-layout"] {
+    --daily-narrow: 1;
+  }
+  [data-slot="daily-layout"][data-rail="auto"] [data-slot="daily-sidebar"] {
+    display: none;
+  }
+  [data-slot="daily-sidebar"] {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(220px, 80cqi);
+    z-index: 2;
+    box-shadow: var(--ex-shadow-floating);
+  }
+  [data-slot="daily-dismiss"] {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: var(--ex-hover-fill);
+    z-index: 1;
+  }
+  [data-slot="daily-layout"][data-rail="show"] [data-slot="daily-show"] {
+    display: none;
+  }
+  [data-slot="daily-layout"] header {
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+  [data-slot="daily-search"] {
+    order: 1;
+    width: 100%;
+  }
+  [data-slot="daily-scroll"] {
+    padding-inline: 13px;
+  }
+  [data-slot="daily-covers"] {
+    gap: 9px;
+  }
+  [data-slot="daily-cover"] {
+    grid-template-columns: 1fr;
+  }
+  [data-slot="daily-cover"] time {
+    display: none;
+  }
+  [data-slot="daily-cover"]:disabled time {
+    display: block;
+  }
+  [data-slot="daily-row"] {
+    gap: 6px;
+  }
+}
+[data-slot="daily-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+[data-slot="daily-row"]:has(small) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  & small {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  & time {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}

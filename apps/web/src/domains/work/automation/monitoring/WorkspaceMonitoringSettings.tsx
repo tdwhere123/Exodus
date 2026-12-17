@@ -8,6 +8,7 @@ import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { EXODUS_OBSERVATION_QUERY_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { T, msg, useMessages } from "gt-react";
+import { useContext } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
@@ -20,7 +21,7 @@ import {
 } from "~/environments/environments";
 import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { InlineButton } from "~/ui/primitives/button";
 import { WORKSPACE_FILES_SOURCE_KIND } from "../sources/subscriptionSourceConfig";
 import { WorkspaceWatchActions } from "./WorkspaceWatchActions";
@@ -54,6 +55,7 @@ export function WorkspaceMonitoringSettings({
   readonly hostSnapshot: HostResourcesSnapshot | null;
 }) {
   const t = useMessages();
+  const store = useContext(SpaceStoreContext);
   const primary = usePrimaryEnvironmentId();
   const host = useEnvironment(environmentId);
   const connected = host?.connection.phase === "connected";
@@ -124,7 +126,8 @@ export function WorkspaceMonitoringSettings({
       key={`${environmentId ?? ""}:${Boolean(ports)}`}
       host={{
         label: host?.label ?? t(msg("No Host connected")),
-        platform: os && platform?.arch !== "other" ? `${os} · ${platform?.arch}` : os,
+        platform:
+          os && platform?.arch && platform.arch !== "other" ? `${os} · ${platform.arch}` : os,
         sample: liveId === null ? null : hostWatchSample(hostSnapshot),
       }}
       readiness={readiness}
@@ -164,7 +167,7 @@ export function WorkspaceMonitoringSettings({
       openSource={(subscriptionId, event) =>
         liveId !== null &&
         liveId === readPrimaryEnvironmentId() &&
-        defaultSpaceStore.openResourceInTemporaryLayer(
+        store.openResourceInTemporaryLayer(
           {
             kind: "observation",
             subscriptionId,
@@ -176,7 +179,7 @@ export function WorkspaceMonitoringSettings({
       openActivity={(subscriptionId) =>
         liveId !== null &&
         liveId === readPrimaryEnvironmentId() &&
-        defaultSpaceStore.openResourceInTemporaryLayer(
+        store.openResourceInTemporaryLayer(
           {
             kind: "activity-feed",
             filter: { subscriptionId },

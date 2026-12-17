@@ -81,7 +81,7 @@
   [data-slot="git-changes-view"][data-narrow-view="diff"] [data-slot="git-changes-sidebar"],
   [data-slot="git-changes-sidebar"] {
     display: flex;
-    flex: 0 0 248px;
+    flex: 0 0 clamp(224px, 36cqi, 248px);
     border-right: 1px solid var(--ex-border);
   }
 
@@ -314,7 +314,7 @@
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: 100%;
   padding: 0;

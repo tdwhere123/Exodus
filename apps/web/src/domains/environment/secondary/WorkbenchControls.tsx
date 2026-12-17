@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   PULL_REQUEST_REACTION_ORDER,
   pullRequestReactionEmoji,
@@ -12,6 +12,52 @@ import type { PullRequestReaction, PullRequestReactionContent } from "@exodus/co
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { formatEnvironmentQueryError } from "~/rpc/environmentQuery";
 import { Button } from "~/ui/primitives/button";
+import { Bug, GitPullRequest } from "~/ui/icons";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
+
+export function SourceControlBrowserToolbar({
+  view,
+  onSwitch,
+  actions,
+  children,
+}: {
+  readonly view: "pr" | "issue";
+  readonly onSwitch: (() => void) | undefined;
+  readonly actions: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {onSwitch && (
+        <header data-slot="pr-toolbar">
+          <SegmentedControl<"pr" | "issue">
+            variant="text"
+            ariaLabel={gt("Source control views")}
+            size="sm"
+            items={[
+              {
+                id: "pr",
+                label: <T>Pull Requests</T>,
+                icon: <GitPullRequest size={13} aria-hidden="true" />,
+              },
+              { id: "issue", label: <T>Issues</T>, icon: <Bug size={13} aria-hidden="true" /> },
+            ]}
+            value={view}
+            onValueChange={(next) => {
+              if (next !== view) onSwitch();
+            }}
+          />
+          {actions}
+        </header>
+      )}
+      <div data-slot="sc-browser-controls">
+        {children}
+        {!onSwitch && actions}
+      </div>
+    </>
+  );
+}
 
 export function useWorkbenchMutation(refresh: () => void) {
   const resolve = useMessages();
@@ -90,6 +136,7 @@ export function WorkbenchMessageForm({
   readonly onCancel?: () => void;
 }) {
   const [body, setBody] = useState(initialBody);
+  const gt = useGT();
   return (
     <form
       data-slot="issue-comment-composer"
@@ -101,6 +148,7 @@ export function WorkbenchMessageForm({
       <textarea
         data-slot="issue-composer-textarea"
         aria-label={label}
+        placeholder={gt("Write a comment…")}
         value={body}
         rows={3}
         maxLength={65_536}

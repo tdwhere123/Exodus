@@ -16,6 +16,7 @@ import {
   CaretDown,
   CaretLeft,
   CaretRight,
+  CursorClick,
   Check,
   DeviceMobile,
   Globe,
@@ -72,6 +73,11 @@ export interface ConnectedPreviewWorkspaceProps {
   readonly onSelectColorScheme?: (colorScheme: PreviewAppearancePreference) => void;
   readonly onCloseSession?: () => void;
   readonly onDismissActionError?: () => void;
+  readonly elementPicker?: {
+    readonly active: boolean;
+    readonly enabled: boolean;
+    readonly toggle: () => void;
+  };
   readonly onOpenExternal?: () => void;
   readonly onRetry?: () => void;
   readonly className?: string;
@@ -514,6 +520,27 @@ export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps)
           </div>
 
           <div data-slot="preview-toolbar-actions">
+            {props.elementPicker && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant={props.elementPicker.active ? "default" : "ghost-muted"}
+                      size="icon-xs"
+                      aria-label={gt("Select element or region")}
+                      aria-pressed={props.elementPicker.active}
+                      disabled={!props.elementPicker.enabled}
+                      onClick={props.elementPicker.toggle}
+                    />
+                  }
+                >
+                  <CursorClick weight={props.elementPicker.active ? "fill" : "regular"} />
+                </TooltipTrigger>
+                <TooltipPopup>
+                  <T>Select element or region</T>
+                </TooltipPopup>
+              </Tooltip>
+            )}
             {props.onSelectColorScheme ? (
               <AppearanceMenu
                 colorScheme={colorScheme}

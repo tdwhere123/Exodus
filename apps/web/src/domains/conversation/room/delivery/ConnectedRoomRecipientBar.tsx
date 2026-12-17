@@ -49,18 +49,14 @@ export function ConnectedRoomRecipientBar({
       />
     ) : null;
   const blocked = !!onRemoveInvalidRecipients || unavailableRecipientLabels.length > 0;
+  if (!composing && !blocked && selectedBotIds.length === 0 && coordinator) return null;
   const summarize =
     !blocked && named.length > 0 && (savedRecipients.length > 0 || named.length > 3);
   return (
-    <div
-      data-slot="connected-room-recipient-bar"
-      data-idle-target={
-        (!composing && !blocked && selectedBotIds.length === 0 && !!coordinator) || undefined
-      }
-    >
+    <div data-slot="connected-room-recipient-bar">
       {!blocked &&
         (selectedBotIds.length === 0 && coordinator ? (
-          <span>{gt("To {name} · Coordinator", { name: coordinator.name })}</span>
+          <span>{gt("{name} replies by default", { name: coordinator.name })}</span>
         ) : summarize ? (
           <details>
             <summary>{gt("To {count} members", { count: selectedBotIds.length })}</summary>

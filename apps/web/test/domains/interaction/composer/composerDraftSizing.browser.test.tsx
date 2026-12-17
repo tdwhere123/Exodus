@@ -13,7 +13,7 @@ import { render } from "../../../render";
 import { MAIN_TARGET } from "./composer.test-fixtures";
 
 it("grows with a multiline draft, bounds long writing, and collapses without losing focus", async () => {
-  const store = createInteractionTargetStore();
+  const store = createInteractionTargetStore({ storage: null });
   await using screen = await render(<ExodusComposer target={MAIN_TARGET} store={store} />, {
     router: false,
   });
@@ -44,7 +44,7 @@ it.each([440, 480])(
     const previous = { width: window.innerWidth, height: window.innerHeight };
     await page.viewport(720, height);
     try {
-      const store = createInteractionTargetStore();
+      const store = createInteractionTargetStore({ storage: null });
       await using screen = await render(
         <div data-exodus-shell="" style={{ width: 464, height: height - 92 }}>
           <ConversationTimelineContent

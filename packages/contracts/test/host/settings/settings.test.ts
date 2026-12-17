@@ -329,6 +329,26 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings notification quiet hours", () => {
+  it("keeps quiet hours off by default and accepts overnight local times and explicit removal", () => {
+    const quiet = { start: "22:00", end: "08:00" };
+    expect(decodeClientSettings({}).notificationQuietHours).toBeNull();
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("notificationQuietHours");
+    expect(
+      decodeClientSettingsPatch({ notificationQuietHours: null }).notificationQuietHours,
+    ).toBeNull();
+    expect(
+      encodeClientSettings(decodeClientSettings({ notificationQuietHours: quiet }))
+        .notificationQuietHours,
+    ).toEqual(quiet);
+    for (const start of ["25:00", "3:30", "12:60", ""]) {
+      expect(() =>
+        decodeClientSettingsPatch({ notificationQuietHours: { ...quiet, start } }),
+      ).toThrow();
+    }
+  });
+});
+
 describe("ClientSettings work location display", () => {
   it("defaults missing preferences to smart without adding a change to an empty patch", () => {
     expect(decodeClientSettings({}).workLocationDisplay).toBe("smart");

@@ -6,7 +6,7 @@ import {
   ConversationId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import { TurnTokenUsage } from "@exodus/contracts/execution";
+import { TurnTokenUsage, UsageDay } from "@exodus/contracts/execution";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import {
   deriveRunUsageFromTurns,
@@ -31,7 +31,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { usageTimestampFilter } from "./usageAggregation.ts";
+import { makeDayFormatter } from "./usageAggregation.ts";
 
 export type BindingKind = UsageBindingKind;
 export type {
@@ -47,6 +47,7 @@ export type {
 
 const BindingKind = Schema.Literals(["bot_main", "room_member", "bot_fork", "ephemeral_worker"]);
 const AttributedRunRow = Schema.Struct({
+  day: Schema.optionalKey(UsageDay),
   botId: BotId,
   runId: RunId,
   attemptId: Schema.NullOr(WorkAttemptId),
@@ -87,6 +88,7 @@ const usageForTurns = (
   deriveRunUsageFromTurns(payloads.map(parseTurnUsage));
 
 interface RunRow {
+  readonly day?: string;
   readonly usageAt: string;
   readonly botId: string;
   readonly runId: string;
@@ -114,6 +116,47 @@ export class UsageAttribution extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+
+  // Count each user publication once, independent of Room deliveries or Worker runs.
+  const countMessages = Effect.fn("UsageAttribution.countMessages")(function* (
+    window: NonNullable<AttributedUsageFilter["window"]>,
+    bot: AttributedUsageFilter["botId"],
+  ) {
+    const toDay = makeDayFormatter(window.timeZone);
+    const activityStart = window.activitySinceDay ?? window.sinceDay;
+    const scanStart =
+      bot === undefined && activityStart < window.sinceDay ? activityStart : window.sinceDay;
+    // Bound the UTC scan loosely so the calendar filter still owns local midnight and DST.
+    const messages = yield* sql<{ botId: string | null; sentAt: string }>`
+      SELECT active.bot_id AS botId, s.created_at AS sentAt
+      FROM exodus_source_refs s
+      LEFT JOIN exodus_execution_bindings b ON s.native_kind = 'thread_message'
+        AND b.thread_id = s.native_scope_id AND b.kind = 'bot_main'
+      LEFT JOIN exodus_bots active ON active.bot_id=b.bot_id AND active.lifecycle='active'
+      WHERE s.native_kind IN ('thread_message','room_message') AND s.author_kind = 'user'
+        AND s.publication_status = 'committed' AND s.deleted_at IS NULL
+        AND s.created_at >= date(${scanStart}, '-1 day')
+        AND s.created_at < date(${window.untilDay}, '+2 days')
+        ${bot === undefined ? sql`` : sql`AND b.bot_id = ${bot}`}
+    `;
+    const counts = new Map<string, number>();
+    const daily = new Map<string, number>();
+    for (const message of messages) {
+      const time = Date.parse(message.sentAt);
+      if (!Number.isFinite(time)) return yield* asFault("Invalid main message timestamp");
+      const day = toDay(time);
+      if (day > window.untilDay) continue;
+      if (bot === undefined && day >= activityStart) daily.set(day, (daily.get(day) ?? 0) + 1);
+      if (message.botId && day >= window.sinceDay)
+        counts.set(message.botId, (counts.get(message.botId) ?? 0) + 1);
+    }
+    return {
+      mainMessageCounts: Array.from(counts, ([id, count]) => ({ botId: BotId.make(id), count })),
+      ...(bot === undefined
+        ? { sentByDay: Array.from(daily, ([date, count]) => ({ day: UsageDay.make(date), count })) }
+        : {}),
+    };
+  });
 
   const queryAttributedUsage = Effect.fn("UsageAttribution.queryAttributedUsage")(function* (
     filter: AttributedUsageFilter = {},
@@ -144,19 +187,29 @@ const make = Effect.gen(function* () {
       ORDER BY run.requested_at, run.run_id
     `;
     let scopedRows: readonly RunRow[] = rows;
+    let messageSummary: Pick<AttributedUsageResult, "mainMessageCounts" | "sentByDay"> = {};
     if (filter.window !== undefined) {
       const { sinceDay, untilDay } = filter.window;
-      if (sinceDay > untilDay) return yield* asFault("Invalid attribution date window");
-      const inWindow = usageTimestampFilter(filter.window);
+      if (sinceDay > untilDay || (filter.window.activitySinceDay ?? sinceDay) > untilDay)
+        return yield* asFault("Invalid attribution date window");
+      const toDay = makeDayFormatter(filter.window.timeZone);
       // The attribution unit is a run: use settlement time, or request time for open/legacy runs.
       // This keeps runs with unknown costs/tokens in the same dated population.
       const filtered: RunRow[] = [];
       for (const row of rows) {
         const timestampMs = Date.parse(row.usageAt);
         if (!Number.isFinite(timestampMs)) return yield* asFault("Invalid run usage timestamp");
-        if (inWindow(timestampMs)) filtered.push(row);
+        const day = toDay(timestampMs);
+        if (day >= sinceDay && day <= untilDay) filtered.push({ ...row, day });
       }
       scopedRows = filtered;
+      if (
+        filter.runId === undefined &&
+        filter.attemptId === undefined &&
+        filter.providerInstanceId === undefined
+      ) {
+        messageSummary = yield* countMessages(filter.window, filter.botId);
+      }
     }
     const decoded = yield* Effect.forEach(scopedRows, (row) =>
       decodeAttributedRun({
@@ -167,6 +220,7 @@ const make = Effect.gen(function* () {
     );
     if (decoded.length === 0) {
       return {
+        ...messageSummary,
         entries: [],
         buckets: [],
         rollup: summarizeAttributedUsageCounts([]),
@@ -205,6 +259,7 @@ const make = Effect.gen(function* () {
     });
     return {
       entries,
+      ...messageSummary,
       buckets: rollupAttributedUsageCountsBuckets(entries),
       rollup: summarizeAttributedUsageCounts(entries),
     } satisfies AttributedUsageResult;

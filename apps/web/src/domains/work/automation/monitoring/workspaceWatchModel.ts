@@ -17,6 +17,7 @@ import type { ObservationSubscriptionId, ProjectId } from "@exodus/contracts/pro
 import type { WorkspaceFolder } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
+import { readDiskCapacity } from "~/domains/environment/resources/hostCapacity";
 
 import {
   classifyAutomationCommandResult,
@@ -214,8 +215,13 @@ export function hostWatchSample(sample: HostResourcesSnapshot | null) {
   if (!sample || sample.freshness.status === "unknown") return null;
   return {
     sampledAt: sample.sampledAt,
+    disk: readDiskCapacity(sample),
     scope: sample.measurementScope.containment,
     stale: sample.freshness.status === "stale",
+    total:
+      sample.provenance.totalMemoryBytes !== "unknown" && sample.totalMemoryBytes > 0
+        ? sample.totalMemoryBytes
+        : null,
     available:
       sample.provenance.availableMemoryBytes === "unknown" ? null : sample.availableMemoryBytes,
     cpu: sample.provenance.cpuUtilization === "unknown" ? null : sample.cpuUtilization,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@exodus/shared/keybindings";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -10,6 +11,103 @@ import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
 import type { TerminalSurface } from "~/domains/environment/terminal/terminalSurface";
 import { TerminalWindow } from "~/ui/icons";
 import { KeepAliveTerminalSurface } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
+import { ConnectedTerminalWorkspace } from "~/domains/environment/terminal/TerminalResourceView";
+
+it("splits a lone shell with the menu and keyboard and routes input to each surface independently", async () => {
+  await page.viewport(1600, 850);
+  const inputs = new Map<string, HTMLElement>();
+  const send = vi.fn();
+  const terminate = vi.fn();
+  function Shell({ resource, visible }: ViewProps<"terminal">) {
+    const id = resource.terminalId;
+    return (
+      <ConnectedTerminalWorkspace
+        resource={resource}
+        visible={visible}
+        label={id}
+        status="live"
+        fontFamily="monospace"
+        fontSize={12}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        onTerminate={terminate}
+        connect={() => ({
+          options: {
+            onData: (data) => send(id, data),
+            onBinary: vi.fn(),
+            onReply: vi.fn(),
+            onResize: vi.fn(),
+            onSelectionChange: vi.fn(),
+            beforeKey: () => true,
+            onLinkActivate: vi.fn(),
+          },
+          attach(surface, onDispose) {
+            inputs.set(id, surface.input);
+            onDispose(() => {
+              inputs.delete(id);
+            });
+          },
+        })}
+      />
+    );
+  }
+  const store = createSpaceStore({
+    storage: null,
+    viewManifests: [
+      defineViewManifest({
+        kind: "terminal",
+        domain: "environment",
+        title: (r) => r.terminalId,
+        icon: TerminalWindow,
+        containers: ["resources", "sheet"],
+        identityKey: resourceRefIdentityKey,
+        persistenceKey: resourceRefIdentityKey,
+        keepAlive: true,
+        load: async () => ({ default: Shell }),
+        defaultEnabled: true,
+        disableable: false,
+      }),
+    ],
+  });
+  try {
+    store.addViewToResources({ kind: "terminal", terminalId: "term-1" });
+    store.setResourcesCollapsed(false);
+    store.commitResourcesWidth(store.getSnapshot().revision, 820);
+    const container = document.createElement("div");
+    container.style.cssText = "position:fixed;inset:0";
+    await using screen = await render(<ExodusShell store={store} />, { container });
+    await expect.poll(() => inputs.size).toBe(1);
+    const first = inputs.get("term-1")!;
+    await screen.getByRole("region", { name: /term-1/ }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Split right" }).click();
+    await expect.poll(() => inputs.size).toBe(2);
+    const second = [...inputs.keys()][1]!;
+    expect(second).toMatch(/^term-2-/);
+    inputs.get(second)!.focus();
+    await userEvent.keyboard("b");
+    first.focus();
+    await userEvent.keyboard("a");
+    expect(send.mock.calls).toEqual([
+      [second, "b"],
+      ["term-1", "a"],
+    ]);
+    await userEvent.keyboard("{Control>}{Shift>}d{/Shift}{/Control}");
+    await expect.poll(() => inputs.size).toBe(3);
+    expect(inputs.get("term-1")).toBe(first);
+    expect(send).toHaveBeenCalledTimes(2);
+    await act(() =>
+      store.closeView(
+        "resources",
+        resourceRefIdentityKey({ kind: "terminal", terminalId: second }),
+        2,
+      ),
+    );
+    await expect.poll(() => inputs.has(second)).toBe(false);
+    expect(inputs.get("term-1")).toBe(first);
+    expect(terminate).not.toHaveBeenCalled();
+  } finally {
+    store.dispose();
+  }
+});
 
 it("moves live terminal surface between the dock and sheet with session, IME, shortcuts, selection, and WebGL fallback intact", async () => {
   await page.viewport(1280, 800);
@@ -99,6 +197,8 @@ it("moves live terminal surface between the dock and sheet with session, IME, sh
     expect(element.closest('[data-ex-outlet="resources"]')).not.toBeNull();
 
     await page.viewport(580, 800);
+    await expect.poll(() => element.closest("[data-ex-keepalive-parking]")).not.toBeNull();
+    await act(() => store.setResourcesCollapsed(false));
     await expect.poll(() => element.closest("[data-ex-sheet-panel]")).not.toBeNull();
     expect(screen.container.querySelector("[data-terminal-surface] .xterm")).toBe(element);
     expect(terminal).toBe(surface);

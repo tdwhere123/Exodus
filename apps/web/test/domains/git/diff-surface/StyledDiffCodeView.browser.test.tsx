@@ -228,8 +228,9 @@ it("reads interface and code roles independently inside the Diff shadow DOM", as
       if (!header || !body) throw new Error("Diff not rendered");
       expect(getComputedStyle(header).fontSize).toBe(`${ui}px`);
       expect(header.getBoundingClientRect().height).toBe(32);
-      expect(getComputedStyle(body).getPropertyValue("--diffs-font-size").trim()).toBe(`${code}px`);
-      expect(getComputedStyle(body).getPropertyValue("--diffs-line-height").trim()).not.toBe("");
+      const line = body.querySelector("[data-line]")!;
+      expect(getComputedStyle(line).fontSize).toBe(`${code}px`);
+      expect(getComputedStyle(line).lineHeight).toBe(`${Math.ceil(code * 1.55)}px`);
     };
     await vi.waitFor(() => verify(12, 12));
     update(20, 16);

@@ -4,13 +4,21 @@ import "./workspaceAppearance.css";
 
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useState, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ExodusIconProvider } from "~/ui/icons";
 import {
   PAGE_ENTER,
+  PANEL_TRANSITION,
   PAGE_EXIT,
   INSTANT_TRANSITION,
   useExodusReducedMotion,
@@ -48,6 +56,8 @@ interface ExodusShellProps {
   readonly commandPaletteSlot?: ReactNode;
   readonly settingsOpen?: boolean;
   readonly onSettingsOpenChange?: (open: boolean) => void;
+  readonly onOpenProfile?: (() => void) | undefined;
+  readonly avatarUrl?: string | undefined;
   readonly renderSettingsOverlay?: () => ReactNode;
   readonly capabilitiesOpen?: boolean;
   readonly onOpenCapabilities?: (() => void) | undefined;
@@ -71,6 +81,8 @@ export function ExodusShell({
   commandPaletteSlot,
   settingsOpen = false,
   onSettingsOpenChange,
+  onOpenProfile,
+  avatarUrl,
   renderSettingsOverlay,
   capabilitiesOpen = false,
   onOpenCapabilities,
@@ -100,6 +112,57 @@ export function ExodusShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [floatingDock, setFloatingDock] = useState<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
+  const waveRef = useRef<HTMLDivElement>(null);
+  const lastSpace = useRef(snapshot.activeSpaceId);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- paint only committed Space changes, never defer the store command
+  useLayoutEffect(() => {
+    if (lastSpace.current === snapshot.activeSpaceId) return;
+    lastSpace.current = snapshot.activeSpaceId;
+    const wave = waveRef.current;
+    const shell = shellRef.current;
+    const origin = shell?.querySelector("[data-ex-space-trigger]")?.getBoundingClientRect();
+    if (
+      !shell ||
+      !wave ||
+      !origin ||
+      reducedMotion ||
+      !wave.animate ||
+      !window.CSS?.registerProperty ||
+      !CSS.supports("backdrop-filter", "blur(1px)") ||
+      !CSS.supports("mask-image", "radial-gradient(currentColor, transparent)")
+    )
+      return;
+
+    const x = origin.left + origin.width / 2;
+    const y = origin.top + origin.height / 2;
+    const reach = Math.hypot(window.innerWidth - x, window.innerHeight - y);
+    wave.style.setProperty("--wave-origin", `${x}px ${y}px`);
+    wave.style.setProperty("--wave-width", `${reach * 0.23}px`);
+    const duration = PANEL_TRANSITION.duration * 1000;
+    let animation: Animation;
+    try {
+      animation = wave.animate(
+        [
+          { "--ex-wave-radius": "0px", opacity: 0.55 },
+          { "--ex-wave-radius": `${reach * 1.24}px`, opacity: 1 },
+        ],
+        { duration, easing: "ease-out" },
+      );
+    } catch {
+      return;
+    }
+    // A lazy view can move out of inert parking mid-wave. CSS follows its actual outlet.
+    shell.dataset.exSwitchingSpace = "";
+    const clear = () => {
+      delete shell.dataset.exSwitchingSpace;
+    };
+    animation.onfinish = clear;
+    return () => {
+      animation.onfinish = null;
+      animation.cancel();
+      clear();
+    };
+  }, [snapshot.activeSpaceId, reducedMotion]);
   // The temporary drawer must stay closed after touching a different shell mode.
   const canShowDrawer = compact && !settingsOpen && !capabilitiesOpen && !onboardingMode;
   if (!canShowDrawer && drawerOpen) setDrawerOpen(false);
@@ -194,10 +257,12 @@ export function ExodusShell({
                     addableViews={addableViews}
                     freeformDocking={freeformDocking}
                     compactNavigation={navOverride}
-                    {...((onSettingsOpenChange || onOpenCapabilities) && {
+                    {...((onSettingsOpenChange || onOpenCapabilities || onOpenProfile) && {
                       renderRailFooter: (expanded: boolean) => (
                         <ShellBottomCluster
                           expanded={expanded}
+                          onOpenProfile={onOpenProfile}
+                          avatarUrl={avatarUrl}
                           onOpenSettings={
                             onSettingsOpenChange
                               ? () => onSettingsOpenChange(!settingsOpen)
@@ -231,6 +296,7 @@ export function ExodusShell({
 
                 {commandPaletteSlot}
               </div>
+              <div ref={waveRef} data-ex-space-wave="" aria-hidden="true" />
             </div>
           </CompactNavigation.Provider>
         </TooltipProvider>

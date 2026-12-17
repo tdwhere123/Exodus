@@ -775,6 +775,8 @@ export {
   BackupError,
   BackupExclusion,
   BackupManifestSummary,
+  BackupManageRequest,
+  BackupManageResult,
   BackupPathRemap,
   BackupRestoreRequest,
   BackupRestoreResult,

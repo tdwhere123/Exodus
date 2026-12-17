@@ -252,6 +252,22 @@ describe("ConversationHeader", () => {
     expect(sereneHtml).not.toContain('data-slot="conversation-header-companion"');
   });
 
+  it("keeps the full accessible identity but only the short name under a Bot portrait", () => {
+    const html = renderEn(
+      <ConversationHeader
+        botId={BOT_ID}
+        domainState={makeDomainState(null)}
+        projects={PROJECTS}
+        companionOpen={false}
+        onOpenCompanion={() => {}}
+        companionStatus={<span />}
+        subject={{ kind: "bot", name: "小满 · 周末读书会与日常随笔的整理搭档" }}
+      />,
+    );
+    expect(html).toContain('aria-label="小满 · 周末读书会与日常随笔的整理搭档"');
+    expect(html).toContain('data-slot="conversation-header-title">小满</span>');
+  });
+
   it("renders the project capsule when bound to a project and exposes companion toggle state", () => {
     const html = renderEn(
       <ConversationHeader
@@ -406,6 +422,7 @@ describe("ConversationHeader", () => {
         },
       },
       domainState: makeDomainState(null),
+      access: "work",
       grantReason: "Approve project access",
       onDispatchEnvelope,
       createRequestId: () => "req-approve-1",
@@ -414,6 +431,7 @@ describe("ConversationHeader", () => {
     expect(result).toEqual({ kind: "completed", resumedSegmentBindingId: resumedBindingId });
     expect(onDispatchEnvelope).toHaveBeenCalledTimes(1);
     expect(dispatches.map((entry) => entry.command)).toEqual(["access.approveProjectGrantRequest"]);
+    expect(dispatches[0]).toMatchObject({ payload: { access: "work" } });
   });
 
   it("classifies direct grant partial failure when grant succeeds but segment.switch conflicts", async () => {

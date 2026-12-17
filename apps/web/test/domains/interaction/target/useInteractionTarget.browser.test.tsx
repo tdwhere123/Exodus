@@ -1,4 +1,4 @@
-import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { useSyncExternalStore } from "react";
 import { expect, it } from "vite-plus/test";
 
@@ -15,9 +15,15 @@ import {
   useConversationDraft,
 } from "~/domains/interaction/target/useInteractionTarget";
 
+const session = {
+  environmentId: EnvironmentId.make("draft-test"),
+  localSubjectId: "owner",
+  canSend: true,
+};
+
 const conversationId = ConversationId.make("main-browser-test");
 const attachment = { id: "notes", name: "notes.txt", mimeType: "text/plain", sizeBytes: 42 };
-const storageKey = `exodus:interaction-draft:v1:${conversationId}`;
+const storageKey = `exodus:interaction:v2:["draft-test","owner"]:exodus:interaction-draft:v1:${conversationId}`;
 const fileView = defineViewManifest({
   kind: "file",
   domain: "files",
@@ -69,6 +75,7 @@ function SpaceComposition({ spaces }: { readonly spaces: SpaceStore }) {
 
 it("shares every draft edit and clears both surfaces when the submitted snapshot is confirmed", async () => {
   const store = defaultInteractionTargetStore;
+  store.setSession(session);
   await using screen = await render(
     <>
       <DraftSurface label="Timeline composer" />
@@ -107,6 +114,7 @@ it("shares every draft edit and clears both surfaces when the submitted snapshot
 
 it("keeps the target and draft through Space switches, remount and browser persistence", async () => {
   const store = defaultInteractionTargetStore;
+  store.setSession(session);
   const spaces = createSpaceStore({ storage: null, viewManifests: [fileView] });
   const originalSpaceId = spaces.getSnapshot().activeSpaceId;
   const otherSpace = spaces.createSpace({ name: "Research Space", mode: "blank", activate: false });
@@ -145,7 +153,7 @@ it("keeps the target and draft through Space switches, remount and browser persi
 
     window.dispatchEvent(new Event("pagehide"));
     expect(window.localStorage.getItem(storageKey)).toContain("Keep this draft");
-    const reloaded = createInteractionTargetStore();
+    const reloaded = createInteractionTargetStore({ session });
     expect(reloaded.getDraft(conversationId)).toEqual(draft);
     expect(reloaded.getActiveTarget()).toBeNull();
   } finally {

@@ -1,3 +1,4 @@
+import type { PreviewPick } from "./PreviewPicker";
 import { RegistryContext } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
@@ -33,7 +34,10 @@ import {
 } from "./PreviewWorkspaceView";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
-import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
+import {
+  stagePreviewSelection,
+  useActiveInteractionTarget,
+} from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/host/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -191,6 +195,18 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     });
 
   const current = useSyncExternalStore(subscribeSession, getSessionSnapshot, getSessionSnapshot);
+  const [pickReady, setPickReady] = useState(false);
+  const [pick, setPick] = useState<(PreviewPick & { scope: string }) | null>(null);
+  const page = current.snapshot;
+  const pickScope = JSON.stringify([
+    environmentId,
+    activeTarget?.conversationId,
+    page?.threadId,
+    page?.tabId,
+    page?.navStatus._tag,
+    navSummary(page).url,
+  ]);
+  if (pick && (!props.visible || !pickReady || pick.scope !== pickScope)) setPick(null);
 
   if (environmentId === null) {
     return (
@@ -280,6 +296,9 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
             kind: "stream",
             renderStream: (_resource: PreviewResourceRef, isVisible: boolean) => (
               <PreviewStreamSurface
+                key={snapshot.tabId}
+                pick={pick}
+                onPickReady={setPickReady}
                 environmentId={environmentId}
                 threadId={snapshot.threadId}
                 tabId={snapshot.tabId}
@@ -327,7 +346,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
           input: {
             threadId,
             url: normalizedUrl,
-            runtime: isElectron ? "desktop" : "server",
+            runtime: "server",
             viewport: effectiveViewport,
             colorScheme: effectiveColorScheme,
             reveal: false,
@@ -355,6 +374,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleNavigate = (rawUrl: string) => {
+    setPick(null);
     let normalizedUrl: string;
     try {
       normalizedUrl = normalizePreviewUrl(rawUrl);
@@ -382,6 +402,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleBack = () => {
+    setPick(null);
     if (!snapshot || !snapshot.canGoBack) return;
     if (runtimeTabId && typeof window !== "undefined") {
       void window.desktopBridge?.preview.goBack(runtimeTabId);
@@ -391,6 +412,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleForward = () => {
+    setPick(null);
     if (!snapshot || !snapshot.canGoForward) return;
     if (runtimeTabId && typeof window !== "undefined") {
       void window.desktopBridge?.preview.goForward(runtimeTabId);
@@ -409,6 +431,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleReload = () => {
+    setPick(null);
     if (runtimeTabId && typeof window !== "undefined") {
       void window.desktopBridge?.preview.refresh(runtimeTabId);
     } else if (!streamCommandRef.current?.send({ type: "reload", ignoreCache: false })) {
@@ -427,6 +450,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleSelectViewport = async (nextViewport: PreviewViewportSetting) => {
+    setPick(null);
     setPreferredViewport(nextViewport);
     if (!snapshot) return;
     setActionError(null);
@@ -471,6 +495,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleCloseSession = async () => {
+    setPick(null);
     if (!snapshot) return;
     setActionError(null);
     const result = await closePreviewCmd({
@@ -522,6 +547,32 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
       visible={props.visible}
       status={status}
       adapter={adapter}
+      {...(adapter?.kind === "stream"
+        ? {
+            elementPicker: {
+              active: pick !== null,
+              enabled: pickReady && !!activeTarget && props.visible && !nav.isNavigating,
+              toggle: () => {
+                if (pick || !activeTarget) return setPick(null);
+                const cancel = () => setPick(null);
+                setPick({
+                  scope: pickScope,
+                  cancel,
+                  fail: () => {
+                    cancel();
+                    setActionError(gt("Could not capture this selection."));
+                  },
+                  attach: (file, label) => {
+                    cancel();
+                    void stagePreviewSelection(activeTarget, environmentId, file, label).catch(() =>
+                      setActionError(gt("Could not capture this selection.")),
+                    );
+                  },
+                });
+              },
+            },
+          }
+        : {})}
       url={nav.url}
       pageTitle={nav.pageTitle}
       viewport={effectiveViewport}

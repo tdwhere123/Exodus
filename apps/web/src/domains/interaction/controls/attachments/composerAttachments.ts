@@ -71,12 +71,19 @@ interface ComposerAttachmentDraft {
 }
 
 export async function stageComposerFiles(
-  input: ComposerAttachmentDraft & { readonly files: readonly File[] },
+  input: ComposerAttachmentDraft & {
+    readonly files: readonly File[];
+    readonly previewLabel?: string;
+  },
 ) {
   const { conversationId, store, files } = input;
+  if (!store.canSend(input.uploadTarget?.environmentId)) return;
   const ids = files.map((file) => {
     const id = createDraftAttachmentId();
-    store.addDraftAttachment(conversationId, toDraftAttachmentRef(id, file));
+    store.addDraftAttachment(conversationId, {
+      ...toDraftAttachmentRef(id, file),
+      ...(input.previewLabel ? { previewLabel: input.previewLabel } : {}),
+    });
     store.setDraftAttachmentUpload(conversationId, id, { status: "pending", file });
     return id;
   });
@@ -87,6 +94,7 @@ export async function uploadComposerDraftAttachment(
   { conversationId, store, uploadTarget }: ComposerAttachmentDraft,
   id: ChatAttachmentId,
 ) {
+  if (!store.canSend(uploadTarget?.environmentId)) return;
   const getUpload = () => store.getDraftAttachmentUploads().get(id);
   const previous = getUpload();
   if (!previous || previous.status === "uploading") return;
@@ -117,7 +125,10 @@ export async function uploadComposerDraftAttachment(
     failureReason = "upload";
     const attachmentId = await uploadTarget.upload(ref, prepared.file);
     if (getUpload() !== uploading) return;
-    store.addDraftAttachment(conversationId, ref);
+    const previewLabel = store
+      .getDraft(conversationId)
+      ?.attachments.find((item) => item.id === id)?.previewLabel;
+    store.addDraftAttachment(conversationId, previewLabel ? { ...ref, previewLabel } : ref);
     setUpload({
       status: "uploaded",
       file,
@@ -135,10 +146,10 @@ export function resolveComposerAttachments(
   environmentId: EnvironmentId | null | undefined,
 ): readonly UploadedComposerAttachment[] | null {
   const uploaded: UploadedComposerAttachment[] = [];
-  for (const { id, name, mimeType, sizeBytes } of attachments) {
+  for (const { id, ...attachment } of attachments) {
     const upload = uploads.get(id);
     if (upload?.status !== "uploaded" || upload.environmentId !== environmentId) return null;
-    uploaded.push({ attachmentId: upload.attachmentId, name, mimeType, sizeBytes });
+    uploaded.push({ attachmentId: upload.attachmentId, ...attachment });
   }
   return uploaded;
 }

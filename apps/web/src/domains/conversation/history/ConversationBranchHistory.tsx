@@ -1,3 +1,4 @@
+import { useConversationClock } from "./useConversationClock";
 import { SelectedMessageActions } from "./SelectedMessageActions";
 import "./history.css";
 
@@ -248,7 +249,9 @@ export function ConversationBranchHistory({
     return observeResize(host, () => setHostWidth(host.clientWidth));
   }, [readingPaneRef]);
 
+  const clock = useConversationClock();
   const projection = projectConversationBranchHistory({
+    ...clock,
     conversationId,
     ruler,
     loadedItems,

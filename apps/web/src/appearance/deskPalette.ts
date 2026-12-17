@@ -1,5 +1,14 @@
+import { Schema } from "effect";
+import { CodeFontSize, InterfaceFontSize } from "@exodus/contracts/host";
+import type { Typography } from "./deskTypography";
 import { randomUUID } from "~/host/identity/clientIds";
-import { normalizeHexColor } from "~/ui/color-picker/colorMath";
+import {
+  normalizeHexColor,
+  mixHexColors,
+  contrastRatio,
+  FALLBACK_HEX_COLOR,
+  rgbToHex,
+} from "~/ui/color-picker/colorMath";
 import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";
 import type { CSSProperties } from "react";
 
@@ -22,6 +31,8 @@ export interface DeskColors {
 export interface CustomPalette extends Record<Scheme, DeskColors> {
   id: `custom-${string}`;
   name: string;
+  strength?: number;
+  typography?: Typography;
 }
 
 export interface DeskPalette {
@@ -39,72 +50,152 @@ export function paletteTheme(scheme: Scheme, palette: Palette): ExodusThemeId {
   return palette === "ember" || palette === "ocean" ? palette : "grove";
 }
 
-export function pigmentTokens(scheme: Scheme, colors?: DeskColors) {
+export function pigmentTokens(scheme: Scheme, colors?: DeskColors, strength = 100) {
   return colors
     ? {
-        [`--desk-${scheme}-tint`]: colors.tint,
+        [`--desk-${scheme}-tint`]:
+          strength === 100
+            ? colors.tint
+            : `color-mix(in srgb, ${colors.tint} ${strength}%, ${scheme === "light" ? paper : FALLBACK_HEX_COLOR})`,
         [`--desk-${scheme}-accent`]: colors.accent,
+        "--desk-material": String(strength / 100),
       }
     : {};
 }
 
-export function swatchProps(scheme: Scheme, id: Palette, colors?: DeskColors) {
+export function swatchProps(scheme: Scheme, id: Palette, colors?: DeskColors, strength = 100) {
   return {
     ...resolveExodusThemeAttributes(paletteTheme(scheme, id)),
     "data-ex-theme-preview": "",
     "data-palette-swatch": scheme,
     "data-pigment": id,
-    style: pigmentTokens(scheme, colors) as CSSProperties,
+    style: pigmentTokens(scheme, colors, strength) as CSSProperties,
   };
 }
 
 export const maxNameLength = 32;
 
-export function exportPalette({ name, light, dark }: CustomPalette) {
-  return JSON.stringify({ format: "exodus.palette", version: 1, name, light, dark }, null, 2);
+const Colors = Schema.Struct({ tint: Schema.String, accent: Schema.String });
+const Reading = Schema.Struct({
+  ui: Schema.Struct({
+    family: Schema.Literals(["misans", "inter", "system"]),
+    size: InterfaceFontSize,
+  }),
+  code: Schema.Struct({
+    family: Schema.Literals(["jetbrains", "system"]),
+    size: CodeFontSize,
+  }),
+  spacing: Schema.Literals(["compact", "standard", "relaxed"]),
+  weight: Schema.Literals(["regular", "medium"]),
+  wrap: Schema.Boolean,
+});
+const fields = {
+  format: Schema.Literal("exodus.palette"),
+  name: Schema.String,
+  light: Colors,
+  dark: Colors,
+};
+const decodeFile = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({ ...fields, version: Schema.Literal(1) }),
+    Schema.Struct({
+      ...fields,
+      version: Schema.Literal(2),
+      strength: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+      typography: Schema.optionalKey(Reading),
+    }),
+  ]),
+  { onExcessProperty: "error" },
+);
+
+export function portableTypography(value: Typography): Typography {
+  const { ui, code, weight, spacing, wrap } = value;
+  return {
+    ui: { family: ui.family.startsWith("installed:") ? "system" : ui.family, size: ui.size },
+    code: {
+      family: code.family.startsWith("installed:") ? "system" : code.family,
+      size: code.size,
+    },
+    weight,
+    spacing,
+    wrap,
+  };
 }
 
-function readColors(value: unknown): DeskColors | null {
-  if (!value || typeof value !== "object") return null;
-  const tint = "tint" in value && typeof value.tint === "string" && normalizeHexColor(value.tint);
-  const accent =
-    "accent" in value && typeof value.accent === "string" && normalizeHexColor(value.accent);
-  return tint && accent ? { tint, accent } : null;
+const paper = rgbToHex({ r: 255, g: 255, b: 255 });
+// Use the deepest light wash and the dark surface, where accents must remain legible.
+export function readablePalette({
+  light,
+  dark,
+  strength = 100,
+}: Pick<CustomPalette, Scheme | "strength">) {
+  const wash = strength / 100;
+  const rail = mixHexColors(light.tint, paper, 0.13 * wash);
+  const pigment = mixHexColors(dark.tint, FALLBACK_HEX_COLOR, wash);
+  const surface = mixHexColors(mixHexColors(pigment, paper, 0.65), FALLBACK_HEX_COLOR, 0.27);
+  return contrastRatio(light.accent, rail) >= 4.5 && contrastRatio(dark.accent, surface) >= 4.5;
+}
+
+export function safePaletteName(name: string) {
+  return name.length > 0 && name.length <= maxNameLength && !/[\\/<>\p{Cc}\p{Cf}]/u.test(name);
+}
+
+function paletteFile({ name, light, dark, strength, typography }: Omit<CustomPalette, "id">) {
+  const colors = ({ tint, accent }: DeskColors) => ({ tint, accent });
+  return {
+    format: "exodus.palette",
+    name: name.trim(),
+    light: colors(light),
+    dark: colors(dark),
+    ...(strength === undefined && !typography
+      ? { version: 1 }
+      : {
+          version: 2,
+          strength: strength ?? 100,
+          ...(typography && { typography: portableTypography(typography) }),
+        }),
+  };
+}
+
+export function exportPalette(theme: CustomPalette) {
+  const file = decodeFile(paletteFile(theme));
+  if (!safePaletteName(file.name) || !readPalette(file) || !readablePalette(file))
+    throw new Error("Invalid theme");
+  return JSON.stringify(file, null, 2);
 }
 
 export function importPalette(text: string): CustomPalette | null {
-  let data: unknown;
+  if (text.length > 65536) return null;
   try {
-    data = JSON.parse(text);
+    const theme = readPalette(decodeFile(JSON.parse(text)));
+    return theme && safePaletteName(theme.name) && readablePalette(theme)
+      ? { ...theme, id: `custom-${randomUUID()}` }
+      : null;
   } catch {
     return null;
   }
-  const colors = readPalette(data);
-  return colors ? { ...colors, id: `custom-${randomUUID()}` } : null;
 }
 
-function readPalette(data: unknown) {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("format" in data) ||
-    data.format !== "exodus.palette" ||
-    !("version" in data) ||
-    data.version !== 1 ||
-    !("name" in data) ||
-    typeof data.name !== "string" ||
-    !("light" in data) ||
-    !("dark" in data)
-  )
-    return null;
-
+function readPalette(data: ReturnType<typeof decodeFile>) {
+  function colors(value: DeskColors) {
+    const tint = normalizeHexColor(value.tint);
+    const accent = normalizeHexColor(value.accent);
+    return tint && accent ? { tint, accent } : null;
+  }
   const name = data.name.trim();
-  const light = readColors(data.light);
-  const dark = readColors(data.dark);
+  const light = colors(data.light);
+  const dark = colors(data.dark);
   if (!name || name.length > maxNameLength || !light || !dark) return null;
-  return { name, light, dark };
+  return {
+    name,
+    light,
+    dark,
+    ...(data.version === 2 && {
+      strength: data.strength,
+      ...(data.typography && { typography: data.typography }),
+    }),
+  };
 }
-
 export type PaletteLocale = "zh" | "en";
 export function paletteLabel(copy: Record<PaletteLocale, string>, locale: PaletteLocale) {
   return copy[locale];
@@ -138,9 +229,18 @@ export function decodePalettePreferences(text: string): PalettePreferences | nul
       custom.some((t) => t.id === entry.id)
     )
       return null;
-    const colors = readPalette({ ...entry, format: "exodus.palette", version: 1 });
+    const { id, ...stored } = entry;
+    const colors = readPalette(
+      decodeFile({
+        ...stored,
+        format: "exodus.palette",
+        ...(stored.typography || stored.strength !== undefined
+          ? { version: 2, strength: stored.strength ?? 100 }
+          : { version: 1 }),
+      }),
+    );
     if (!colors) return null;
-    custom.push({ ...colors, id: entry.id });
+    custom.push({ ...colors, id });
   }
   if (
     !schemes.every(
@@ -159,25 +259,33 @@ export function decodePalettePreferences(text: string): PalettePreferences | nul
 
 export function paletteControls(
   value: PalettePreferences,
-  change: (value: PalettePreferences) => void,
+  change: (value: PalettePreferences, typography?: Typography) => void,
 ): DeskPalette {
   const { choices, custom, mode } = value;
   return {
     ...value,
     onModeChange: (mode) => change({ ...value, mode }),
     onPick: (scheme, palette) =>
-      change({
-        ...value,
-        mode: mode === "system" ? mode : scheme,
-        choices: { ...choices, [scheme]: palette },
-      }),
+      change(
+        {
+          ...value,
+          mode: mode === "system" ? mode : scheme,
+          choices: { ...choices, [scheme]: palette },
+        },
+        custom.find((item) => item.id === palette)?.typography,
+      ),
     onSave: (theme) => {
       const edit = custom.some((c) => c.id === theme.id);
-      change({
-        ...value,
-        custom: edit ? custom.map((c) => (c.id === theme.id ? theme : c)) : [...custom, theme],
-        choices: edit ? choices : { light: theme.id, dark: theme.id },
-      });
+      change(
+        {
+          ...value,
+          custom: edit ? custom.map((c) => (c.id === theme.id ? theme : c)) : [...custom, theme],
+          choices: edit ? choices : { light: theme.id, dark: theme.id },
+        },
+        !edit || choices.light === theme.id || choices.dark === theme.id
+          ? theme.typography
+          : undefined,
+      );
     },
     onRemove: ({ id }) =>
       change({

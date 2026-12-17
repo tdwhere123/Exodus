@@ -63,14 +63,12 @@ function makeCommandOutputAdmission(
 
 function buildSessionOpenInput(
   input: Parameters<ProviderSessionManagerV2Shape["open"]>[0],
-  promptSuggestions: Effect.Effect<boolean>,
 ): ProviderAdapterV2OpenSessionInput {
   return {
     threadId: input.threadId,
     providerSessionId: input.providerSessionId,
     modelSelection: input.modelSelection,
     runtimePolicy: input.runtimePolicy,
-    promptSuggestions,
     ...(input.execution ? { execution: input.execution } : {}),
     ...(input.resumeFromSession ? { resumeFromSession: input.resumeFromSession } : {}),
     ...(input.initialNativeThreadId !== undefined
@@ -95,7 +93,6 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   fileSystem,
   sourceAuthorization,
   installationGate,
-  promptSuggestionsEnabled,
   readLinkedEnvironments,
   sessionOpen,
   nextIdleSeq,
@@ -129,7 +126,6 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   | "fileSystem"
   | "sourceAuthorization"
   | "installationGate"
-  | "promptSuggestionsEnabled"
   | "readLinkedEnvironments"
   | "sessionOpen"
   | "nextIdleSeq"
@@ -301,7 +297,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
             input.modelSelection.instanceId,
             adapter.openSession(
               {
-                ...buildSessionOpenInput(input, promptSuggestionsEnabled),
+                ...buildSessionOpenInput(input),
                 onCommandOutput: output.onCommandOutput,
               },
               idAllocator,

@@ -1,3 +1,7 @@
+import { ArrowClockwise, CursorClick, Eye, Play, Stop, DotsThree } from "~/ui/icons";
+import { defaultSpaceStore } from "~/space/spaceStore";
+import { DeviceButton } from "./DeviceContainerView";
+import { DeviceDevelopment } from "./DeviceDevelopment";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { DeviceResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -209,6 +213,7 @@ function useDeviceControls({
   } = resolveDeviceSelection(state, resource, resolvedId, selectedThread, threadId);
   const target = { hostId, deviceId };
   const operation = useDeviceOperation();
+  const action = useAtomCommand(deviceEnvironment.action, quiet);
   const open = useAtomCommand(deviceEnvironment.open, quiet);
   const close = useAtomCommand(deviceEnvironment.close, quiet);
   const shutdown = useAtomCommand(deviceEnvironment.shutdown, quiet);
@@ -238,12 +243,45 @@ function useDeviceControls({
     machine,
     operation,
     setSelectedThread,
-    refresh: () => void operation.run(() => list({ environmentId, input: {} })),
+    rotate: (landscape: boolean) =>
+      void operation.run(async () =>
+        (await ensureLocalApi().dialogs.confirm(
+          gt("Rotate this Android device? This changes its system rotation settings."),
+        ))
+          ? action({
+              environmentId,
+              input: {
+                ...target,
+                type: "setOrientation",
+                value: landscape ? "portrait" : "landscape_left",
+              },
+            })
+          : null,
+      ),
+    refresh: () =>
+      void operation.run(async () => {
+        if (!canOperate) return list({ environmentId, input: { inspectOnly: true } });
+        if (
+          state.hosts.some((h) => !h.hubInstalled) &&
+          !(await ensureLocalApi().dialogs.confirm(
+            gt(
+              "Discover devices? Missing device hub tools may be downloaded and started on configured hosts.",
+            ),
+          ))
+        )
+          return null;
+        return list({ environmentId, input: {} });
+      }),
     openSession: canStart
       ? () =>
           void operation.run(
-            () =>
-              open({ environmentId, input: { ...target, platform: device.platform, threadId } }),
+            async () =>
+              device.booted ||
+              (await ensureLocalApi().dialogs.confirm(
+                gt("Start {device} and open its screen?", { device: device.name }),
+              ))
+                ? open({ environmentId, input: { ...target, platform: device.platform, threadId } })
+                : null,
             (result) => {
               setResolvedId(result.deviceId === resource.deviceId ? null : result.deviceId);
               setSelectedThread(result.threadId);
@@ -253,11 +291,15 @@ function useDeviceControls({
     closeSession:
       session && canOperate
         ? () =>
-            void operation.run(() =>
-              close({
-                environmentId,
-                input: { ...target, threadId: session.threadId, shutdown: false },
-              }),
+            void operation.run(async () =>
+              (await ensureLocalApi().dialogs.confirm(
+                gt("End this screen session? The device and apps will keep running."),
+              ))
+                ? close({
+                    environmentId,
+                    input: { ...target, threadId: session.threadId, shutdown: false },
+                  })
+                : null,
             )
         : null,
     powerOff: canStop
@@ -274,46 +316,6 @@ function useDeviceControls({
           )
       : null,
   };
-}
-
-function DeviceSessionActions({
-  controls,
-}: {
-  readonly controls: ReturnType<typeof useDeviceControls>;
-}) {
-  const { operation, refresh, openSession, closeSession, powerOff } = controls;
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="secondary" disabled={operation.pending} onClick={refresh}>
-        <T>Refresh devices</T>
-      </Button>
-      {openSession && (
-        <Button size="sm" variant="secondary" disabled={operation.pending} onClick={openSession}>
-          <T>Open session</T>
-        </Button>
-      )}
-      {closeSession && (
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={operation.pending || !controls.ready}
-          onClick={closeSession}
-        >
-          <T>Close session</T>
-        </Button>
-      )}
-      {powerOff && (
-        <Button
-          size="sm"
-          variant="ghost-destructive"
-          disabled={operation.pending}
-          onClick={powerOff}
-        >
-          <T>Power off device</T>
-        </Button>
-      )}
-    </div>
-  );
 }
 
 function DeviceControlStatus({
@@ -369,9 +371,10 @@ function DeviceControls({
   const releaseControl = useAtomCommand(workspaceCollaboration.releaseDeviceControl, {
     reportFailure: true,
   });
+  const [drawer, setDrawer] = useState<"details" | "development" | null>(null);
+  const [manualSeat, setManualSeat] = useState<{ epoch: number; session: string } | null>(null);
   const requestPendingRef = useRef(false);
   const [requestPending, setRequestPending] = useState(false);
-  const [confirmedSelfId, setConfirmedSelfId] = useState<string | null>(null);
   const [commandEntry, setCommandEntry] = useState<DeviceControlEntry | null>(null);
   const controls = useDeviceControls({ environmentId, resource, state });
   const {
@@ -391,6 +394,7 @@ function DeviceControls({
     operation,
     setSelectedThread,
   } = controls;
+  const sessionKey = JSON.stringify([deviceId, session?.threadId, session?.openedAt]);
   const matchingCommand =
     commandEntry?.deviceId === deviceId &&
     (resource.hostId == null ||
@@ -404,7 +408,7 @@ function DeviceControls({
   );
   const controlPhase = deviceControlPhase({
     snapshotKnown: controlSnapshot !== null || matchingCommand !== null,
-    selfSessionId: selfSessionId ?? confirmedSelfId,
+    selfSessionId,
     entry: controlEntry,
     ...(controlSnapshot?.handoff === undefined ? {} : { snapshotHandoff: controlSnapshot.handoff }),
     requestPending,
@@ -424,7 +428,9 @@ function DeviceControls({
       setRequestPending(false);
       if (result._tag !== "Success") return;
       const entry = findDeviceControlEntry(result.value.devices, deviceId, resource.hostId);
-      if (entry?.controllerId) setConfirmedSelfId(entry.controllerId);
+      if (entry?.controllerId) {
+        setManualSeat({ epoch: entry.epoch, session: sessionKey });
+      }
       setCommandEntry(entry);
     });
   };
@@ -432,6 +438,7 @@ function DeviceControls({
     if (requestPendingRef.current || (!offers.release && !offers.cancelHandoff)) return;
     requestPendingRef.current = true;
     setRequestPending(true);
+    setManualSeat(null);
     void releaseControl({ environmentId, input: controlTarget }).then((result) => {
       requestPendingRef.current = false;
       setRequestPending(false);
@@ -439,29 +446,124 @@ function DeviceControls({
       setCommandEntry(findDeviceControlEntry(result.value.devices, deviceId, resource.hostId));
     });
   };
+  const manual =
+    canOperate &&
+    controlSnapshot !== null &&
+    controlPhase === "you" &&
+    manualSeat?.session === sessionKey &&
+    controlEntry?.epoch === manualSeat.epoch &&
+    !requestPending;
+  const identity = JSON.stringify([resource.hostId, deviceId]);
+  const choices = state.devices.map((d) => ({ device: d, key: JSON.stringify([d.hostId, d.id]) }));
   return (
     <>
-      {host ? (
-        <DeviceHostReadiness host={host} state={state} />
-      ) : (
-        <p>
-          <T>This device host is unavailable. Check Device hosts in Settings.</T>
-        </p>
+      <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-1 pr-24">
+        <select
+          aria-label={gt("Choose device")}
+          className="min-w-16 max-w-full flex-1 truncate rounded-lg bg-transparent p-1 font-medium"
+          value={identity}
+          onChange={(event) => {
+            const selected = choices.find((c) => c.key === event.target.value)?.device;
+            if (selected)
+              defaultSpaceStore.openResourceInTemporaryLayer({
+                kind: "device",
+                hostId: selected.hostId,
+                deviceId: selected.id,
+              });
+          }}
+        >
+          {!device && <option value={identity}>{deviceId}</option>}
+          {choices.map(({ device: d, key }) => (
+            <option key={key} value={key}>
+              {d.name} · {d.version} ·{" "}
+              {state.hosts.find((h) => h.id === d.hostId)?.label ?? d.hostId}
+            </option>
+          ))}
+        </select>
+        {canOperate && machine && (
+          <DeviceButton
+            icon={Play}
+            label={gt("Development environment")}
+            active={drawer === "development"}
+            onClick={() => setDrawer(drawer === "development" ? null : "development")}
+          />
+        )}
+        {canOperate && selfSessionId && canStream && (offers.take || offers.release) && (
+          <DeviceButton
+            label={offers.release ? gt("Exit manual control") : gt("Start manual control")}
+            icon={offers.release ? Eye : CursorClick}
+            active={manual}
+            onClick={offers.release ? releaseSeat : requestControl}
+          />
+        )}
+        {controls.closeSession && (
+          <DeviceButton
+            label={gt("Close session")}
+            icon={Stop}
+            disabled={operation.pending || !ready}
+            onClick={controls.closeSession}
+          />
+        )}
+        <DeviceButton
+          label={gt("Refresh devices")}
+          icon={ArrowClockwise}
+          disabled={operation.pending}
+          onClick={controls.refresh}
+        />
+        {canStream && (
+          <DeviceButton
+            label={gt("Device details")}
+            icon={DotsThree}
+            active={drawer === "details"}
+            onClick={() => setDrawer(drawer === "details" ? null : "details")}
+          />
+        )}
+      </div>
+      {drawer === "development" && canOperate && machine && host && (
+        <div className="max-h-[50%] overflow-auto rounded-lg bg-(--ex-surface-subtle) p-3">
+          <DeviceDevelopment
+            key={JSON.stringify([host.id, session?.openedAt])}
+            environmentId={environmentId}
+            host={host}
+            session={session}
+          />
+        </div>
       )}
-      {device ? (
-        <p>
-          {device.name} · {device.version} ·{" "}
-          {device.physical ? <T>Physical device</T> : <T>Simulator or emulator</T>}
-        </p>
-      ) : (
-        !session && (
-          <p>
-            <T>
-              This device is missing from the current inventory. Refresh devices and check the host
-              toolchain.
-            </T>
-          </p>
-        )
+      {(!canStream || drawer === "details") && (
+        <div className="space-y-2 overflow-auto p-2">
+          {host ? (
+            <DeviceHostReadiness host={host} state={state} />
+          ) : (
+            <p>
+              <T>This device host is unavailable. Check Device hosts in Settings.</T>
+            </p>
+          )}
+          {!device && !session && (
+            <p>
+              <T>
+                This device is missing from the current inventory. Refresh devices and check the
+                host toolchain.
+              </T>
+            </p>
+          )}
+          {usable && machine && device?.booted && (
+            <DeviceDetails
+              environmentId={environmentId}
+              resource={{ ...resource, deviceId }}
+              canOperate={canOperate && !!session && !manual}
+            />
+          )}
+          {controls.powerOff && (
+            <Button
+              size="sm"
+              variant="ghost-destructive"
+              disabled={operation.pending}
+              onClick={controls.powerOff}
+            >
+              <T>Power off device</T>
+            </Button>
+          )}
+        </div>
       )}
       <DeviceControlStatus
         canOperate={canOperate}
@@ -486,7 +588,16 @@ function DeviceControls({
           </select>
         </label>
       )}
-      <DeviceSessionActions controls={controls} />
+      {controls.openSession && (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={operation.pending}
+          onClick={controls.openSession}
+        >
+          <T>Open session</T>
+        </Button>
+      )}
       {canOperate && usable && device && !sessions.length && !threadId && (
         <p>
           <T>Open a conversation with an active runtime before starting a device session.</T>
@@ -498,32 +609,36 @@ function DeviceControls({
         </p>
       )}
       {operation.error && <p role="alert">{operation.error}</p>}
-      {controlPhase !== "unknown" && (
+      {canStream && !manual && (
+        <p className="text-muted-foreground">
+          <T>View only</T>
+        </p>
+      )}
+      {controlPhase !== "unknown" && controlPhase !== "agent" && controlPhase !== "you" && (
         <AiOperationTakeoverBar
           surface="device"
           phase={controlPhase}
-          {...(offers.take && canOperate ? { onTake: requestControl } : {})}
-          {...(offers.release && canOperate ? { onRelease: releaseSeat } : {})}
           {...(offers.retryCleanup && canOperate ? { onRetryCleanup: requestControl } : {})}
           {...(offers.cancelHandoff && canOperate ? { onCancelHandoff: releaseSeat } : {})}
         />
       )}
       {canStream && session && (
         <DeviceStreamSurface
-          key={JSON.stringify([session.threadId, session.deviceId, session.openedAt, canOperate])}
+          key={JSON.stringify([session.threadId, session.deviceId, session.openedAt, manual])}
           environmentId={environmentId}
           session={session}
           hubBasePath={state.hubBasePath}
-          canOperate={canOperate}
+          canOperate={manual}
+          rotateAndroid={
+            canOperate &&
+            machine &&
+            session.platform === "android" &&
+            controlPhase === "agent" &&
+            !operation.pending
+              ? controls.rotate
+              : undefined
+          }
           serveSimOnly={false}
-          {...(canOperate ? { onHumanIntent: requestControl } : {})}
-        />
-      )}
-      {usable && machine && device?.booted && (
-        <DeviceDetails
-          environmentId={environmentId}
-          resource={{ ...resource, deviceId }}
-          canOperate={canOperate && !!session}
         />
       )}
     </>

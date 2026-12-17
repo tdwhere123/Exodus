@@ -1,8 +1,9 @@
+import type { Typography } from "~/appearance/deskTypography";
 import { randomUUID } from "~/host/identity/clientIds";
 import { useRef, useState } from "react";
 import { SettingsGroup } from "../fields/SettingsFields";
 import { rgbToHex } from "~/ui/color-picker/colorMath";
-import { Check, PencilSimple, Plus, UploadSimple } from "~/ui/icons";
+import { Check, DownloadSimple, PencilSimple, Plus, UploadSimple } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
@@ -13,13 +14,17 @@ import {
   swatchProps,
   schemes,
   importPalette,
+  readablePalette,
+  safePaletteName,
+  portableTypography,
   type DeskPalette,
   type Mode,
   type Palette,
   type CustomPalette,
   type Scheme,
 } from "~/appearance/deskPalette";
-import { DeskPaletteEditor } from "./DeskPaletteEditor";
+import { DeskPaletteEditor, downloadPalette } from "./DeskPaletteEditor";
+import { DeskPalettePreview } from "./DeskPalettePreview";
 import "./deskPalette.css";
 
 const labels = {
@@ -55,11 +60,16 @@ export function DeskPalettePicker({
   onSave,
   onRemove,
   locale,
-}: DeskPalette & { locale: PaletteLocale }) {
+  typography,
+  active = true,
+}: DeskPalette & { locale: PaletteLocale; typography?: Typography | undefined; active?: boolean }) {
   const gallery = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<CustomPalette | null>(null);
+  const [trial, setTrial] = useState<{ scheme: Scheme; palette: Palette } | null>(null);
+  const preview = trial && custom.find((item) => item.id === trial.palette);
   const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
   const title = pick({ zh: "配色模式", en: "Color mode" }, locale);
   const options: { id: Palette; name: string }[] = [
     ...Object.entries(palettes).map(([id, label]) => ({
@@ -82,9 +92,33 @@ export function DeskPalettePicker({
         )
       );
     }
-    return { light: colors("light"), dark: colors("dark") };
+    const source = base ?? (choices.light === choices.dark ? choices.light : undefined);
+    return {
+      light: colors("light"),
+      dark: colors("dark"),
+      strength: custom.find((theme) => theme.id === source)?.strength ?? 100,
+    };
+  }
+  function currentDraft(name = ""): CustomPalette {
+    return {
+      id: `custom-${randomUUID()}`,
+      name,
+      ...copyFrom(),
+      ...(typography &&
+        ![typography.ui, typography.code].some((font) => font.family.startsWith("installed:")) && {
+          typography: portableTypography(typography),
+        }),
+    };
+  }
+  function exportCurrent() {
+    const name = [...new Set(schemes.map((scheme) => nameOf(choices[scheme])))].join(" · ");
+    const theme = currentDraft(safePaletteName(name) ? name : "Exodus");
+    setError(false);
+    if (readablePalette(theme)) downloadPalette(theme);
+    else setDraft(theme);
   }
   async function load(source: File) {
+    setLoading(true);
     try {
       const theme = source.size <= 65536 && importPalette(await source.text());
       if (theme) {
@@ -94,6 +128,8 @@ export function DeskPalettePicker({
       }
     } catch {
       // A file that disappeared after selection is also safe to retry.
+    } finally {
+      setLoading(false);
     }
     setError(true);
   }
@@ -115,6 +151,13 @@ export function DeskPalettePicker({
         ) : undefined
       }
     >
+      <DeskPalettePreview
+        locale={locale}
+        swatch={
+          trial &&
+          swatchProps(trial.scheme, trial.palette, preview?.[trial.scheme], preview?.strength)
+        }
+      />
       <div data-palette-gallery="" ref={gallery}>
         {options.map(({ id: palette, name }) => {
           const theme = custom.find((item) => item.id === palette);
@@ -128,7 +171,7 @@ export function DeskPalettePicker({
                     size="icon-xs"
                     variant="ghost-muted"
                     aria-label={edit}
-                    disabled={!!draft}
+                    disabled={!!draft || loading}
                     onClick={() => {
                       setDraft(theme);
                       setError(false);
@@ -140,16 +183,31 @@ export function DeskPalettePicker({
               </div>
               {schemes.map((scheme) => {
                 const label = pick(labels[scheme], locale) + " · " + name;
-                const selected = choices[scheme] === palette;
+                const selected = active && choices[scheme] === palette;
                 return (
                   <Tooltip key={scheme}>
                     <TooltipTrigger
                       render={<button type="button" />}
                       aria-label={label}
                       aria-pressed={selected}
-                      onClick={() => onPick(scheme, palette)}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === "mouse") setTrial({ scheme, palette });
+                      }}
+                      onPointerLeave={() => setTrial(null)}
+                      onFocus={(event) => {
+                        if (event.currentTarget.matches(":focus-visible"))
+                          setTrial({ scheme, palette });
+                      }}
+                      onBlur={() => setTrial(null)}
+                      onClick={() => {
+                        setTrial(null);
+                        onPick(scheme, palette);
+                      }}
                     >
-                      <span {...swatchProps(scheme, palette, theme?.[scheme])} aria-hidden="true" />
+                      <span
+                        {...swatchProps(scheme, palette, theme?.[scheme], theme?.strength)}
+                        aria-hidden="true"
+                      />
                       {selected && <Check size={10} weight="bold" aria-hidden="true" />}
                     </TooltipTrigger>
                     <TooltipPopup>{label}</TooltipPopup>
@@ -161,13 +219,13 @@ export function DeskPalettePicker({
         })}
       </div>
       <div data-palette-tools="">
-        {!draft && (
+        {!draft && !loading && (
           <>
             <Button
               size="xs"
               variant="ghost-muted"
               onClick={() => {
-                setDraft({ id: `custom-${randomUUID()}`, name: "", ...copyFrom() });
+                setDraft(currentDraft());
                 setError(false);
               }}
             >
@@ -178,6 +236,12 @@ export function DeskPalettePicker({
               <UploadSimple aria-hidden="true" size={13} />
               {pick({ zh: "导入", en: "Import" }, locale)}
             </Button>
+            {active && (
+              <Button size="xs" variant="ghost-muted" onClick={exportCurrent}>
+                <DownloadSimple aria-hidden="true" size={13} />
+                {pick({ zh: "导出分享", en: "Export to share" }, locale)}
+              </Button>
+            )}
             <input
               hidden
               ref={file}
@@ -191,7 +255,7 @@ export function DeskPalettePicker({
             />
           </>
         )}
-        <div data-palette-summary="" aria-live="polite">
+        <div hidden={!active} data-palette-summary="" aria-live="polite">
           {schemes.map((scheme) => (
             <span key={scheme}>
               {pick(labels[scheme], locale)} · {nameOf(choices[scheme])}
@@ -214,6 +278,7 @@ export function DeskPalettePicker({
         <DeskPaletteEditor
           locale={locale}
           initial={draft}
+          current={typography}
           options={options}
           copyFrom={copyFrom}
           onCancel={() => setDraft(null)}

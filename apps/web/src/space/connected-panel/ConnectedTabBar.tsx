@@ -1,4 +1,6 @@
 import { useGT } from "gt-react";
+import { fileDisplayName } from "@exodus/shared/path";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { motion } from "motion/react";
 import {
   type KeyboardEvent,
@@ -417,7 +419,19 @@ export function ConnectedTabBar({
                         <DotsSixVertical data-connected="tab-grip" aria-hidden size={14} />
                       )}
                       {!textOnly && <TabIcon aria-hidden size={14} weight="regular" />}
-                      <span data-connected="tab-label">{tab.title}</span>
+                      {tab.directory ? (
+                        <Tooltip>
+                          <TooltipTrigger render={<span data-connected="tab-label" />}>
+                            {tab.title}{" "}
+                            <span data-connected="tab-directory">
+                              · {fileDisplayName(tab.directory)}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipPopup>{tab.directory}</TooltipPopup>
+                        </Tooltip>
+                      ) : (
+                        <span data-connected="tab-label">{tab.title}</span>
+                      )}
                     </>
                   )}
                 </button>

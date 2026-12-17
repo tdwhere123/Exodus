@@ -22,6 +22,10 @@ import ExternalMcpDelegation from "./ExternalMcpDelegation.ts";
 import ManagedSkillFiles from "./ManagedSkillFiles.ts";
 import NativeIntegrations from "./settings/NativeIntegrations.ts";
 import LocalSubject from "./settings/LocalSubject.ts";
+import ProjectGrantAccess from "./workbench/ProjectGrantAccess.ts";
+import DocumentOrganization from "./workbench/DocumentOrganization.ts";
+import MatterReceipts from "./workbench/MatterReceipts.ts";
+import MatterSuggestions from "./workbench/MatterSuggestions.ts";
 import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
@@ -49,6 +53,10 @@ const loader = Migrator.fromRecord({
   "17_WorkbenchHistory": WorkbenchHistory,
   "18_DocumentReplyEdits": DocumentReplyEdits,
   "19_LocalSubject": LocalSubject,
+  "20_ProjectGrantAccess": ProjectGrantAccess,
+  "21_DocumentOrganization": DocumentOrganization,
+  "22_MatterReceipts": MatterReceipts,
+  "23_MatterSuggestions": MatterSuggestions,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

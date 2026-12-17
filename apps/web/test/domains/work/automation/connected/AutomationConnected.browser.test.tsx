@@ -45,6 +45,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { createSpaceStore, defaultSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { render } from "../../../../render";
 import { AutomationReportCardL1 } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { ConnectedGlobalAutomations } from "~/domains/work/automation/connected/AutomationResourceView";
@@ -231,6 +233,59 @@ function makeState(): {
 }
 
 describe("Automation connected browser interactions", () => {
+  it("finds a workflow among many rules and keeps the filter when returning without a write", async () => {
+    const { domainState, observationState } = makeState();
+    const dispatchCommand = vi.fn();
+    const original = observationState.rules[RULE_AWAITING]!;
+    const rules = { ...observationState.rules };
+    for (let index = 1; index <= 18; index++) {
+      const ruleId = ObservationRuleId.make("scheduled-" + index);
+      rules[ruleId] = {
+        ...original,
+        ruleId,
+        status: "active",
+        pendingProposal: null,
+        responsibleBotId: null,
+        executorKind: "deterministic_workflow",
+        workflowName: "digest-" + index,
+        targetProjectId: PROJ_ONE,
+        reportTargetConversationId: null,
+        action: {
+          schemaVersion: 1,
+          subject: "Summary " + index,
+          executorKind: "deterministic_workflow",
+          workflowVersion: PositiveInt.make(2),
+          audience: { kind: "project", projectId: PROJ_ONE },
+          params: {},
+          toolIds: [],
+        },
+      };
+    }
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedGlobalAutomations
+          domainState={domainState}
+          observationState={{ ...observationState, rules }}
+          projects={[]}
+          dispatchCommand={dispatchCommand}
+        />
+      </GTProvider>,
+    );
+    const search = screen.getByRole("searchbox", { name: "Search rules, workflows and Bots" });
+    await search.fill("not found");
+    await expect.element(screen.getByText("No matching automations.")).toBeVisible();
+    await search.fill("DIGEST-18");
+    await expect.element(screen.getByText("Summary 17")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "digest-18@2" }).click();
+    await expect
+      .element(screen.getByRole("tab", { name: "Workflows" }))
+      .toHaveAttribute("aria-selected", "true");
+    await screen.getByRole("tab", { name: "Rules", exact: true }).click();
+    await expect.element(search).toHaveValue("DIGEST-18");
+    await expect.element(screen.getByText("Summary 18")).toBeVisible();
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
   it("writes only to conversation draft when clicking Reference in chat on AutomationReportCardL1", async () => {
     const interactionStore = createInteractionTargetStore({ storage: null });
     interactionStore.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
@@ -274,6 +329,36 @@ describe("Automation connected browser interactions", () => {
     expect(setExplicitTargetSpy).not.toHaveBeenCalled();
   });
 
+  it("enables workflows only in the hosting workspace without dispatching a rule", async () => {
+    const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+    using globalEnable = vi.spyOn(defaultSpaceStore, "setViewKindEnabled").mockReturnValue(false);
+    const { domainState, observationState } = makeState();
+    const dispatchCommand = vi.fn();
+    try {
+      await using screen = await render(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <SpaceStoreContext value={store}>
+            <ConnectedGlobalAutomations
+              domainState={domainState}
+              observationState={observationState}
+              projects={[]}
+              dispatchCommand={dispatchCommand}
+            />
+          </SpaceStoreContext>
+        </GTProvider>,
+      );
+      await screen.getByRole("tab", { name: "Workflows", exact: true }).click();
+      const enable = screen.getByRole("button", { name: "Enable workflow view" });
+      await enable.click();
+      await expect.element(enable).not.toBeInTheDocument();
+      expect(store.registry.isEnabled("workflow")).toBe(true);
+      expect(globalEnable).not.toHaveBeenCalled();
+      expect(dispatchCommand).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("dispatches proposal confirmation and grant revocation from ConnectedGlobalAutomations", async () => {
     const { domainState, observationState } = makeState();
     const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
@@ -291,6 +376,10 @@ describe("Automation connected browser interactions", () => {
       </GTProvider>,
     );
 
+    await screen.getByRole("tab", { name: "Workflows", exact: true }).click();
+    await screen.getByRole("tab", { name: "Run history", exact: true }).click();
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    await screen.getByRole("tab", { name: "Rules", exact: true }).click();
     await screen.getByRole("button", { name: "Approve rule" }).click();
     expect(dispatchCommand).toHaveBeenCalledWith(
       expect.objectContaining({ command: "automation.confirmProposal" }),
@@ -428,7 +517,7 @@ describe("Automation connected browser interactions", () => {
 
     const callsBeforeCalendar = dispatchCommand.mock.calls.length;
     await page.getByRole("combobox", { name: "Source kind" }).click();
-    await page.getByRole("option", { name: "external.calendar" }).click();
+    await page.getByRole("option", { name: "Calendar" }).click();
     await expect
       .element(page.getByText("Collection is not available for this source", { exact: false }))
       .toBeVisible();

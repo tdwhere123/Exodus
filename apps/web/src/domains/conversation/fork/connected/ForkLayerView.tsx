@@ -307,9 +307,11 @@ export function ForkLayerView({
           botName={view.botName}
           projectName={view.projectTitle}
           modeBadge={
-            <Badge variant="secondary" size="sm">
-              <span>{view.modeLabel}</span>
-            </Badge>
+            view.fork?.mode === "summary_continuation" && (
+              <Badge variant="secondary" size="sm">
+                <span>{view.modeLabel}</span>
+              </Badge>
+            )
           }
           statusBadge={
             view.fork?.status !== "active" && (
@@ -393,7 +395,7 @@ export function ForkLayerView({
             open={bringBackOpen}
             onOpenChange={setBringBackOpen}
             forkConversationId={forkConversationId}
-            forkTitle={forkTitle}
+            botName={view.botName}
             originLabel={view.originLabel}
             domainState={domainState}
             candidates={view.bringBackCandidates}

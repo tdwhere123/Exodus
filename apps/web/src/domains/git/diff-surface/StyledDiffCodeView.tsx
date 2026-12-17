@@ -25,8 +25,12 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   --diffs-code-grid: var(--diffs-grid-number-column-width) minmax(0, 1fr);
 }
 
-/* Translucent find matches keep the syntax colours under them. */
 :host {
+  /* Pierre resolves the inherited line font on the host, before [data-diff]. */
+  --diffs-font-size: var(--ex-text-code);
+  --diffs-line-height: var(--ex-code-row-height);
+
+  /* Translucent find matches keep the syntax colours under them. */
   --diffs-bg-search-match-override: color-mix(in srgb, var(--ex-warning) 45%, transparent);
   --diffs-bg-search-match-current-override: color-mix(
     in lab,

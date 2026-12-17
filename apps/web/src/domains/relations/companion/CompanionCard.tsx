@@ -33,6 +33,7 @@ import {
   MenuTrigger,
 } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
+import { botNameLines } from "../contacts/contactsTypes";
 import { ContextRing } from "./ContextRing";
 import type {
   CompanionBotModel,
@@ -123,16 +124,16 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  "onSelectModel" | "onCreateFork" | "onSetMainBot" | "onResetConversationView"
+  "onCreateFork" | "onSetMainBot" | "onResetConversationView"
 >;
 
 function CompanionDetails({
   bot,
   automationsSlot,
+  activeAutomations,
   defaultSkillsExpanded,
   modelInComposer,
   onManageBot,
-  onSelectModel,
   onSelectProject,
   onBindProject,
   projectOptions,
@@ -146,45 +147,34 @@ function CompanionDetails({
   readonly bot: CompanionBotModel;
 }) {
   const gt = useGT();
-  const [panel, setPanel] = useState<"project" | "automation" | null>(null);
-  const showAutomation = Boolean(
-    automationsSlot && (menuActions.automationAttention || panel === "automation"),
+  const [showRules, setShowRules] = useState(false);
+  const showAutomation = Boolean(automationsSlot && (menuActions.automationAttention || showRules));
+  const hasProject = Boolean(
+    bot.project || onSelectProject || onBindProject || (onChooseProject && projectOptions?.length),
   );
-  const hasProject = Boolean(onBindProject || onChooseProject || onSelectProject || bot.project);
   const agreements = onOpenPersona ?? menuActions.onOpenPersonaHistory;
-  const divider = bot.displayName.indexOf(" · ");
-  const hasByline = divider > 0 && divider + 3 < bot.displayName.length;
+  const { name, byline } = botNameLines(bot.displayName);
   const hasMenu = Boolean(
-    (hasProject && !bot.project) ||
-    onSelectModel ||
-    menuActions.onCreateFork ||
-    menuActions.onSetMainBot ||
-    menuActions.onResetConversationView,
+    menuActions.onCreateFork || menuActions.onSetMainBot || menuActions.onResetConversationView,
   );
   return (
     <div className={className} data-slot="companion-card" data-status="ready">
       <div data-slot="companion-identity">
         <BotPortrait bot={bot} />
-        <strong>{hasByline ? bot.displayName.slice(0, divider) : bot.displayName}</strong>
-        {hasByline && (
-          <span data-slot="companion-byline">{bot.displayName.slice(divider + 3)}</span>
-        )}
-        {bot.modelId && !bot.modelIssue && (
-          <span data-slot="companion-default-model">
-            {gt("Default model")} · {bot.modelLabel}
-            {bot.effortLabel && <> · {bot.effortLabel}</>}
-          </span>
-        )}
-        {!modelInComposer && bot.contextUsage && <ContextRing usage={bot.contextUsage} />}
-        {bot.statusSubtitle &&
-          (onSelectModel && bot.modelIssue ? (
-            <button type="button" data-slot="companion-model-issue" onClick={onSelectModel}>
-              {bot.statusSubtitle} · {gt("Choose model")}
-            </button>
-          ) : (
-            <span data-slot="companion-meta">{bot.statusSubtitle}</span>
-          ))}
+        <div data-slot="companion-name">
+          <strong>{name}</strong>
+          {byline && <span data-slot="companion-byline">{byline}</span>}
+          {bot.statusSubtitle &&
+            (onManageBot && bot.modelIssue ? (
+              <button type="button" data-slot="companion-model-issue" onClick={onManageBot}>
+                {bot.statusSubtitle} · {gt("Choose model")}
+              </button>
+            ) : (
+              <span data-slot="companion-meta">{bot.statusSubtitle}</span>
+            ))}
+        </div>
         <div data-slot="companion-actions">
+          {!modelInComposer && bot.contextUsage && <ContextRing usage={bot.contextUsage} />}
           {onManageBot && (
             <FloatingDetailsControl
               part="icon"
@@ -195,20 +185,60 @@ function CompanionDetails({
               <Gear aria-hidden="true" size={16} />
             </FloatingDetailsControl>
           )}
-          {hasMenu && (
-            <CompanionMenu
-              {...menuActions}
-              name={bot.displayName}
-              onSelectModel={onSelectModel}
-              onLocation={
-                hasProject && !bot.project
-                  ? () => setPanel(panel === "project" ? null : "project")
-                  : undefined
-              }
-            />
-          )}
+          {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
         </div>
       </div>
+      {showAutomation && <div data-slot="companion-automations-slot">{automationsSlot}</div>}
+      {bot.runningWorkers.length > 0 && (
+        <CompanionWorkers bot={bot} onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
+      )}
+      {bot.recentWork && bot.recentWork.length > 0 && (
+        <FloatingDetailsSection label={<T>Recently completed</T>}>
+          {bot.recentWork.map((item) => (
+            <FloatingDetailsControl
+              part="row"
+              key={item.id}
+              render={onOpenWorker ? undefined : <div />}
+              onClick={onOpenWorker ? () => onOpenWorker(item.id) : undefined}
+            >
+              <Check aria-hidden="true" size={14} />
+              <span data-slot="companion-row-label">{item.title}</span>
+              {onOpenWorker && <CaretRight aria-hidden="true" size={13} />}
+            </FloatingDetailsControl>
+          ))}
+        </FloatingDetailsSection>
+      )}
+      {hasProject && (
+        <CompanionProject
+          bot={bot}
+          onBindProject={onBindProject}
+          onChooseProject={onChooseProject}
+          onSelectProject={onSelectProject}
+          projectOptions={projectOptions}
+        />
+      )}
+      {!showAutomation && activeAutomations && activeAutomations.length > 0 && (
+        <FloatingDetailsSection label={<T>Ongoing automations</T>}>
+          {activeAutomations.map((rule) => (
+            <FloatingDetailsControl
+              key={rule.id}
+              part="row"
+              onClick={rule.open ?? (() => setShowRules(true))}
+            >
+              <span data-slot="companion-row-label">{rule.title}</span>
+              <CaretRight aria-hidden="true" size={13} />
+            </FloatingDetailsControl>
+          ))}
+        </FloatingDetailsSection>
+      )}
+      {defaultSkillsExpanded && (
+        <CompanionSkills
+          defaultSkillsExpanded
+          onSelectSkill={onSelectSkill}
+          skills={bot.skills}
+          skillsStatus={bot.skillsStatus}
+        />
+      )}
       {(agreements || (automationsSlot && !menuActions.automationAttention)) && (
         <div data-slot="companion-links">
           {agreements && (
@@ -220,33 +250,12 @@ function CompanionDetails({
             <button
               type="button"
               aria-expanded={showAutomation}
-              onClick={() => setPanel(panel === "automation" ? null : "automation")}
+              onClick={() => setShowRules(!showRules)}
             >
               <T>Automations</T>
             </button>
           )}
         </div>
-      )}
-      {showAutomation && <div data-slot="companion-automations-slot">{automationsSlot}</div>}
-      {bot.runningWorkers.length > 0 && (
-        <CompanionWorkers bot={bot} onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
-      )}
-      {(bot.project || panel === "project") && (
-        <CompanionProject
-          bot={bot}
-          onBindProject={onBindProject}
-          onChooseProject={onChooseProject}
-          onSelectProject={onSelectProject}
-          projectOptions={projectOptions}
-        />
-      )}
-      {defaultSkillsExpanded && (
-        <CompanionSkills
-          defaultSkillsExpanded
-          onSelectSkill={onSelectSkill}
-          skills={bot.skills}
-          skillsStatus={bot.skillsStatus}
-        />
       )}
     </div>
   );
@@ -254,17 +263,14 @@ function CompanionDetails({
 
 function CompanionMenu({
   name,
-  onLocation,
-  onSelectModel,
   onCreateFork,
   onSetMainBot,
   onResetConversationView,
 }: CompanionMenuActions & {
   readonly name: string;
-  onLocation: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const hasPrimaryActions = Boolean(onLocation || onSelectModel || onCreateFork || onSetMainBot);
+  const hasPrimaryActions = Boolean(onCreateFork || onSetMainBot);
   return (
     <Menu>
       <MenuTrigger
@@ -279,16 +285,6 @@ function CompanionMenu({
         <DotsThree aria-hidden="true" size={15} weight="regular" />
       </MenuTrigger>
       <MenuPopup align="end">
-        {onLocation && (
-          <MenuItem onClick={onLocation}>
-            <MenuItemLabel>{gt("Main conversation work location")}</MenuItemLabel>
-          </MenuItem>
-        )}
-        {onSelectModel ? (
-          <MenuItem onClick={onSelectModel}>
-            <MenuItemLabel>{gt("Change model in settings")}</MenuItemLabel>
-          </MenuItem>
-        ) : null}
         {onCreateFork ? (
           <MenuItem onClick={onCreateFork}>
             <GitFork aria-hidden="true" size={15} weight="regular" />
@@ -350,7 +346,9 @@ function CompanionProject({
             }
           >
             <FolderSimple aria-hidden="true" size={15} weight="regular" />
-            <span data-slot="companion-row-label">{bot.project?.name ?? <T>Bind project</T>}</span>
+            <span data-slot="companion-row-label">
+              {bot.project?.name ?? <T>Select project</T>}
+            </span>
             <CaretUpDown
               aria-hidden="true"
               data-slot="companion-trailing-icon"
@@ -367,6 +365,11 @@ function CompanionProject({
               >
                 <FolderSimple aria-hidden="true" size={14} weight="regular" />
                 <MenuItemLabel>{option.name}</MenuItemLabel>
+                {option.access === "work" ? (
+                  <T>Can work</T>
+                ) : option.access === "read" ? (
+                  <T>Read only</T>
+                ) : null}
                 {option.active ? (
                   <Check aria-hidden="true" size={13} weight="bold" />
                 ) : option.needsGrant ? (
@@ -385,10 +388,10 @@ function CompanionProject({
                 </MenuItem>
               </>
             ) : null}
-            {selectProject ? (
+            {onBindProject ? (
               <>
                 <MenuSeparator />
-                <MenuItem onClick={selectProject}>
+                <MenuItem onClick={onBindProject}>
                   <MenuItemLabel>
                     <T>Project permissions…</T>
                   </MenuItemLabel>
@@ -408,7 +411,9 @@ function CompanionProject({
           tone={bot.project ? "default" : "muted"}
         >
           <FolderSimple aria-hidden="true" size={15} weight="regular" />
-          <span data-slot="companion-row-label">{bot.project?.name ?? <T>Bind project</T>}</span>
+          <span data-slot="companion-row-label">
+            {bot.project?.name ?? (onBindProject ? <T>Project access</T> : <T>Select project</T>)}
+          </span>
           {selectProject ? (
             <CaretRight
               aria-hidden="true"

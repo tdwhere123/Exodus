@@ -25,6 +25,9 @@ it("uses current sessions, keeps setup reachable and labels diffs without protoc
     store.addViewToResources({ kind: "terminal", terminalId: "term-9" });
     const snapshot = store.getSnapshot();
     const viewPool = buildWorkspaceViewPool(registry, snapshot, null, m);
+    expect(viewPool.find((entry) => entry.kind === "daily-files")?.resource).toEqual({
+      kind: "daily-files",
+    });
     expect(viewPool.find((entry) => entry.kind === "preview")?.resource).toEqual({
       kind: "preview",
       sessionId: "new",
@@ -152,6 +155,41 @@ it("offers live conversations once and binds project submenus to the addressed s
       anchor.resource,
       { kind: "git", projectId: second.id },
     ]);
+  } finally {
+    store.dispose();
+  }
+});
+
+it("keeps disabled resources and project setup out of the add menu and ends with More views", () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  try {
+    const { registry } = store;
+    store.setViewKindEnabled("terminal", false);
+    store.setViewKindEnabled("file", false);
+    const snapshot = store.getSnapshot();
+    const entries = buildWorkspaceAddableViews({
+      registry,
+      snapshot,
+      projectId: null,
+      registeredProjects: [],
+      translate: m,
+      viewPool: buildWorkspaceViewPool(registry, snapshot, null, m),
+      onOpenResource: vi.fn(),
+      onRequireProject: vi.fn(),
+    });
+    const onManageViews = vi.fn();
+    const menu = buildPaneMenu(
+      { ...buildWorkspaceDocking(null, registry, m), onManageViews },
+      snapshot.effectiveLayout,
+      store,
+      null,
+      entries,
+      "resources",
+    );
+    expect(menu.some(({ id }) => id === "file" || id === "terminal")).toBe(false);
+    expect(menu.at(-1)?.label).toBe("More views");
+    menu.at(-1)?.onSelect();
+    expect(onManageViews).toHaveBeenCalledOnce();
   } finally {
     store.dispose();
   }

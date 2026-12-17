@@ -1,3 +1,4 @@
+import { useConversationClock } from "./useConversationClock";
 import "./history.css";
 
 export { conversationSearchOpenAnchor } from "./conversationSearchLogic";
@@ -11,7 +12,7 @@ import type {
 } from "@exodus/contracts/conversation";
 import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { cn } from "~/ui/cn";
@@ -285,8 +286,12 @@ function ConversationSearchResults({
   readonly selectHitAtIndex: (index: number) => void;
 }) {
   const gt = useGT();
-  const locale = useLocale();
-  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const { locale, hourCycle } = useConversationClock();
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hourCycle,
+  });
   return (
     <div
       data-slot="conversation-search-results"

@@ -161,6 +161,9 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     setOlderCommentsState(null);
   });
 
+  const hasPullRequestsTab = props.tabs?.some(
+    ({ resource }) => resource.kind === "pr" && resource.projectId === activeResource.projectId,
+  );
   const handleSwitchToPullRequests = () => {
     spaceStore.openResourceInTemporaryLayer(
       makePullRequestBrowserResource(activeResource.projectId),
@@ -178,7 +181,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
           setActionError(null);
           setBrowseState({ sourceKey: incomingKey, mode: "detail", selectedResource: next });
         }}
-        onSwitchToPullRequests={handleSwitchToPullRequests}
+        onSwitchToPullRequests={hasPullRequestsTab ? undefined : handleSwitchToPullRequests}
       />
     );
   }
@@ -373,9 +376,12 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                 })
               }
               aria-label={gt("All issues")}
+              title={gt("All issues")}
             >
               <CaretLeft size={13} aria-hidden="true" />
-              <T>All issues</T>
+              <span data-slot="sc-back-label">
+                <T>All issues</T>
+              </span>
             </Button>
             <Bug size={15} aria-hidden="true" data-slot="pr-toolbar-icon" />
             <span data-slot="pr-toolbar-number">{detail?.displayKey ?? activeResource.key}</span>
@@ -426,10 +432,12 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
           </div>
 
           <div data-slot="secondary-resource-actions">
-            <Button size="micro" variant="ghost" onClick={handleSwitchToPullRequests}>
-              <GitPullRequest size={13} aria-hidden="true" />
-              <T>PRs</T>
-            </Button>
+            {!hasPullRequestsTab && (
+              <Button size="micro" variant="ghost" onClick={handleSwitchToPullRequests}>
+                <GitPullRequest size={13} aria-hidden="true" />
+                <T>PRs</T>
+              </Button>
+            )}
 
             <Button size="micro" variant="ghost" onClick={handleReferenceInChat}>
               <ChatCircle size={13} aria-hidden="true" />
@@ -616,7 +624,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                       <span data-slot="sc-list-title">{pr.title}</span>
                       {pr.closesIssue ? (
                         <Badge variant="secondary" size="sm">
-                          <T>Closes</T>
+                          <T>Closes on merge</T>
                         </Badge>
                       ) : null}
                     </button>

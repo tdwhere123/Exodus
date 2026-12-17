@@ -6,7 +6,7 @@ import {
   CaretDown,
   CircleNotch,
   Clock,
-  Crown,
+  ChatCircle,
   MagnifyingGlass,
   Plus,
   PushPin,
@@ -63,10 +63,7 @@ export function ContactPortrait({
   );
 }
 
-export function RoomPortrait({
-  members,
-  coordinatorId,
-}: Pick<RoomContact, "members" | "coordinatorId">) {
+function RoomPortrait({ members, coordinatorId }: Pick<RoomContact, "members" | "coordinatorId">) {
   const coordinator = members.find((member) => member.id === coordinatorId);
   const portraits = coordinator
     ? [coordinator, ...members.filter((member) => member !== coordinator)]
@@ -79,7 +76,7 @@ export function RoomPortrait({
         <ContactPortrait contact={member} key={member.id} size={portraitSize} shape="soft-round" />
       ))}
       {!members.length && <UsersThree size={18} />}
-      {coordinator && <Crown data-slot="room-coordinator-mark" size={11} weight="fill" />}
+      {coordinator && <ChatCircle data-slot="room-coordinator-mark" size={11} weight="fill" />}
     </span>
   );
 }

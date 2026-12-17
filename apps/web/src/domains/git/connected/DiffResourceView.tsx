@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
@@ -96,6 +97,7 @@ function scopeEmptyCopy(scope: DiffScope) {
 
 export function ConnectedDiffView(props: ConnectedDiffViewProps) {
   const gt = useGT();
+  const ignoreWhitespace = useClientSettings((settings) => settings.diffIgnoreWhitespace);
   const resolveMessages = useMessages();
   const { theme, attachTheme } = useSurfaceTheme();
   const projects = useProjects();
@@ -180,7 +182,7 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
     readyEnvId !== null && reviewPreviewInput !== null
       ? reviewEnvironment.diffPreview({
           environmentId: readyEnvId,
-          input: reviewPreviewInput,
+          input: { ...reviewPreviewInput, ignoreWhitespace },
         })
       : null,
     resolveMessages,
@@ -203,11 +205,11 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
           environmentId: readyEnvId,
           input: {
             threadId: turnThreadResolution.threadId,
+            ignoreWhitespace,
             ...(scope.kind === "turn"
               ? {
                   runId: scope.runId,
                   checkpoint: scope.checkpoint,
-                  ignoreWhitespace: false,
                 }
               : {
                   fromTurnCount: scope.fromTurnCount,

@@ -1,7 +1,7 @@
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSettingsSection";
+import { KeyboardShortcutsSection } from "~/domains/settings/fields/KeyboardShortcutsSection";
 import zh from "~/i18n/translations/zh.json";
 import { render } from "../../render";
 import "~/index.css";
@@ -19,14 +19,7 @@ it.each(["en", "zh"])(
     await using screen = await render(
       <GTProvider locale={locale} translations={{ en: {}, zh }}>
         <div data-exodus-shell="" data-exodus-theme="ember" style={{ width: 420, padding: 16 }}>
-          <DevicesSettingsSection
-            devices={{
-              hostName: "Local host",
-              hostAddress: "127.0.0.1",
-              hostStatus: "online",
-              pairedDevices: [],
-              speechEnabled: false,
-            }}
+          <KeyboardShortcutsSection
             keybindings={[
               { id: "sidebar", command: "sidebar.toggle", key: "mod+b", source: "default" },
               { id: "thread", command: "thread.jump.3", key: "mod+3", source: "default" },
@@ -56,7 +49,12 @@ it.each(["en", "zh"])(
     const items = screen.container.querySelectorAll<HTMLElement>(
       '[data-slot="settings-shortcut-item"]',
     );
-    for (const item of items) expect(item.querySelector("details")?.open).toBe(false);
+    for (const item of items) expect(item.querySelector("details")).toBeNull();
+    await expect
+      .element(
+        screen.getByText(locale === "zh" ? "对话输入框内" : "In the composer", { exact: true }),
+      )
+      .toBeVisible();
     const input = items[0]!.querySelector("input")!;
     await screen
       .getByRole("textbox", { name: input.getAttribute("aria-label")! })
@@ -70,11 +68,13 @@ it.each(["en", "zh"])(
       command: "sidebar.toggle",
       replace: { key: "mod+b", command: "sidebar.toggle" },
     });
-    const details = items[0]!.querySelector("details")!;
-    (details.querySelector("summary") as HTMLElement).focus();
-    const { userEvent } = await import("vite-plus/test/browser");
-    await userEvent.keyboard("{Enter}");
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain("sidebar.toggle");
+    await expect.element(screen.getByText("sidebar.toggle", { exact: true })).toBeVisible();
+    const search = screen.getByRole("searchbox");
+    await search.fill("mod+3");
+    expect(screen.container.querySelectorAll('[data-slot="settings-shortcut-item"]')).toHaveLength(
+      1,
+    );
+    await search.fill(expected);
+    await expect.element(screen.getByText(expected, { exact: true })).toBeVisible();
   },
 );

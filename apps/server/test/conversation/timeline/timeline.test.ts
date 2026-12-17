@@ -497,6 +497,10 @@ describe("Exodus cross-binding timeline queries", () => {
         .windowAround(request)
         .pipe(Effect.updateContext<never, never>(Context.omit(SqlClient.SqlClient)));
       expect(standalone).toEqual(visible);
+      expect(visible.items.find((row) => row.messageId === origin)?.sourceRef).toEqual({
+        sourceId: source,
+        revision: 1,
+      });
       expect(visible.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([
         expect.objectContaining({
           batchRequestId: "batch-timeline-valid",

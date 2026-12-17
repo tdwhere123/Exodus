@@ -89,7 +89,7 @@ const make = Effect.gen(function* () {
       reclaimableBytes,
       incrementalVacuumEnabled: incrementalVacuum,
       compactCommand,
-      canReclaim: restart !== null,
+      canReclaim: restart !== null && (yield* readLayout).autoVacuum === 0,
       ...(reclaimFailure === undefined ? {} : { reclaimFailure }),
     };
     // Every set reaches each open Storage page; most passes change nothing.

@@ -47,6 +47,14 @@ export interface BotContact extends ContactBotItem {
   readonly lifecycle?: BotLifecycle;
 }
 
+/** A byline is part of the stored display name, never a separate identity. */
+export function botNameLines(displayName: string) {
+  const divider = displayName.indexOf(" · ");
+  return divider > 0 && divider + 3 < displayName.length
+    ? { name: displayName.slice(0, divider), byline: displayName.slice(divider + 3) }
+    : { name: displayName, byline: null };
+}
+
 export function contactLifecycle(bot: BotContact) {
   return bot.lifecycleState ?? bot.lifecycle;
 }

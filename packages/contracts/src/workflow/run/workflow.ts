@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { WorkflowPlan } from "./plan.ts";
 
 import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
 import { BotId } from "../../protocol/identity/ids.ts";
@@ -87,6 +88,7 @@ export type WorkflowHook = typeof WorkflowHook.Type;
 /** What a client shows of workflows: recent runs, newest first, and the questions still open. */
 /** A workflow this server has registered, at its newest version, and what starts it. */
 export const WorkflowSummary = Schema.Struct({
+  automationVersions: Schema.optional(Schema.Array(Schema.Number)),
   name: Schema.String,
   version: Schema.Number,
   /** In words: "every 1h", "daily at 09:00", "webhook issues". Empty when only started by hand. */
@@ -198,6 +200,8 @@ export const WorkflowPullRequestAddress = PullRequestRef;
 
 /** One run with its steps, in the order they started, and what it touched. */
 export const WorkflowRunDetail = Schema.Struct({
+  plan: Schema.optional(WorkflowPlan),
+  planInput: Schema.optional(Schema.Json),
   run: WorkflowRun,
   steps: Schema.Array(WorkflowStep),
   references: Schema.Array(WorkflowRunReference),

@@ -104,6 +104,8 @@ export const RESOURCE_REF_KINDS = [
   "activity-feed",
   "background-work",
   "automation",
+  "matter",
+  "daily-files",
   "file",
   "diff",
   "git",
@@ -314,6 +316,14 @@ export const ResourceRef = Schema.Union([
   ActivityFeedResourceRef,
   BackgroundWorkResourceRef,
   AutomationResourceRef,
+  strictNotificationStruct({
+    kind: Schema.Literal("matter"),
+    matterId: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  strictNotificationStruct({
+    kind: Schema.Literal("daily-files"),
+    botId: Schema.optionalKey(BotId),
+  }),
   FileResourceRef,
   DiffResourceRef,
   GitResourceRef,

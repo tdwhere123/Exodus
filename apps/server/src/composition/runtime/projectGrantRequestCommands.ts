@@ -149,14 +149,16 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
             payload.requestId,
             payload.expectedVersion,
           );
+          const current = yield* readGrant(approved.request.botId, approved.request.projectId);
           const granted = yield* grantBotProject({
             requestId: RequestId.make(`grant-request-approval:${envelope.requestId}`),
-            expectedVersion: null,
+            expectedVersion: current?.revision ?? null,
             command: GrantBotProjectCommand,
             payload: {
               botId: approved.request.botId,
               projectId: approved.request.projectId,
               reason: approvalGrantReason,
+              ...(payload.access ? { access: payload.access } : {}),
             },
           });
           if (plan.kind === "worker_dispatch") {

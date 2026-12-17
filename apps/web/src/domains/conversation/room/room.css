@@ -489,7 +489,7 @@ ul[data-slot="room-delivery-strip"] {
 [data-slot="connected-room-dialog-section"] {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 
 [data-slot="connected-room-field"] {
@@ -509,6 +509,85 @@ ul[data-slot="room-delivery-strip"] {
   font-size: var(--ex-text-caption);
   line-height: 1.45;
   color: var(--ex-text-muted);
+}
+
+[data-slot="room-default-reply"] {
+  display: flex;
+  justify-content: center;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="room-create-members"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px 4px;
+  max-block-size: min(220px, 38dvh);
+  padding: 3px;
+  overflow-y: auto;
+  & button {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 4px;
+    gap: 4px;
+    border-radius: 14px;
+    color: var(--ex-text-muted);
+    cursor: pointer;
+  }
+  & button:hover {
+    background: var(--ex-hover-fill);
+  }
+  & button:focus-visible {
+    outline: 2px solid var(--ex-focus-ring);
+  }
+  & button[aria-checked="true"] {
+    color: var(--ex-text);
+    font-weight: var(--ex-weight-medium);
+    & [data-slot="room-create-portrait"] {
+      box-shadow: 0 0 0 2px var(--ex-accent);
+    }
+  }
+  & button:disabled {
+    cursor: default;
+  }
+}
+[data-slot="room-create-portrait"] {
+  position: relative;
+  display: flex;
+  padding: 2px;
+  border-radius: 50%;
+}
+[data-slot="room-create-check"] {
+  position: absolute;
+  inset-inline-end: -1px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--ex-action-bg);
+  color: var(--ex-action-fg);
+  box-shadow: 0 0 0 2px var(--ex-surface);
+}
+[data-slot="room-create-name"] {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--ex-text-caption);
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="room-create-members"] button {
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  [data-slot="room-create-portrait"] {
+    transition: box-shadow 160ms ease;
+  }
 }
 
 [data-slot="connected-room-member-picker"] {
@@ -627,12 +706,17 @@ ul[data-slot="room-delivery-strip"] {
 [data-slot="connected-room-summary-head"] {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  padding-inline-end: 32px;
   gap: 0.75rem;
 }
 
 [data-slot="connected-room-inline-row"] {
   display: flex;
+  min-width: 0;
+  & > :first-child {
+    min-inline-size: 0;
+    flex: 1;
+  }
   align-items: center;
   gap: 0.5rem;
 }

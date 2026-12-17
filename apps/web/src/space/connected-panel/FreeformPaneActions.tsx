@@ -1,6 +1,6 @@
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { msg, useGT, useMessages } from "gt-react";
-import { DotsThree, type Icon, X } from "~/ui/icons";
+import { TreeStructure, DotsThree, type Icon, X } from "~/ui/icons";
 import {
   Menu,
   MenuGroup,
@@ -25,6 +25,9 @@ import type { ConnectedAddableView, ConnectedTabBarProps } from "./ConnectedTabB
 import { resolveViewTitle } from "./groupResourceTabs";
 
 export interface FreeformDocking {
+  readonly onManageViews?: () => void;
+  readonly moreViewsLabel?: string;
+  readonly terminalDirectories?: ReadonlyMap<string, string>;
   readonly projectTitles?: ReadonlyMap<string, string>;
   readonly textOnly: boolean;
   readonly groupLabel?: string;
@@ -93,7 +96,16 @@ export function buildPaneMenu(
           return kind && store.registry.get(kind)?.containers.includes("activity");
         })
       : addableViews;
-  return [...choices, ...resources.map(inPane)];
+  const menu = [...choices, ...resources.map(inPane)];
+  if (config.onManageViews && config.moreViewsLabel) {
+    menu.push({
+      id: "more-views",
+      label: config.moreViewsLabel,
+      icon: TreeStructure,
+      onSelect: config.onManageViews,
+    });
+  }
+  return menu;
 }
 
 interface PaneActionsProps {

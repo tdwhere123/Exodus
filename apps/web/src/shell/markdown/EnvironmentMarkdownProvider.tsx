@@ -226,6 +226,7 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
           : appAtomRegistry.get(exodusStreams.domainProjection({ environmentId, input: {} }));
       openHistory({
         target,
+        intent: "source-link",
         environmentId,
         domainState: projection?._tag === "Success" ? projection.value : undefined,
       });

@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import type { VcsStatusResult } from "@exodus/contracts/workspace";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
@@ -54,6 +55,7 @@ export function useGitWorkbench(
   workspace: ReturnType<typeof useGitWorkspace>,
 ) {
   const gt = useGT();
+  const ignoreWhitespace = useClientSettings((settings) => settings.diffIgnoreWhitespace);
   const resolveMessages = useMessages();
   const interactionStore = options.interactionStore ?? defaultInteractionTargetStore;
   const spaceStore = options.spaceStore ?? defaultSpaceStore;
@@ -112,7 +114,7 @@ export function useGitWorkbench(
     readyEnvId !== null && activeCwd !== null && isGitRepo && activeTab === "changes"
       ? reviewEnvironment.diffPreview({
           environmentId: readyEnvId,
-          input: { cwd: activeCwd, sourceKind: "working-tree" },
+          input: { cwd: activeCwd, ignoreWhitespace, sourceKind: "working-tree" },
         })
       : null,
     resolveMessages,
@@ -137,7 +139,7 @@ export function useGitWorkbench(
       effectiveSelectedCommit !== null
       ? reviewEnvironment.diffPreview({
           environmentId: readyEnvId,
-          input: { cwd: activeCwd, commitSha: effectiveSelectedCommit.hash },
+          input: { cwd: activeCwd, ignoreWhitespace, commitSha: effectiveSelectedCommit.hash },
         })
       : null,
     resolveMessages,

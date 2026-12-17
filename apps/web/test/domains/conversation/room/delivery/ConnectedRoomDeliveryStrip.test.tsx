@@ -101,6 +101,18 @@ it("shows unknown delivery as checking and offers retry only for the rejected re
   expect(html).toContain("Retry delivery to Lin");
 });
 
+it("keeps a lone thinking member and its stop control on one line", () => {
+  const ada = makeRun(adaId, "running");
+  mock.runs.set(ada.threadId, [ada]);
+  mock.state = makeRoomState([makeDelivery(adaId, "native_accepted")]);
+  const html = render(
+    <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={message.messageId} />,
+  );
+  expect(html).toContain("Ada Thinking…");
+  expect(html).toContain("Stop Ada");
+  expect(html).not.toContain('data-slot="room-activity-toggle"');
+});
+
 it("names confirmed Room statuses before expansion and keeps the recipient actions collapsed", () => {
   const ada = makeRun(adaId, "running");
   const lin = makeRun(linId, "queued");
@@ -286,8 +298,9 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
         {...props}
       />,
     );
-  const defaultHint = `To ${coordinator.name} · Coordinator`;
-  expect(show([])).toContain(defaultHint);
+  const defaultHint = `${coordinator.name} replies by default`;
+  expect(show([])).toBe("");
+  expect(show([], { composing: true })).toContain(defaultHint);
   const explicit = show([adaId, linId]);
   expect(explicit).not.toContain(defaultHint);
   expect(explicit).toContain("Remove Ada from recipients");

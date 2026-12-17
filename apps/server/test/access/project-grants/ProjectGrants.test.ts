@@ -1,8 +1,14 @@
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import { layer as personaLayer } from "../../testkit/persona/personaRuntime.testkit.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { assert, it } from "@effect/vitest";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { ToolId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   EventId,
+  RunId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -26,6 +32,9 @@ import {
   projectA,
   revokeProject,
   seedMainBot,
+  seedWorker,
+  mainCaller,
+  workerCaller,
   threadId,
 } from "../session/Authorization.testkit.ts";
 
@@ -269,4 +278,74 @@ it.effect(
       `;
       assert.deepEqual(projectRow, { deletedAt: null });
     }).pipe(Effect.provide(layerWithThreadProjections)),
+);
+
+it.effect("rechecks both the Bot and running Worker after upgrade, downgrade and removal", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedWorker();
+    const auth = yield* SourceAuthorization;
+    const providerInstanceId = ProviderInstanceId.make("local-pi");
+    const tools = ["read", "grep", "edit", "write", "bash", "mcp__exodus__ci_rerun"].map((name) =>
+      ToolId.make(name),
+    );
+    const credentials = yield* Effect.forEach([mainCaller, workerCaller], (caller) =>
+      Effect.gen(function* () {
+        const runId = RunId.make("run-" + caller.kind);
+        yield* seedExecutionRun({
+          runId,
+          caller,
+          ordinal: 1,
+          cwd: "/workspace/project",
+          allowedToolIds: tools,
+          modelSelection: { instanceId: providerInstanceId, model: "local/fixture", effort: "off" },
+        });
+        return {
+          threadId: caller.threadId,
+          providerInstanceId,
+          execution: {
+            runId,
+            bindingId: caller.bindingId,
+            bindingGeneration: caller.generation,
+          },
+        };
+      }),
+    );
+    const allowed = Effect.forEach(credentials, (credential) =>
+      auth.readAuthorizedToolIds(credential),
+    );
+    const readOnly = [ToolId.make("read"), ToolId.make("grep")];
+    assert.deepEqual(yield* allowed, [undefined, undefined]);
+    yield* grantProject("request:readonly");
+    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
+    yield* grantProject("request:work", { access: "work", expectedVersion: 1 });
+    assert.deepEqual(yield* allowed, [tools, tools]);
+    yield* grantProject("request:downgrade", { access: "read", expectedVersion: 2 });
+    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
+    yield* grantProject("request:stale-work", { access: "work", expectedVersion: 1 });
+    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
+    yield* revokeProject("request:remove", { expectedVersion: 3 });
+    assert.deepEqual(yield* allowed, [undefined, undefined]);
+  }).pipe(Effect.provide(personaLayer)),
+);
+
+it.effect("keeps existing work access without reactivating revoked projects during migration", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 19 });
+    yield* insertBot(botId);
+    const now = "2026-12-16T00:00:00.000Z";
+    yield* sql`INSERT INTO exodus_bot_project_grants
+      (bot_id, project_id, status, revision, created_at, updated_at) VALUES
+      (${botId}, 'a', 'active', 2, ${now}, ${now}),
+      (${botId}, 'b', 'revoked', 4, ${now}, ${now})`;
+    yield* runMigrations({ toMigrationInclusive: 20 });
+    assert.deepEqual(
+      yield* sql`SELECT status, revision, access FROM exodus_bot_project_grants ORDER BY project_id`,
+      [
+        { status: "active", revision: 2, access: "work" },
+        { status: "revoked", revision: 4, access: "read" },
+      ],
+    );
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

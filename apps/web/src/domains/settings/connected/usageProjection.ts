@@ -1,4 +1,5 @@
 import type { ServerProvider } from "@exodus/contracts/host";
+import { enumerateDays } from "@exodus/shared/usageFormat";
 import type {
   AttributedUsageQueryResponse,
   ServerProviderQuota,
@@ -8,7 +9,7 @@ import type {
   UsageSummary,
   UsageWindowBudget,
 } from "@exodus/contracts/execution";
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, type Bot } from "@exodus/contracts/protocol/identity";
 import {
   aggregateAttributedUsage,
   summarizeUsageEntries,
@@ -16,6 +17,7 @@ import {
   type AttributedUsageSummary,
 } from "@exodus/shared/exodusUsageAttribution";
 
+import { quotaProviderName } from "../providers/providerAuthModel";
 import type {
   AutomationCeilingDraft,
   UsageBotBudgetDraft,
@@ -114,6 +116,12 @@ const toRows = (map: Map<string, Acc>): UsageBreakdownRow[] =>
     })),
   );
 
+function attributedTokens({ exactTotals: t }: AttributedUsageSummary) {
+  return t === null
+    ? null
+    : t.inputTokens + t.cachedInputTokens + t.cacheCreationTokens + t.outputTokens;
+}
+
 function fromAttribution(
   id: string,
   label: string,
@@ -121,15 +129,11 @@ function fromAttribution(
   detail?: string,
   workerAttempt?: boolean,
 ): UsageBreakdownRow {
-  const t = sum.exactTotals;
   return {
     id,
     label,
     ...(detail ? { detail } : {}),
-    tokens:
-      t === null
-        ? null
-        : t.inputTokens + t.cachedInputTokens + t.cacheCreationTokens + t.outputTokens,
+    tokens: attributedTokens(sum),
     costUsd: null,
     records: sum.completeness === "complete" ? sum.knownRunCount : null,
     completeness: sum.completeness,
@@ -140,17 +144,70 @@ function fromAttribution(
 function mapAttributionRows(
   attr: UsageAttributionState | undefined,
   botNames: ReadonlyMap<string, string> | undefined,
+  bots: Readonly<Record<string, Bot>> | undefined,
 ) {
   if (!attr || attr.status !== "ready" || attr.response === null) return null;
   const proj = aggregateAttributedUsage(attr.response.entries);
+  const window = attr.response.window;
+  const days =
+    window && proj.botEntries.every((entry) => entry.day !== undefined)
+      ? enumerateDays(window.sinceDay, window.untilDay)
+      : [];
   const nameOf = (botId: string) => botNames?.get(botId) ?? botId;
   const runs = new Map<string, AttributedUsageEntry[]>();
+  const channels = new Map<string, Map<string, AttributedUsageEntry[]>>();
+  const daily = new Map<string, Map<string, AttributedUsageEntry[]>>();
   for (const e of proj.botEntries) {
     const arr = runs.get(e.runId) ?? [];
     arr.push(e);
     runs.set(e.runId, arr);
+    const perBot = channels.get(e.botId) ?? new Map<string, AttributedUsageEntry[]>();
+    const perKind = perBot.get(e.bindingKind) ?? [];
+    perKind.push(e);
+    perBot.set(e.bindingKind, perKind);
+    channels.set(e.botId, perBot);
+    if (e.day) {
+      const history = daily.get(e.botId) ?? new Map<string, AttributedUsageEntry[]>();
+      const sameDay = history.get(e.day) ?? [];
+      sameDay.push(e);
+      history.set(e.day, sameDay);
+      daily.set(e.botId, history);
+    }
   }
+  const messages = new Map(
+    attr.response.mainMessageCounts?.map(({ botId, count }) => [String(botId), count]),
+  );
+  const botDetails = new Map(
+    [...new Set([...channels.keys(), ...messages.keys()])].map((id) => {
+      const bot = bots?.[id];
+      const history = daily.get(id);
+      const count = bot?.lifecycle === "active" ? messages.get(id) : undefined;
+      return [
+        id,
+        {
+          avatar: bot?.avatar ?? null,
+          ...(history && days.length
+            ? {
+                daily: days.map((day) => {
+                  const entries = history.get(day);
+                  return {
+                    day,
+                    tokens: entries ? attributedTokens(summarizeUsageEntries(entries)) : 0,
+                  };
+                }),
+              }
+            : {}),
+          name: bot?.name ?? nameOf(id),
+          ...(count !== undefined && count > 0 ? { messages: count } : {}),
+          channels: Array.from(channels.get(id) ?? [], ([kind, entries]) =>
+            fromAttribution(kind, kind, summarizeUsageEntries(entries)),
+          ),
+        },
+      ] as const;
+    }),
+  );
   return {
+    botDetails,
     byBot: byTokensDesc(proj.byBot.map((g) => fromAttribution(g.botId, nameOf(g.botId), g))),
     byRun: byTokensDesc(
       [...runs.entries()].map(([id, es]) =>
@@ -207,7 +264,7 @@ export function providerQuotaScope(
 function quotaRows(
   id: string,
   label: string,
-  limits: ServerProviderUsageLimits,
+  limits: ServerProviderUsageLimits & Pick<ServerProviderQuota["limits"], "balances">,
 ): UsageProviderQuota[] {
   const common = { id, label, usedPercent: null, checkedAt: limits.checkedAt };
   if (limits.unavailable)
@@ -218,6 +275,13 @@ function quotaRows(
         detail: limits.unavailable.message,
       },
     ];
+  if (limits.balances?.length)
+    return limits.balances.map((balance) => ({
+      ...common,
+      id: `${id}:${balance.currency}`,
+      status: "measured",
+      balance,
+    }));
   if (!limits.windows.length)
     return [
       {
@@ -226,6 +290,7 @@ function quotaRows(
       },
     ];
   return limits.windows.map((w) => ({
+    account: { id, name: label, period: w.label },
     id: `${id}:${w.id}`,
     label: `${label} · ${w.label}`,
     modelIds: w.modelIds,
@@ -244,11 +309,25 @@ function mapQuotas(
     if (p.enabled === false) return [];
     const label = p.displayName ?? p.driver;
     if (!probe && p.usageLimits) return quotaRows(p.instanceId, label, p.usageLimits);
-    if (probe?.status === "ready" && p.subProviders?.length) {
+    if (p.subProviders?.length) {
       return p.subProviders.flatMap(({ name }): UsageProviderQuota[] => {
-        const row = probe.rows.find((r) => r.instanceId === p.instanceId && r.providerId === name);
         const id = JSON.stringify([p.instanceId, name]);
-        const title = `${label} · ${name}`;
+        const provider = quotaProviderName(name);
+        const title =
+          String(p.instanceId) !== p.driver
+            ? `${p.displayName ?? p.instanceId} · ${provider}`
+            : provider;
+        if (probe?.status !== "ready") {
+          return [
+            {
+              id,
+              label: title,
+              usedPercent: null,
+              status: probe?.status === "failed" ? "unavailable" : "not-queried",
+            },
+          ];
+        }
+        const row = probe.rows.find((r) => r.instanceId === p.instanceId && r.providerId === name);
         return row
           ? quotaRows(id, title, row.limits)
           : [{ id, label: title, usedPercent: null, status: "unsupported" }];
@@ -279,13 +358,14 @@ export function mapUsageFromSummary(input: {
   readonly botAttributionAvailable?: boolean | undefined;
   readonly attribution?: UsageAttributionState | undefined;
   readonly botNames?: ReadonlyMap<string, string> | undefined;
+  readonly bots?: Readonly<Record<string, Bot>>;
   readonly providers?: ProviderQuotaInput | null | undefined;
   readonly quotaProbe?: ProviderQuotaProbe | undefined;
 }): UsageSettingsData {
   const { usageSummary: s, usageResolution: res } = input;
   const completeness = res.completeness;
   const complete = completeness === "complete";
-  const attrRows = mapAttributionRows(input.attribution, input.botNames);
+  const attrRows = mapAttributionRows(input.attribution, input.botNames, input.bots);
   const pricing: UsageSettingsData["pricing"] = s
     ? {
         ...s.pricing,
@@ -349,6 +429,7 @@ export function mapUsageFromSummary(input: {
     byModel: s ? toRows(byModel) : [],
     byProvider: s ? toRows(byProvider) : [],
     byBot: attrRows?.byBot ?? input.byBot ?? [],
+    ...(attrRows ? { botDetails: attrRows.botDetails } : {}),
     byRun: attrRows?.byRun ?? [],
     byAttempt: attrRows?.byAttempt ?? [],
     trend: [...byDay.entries()]
@@ -382,7 +463,7 @@ export const buildUsageExportJson = (u: UsageSettingsData) =>
       byRun: u.byRun,
       byAttempt: u.byAttempt,
       trend: u.trend,
-      providerQuotas: u.providerQuotas,
+      providerQuotas: u.providerQuotas.filter((quota) => !quota.balance),
       pricing: u.pricing,
     },
     null,
@@ -420,16 +501,17 @@ export function buildUsageExportCsv(u: UsageSettingsData): string {
       ]);
   for (const p of u.trend) add(["trend", p.id, p.label, "", p.tokens, p.costUsd, null, ""]);
   for (const q of u.providerQuotas)
-    add([
-      "quota",
-      q.id,
-      q.label,
-      q.detail ?? q.status,
-      "unknown",
-      "unknown",
-      q.status === "measured" ? q.usedPercent : null,
-      q.status,
-    ]);
+    if (!q.balance)
+      add([
+        "quota",
+        q.id,
+        q.label,
+        q.detail ?? q.status,
+        "unknown",
+        "unknown",
+        q.status === "measured" ? q.usedPercent : null,
+        q.status,
+      ]);
   return lines.join("\n");
 }
 

@@ -1,3 +1,4 @@
+export { WorkflowNode, WorkflowPlan } from "./run/plan.ts";
 export {
   MilestoneActor,
   MilestoneEvent,

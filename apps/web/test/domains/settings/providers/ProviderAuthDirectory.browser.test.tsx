@@ -118,7 +118,7 @@ describe("provider authentication in Settings", () => {
       await search.fill("son");
       await row.click();
       await expect.element(row).toHaveAttribute("aria-expanded", "false");
-      await search.fill("sonnet");
+      await search.fill("sonnet Anthropic");
       await expect.element(row).toHaveAttribute("aria-expanded", "true");
       await row.click();
       await expect.element(row).toHaveAttribute("aria-expanded", "false");
@@ -126,6 +126,31 @@ describe("provider authentication in Settings", () => {
       await expect.element(row).toHaveAttribute("aria-expanded", "true");
     },
   );
+
+  it("keeps connected providers in view and finds new ones without opening the directory", async () => {
+    const items = directory.map((item) =>
+      item.id === "anthropic" ? { ...item, connected: true, status: "connected" as const } : item,
+    );
+    await using screen = await render(settings(authActions(), items), { router: false });
+    const add = screen.getByRole("button", { name: "Add provider" });
+    const openai = screen.getByTestId("provider-row-openai");
+    await expect.element(screen.getByTestId("provider-row-anthropic")).toBeVisible();
+    await expect.element(add).toHaveAttribute("aria-expanded", "false");
+    await screen.getByRole("button", { name: "Filter models" }).click();
+    const search = screen.getByRole("searchbox", { name: "Filter models" });
+    await search.fill("openai");
+    await expect.element(openai).toBeVisible();
+    await search.fill("");
+    await expect.element(add).toHaveAttribute("aria-expanded", "false");
+    await add.click();
+    await expect.element(openai).toBeVisible();
+    await expect.element(screen.getByTestId("provider-row-custom-endpoint")).toBeVisible();
+    expect(
+      screen.container
+        .querySelector('[data-slot="provider-directory-more-list"]')
+        ?.lastElementChild?.getAttribute("data-testid"),
+    ).toBe("provider-row-custom-endpoint");
+  });
 
   it("keeps a pending sign-in and its cancel action visible during an unrelated model search", async () => {
     const auth = authActions({ activeFlow: browserFlow });
@@ -136,6 +161,27 @@ describe("provider authentication in Settings", () => {
     await expect.element(row.getByRole("button", { name: /OpenAI \/ Codex/ })).toBeDisabled();
     await row.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(auth.onCancelFlow).toHaveBeenCalledExactlyOnceWith("openai", "browser-flow");
+  });
+
+  it("opens ready models first and only mounts account controls on demand", async () => {
+    const provider = {
+      ...directory.find((item) => item.id === "anthropic")!,
+      status: "connected",
+      connected: true,
+      modelCount: 1,
+      models: [{ id: "sonnet", name: "Sonnet", visible: true }],
+    } as const;
+    await using screen = await render(settings(authActions(), [provider]), { router: false });
+    const row = screen.getByTestId("provider-row-anthropic");
+    await row.getByRole("button", { name: /Anthropic/ }).click();
+    await expect.element(row.getByText("Sonnet", { exact: true })).toBeVisible();
+    const tray = row.getByTestId("provider-inline-tray-anthropic");
+    await expect.element(tray).not.toBeInTheDocument();
+    const toggle = row.getByRole("button", { name: "Connection settings" });
+    await toggle.click();
+    await expect.element(tray).toBeVisible();
+    await toggle.click();
+    await expect.element(tray).not.toBeInTheDocument();
   });
 
   it("shows a stored account without ready models and keeps its management actions", async () => {

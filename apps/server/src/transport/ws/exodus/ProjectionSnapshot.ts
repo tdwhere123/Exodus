@@ -601,7 +601,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   yield* readBotSnapshotPages(sql, pageSize, providers, stage);
   yield* readPages<GrantRow>(
     (after) => sql<GrantRow>`
-      SELECT bot_id AS botId, project_id AS projectId, status, revision,
+      SELECT bot_id AS botId, project_id AS projectId, status, access, revision,
              created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_bot_project_grants
       ${after === undefined ? sql`` : sql`WHERE (bot_id, project_id) > (${after.botId}, ${after.projectId})`}

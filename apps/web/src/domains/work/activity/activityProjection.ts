@@ -13,7 +13,6 @@ import {
   selectCurrentWorkAttempt,
   type ActivityFeedItem,
 } from "@exodus/client-runtime/work";
-import type { AutomationReportProjection } from "@exodus/contracts/automation";
 import type { PhysicalResourceOperationalNotice } from "@exodus/contracts/host";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ActivityFeedFilter } from "@exodus/contracts/protocol/resource-ref";
@@ -305,7 +304,6 @@ interface MapContext {
   readonly observationState: ObservationProjectionState;
   readonly notificationFeedById: ReadonlyMap<string, ObservationNotificationFeedItem>;
   readonly gapBySubscriptionId: ReadonlyMap<ObservationSubscriptionId, ActivityHistoryGapNotice>;
-  readonly reportsByDeliveryId: ReadonlyMap<string, AutomationReportProjection>;
   readonly filter: ActivityFeedFilter | undefined;
   readonly alertPreferences: ActivitySourceAlertPreferences | undefined;
   readonly formatter: Intl.DateTimeFormat;
@@ -376,7 +374,8 @@ function mapFeedItemToStreamEntry(
     const deliveryId = item.id.slice("obs-execution:".length);
     const delivery = observationState.deliveries[deliveryId];
     const rule = delivery?.ruleId ? observationState.rules[delivery.ruleId] : undefined;
-    const report = ctx.reportsByDeliveryId.get(deliveryId);
+    const report =
+      item.automationReportId && domainState.automationReports[item.automationReportId];
     const statusInfo = formatObservationDeliveryStatus(item.status, resolve);
     const botName = item.botId ? (domainState.bots[item.botId]?.name ?? item.botId) : null;
     const sourceLabel =
@@ -557,7 +556,8 @@ function collectHostStatusEntries(
   readonly entries: ReadonlyArray<ActivityStreamEntry>;
   readonly hostStatus: ActivityHostStatusSummary | null;
 } {
-  if (!physicalResource) return { entries: [], hostStatus: null };
+  if (!physicalResource || filter?.subscriptionId !== undefined)
+    return { entries: [], hostStatus: null };
   const wait = physicalResource.waitSummary;
   const statusLabel =
     wait.status === "healthy"
@@ -590,11 +590,7 @@ function collectHostStatusEntries(
             );
   const hostStatus: ActivityHostStatusSummary = { status: wait.status, statusLabel, detailLabel };
 
-  if (
-    filter?.botId !== undefined ||
-    filter?.subscriptionId !== undefined ||
-    !matchesSourceKindFilter(filter, "host_perception")
-  ) {
+  if (filter?.botId !== undefined || !matchesSourceKindFilter(filter, "host_perception")) {
     return { entries: [], hostStatus };
   }
 
@@ -716,12 +712,6 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
       notificationFeed.map((notice) => [`obs-notification:${notice.deliveryId}`, notice]),
     ),
     gapBySubscriptionId: new Map(historyGaps.map((gap) => [gap.subscriptionId, gap])),
-    reportsByDeliveryId: new Map(
-      Object.values(input.domainState.automationReports).map((report) => [
-        report.deliveryId,
-        report,
-      ]),
-    ),
     filter: input.filter,
     alertPreferences: input.alertPreferences,
     formatter,

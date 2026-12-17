@@ -173,6 +173,11 @@ export function evaluateAutomationGrant(input: {
     ceiling.sourceSelectors.some((selector) => {
       if (
         selector.ownerKind !== subscription.ownerKind ||
+        (selector.subscription !== undefined &&
+          (selector.subscription.ruleId !== rule.ruleId ||
+            selector.subscription.subscriptionId !== subscription.subscriptionId ||
+            selector.subscription.targetKey !== subscription.targetKey ||
+            selector.subscription.filterDigest !== subscription.filterDigest)) ||
         (selector.sourceKind !== undefined &&
           canonicalObservationSourceKind(selector.sourceKind) !== subscriptionKind)
       )
@@ -181,14 +186,7 @@ export function evaluateAutomationGrant(input: {
         case "user_private":
           return true;
         case "project":
-          return (
-            selector.projectId === subscription.ownerId &&
-            (selector.subscription === undefined ||
-              (selector.subscription.ruleId === rule.ruleId &&
-                selector.subscription.subscriptionId === subscription.subscriptionId &&
-                selector.subscription.targetKey === subscription.targetKey &&
-                selector.subscription.filterDigest === subscription.filterDigest))
-          );
+          return selector.projectId === subscription.ownerId;
         case "room":
           return selector.roomId === subscription.ownerId;
         case "bot_private":

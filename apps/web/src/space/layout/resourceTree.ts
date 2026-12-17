@@ -144,6 +144,7 @@ export function floatViewInLayout(
   layout: SpaceLayout,
   view: ViewRef,
   bounds?: FloatingBounds,
+  compactSize?: Pick<FloatingBounds, "width" | "height">,
 ): SpaceLayout | null {
   const existing = layout.floating.find((pane) =>
     pane.viewGroup.views.some((entry) => entry.identityKey === view.identityKey),
@@ -157,6 +158,7 @@ export function floatViewInLayout(
   if (layout.floating.length >= MAX_FLOATING_PANES) return null;
   const cleared = withoutView(layout, view.identityKey);
   const paneId = nextId(collectIds(cleared), "float");
+  const offset = cleared.floating.length * 24;
   return {
     ...cleared,
     floating: [
@@ -164,9 +166,17 @@ export function floatViewInLayout(
       {
         paneId,
         viewGroup: { views: [view], activeKey: view.identityKey },
-        bounds: bounds ?? DEFAULT_FLOATING_BOUNDS,
+        bounds:
+          bounds ??
+          (compactSize
+            ? {
+                x: DEFAULT_FLOATING_BOUNDS.x + offset,
+                y: DEFAULT_FLOATING_BOUNDS.y + offset,
+                ...compactSize,
+              }
+            : DEFAULT_FLOATING_BOUNDS),
         zIndex: nextFloatingZ(cleared.floating),
-        pinned: false,
+        pinned: !!compactSize,
         minimized: false,
       },
     ],

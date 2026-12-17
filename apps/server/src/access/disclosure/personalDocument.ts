@@ -11,6 +11,6 @@ export const personalDocumentTitle = Effect.fn("PersonalDocument.title")(functio
   const [row] = yield* sql<{ title: string }>`SELECT d.title FROM exodus_workbench_documents d
  JOIN exodus_bots b ON b.bot_id=d.owner_bot_id
  WHERE d.document_id=${documentId} AND d.owner_bot_id=${botId} AND d.project_id IS NULL
- AND d.pending_digest IS NULL AND b.lifecycle='active' AND b.deletion_barrier_at IS NULL`;
+ AND d.pending_digest IS NULL AND d.trash_token IS NULL AND b.lifecycle='active' AND b.deletion_barrier_at IS NULL`;
   return row?.title;
 });

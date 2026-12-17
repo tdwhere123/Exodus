@@ -354,3 +354,15 @@ it("labels the read-only check and lands keyboard focus inside a Chinese narrow 
   const frame = screen.getByTestId("monitor-frame").element();
   expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
 });
+
+it("opens a projected source from the overview and leaves missing CPU unknown", async () => {
+  const openSource = vi.fn(() => true);
+  await using screen = await render(
+    fixtureView({ subscriptions: [fixtureSubscription()], openSource }),
+  );
+  await screen.getByText("Source details").click();
+  await screen.getByRole("button", { name: /Workspace files ·/ }).click();
+  expect(openSource).toHaveBeenCalledWith(subscriptionId);
+  await screen.getByText("Host details").click();
+  await expect.element(screen.getByText("No measured Host sample available.")).toBeVisible();
+});

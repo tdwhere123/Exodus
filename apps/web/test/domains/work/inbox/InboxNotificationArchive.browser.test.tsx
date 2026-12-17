@@ -1,3 +1,4 @@
+import "~/index.css";
 import { InboxNotificationArchiveEntry } from "@exodus/contracts/observation";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
@@ -348,4 +349,51 @@ it("opens only the selected verified IMAP event and archives only against a matc
   expect(save).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Archive Mail update" }).click();
   expect(save).toHaveBeenCalledExactlyOnceWith(entry(12), true);
+});
+
+it("reverses a single paper disclosure and removes its actions from focus as soon as it closes", async () => {
+  const save = vi.fn(async () => "ok" as const);
+  await using screen = await render(
+    <div data-exodus-shell="" data-exodus-theme="ember">
+      <InboxNotificationArchiveArea
+        environmentId={environmentId}
+        generation={1}
+        notifications={[
+          notice(1),
+          { ...notice(2), source: { kind: "environment", scope: "second" } },
+        ]}
+        save={save}
+        onOpen={vi.fn(async () => true)}
+      />
+    </div>,
+  );
+  const button = screen
+    .getByRole("button", { name: "Expand message: Notification 1" })
+    .element() as HTMLButtonElement;
+  const panel = screen.container.querySelector<HTMLElement>(
+    "[data-inbox-notice] [data-slot=collapsible-panel]",
+  )!;
+  const following = screen.container.querySelectorAll("[data-inbox-deck-group]")[1]!;
+  const start = following.getBoundingClientRect().top;
+  const press = async () =>
+    act(() => {
+      button.click();
+    });
+  await press();
+  expect(panel.inert).toBe(false);
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  expect(getComputedStyle(panel).transitionProperty).toContain("height");
+  await press();
+  expect(panel.inert).toBe(true);
+  await press();
+  await expect.poll(() => following.getBoundingClientRect().top).toBeGreaterThan(start + 10);
+  const action = screen.getByRole("button", { name: "Archive Notification 1" }).element();
+  if (action instanceof HTMLElement) action.focus();
+  await userEvent.keyboard("{Escape}");
+  expect(panel.inert).toBe(true);
+  expect(button).toHaveFocus();
+  await expect.poll(() => following.getBoundingClientRect().top).toBeCloseTo(start, 0);
+  expect(save).not.toHaveBeenCalled();
 });

@@ -106,6 +106,8 @@ export class Workflows extends Context.Service<
     readonly get: (runId: string) => Effect.Effect<
       {
         readonly run: WorkflowStore.WorkflowRun;
+        readonly plan?: import("@exodus/contracts/workflow").WorkflowPlan;
+        readonly planInput?: Schema.Json;
         readonly steps: ReadonlyArray<WorkflowStore.WorkflowStep>;
         readonly references: ReadonlyArray<WorkflowRunReference>;
       },
@@ -188,6 +190,7 @@ const toRunRow = (
 });
 
 export interface StoreReadOptions {
+  readonly planFor?: (tag: string) => import("@exodus/contracts/workflow").WorkflowPlan | undefined;
   readonly workflows?: ReadonlyArray<WorkflowSummary>;
   readonly hasTag?: (engineTag: string) => boolean;
   readonly resumesAt?: (row: WorkflowStore.RunRow) => string | null;
@@ -253,8 +256,17 @@ export const readFromStore = (
       const row = yield* store.run(runId);
       if (row === undefined) return yield* new WorkflowRunNotFoundError({ runId });
       const steps = yield* store.steps(runId);
+      const plan = options?.planFor?.(row.engine_tag);
       return {
         run: toRun(row),
+        ...(plan
+          ? {
+              plan,
+              ...(row.input_json === null
+                ? {}
+                : { planInput: WorkflowStore.jsonValue(row.input_json) }),
+            }
+          : {}),
         references: yield* store.references(runId),
         steps: steps.map((step) => ({
           name: step.name,

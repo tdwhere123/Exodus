@@ -1,8 +1,9 @@
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import type {
   DocumentExtensionResponse,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
-import { T, useGT } from "gt-react";
+import { Var, T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -52,6 +53,7 @@ export function ManualPreview({
   readonly catalog: readonly DocumentExtensionState[];
 }) {
   const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
   const requirement = release.requires;
   const [choice, setChoice] = useState("");
   const matching = requirement
@@ -123,7 +125,8 @@ export function ManualPreview({
             </label>
             <p className="text-(--ex-text-muted)">
               <T>
-                The provider receives your original input. Only its output goes to {release.title}.
+                The provider receives your original input. Only its output goes to{" "}
+                <Var>{release.title}</Var>.
               </T>
             </p>
           </>
@@ -131,12 +134,13 @@ export function ManualPreview({
           <p role="status">
             {!matching.length ? (
               <T>
-                Install a provider for {requirement.name} v{requirement.major}.
+                Install a provider for <Var>{requirement.name}</Var> v<Var>{requirement.major}</Var>
+                .
               </T>
             ) : !matching.some((candidate) => candidate.compatible) ? (
               <T>
-                Incompatible provider. This preview requires {requirement.name} v{requirement.major}
-                .
+                Incompatible provider. This preview requires <Var>{requirement.name}</Var> v
+                <Var>{requirement.major}</Var>.
               </T>
             ) : (
               <T>Enable a provider that accepts manual input directly.</T>
@@ -178,7 +182,20 @@ export function ManualPreview({
           <span className="text-(--ex-text-muted) tabular-nums">
             {gt("Preview · {units} work units", { units: draft.result.workUnits })}
           </span>
-          {draft.result.text === "" ? (
+          {draft.result.component?.[0] === "text" && draft.result.component[1].copyable && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                if (draft.result) copyToClipboard(draft.result.text);
+              }}
+            >
+              {isCopied ? gt("Copied") : gt("Copy")}
+            </Button>
+          )}{" "}
+          {draft.result.component?.[0] === "badge" ? (
+            <strong data-result-badge="">{draft.result.component[1].label}</strong>
+          ) : draft.result.text === "" ? (
             <T>Empty output</T>
           ) : release.view === "lines" ? (
             <PreviewLines text={draft.result.text} />

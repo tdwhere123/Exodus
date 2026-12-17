@@ -12,7 +12,9 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { resolveCommandPath } from "@exodus/shared/shell";
 
+import { resolveWslPowerShellPath } from "../../platform/process/externalLauncher.ts";
 import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { forkParked } from "../../platform/lifecycle/serverActivation.ts";
 import * as Settings from "../settings/serverSettings.ts";
@@ -30,7 +32,7 @@ const WINDOWS_HOLD_SCRIPT = `$t = Add-Type -Name Power -Namespace T3 -PassThru -
 function inhibitorCommand(
   platform: NodeJS.Platform,
   serverPid: number,
-  isWsl: boolean,
+  wslPowerShell: string | undefined,
 ):
   | {
       readonly command: string;
@@ -40,9 +42,9 @@ function inhibitorCommand(
   | undefined {
   // logind inside the WSL VM cannot block Windows sleep. Windows cannot wait on a Linux pid, so
   // the hold ends when its stdin pipe closes, which also happens if the server dies.
-  if (isWsl) {
+  if (wslPowerShell) {
     return {
-      command: "powershell.exe",
+      command: wslPowerShell,
       args: [
         "-NoProfile",
         "-NonInteractive",
@@ -145,7 +147,11 @@ export const layer = Layer.effectDiscard(
         Effect.map((release) => release.toLowerCase().includes("microsoft")),
         Effect.orElseSucceed(() => false),
       ));
-    const command = inhibitorCommand(platform, process.pid, isWsl);
+    // WSL services may omit the Windows PATH even with interop and C: mounted.
+    const wslPowerShell = isWsl
+      ? ((yield* resolveCommandPath("powershell.exe")) ?? resolveWslPowerShellPath())
+      : undefined;
+    const command = inhibitorCommand(platform, process.pid, wslPowerShell);
     if (command === undefined) return;
     const settings = yield* Settings.ServerSettingsService;
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;

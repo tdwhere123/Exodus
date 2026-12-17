@@ -29,6 +29,7 @@ import {
 } from "../../../src/server/auth/authStorage.ts";
 import { PiOAuthFlowError, type PiOAuthLoginRunner } from "../../../src/server/auth/oauthFlow.ts";
 import { makePiAuthController } from "../../../src/server/auth/piAuthController.ts";
+import { loadPinnedPiPackage } from "../../../src/server/execution/pinnedPiPackage.ts";
 
 const instanceId = ProviderInstanceId.make("pi-test");
 const isProviderSetupError = Schema.is(ProviderSetupError);
@@ -138,6 +139,74 @@ it.effect(
 );
 
 describe("PiAuthController flows", () => {
+  it.effect("routes each curated key to its pinned Pi models and revokes only that account", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { agentDir, path, controller } = yield* makeIsolatedHarness();
+        const providers = [
+          "kimi-coding",
+          "moonshotai",
+          "moonshotai-cn",
+          "zai",
+          "zai-coding-cn",
+          "opencode",
+          "opencode-go",
+          "minimax",
+          "minimax-cn",
+          "nvidia",
+          "huggingface",
+        ];
+        for (const provider of providers) {
+          const id = `api-key:${provider}`;
+          const start = yield* controller.start("owner", Effect.void, id);
+          assert.isTrue(start.methods?.some((method) => method.id === id));
+          const result = yield* controller.respond!("owner", {
+            instanceId,
+            flowId: start.flowId!,
+            interactionId: start.interaction!.id,
+            response: {
+              type: "credentials",
+              values: { apiKey: `fixture-${provider}`, providerId: "wrong-account" },
+            },
+          });
+          assert.strictEqual(result.phase, "succeeded");
+          assert.strictEqual(result.methods?.filter((m) => m.id === id && m.canRemove).length, 1);
+        }
+        const runtime = yield* Effect.promise(() =>
+          loadPinnedPiPackage().ModelRuntime.create({
+            authPath: path.join(agentDir, "auth.json"),
+            modelsPath: null,
+            modelsStorePath: path.join(agentDir, "models-store.json"),
+            allowModelNetwork: false,
+            refreshOnCreate: false,
+          }),
+        );
+        for (const provider of providers) {
+          const models = yield* Effect.promise(() => runtime.getAvailable(provider));
+          assert.isAbove(models.length, 0, provider);
+          assert.strictEqual(models[0]!.provider, provider);
+          const auth = yield* Effect.promise(() => runtime.getAuth(models[0]!, { env: {} }));
+          assert.strictEqual(auth?.auth.apiKey, `fixture-${provider}`);
+        }
+        const invalid = yield* controller.start("owner", Effect.void, "api-key:opencode");
+        const rejected = yield* Effect.flip(
+          controller.respond!("owner", {
+            instanceId,
+            flowId: invalid.flowId!,
+            interactionId: invalid.interaction!.id,
+            response: { type: "credentials", values: { apiKey: " " } },
+          }),
+        );
+        assert.instanceOf(rejected, ProviderSetupError);
+        yield* controller.removeMethod!("api-key:opencode-go", Effect.void);
+        const stored = yield* readPiAuthFile(agentDir);
+        assert.isUndefined(stored["opencode-go"]);
+        assert.isUndefined(stored["wrong-account"]);
+        assert.deepStrictEqual(stored.opencode, { type: "api_key", key: "fixture-opencode" });
+      }),
+    ).pipe(Effect.provide(baseTestLayer)),
+  );
+
   it.effect("handles API key save, stopSessions abort semantics, and custom endpoint CRUD", () =>
     Effect.scoped(
       Effect.gen(function* () {

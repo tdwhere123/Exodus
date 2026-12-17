@@ -397,7 +397,10 @@ export const makeRuntimeDependencies = (input: {
     RelayTransportPort.layerDisabled,
     layerThreadSettlementWorker,
     layerIdleCompactionWorker,
-    StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+    StorageCleanup.layer.pipe(
+      Layer.provide(ProjectionStoreV2.layer),
+      Layer.provide(ServerRuntimeOrchestration.layerServerRestart),
+    ),
     DatabaseStorage.layer.pipe(
       Layer.provide(ProjectionMaintenance.layer),
       Layer.provide(ServerRuntimeOrchestration.layerServerRestart),

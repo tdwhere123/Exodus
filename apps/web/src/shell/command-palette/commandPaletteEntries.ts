@@ -1,7 +1,7 @@
 import { isMacPlatform } from "@exodus/shared/keybindings";
 import { msg } from "gt-react";
 
-import { SETTINGS_SECTIONS, type SettingsSectionId } from "~/domains/settings/settingsTypes";
+import { SETTINGS_SECTIONS } from "~/domains/settings/settingsTypes";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { EXODUS_THEME_IDS, type ExodusThemeId } from "~/ui/theme";
 import type {
@@ -11,7 +11,6 @@ import type {
   CommandPaletteCustomCommandInput,
   CommandPaletteDataSource,
   CommandPaletteEntry,
-  CommandPaletteIconKind,
   CommandPaletteOpenResourceInput,
   CommandPaletteOptionalViewInput,
   CommandPaletteRoomInput,
@@ -38,32 +37,6 @@ export function resolveNextExodusTheme(currentTheme: ExodusThemeId = "ember"): E
   return EXODUS_THEME_IDS[(index + 1) % EXODUS_THEME_IDS.length] ?? EXODUS_THEME_IDS[0];
 }
 
-function settingsSectionIcon(section: SettingsSectionId): CommandPaletteIconKind {
-  switch (section) {
-    case "profile":
-      return "profile";
-    case "appearance":
-      return "appearance";
-    case "models":
-      return "models";
-    case "observation":
-    case "automations":
-      return "automation";
-    case "spaces":
-      return "space";
-    case "projects":
-      return "projects";
-    case "devices":
-      return "devices";
-    case "diagnostics":
-    case "usage":
-      return "diagnostics";
-    case "general":
-    case "backup":
-      return "settings";
-  }
-}
-
 function buildDefaultSettingsSections(
   translate: MessageResolver = m,
 ): readonly CommandPaletteSettingsSectionInput[] {
@@ -74,6 +47,7 @@ function buildDefaultSettingsSections(
       subtitle: translate(section.subtitle),
       keywords: [
         ...section.keywords,
+        ...("pageTitle" in section ? [translate(section.pageTitle)] : []),
         ...("legacyTitle" in section ? [translate(section.legacyTitle)] : []),
       ],
     },
@@ -111,6 +85,7 @@ function buildBotEntry(
     id: `bot:${bot.botId}`,
     group: "bots",
     title: bot.name,
+    avatar: bot.avatar,
     ...(subtitleParts.length > 0 ? { subtitle: subtitleParts.join(" · ") } : {}),
     keywords: ["bot", "neighbor", "main", "chat", bot.botId, ...(bot.keywords ?? [])],
     ...(badge ? { badge, badgeTone: "secondary" } : {}),
@@ -278,7 +253,7 @@ function buildSettingsEntry(section: CommandPaletteSettingsSectionInput): Comman
     title: section.title,
     ...(section.subtitle ? { subtitle: section.subtitle } : {}),
     keywords: ["settings", section.id, ...(section.keywords ?? [])],
-    iconKind: settingsSectionIcon(section.id),
+    iconKind: section.id,
     action: {
       kind: "open-settings",
       section: section.id,

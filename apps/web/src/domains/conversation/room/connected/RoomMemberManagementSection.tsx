@@ -25,7 +25,6 @@ export interface RoomMemberManagementSectionProps {
   readonly selectedAddBotId: string;
   readonly onSelectedAddBotIdChange: (botId: string) => void;
   readonly onAddMember: () => void;
-  readonly onSetCoordinator: (botId: BotId) => void;
   readonly onConfigureMember?: (botId: BotId) => void;
   readonly onStartRemoveMember: (botId: BotId) => void;
   readonly pendingRemoveMember: RoomMemberProjection | null;
@@ -42,7 +41,6 @@ export function RoomMemberManagementSection({
   selectedAddBotId,
   onSelectedAddBotIdChange,
   onAddMember,
-  onSetCoordinator,
   onConfigureMember,
   onStartRemoveMember,
   pendingRemoveMember,
@@ -135,7 +133,7 @@ export function RoomMemberManagementSection({
           <div data-slot="connected-room-inline-row">
             <Select
               items={addBotItems}
-              value={selectedAddBotId}
+              value={selectedAddBotId || null}
               disabled={isBusy}
               onValueChange={(value) => {
                 if (typeof value === "string") {
@@ -154,15 +152,17 @@ export function RoomMemberManagementSection({
                 ))}
               </SelectPopup>
             </Select>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={isBusy || selectedAddBotId.length === 0}
-              onClick={onAddMember}
-            >
-              <T>Add member</T>
-            </Button>
+            {selectedAddBotId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isBusy}
+                onClick={onAddMember}
+              >
+                <T>Add member</T>
+              </Button>
+            )}
           </div>
         ) : null}
 
@@ -172,7 +172,7 @@ export function RoomMemberManagementSection({
               <div data-slot="connected-room-member-identity">
                 <NeighborAvatar
                   variant="headshot"
-                  size={20}
+                  size={26}
                   avatar={member.avatar}
                   name={member.name}
                   decorative
@@ -190,17 +190,6 @@ export function RoomMemberManagementSection({
                 ) : null}
               </div>
               <div data-slot="connected-room-member-actions">
-                {member.canSetAsCoordinator ? (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost-muted"
-                    disabled={isBusy}
-                    onClick={() => onSetCoordinator(member.botId)}
-                  >
-                    <T>Set Coordinator</T>
-                  </Button>
-                ) : null}
                 {onConfigureMember ? (
                   <Button
                     type="button"

@@ -20,6 +20,7 @@ import type {
   PullRequestChecks,
   PullRequestDetail,
   PullRequestDiffResult,
+  PullRequestListResult,
   PullRequestRef,
 } from "@exodus/contracts/workspace";
 import { PullRequestOperationError } from "@exodus/contracts/workspace";
@@ -40,9 +41,10 @@ import {
 } from "~/domains/environment/secondary/PullRequestResourceView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
-import { getActiveResourceView } from "~/space/spaceLayout";
+import { createViewRef, getActiveResourceView } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { SpaceWorkspace } from "~/space/SpaceWorkspace";
+import { makeIssueBrowserResource, makePullRequestBrowserResource } from "~/space/viewRegistry";
 import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { act, render } from "../../../render";
 import "~/space/space.css";
@@ -333,6 +335,43 @@ function makeConnectionFixtureLayer() {
 }
 
 describe("PullRequestResourceView browser interactions", () => {
+  it("names known check results in the list and leaves missing results unreported", async () => {
+    const base = { ...makeDetail(), host: "github.com", viewerReviewRequested: false };
+    const list = makeQuery<PullRequestListResult>({
+      providers: [],
+      viewers: {},
+      errors: [],
+      nextCursors: {},
+      truncated: false,
+      entries: [
+        { ...base, checksState: "passing" },
+        { ...base, number: 43, checksState: "failing" },
+        { ...base, number: 44, checksState: "pending" },
+        { ...base, number: 45 },
+      ],
+    });
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedPullRequestView
+          resource={makePullRequestBrowserResource(PROJECT_ID)}
+          environmentId={ENV_ID}
+          container="resources"
+          visible
+          queries={{
+            list,
+            detail: makeQuery(base),
+            checks: makeQuery<PullRequestChecks | null>(null),
+            diff: makeQuery(SAMPLE_DIFF),
+          }}
+        />
+      </GTProvider>,
+    );
+    const rows = screen.container.querySelectorAll('[data-slot="sc-list-row"]');
+    expect(
+      Array.from(rows, (row) => row.querySelector('[data-slot="pr-list-checks"]')?.textContent),
+    ).toEqual(["Checks passed", "Checks failed", "Checks pending", undefined]);
+  });
+
   it("keeps the draft after a forge denial and shows a successful comment from refreshed activity", async () => {
     connectionFixture.canWrite = true;
     using _reset = {
@@ -407,7 +446,11 @@ describe("PullRequestResourceView browser interactions", () => {
       .toBeVisible();
     await expect.element(draft).toHaveValue("");
     await expect
-      .element(screen.getByText("This forge does not support review thread replies."))
+      .element(
+        screen.getByText(
+          "This forge does not support review thread replies, resolving review threads, and reactions.",
+        ),
+      )
       .toBeVisible();
     expect(write).toHaveBeenCalledTimes(2);
     expect(read.mock.calls.length).toBeGreaterThanOrEqual(3);
@@ -539,7 +582,36 @@ describe("PullRequestResourceView browser interactions", () => {
     await expect.element(screen.getByText("Old PR 42 title")).not.toBeInTheDocument();
   });
 
-  it("loads a PR after enabling it in Space and keeps the view mounted across the Sheet breakpoint", async () => {
+  it("restores the Issue shortcut on a PR when its companion tab closes", async () => {
+    const store = createSpaceStore({
+      storage: null,
+      viewManifests: EXODUS_VIEW_MANIFESTS.filter(({ kind }) => kind === "pr" || kind === "issue"),
+    });
+    using _cleanupStore = { [Symbol.dispose]: () => store.dispose() };
+    const registry = AtomRegistry.make();
+    using _cleanupRegistry = { [Symbol.dispose]: () => registry.dispose() };
+    const issue = makeIssueBrowserResource(PROJECT_ID);
+    store.addViewToResources(issue);
+    store.addViewToResources(PR_42);
+    store.setResourcesCollapsed(false);
+    await using screen = await render(
+      <div data-exodus-shell="" data-exodus-theme="ember" style={{ height: 680, width: 1410 }}>
+        <RegistryContext.Provider value={registry}>
+          <GTProvider locale="en" translations={{ en: {} }}>
+            <SpaceWorkspace store={store} activeConversationId={null} />
+          </GTProvider>
+        </RegistryContext.Provider>
+      </div>,
+    );
+    const heading = screen.getByRole("heading", { name: fixtureName(ENV_ID, PR_42) });
+    await expect.element(heading).toBeVisible();
+    const toolbar = () => screen.container.querySelector('[data-slot="pr-toolbar"]');
+    expect(toolbar()?.textContent).not.toContain("Issues");
+    await act(() => store.closeView("resources", createViewRef(issue).identityKey));
+    await expect.poll(() => toolbar()?.textContent).toContain("Issues");
+  });
+
+  it("loads an enabled PR once and restores its node when the narrow workbench is reopened", async () => {
     const prManifest = EXODUS_VIEW_MANIFESTS.find((manifest) => manifest.kind === "pr")!;
     const load = vi.fn(prManifest.load);
     const store = createSpaceStore({
@@ -561,7 +633,7 @@ describe("PullRequestResourceView browser interactions", () => {
         </RegistryContext.Provider>
       </div>
     );
-    await using screen = await render(workspace(1120));
+    await using screen = await render(workspace(1410));
 
     await expect.element(screen.getByRole("button", { name: "Enable view" })).toBeVisible();
     expect(load).not.toHaveBeenCalled();
@@ -578,6 +650,9 @@ describe("PullRequestResourceView browser interactions", () => {
 
     await screen.rerender(workspace(540));
     const sheet = screen.getByRole("dialog", { name: "Resource panel" });
+    await expect.poll(() => node.closest("[data-ex-keepalive-parking]")).not.toBeNull();
+    await expect.element(sheet).not.toBeInTheDocument();
+    await act(() => store.setResourcesCollapsed(false));
     const sheetHeading = sheet.getByRole("heading", { name });
     await expect.element(sheetHeading).toBeVisible();
     expect(sheetHeading.element()).toBe(node);

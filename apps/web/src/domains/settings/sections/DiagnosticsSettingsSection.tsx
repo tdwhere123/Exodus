@@ -3,7 +3,6 @@ import { useState } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
-import { Button } from "~/ui/primitives/button";
 import { SettingsActionRow, SettingsGroup } from "../fields/SettingsFields";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
 import type { SettingsSurfaceProps } from "../settingsTypes";
@@ -15,22 +14,17 @@ export function DiagnosticsSettingsSection({
   onCopyDiagnostics,
   diagnosticsCopied,
   onOpenLogs,
-  onClearCache,
-  onReclaimDatabase,
   onOpenLicenses,
   hostResourcesSlot,
   admissionSlot,
 }: Pick<
   SettingsSurfaceProps,
   | "diagnostics"
-  | "backupActions"
   | "hostResourcesSlot"
   | "admissionSlot"
   | "onCopyDiagnostics"
   | "diagnosticsCopied"
   | "onOpenLogs"
-  | "onClearCache"
-  | "onReclaimDatabase"
   | "onOpenLicenses"
 >) {
   const [localCopied, setLocalCopied] = useState(false);
@@ -40,16 +34,6 @@ export function DiagnosticsSettingsSection({
     diagnostics.telemetryMetrics ??
     diagnostics.extraMetrics?.filter((r) => r.id !== "app-version-and-licenses") ??
     [];
-  const storageRows = [
-    [
-      "sqlite",
-      <T key="sqlite">SQLite database</T>,
-      diagnostics.sqliteSizeLabel,
-      diagnostics.sqlitePath,
-    ],
-    ["cache", <T key="cache">Media cache</T>, diagnostics.cacheSizeLabel, undefined],
-    ["logs", <T key="logs">Logs</T>, diagnostics.logsSizeLabel, undefined],
-  ] as const;
 
   return (
     <>
@@ -86,7 +70,12 @@ export function DiagnosticsSettingsSection({
         />
         <SettingsActionRow
           rowKey="logs-path"
-          label={<T>Application logs</T>}
+          label={
+            <>
+              <T>Application logs</T>{" "}
+              <span className="text-(--ex-text-muted)">{diagnostics.logsSizeLabel}</span>
+            </>
+          }
           description={
             diagnostics.logsDirectoryPath ? (
               <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
@@ -100,35 +89,6 @@ export function DiagnosticsSettingsSection({
           actionLabel={<T>Open logs</T>}
           onAction={onOpenLogs}
         />
-      </SettingsGroup>
-
-      <SettingsGroup
-        title={<T>Local storage</T>}
-        action={
-          onClearCache || (onReclaimDatabase && diagnostics.canReclaimDatabase) ? (
-            <div data-slot="settings-inline-actions">
-              {onReclaimDatabase && diagnostics.canReclaimDatabase ? (
-                <Button size="xs" variant="secondary" onClick={onReclaimDatabase}>
-                  <T>Reclaim space</T>
-                </Button>
-              ) : null}
-              {onClearCache ? (
-                <Button size="xs" variant="ghost-muted" onClick={onClearCache}>
-                  <T>Clear cache</T>
-                </Button>
-              ) : null}
-            </div>
-          ) : undefined
-        }
-      >
-        {storageRows.map(([k, label, sizeLabel, detail]) => (
-          <FormRow
-            key={k}
-            label={label}
-            description={detail ? <span data-slot="settings-mono-value">{detail}</span> : undefined}
-            control={<span data-slot="settings-mono-value">{sizeLabel}</span>}
-          />
-        ))}
       </SettingsGroup>
 
       {telemetryRows.length > 0 ? (

@@ -236,7 +236,7 @@ export const revokeDeletionGrantsInTx = Effect.fn("ExodusLifecycleStore.revokeDe
       UPDATE exodus_bot_project_grants
       SET status = 'revoked', revision = revision + 1, updated_at = ${now}
       WHERE bot_id = ${botId} AND status = 'active'
-      RETURNING bot_id AS botId, project_id AS projectId, status, revision,
+      RETURNING bot_id AS botId, project_id AS projectId, status, access, revision,
                 created_at AS createdAt, updated_at AS updatedAt
     `;
     const decodeGrant = Schema.decodeUnknownEffect(BotProjectGrant);

@@ -44,7 +44,6 @@ it.each([450, 850])(
         open
         onOpenChange={() => {}}
         state={multiBotState()}
-        projects={[]}
         onDispatchCommand={dispatch}
       />,
       { router: false },
@@ -79,6 +78,9 @@ it.each([450, 850])(
     }
     await userEvent.click(create);
     expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ projectId: null }) }),
+    );
     (cancel.element() as HTMLButtonElement).focus();
     await userEvent.keyboard("{Tab}");
     await expect.element(create).toHaveFocus();
@@ -94,7 +96,6 @@ it("prefers the selected Main Bot until the user chooses a coordinator", async (
       open
       onOpenChange={() => {}}
       state={multiBotState()}
-      projects={[]}
       onDispatchCommand={vi.fn(async () => undefined)}
     />,
     { router: false },
@@ -103,16 +104,24 @@ it("prefers the selected Main Bot until the user chooses a coordinator", async (
   const main = dialog.getByRole("checkbox", { name: "Include Mira in Room" });
   const other = dialog.getByRole("checkbox", { name: "Include Room fixture 0 in Room" });
   const coordinator = dialog.getByRole("combobox", { name: "Room Coordinator" });
+  const portrait = main.element().querySelector('[data-slot="room-create-portrait"]')!;
+  expect(portrait.getBoundingClientRect().width).toBeGreaterThanOrEqual(56);
+  expect(main.element().getBoundingClientRect().top).toEqual(
+    other.element().getBoundingClientRect().top,
+  );
+  await expect.element(coordinator).not.toBeInTheDocument();
   await userEvent.click(other);
-  await expect.element(coordinator).toHaveTextContent("Room fixture 0");
-  await userEvent.click(main);
-  await expect.element(coordinator).toHaveTextContent("Mira");
+  await expect.element(coordinator).toHaveTextContent("Room fixture 0 replies by default");
+  await userEvent.click(portrait);
+  await expect.element(main).toBeChecked();
+  await expect.element(other).toBeChecked();
+  await expect.element(coordinator).toHaveTextContent("Mira replies by default");
 
   await userEvent.click(coordinator);
   await userEvent.click(page.getByRole("option", { name: "Room fixture 0", exact: true }));
   await userEvent.click(main);
   await userEvent.click(main);
-  await expect.element(coordinator).toHaveTextContent("Room fixture 0");
+  await expect.element(coordinator).toHaveTextContent("Room fixture 0 replies by default");
   await userEvent.click(other);
-  await expect.element(coordinator).toHaveTextContent("Mira");
+  await expect.element(coordinator).toHaveTextContent("Mira replies by default");
 });

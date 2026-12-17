@@ -12,11 +12,13 @@ type Configure = Extract<ExternalMcpChange["change"], { kind: "configure" }>;
 
 export function ExternalMcpForm({
   server,
+  preset,
   sources,
   disabled,
   save,
   cancel,
 }: {
+  readonly preset?: Pick<ExternalMcpServer, "name" | "endpoint"> | undefined;
   readonly server: ExternalMcpServer | undefined;
   readonly sources: readonly SecretRequestSource[];
   readonly disabled: boolean;
@@ -25,8 +27,8 @@ export function ExternalMcpForm({
 }) {
   const t = useMessages();
   const id = useId();
-  const [name, setName] = useState(server?.name ?? "");
-  const [endpoint, setEndpoint] = useState(server?.endpoint ?? "");
+  const [name, setName] = useState(server?.name ?? preset?.name ?? "");
+  const [endpoint, setEndpoint] = useState(server?.endpoint ?? preset?.endpoint ?? "");
   const [sourceId, setSourceId] = useState<string>(server?.credentialProvider ?? "");
   const [text, setText] = useState("");
   const source = sources.find((provider) => provider.id === sourceId);
@@ -69,6 +71,7 @@ export function ExternalMcpForm({
             id={id + "-endpoint"}
             size="sm"
             disabled={disabled}
+            readOnly={!!preset}
             type="url"
             maxLength={2048}
             autoComplete="off"

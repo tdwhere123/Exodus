@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
@@ -6,6 +7,7 @@ import {
 } from "@exodus/contracts/host";
 import {
   SettingsGroup,
+  SettingsDisclosure,
   SettingsSelect,
   SettingsSegmentedRow,
   SettingsSwitchRow,
@@ -78,7 +80,12 @@ type DeskTypographyProps = {
   locale: PaletteLocale;
 };
 
-export function DeskTypography({ values, update, locale }: DeskTypographyProps) {
+export function DeskTypography({
+  values,
+  update,
+  locale,
+  codeSettings,
+}: DeskTypographyProps & { codeSettings?: ReactNode }) {
   const wrap = pick({ zh: "代码自动换行", en: "Wrap code" }, locale);
   const changed =
     (["ui", "code"] as const).some(
@@ -90,7 +97,7 @@ export function DeskTypography({ values, update, locale }: DeskTypographyProps) 
     values.wrap !== defaults.wrap;
   return (
     <SettingsGroup
-      title={pick({ zh: "字体排版", en: "Typography" }, locale)}
+      title={pick({ zh: "阅读与排版", en: "Typography" }, locale)}
       action={
         <Button
           disabled={!changed}
@@ -139,41 +146,54 @@ export function DeskTypography({ values, update, locale }: DeskTypographyProps) 
           />
         </details>
       </div>
-      <div data-desk-font="code">
-        <DeskFontRow
-          kind="code"
-          locale={locale}
-          font={values.code}
-          update={(code) => update({ code })}
-        />
-        <div data-font-preview="diff" data-wrap={values.wrap}>
-          <header>
-            readingList.ts <span>−1</span> <span>+1</span>
-          </header>
-          <code>
-            {excerpt.map((line) => (
-              <span key={line.sign + line.number} data-change={line.change}>
-                <span aria-hidden="true">{line.number}</span>
-                <span>{line.sign}</span>
-                <span>{line.source}</span>
-              </span>
-            ))}
-          </code>
+      <SettingsDisclosure
+        slot="desk-code-options"
+        summary={
+          <>
+            <CaretDown aria-hidden="true" size={12} />
+            {codeSettings
+              ? pick({ zh: "代码、差异与终端", en: "Code, diffs and terminal" }, locale)
+              : pick({ zh: "代码排版", en: "Code typography" }, locale)}
+          </>
+        }
+      >
+        <div data-desk-font="code">
+          <DeskFontRow
+            kind="code"
+            locale={locale}
+            font={values.code}
+            update={(code) => update({ code })}
+          />
+          <div data-font-preview="diff" data-wrap={values.wrap}>
+            <header>
+              readingList.ts <span>−1</span> <span>+1</span>
+            </header>
+            <code>
+              {excerpt.map((line) => (
+                <span key={line.sign + line.number} data-change={line.change}>
+                  <span aria-hidden="true">{line.number}</span>
+                  <span>{line.sign}</span>
+                  <span>{line.source}</span>
+                </span>
+              ))}
+            </code>
+          </div>
+          <SettingsSwitchRow
+            label={wrap}
+            switchAriaLabel={wrap}
+            checked={values.wrap}
+            description={pick(
+              {
+                zh: "对话中的单个代码块仍可单独切换。",
+                en: "You can still override this for individual code blocks.",
+              },
+              locale,
+            )}
+            onCheckedChange={(wrap) => update({ wrap })}
+          />
         </div>
-        <SettingsSwitchRow
-          label={wrap}
-          switchAriaLabel={wrap}
-          checked={values.wrap}
-          description={pick(
-            {
-              zh: "对话中的单个代码块仍可单独切换。",
-              en: "You can still override this for individual code blocks.",
-            },
-            locale,
-          )}
-          onCheckedChange={(wrap) => update({ wrap })}
-        />
-      </div>
+        {codeSettings}
+      </SettingsDisclosure>
     </SettingsGroup>
   );
 }

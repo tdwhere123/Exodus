@@ -315,6 +315,7 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
     })
     .pipe(
       Effect.provideService(AuthorizedObservationWorkflow, {
+        subscriptionId: rule.subscriptionId,
         name: rule.workflowName,
         version,
         key,

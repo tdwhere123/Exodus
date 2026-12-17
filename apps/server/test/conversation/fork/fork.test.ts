@@ -9,6 +9,7 @@ import {
   ProviderDriverKind,
   RunId,
   ThreadId,
+  TurnItemId,
   BindingId,
   BotId,
   ConversationId,
@@ -829,11 +830,28 @@ it.effect(
       `;
       expect(bringBacks).toHaveLength(1);
 
-      const passiveItems = yield* sql<{ readonly type: string; readonly run_id: string | null }>`
-        SELECT type, run_id FROM orchestration_v2_projection_turn_items
+      const passiveItems = yield* sql<{
+        readonly type: string;
+        readonly run_id: string | null;
+        readonly turn_item_id: string;
+      }>`
+        SELECT type, run_id, turn_item_id FROM orchestration_v2_projection_turn_items
         WHERE thread_id = ${mainCaller.threadId}
       `;
-      expect(passiveItems).toEqual([{ type: "system_notice", run_id: null }]);
+      expect(passiveItems).toMatchObject([{ type: "system_notice", run_id: null }]);
+      const citation = yield* timeline.windowAround({
+        ...origin,
+        bindingId: mainCaller.bindingId,
+        turnItemId: TurnItemId.make(passiveItems[0]!.turn_item_id),
+        beforeCount: 0,
+        afterCount: 0,
+      });
+      expect(citation.items[0]?.item).toMatchObject({
+        type: "system_notice",
+        forkConclusion: true,
+        title: fork.title,
+        message: "Confirmed lexer escape handling fix in fork.",
+      });
       const eventTypes = yield* sql`
         SELECT event_type FROM orchestration_events
         WHERE aggregate_kind = 'thread' AND stream_id = ${mainCaller.threadId}

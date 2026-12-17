@@ -672,6 +672,7 @@ describe("settingsProjection", () => {
       .filter((cap) => !cap.comingSoon)
       .map((cap) => cap.id);
     expect(optionalIds).toEqual([
+      "daily-files",
       "file",
       "diff",
       "git",

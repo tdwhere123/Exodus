@@ -137,6 +137,21 @@ export interface ActivityPhysicalResourceInput {
   readonly waitSummary: ReturnType<typeof selectPhysicalResourceWaitSummary>;
 }
 
+export interface ActivityFeedPresentation {
+  readonly projection: ProjectedActivityFeed;
+  readonly status?: "loading" | "ready" | "error";
+  readonly inspectNotice?: string | null | undefined;
+  readonly onDismissInspectNotice?: (() => void) | undefined;
+  readonly emptyDescription?: string | null | undefined;
+  readonly onInspectTarget?:
+    | ((
+        target: ResourceRef,
+        context: { readonly title: string; readonly sourceLabel: string },
+      ) => void)
+    | undefined;
+  readonly onRetry?: (() => void) | undefined;
+}
+
 export interface ProjectedActivityFeed {
   readonly inProgress: ReadonlyArray<ActivityInProgressItem>;
   readonly historyGaps: ReadonlyArray<ActivityHistoryGapNotice>;

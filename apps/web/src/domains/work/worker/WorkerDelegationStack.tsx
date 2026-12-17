@@ -21,6 +21,10 @@ export interface WorkerDelegationStackProps {
 
 const MAX_STACK_AVATARS = 3;
 
+function needsResponse(status: WorkerStatus) {
+  return status === "waiting_approval" || status === "waiting_question";
+}
+
 export function WorkerDelegationStack({
   workers,
   defaultExpanded = false,
@@ -47,17 +51,27 @@ export function WorkerDelegationStack({
     ) : null;
   }
   if (workers.length === 1) {
-    if (!feedback) return <WorkerDelegationCard {...workers[0]!} />;
     return (
       <div data-slot="worker-delegation-group">
         <WorkerDelegationCard {...workers[0]!} />
-        <p data-slot="worker-delegation-feedback" role="status">
-          {feedback}
-        </p>
+        {feedback && (
+          <p data-slot="worker-delegation-feedback" role="status">
+            {feedback}
+          </p>
+        )}
       </div>
     );
   }
 
+  const first = workers[0]!;
+  const dispatcher =
+    first.dispatcherBotId &&
+    workers.every((worker) => worker.dispatcherBotId === first.dispatcherBotId)
+      ? first.dispatchedByName
+      : undefined;
+  const ordered = workers.toSorted(
+    (a, b) => Number(needsResponse(b.status)) - Number(needsResponse(a.status)),
+  );
   const counts: Partial<Record<WorkerStatus, number>> = {};
   for (const { status } of workers) counts[status] = (counts[status] ?? 0) + 1;
   const settled = workers.every(
@@ -82,14 +96,12 @@ export function WorkerDelegationStack({
     completed: (count) => gt("{count} completed", { count }),
     cancelled: (count) => gt("{count} cancelled", { count }),
   } satisfies Record<WorkerStatus, (count: number) => string>;
-  const summary = (Object.keys(labels) as WorkerStatus[])
-    .flatMap((status) => {
-      const count = counts[status];
-      return count ? [labels[status](count)] : [];
-    })
-    .join(" · ");
+  const statuses = (Object.keys(labels) as WorkerStatus[]).filter((status) => counts[status]);
+  const describe = (status: WorkerStatus) => labels[status](counts[status]!);
+  const summary = statuses.map(describe).join(" · ");
+  const important = statuses.filter((status) => needsResponse(status) || status === "failed");
 
-  const avatarItems = workers.map((worker) => (
+  const avatarItems = ordered.map((worker) => (
     <WorkerAvatar
       key={worker.id}
       size="md"
@@ -127,21 +139,30 @@ export function WorkerDelegationStack({
         </div>
         <div data-slot="worker-stack-copy">
           <span data-slot="worker-stack-title">
-            <T>
-              <Var>{workers.length}</Var> workers
-            </T>
+            {dispatcher ? (
+              gt("{name} delegated {count} workers", { name: dispatcher, count: workers.length })
+            ) : (
+              <T>
+                <Var>{workers.length}</Var> workers
+              </T>
+            )}
           </span>
-          <span data-slot="worker-stack-summary" data-tone={tone}>
-            {summary}
+          <span data-slot="worker-stack-summary" data-tone={tone} aria-hidden="true">
+            {important.length ? important.map(describe).join(" · ") : summary}
           </span>
+          <span className="sr-only">{summary}</span>
         </div>
         {elapsedLabel && <span data-slot="worker-stack-elapsed">{elapsedLabel}</span>}
         <CaretDown data-slot="worker-stack-caret" size={14} aria-hidden="true" />
       </div>
       <RevealDisclosure id={panelId} open={open}>
         <div data-slot="worker-stack-panel">
-          {workers.map((worker) => (
-            <WorkerDelegationCard key={worker.id} {...worker} />
+          {ordered.map((worker) => (
+            <WorkerDelegationCard
+              key={worker.id}
+              {...worker}
+              dispatchedByName={dispatcher ? "" : worker.dispatchedByName}
+            />
           ))}
         </div>
       </RevealDisclosure>

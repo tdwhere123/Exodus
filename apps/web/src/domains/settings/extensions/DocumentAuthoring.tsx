@@ -5,14 +5,18 @@ import type {
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { Var, T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { CaretRight } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 
 type Trial = Extract<DocumentExtensionResponse, { kind: "trial" }>;
-export type Bots = readonly { readonly botId: BotId; readonly name: string }[] | null;
+export type Bots =
+  | readonly { readonly botId: BotId; readonly name: string; readonly avatar?: string | null }[]
+  | null;
 export type Actions = {
   readonly pending: boolean;
   readonly request: (input: DocumentExtensionRequest) => Promise<DocumentExtensionResponse | null>;
@@ -64,23 +68,10 @@ export function RequestPackage({
         makeMainSendEnvelope({
           requestId: newExodusRequestId(),
           botId: bot.botId,
-          documentDraft: true,
           text: [
             gt(
-              "Draft a document DSL v1 package for review. Reply with one strict JSON object using the exact fields in the example, a new package ID and synthetic tests. No Markdown, tools, private data, installation or publishing.",
+              "Search the extension catalog for this task. If nothing fits, draft and test a private extension. Send me an installation request here for review.",
             ),
-            gt(
-              "Choose a lowercase dotted service name and positive integer major version for manifest.provides. Set manifest.input to document for direct input, or to a service reference with name and major to consume another provider’s output.",
-            ),
-            gt(
-              "Start permissions with selection. Only when explicitly requested, append manualInput for a preview or observationSummary for file event titles, in that order. Use only these operations.",
-            ),
-            "stripMarkdownHeadings, uppercase, lowercase, keepLines (contains), replace (find, with), countLines, jsonField (field)",
-            gt(
-              "countLines counts occurrences of each nonempty line. jsonField reads a top-level string field. For a list preview, set the optional top-level view to lines.",
-            ),
-            example,
-            gt("Requested transformation"),
             description.trim(),
           ].join("\n\n"),
         }),
@@ -103,55 +94,89 @@ export function RequestPackage({
   }
 
   return (
-    <details>
-      <summary className="cursor-pointer">
-        <T>Ask a Bot to draft a package</T>
+    <details data-extension-note="">
+      <summary>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 246 94"
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path
+            d="M29 74c19-12 34 4 48-12s-13-22-13-4 45 22 73-17"
+            stroke="currentColor"
+            opacity=".52"
+            strokeDasharray="2 5"
+          />
+          <g transform="rotate(-8 154 47)">
+            <path
+              d="m87 33 105-13-38 61-19-27z"
+              fill="var(--ex-extension-skill-tint)"
+              opacity=".68"
+            />
+            <path d="m84 27 109-10-42 59-16-25z" fill="var(--ex-reading-paper)" />
+            <path d="m84 27 109-10-66 26z" fill="var(--ex-moss-light)" />
+            <path d="m127 43 66-26-59 35-7 15z" fill="var(--ex-extension-skill-tint)" />
+            <path d="m127 67 8-16 6 9z" fill="currentColor" opacity=".58" />
+            <g stroke="currentColor" strokeWidth="1.1">
+              <path d="m84 27 109-10-42 59-16-25-8 16 .3-24zM127 43l66-26-58 34m-8 16 14-7" />
+              <path d="m153 69 10-14m-7 6 3-4m-10 8 3 4" opacity=".48" />
+            </g>
+          </g>
+          <g stroke="currentColor" opacity=".76">
+            <path d="m203 19 5-7m1 12 11-4m-12 10 5 2M64 31v-9m-4 5h8m126 44v-7m-3 3h6" />
+          </g>
+        </svg>
+        <strong>
+          <T>Find or create with a Bot</T>
+        </strong>
+        <span>
+          <T>Describe what you need</T>
+          <CaretRight size={13} aria-hidden="true" />
+        </span>
       </summary>
       <div className="mt-2 grid min-w-0 gap-2">
         <p className="text-(--ex-text-muted)">
           <T>
-            Send your description and a sample to the Bot’s Main conversation. Copy the JSON reply
-            here to review and check it yourself.
+            Your Bot will look for an extension in Main. If needed, it can write and test one. You
+            decide whether to install it.
           </T>
         </p>
-        <select
-          aria-label={gt("Drafting Bot")}
-          className="min-w-0 max-w-full"
-          value={recipient}
-          disabled={status !== "draft" || !bots?.length}
-          onChange={(event) => setRecipient(event.currentTarget.value)}
-        >
-          <option value="">
-            {bots === null
-              ? gt("Bot list unavailable")
-              : bots.length
-                ? gt("Choose a Bot")
-                : gt("No active Bots")}
-          </option>
-          {bots?.map((item) => (
-            <option key={item.botId} value={item.botId}>
-              {item.name}
-            </option>
-          ))}
-        </select>
+        <fieldset data-extension-recipients="" disabled={status !== "draft"}>
+          <legend>{gt("Choose who to ask")}</legend>
+          {bots === null
+            ? gt("Bot list unavailable")
+            : !bots.length
+              ? gt("No active Bots")
+              : bots.map(({ botId, name, avatar }) => (
+                  <label key={botId}>
+                    <input
+                      type="radio"
+                      name="extension-bot"
+                      className="sr-only"
+                      value={botId}
+                      checked={botId === recipient}
+                      onChange={() => setRecipient(botId)}
+                    />
+                    <NeighborAvatar name={name} size={24} avatar={avatar ?? null} decorative />
+                    <span>{name}</span>
+                  </label>
+                ))}
+        </fieldset>
         <Textarea
           size="sm"
           rows={2}
-          aria-label={gt("What should the package do?")}
-          placeholder={gt("For example, keep only lines containing TODO")}
+          aria-label={gt("What would you like to do?")}
+          placeholder={gt("For example, turn my reading notes into a list")}
           value={description}
           readOnly={status !== "draft"}
           onChange={(event) => setDescription(event.currentTarget.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
           {status === "draft" ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={!bot || !description.trim()}
-              onClick={() => void send()}
-            >
-              <T>Send request to Main</T>
+            <Button size="xs" disabled={!bot || !description.trim()} onClick={() => void send()}>
+              <T>Send in chat</T>
             </Button>
           ) : (
             <p role="status">
@@ -187,24 +212,35 @@ export function RequestPackage({
 
 type InstallConsent = Pick<
   Extract<DocumentExtensionRequest, { action: "install" }>,
-  "acceptPreview" | "acceptSummary"
+  "acceptPreview" | "acceptSummary" | "acceptScript"
 >;
-type Permissions = Pick<Trial, "preview" | "summary" | "provides" | "requires" | "view">;
+type Permissions = Pick<
+  Trial,
+  "runtime" | "component" | "preview" | "summary" | "provides" | "requires" | "view"
+>;
 
 export function PackagePermissions({ target }: { readonly target: Permissions }) {
   return (
     <>
+      {target.runtime && (
+        <span>
+          <T>Isolated JavaScript</T>
+        </span>
+      )}
+      {target.component && (
+        <span>{target.component === "badge" ? <T>Result badge</T> : <T>Copyable text</T>}</span>
+      )}
       {target.provides && (
         <span>
           <T>
-            Provides {target.provides.name} v{target.provides.major}
+            Provides <Var>{target.provides.name}</Var> v<Var>{target.provides.major}</Var>
           </T>
         </span>
       )}
       {target.requires && (
         <span>
           <T>
-            Needs {target.requires.name} v{target.requires.major}
+            Needs <Var>{target.requires.name}</Var> v<Var>{target.requires.major}</Var>
           </T>
         </span>
       )}
@@ -248,12 +284,18 @@ export function InstallAction({
   const addsPreview = target.preview && !installed?.preview;
   const addsSummary = target.summary && !installed?.summary;
   const consent: InstallConsent = {
+    ...(target.runtime && { acceptScript: true as const }),
     ...(target.preview && { acceptPreview: target.preview }),
     ...(target.summary && { acceptSummary: target.summary }),
   };
   if (confirm) {
     return (
       <div className="flex flex-wrap items-center gap-2">
+        {target.runtime && (
+          <p>
+            <T>This package runs JavaScript in an isolated environment on your input.</T>
+          </p>
+        )}
         {addsPreview && (
           <p>
             <T>This version adds access to text you enter for a preview.</T>
@@ -286,7 +328,7 @@ export function InstallAction({
       variant="secondary"
       disabled={pending}
       onClick={() => {
-        if (installed && (addsPreview || addsSummary)) setConfirm(true);
+        if (target.runtime || (installed && (addsPreview || addsSummary))) setConfirm(true);
         else onInstall(consent);
       }}
     >
@@ -301,15 +343,37 @@ export function PackageEditor({
   request,
 }: Actions & { readonly catalog: readonly DocumentExtensionState[] | null }) {
   const gt = useGT();
+  const [published, setPublished] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [checked, setChecked] = useState<{ json: string; result: Trial } | null>(null);
   const trial = checked?.json === draft ? checked.result : null;
   const entry = catalog?.find((item) => item.id === trial?.id);
   const previous = entry?.releases.find((release) => release.version === trial?.version);
   const bytes = new TextEncoder().encode(draft).byteLength;
   function edit(json: string) {
+    setPublished(null);
+    setFileError(null);
     setDraft(json);
     setChecked(null);
+  }
+  async function loadPackage(file: File) {
+    if (file.size > 65536) {
+      setFileError(gt("Packages must fit within 64 KiB."));
+      return;
+    }
+    setReading(true);
+    try {
+      const json = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      if (json.trim()) edit(json);
+      else setFileError(gt("The package is empty."));
+    } catch {
+      setFileError(gt("Could not read this file as UTF-8."));
+    } finally {
+      setReading(false);
+    }
   }
   async function check() {
     setChecked(null);
@@ -327,8 +391,14 @@ export function PackageEditor({
       json: draft,
       expectedRevision: entry?.revision ?? 0,
     });
-    if (result?.kind === "catalog") edit("");
-    else setChecked(null);
+    if (result?.kind === "catalog") {
+      edit("");
+      setPublished(
+        operation.action === "publish"
+          ? gt("Added to the local catalog.")
+          : gt("Installed privately. Enable it in Installed & connected."),
+      );
+    } else setChecked(null);
   }
   return (
     <div className="grid min-w-0 gap-2">
@@ -339,9 +409,11 @@ export function PackageEditor({
         size="sm"
         spellCheck={false}
         value={draft}
-        readOnly={pending}
+        readOnly={pending || reading}
         onChange={(event) => edit(event.currentTarget.value)}
       />
+      {published && <p role="status">{published}</p>}
+      {fileError && <p role="alert">{fileError}</p>}
       {bytes > 65536 && (
         <p role="alert">
           <T>Packages must fit within 64 KiB.</T>
@@ -349,9 +421,36 @@ export function PackageEditor({
       )}
       <div className="flex flex-wrap items-center gap-2">
         {!draft ? (
-          <Button variant="secondary" size="xs" disabled={pending} onClick={() => edit(example)}>
-            <T>Use example</T>
-          </Button>
+          <>
+            <input
+              type="file"
+              hidden
+              ref={fileInput}
+              accept=".json,application/json"
+              disabled={pending || reading}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void loadPackage(file);
+              }}
+            />
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={pending || reading}
+              onClick={() => fileInput.current?.click()}
+            >
+              <T>Choose JSON file</T>
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={pending || reading}
+              onClick={() => edit(example)}
+            >
+              <T>Use example</T>
+            </Button>
+          </>
         ) : (
           <>
             <Button

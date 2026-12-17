@@ -6,6 +6,7 @@ import type {
   ProjectId,
   ThreadId,
   BotId,
+  AutomationReportId,
   ObservationRuleId,
   ObservationSubscriptionId,
   ProjectGrantRequestId,
@@ -92,6 +93,7 @@ export type ActivityFeedItemKind =
 
 export interface ActivityFeedItem {
   readonly id: string;
+  readonly automationReportId?: AutomationReportId;
   readonly kind: ActivityFeedItemKind;
   readonly botId: BotId | null;
   readonly projectId: ProjectId | null;
@@ -453,6 +455,7 @@ function collectWorkActivityItems(
 function collectObservationExecutionActivityItems(
   observationState: ObservationProjectionState,
   filter: {
+    readonly domainState: DomainProjectionState;
     readonly botId?: BotId;
     readonly projectId?: ProjectId;
     readonly subscriptionId?: ObservationSubscriptionId;
@@ -460,6 +463,12 @@ function collectObservationExecutionActivityItems(
   resolve: MFunctionType,
 ): Array<ActivityFeedItem> {
   const items: ActivityFeedItem[] = [];
+  const reportIds = new Map(
+    Object.values(filter.domainState.automationReports).map((report) => [
+      report.deliveryId,
+      report.reportId,
+    ]),
+  );
   const channelFilter =
     filter.subscriptionId === undefined ? undefined : { subscriptionId: filter.subscriptionId };
   for (const channel of ["worker_execution", "deterministic_execution"] as const) {
@@ -475,8 +484,10 @@ function collectObservationExecutionActivityItems(
       if (!matchesScope({ botId, projectId }, filter)) continue;
       const eventId = latestEventIdForDelivery(observationState, delivery);
       const sourceId = delivery.sourceRefs[0]?.sourceId;
+      const automationReportId = reportIds.get(delivery.deliveryId);
       items.push({
         id: `obs-execution:${delivery.deliveryId}`,
+        ...(automationReportId === undefined ? {} : { automationReportId }),
         kind: "observation_execution",
         botId,
         projectId,

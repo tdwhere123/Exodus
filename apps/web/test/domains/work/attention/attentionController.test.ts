@@ -22,6 +22,7 @@ import {
   attentionThread,
   attempt,
   bindingFor,
+  delivery,
   domainWithRunningAndPublishedWork,
   publishedDelivery,
   domainWithGrant,
@@ -47,6 +48,23 @@ it("keeps unviewed work deliveries in Activity without adding to pending attenti
   ]);
   expect(projection.card.activityEntries[0]).not.toHaveProperty("unread");
   expect(projection.card.pendingItems).toEqual([]);
+});
+
+it("uses a short local time today and preserves the full timestamp for details", () => {
+  const now = Date.parse(publishedDelivery.publishedAt);
+  const project = (current: number) =>
+    projectAttention({
+      domainState: domainWithRunningAndPublishedWork,
+      observationState: emptyObservation,
+      now: current,
+      locale: "en-US",
+    }).card.activityEntries[0]!;
+  const today = project(now);
+  expect(today.timestampLabel).toBe(
+    new Intl.DateTimeFormat("en-US", { timeStyle: "short" }).format(now),
+  );
+  expect(today.fullTimestampLabel).not.toBe(today.timestampLabel);
+  expect(project(now + 86400000).timestampLabel).not.toBe(today.timestampLabel);
 });
 
 it("does not offer Retry for an unconfirmed Worker and still offers it after a committed failure", () => {
@@ -91,10 +109,15 @@ it.each(["failed", "user_decision", "unknown_outcome"])(
   (waitingReason) => {
     const waiting = workItem("waiting", waitingReason);
     const projection = projectAttention({
-      domainState: { ...emptyDomainProjectionState, workItems: { [waiting.workItemId]: waiting } },
+      domainState: {
+        ...emptyDomainProjectionState,
+        workItems: { [waiting.workItemId]: waiting },
+        workDeliveries: { [delivery.deliveryId]: delivery },
+      },
       observationState: emptyObservation,
     });
     expect(projection.card.pendingItems[0]?.item.waitingReason).toBe(waitingReason);
+    expect(projection.card.activityEntries).toEqual([]);
   },
 );
 

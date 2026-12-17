@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthDiagnosticsReadScope } from "@exodus/contracts/access";
-import type { UsageSummary, UsageSummaryInput } from "@exodus/contracts/execution";
+import { UsageDay, type UsageSummary, type UsageSummaryInput } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
@@ -148,8 +148,15 @@ export function useSettingsUsageAttribution(
   const loadUsageAttribution = useEffectEvent(
     (envId: EnvironmentId, key: string, signal: AbortSignal) => {
       const { sinceDay, untilDay, timeZone } = usageWindow;
+      // Use the same local calendar end date, independent of the Token chart period.
+      const start = new Date(untilDay);
+      start.setUTCDate(start.getUTCDate() - 364);
+      const activitySinceDay = UsageDay.make(start.toISOString().slice(0, 10));
       void readUsageAttribution(
-        { environmentId: envId, input: { window: { sinceDay, untilDay, timeZone } } },
+        {
+          environmentId: envId,
+          input: { window: { sinceDay, untilDay, timeZone, activitySinceDay } },
+        },
         { signal },
       ).then((result) => {
         if (signal.aborted) return;

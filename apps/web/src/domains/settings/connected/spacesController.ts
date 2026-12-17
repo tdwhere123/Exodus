@@ -16,9 +16,11 @@ export interface SpacesController {
   subscribe(listener: () => void): () => void;
   switchSpace(spaceId: string): boolean;
   createSpace(input: CreateSpaceOptions): SpaceRecord;
+  readonly moveSpace: SpaceStore["moveSpace"];
   renameSpace(spaceId: string, name: string): boolean;
   duplicateSpace(spaceId: string, name?: string): SpaceRecord | null;
   deleteSpace(spaceId: string): boolean;
+  readonly editNavigation: SpaceStore["editNavigation"];
   resetDefaultSpace(): boolean;
   isViewEnabled(kind: ResourceRefKind): boolean;
   isViewDisableable(kind: ResourceRefKind): boolean;
@@ -58,11 +60,15 @@ export function createSpacesController(spaceStore: SpaceStore): SpacesController
 
     createSpace: (input) => spaceStore.createSpace(input),
 
+    moveSpace: spaceStore.moveSpace,
+
     renameSpace: (spaceId, name) => spaceStore.renameSpace(spaceId, name),
 
     duplicateSpace: (spaceId, name) => spaceStore.duplicateSpace(spaceId, name),
 
     deleteSpace: (spaceId) => spaceStore.deleteSpace(spaceId),
+
+    editNavigation: spaceStore.editNavigation,
 
     resetDefaultSpace: () => {
       spaceStore.restoreDefaultSpace();

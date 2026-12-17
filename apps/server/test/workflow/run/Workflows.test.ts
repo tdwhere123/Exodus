@@ -1,3 +1,4 @@
+import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
@@ -2251,6 +2252,7 @@ it.effect("a watcher is sent the runs again when one changes", () =>
         // What exists is listed before anything has run, with what starts it.
         assert.deepInclude(first.workflows, {
           name: "inbound",
+          automationVersions: [1],
           version: 1,
           triggers: ["webhook push"],
         });
@@ -2531,6 +2533,27 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
         assert.deepStrictEqual(Option.getOrThrow(yield* deliver("altered retry", "d1")), first);
         const done = yield* workflows.waitFor(first.runId, status("completed"));
         assert.equal(done.result, forged);
+        const db = yield* SqlClient.SqlClient;
+        const [hookSubscription] = yield* db<{
+          id: string;
+        }>`SELECT subscription_id AS id FROM exodus_observation_subscriptions WHERE source_kind = 'webhook'`;
+        const refused = yield* workflows
+          .start("inbound", request(forged, "d1"), {
+            version: 1,
+            idempotencyKey: "observation:duplicate",
+          })
+          .pipe(
+            Effect.provideService(AuthorizedObservationWorkflow, {
+              name: "inbound",
+              version: 1,
+              key: "observation:duplicate",
+              subscriptionId: hookSubscription!.id,
+              claimInTx: () => Effect.die("Duplicate admission"),
+            }),
+            Effect.flip,
+          );
+        assert.include(refused.message, "duplicate workflow trigger");
+        assert.equal((yield* workflows.list()).length, 1);
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const receipts = yield* sql`

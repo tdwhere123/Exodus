@@ -25,6 +25,7 @@ import type {
 } from "@exodus/contracts/automation";
 import type {
   ObservationInstant,
+  ObservationRule,
   ObservationSourceKind,
   ObservationSubscription,
   ScheduledTaskSchedule,
@@ -172,6 +173,85 @@ export function buildApproveContinuousGrantPlan(
         buildDefaultAutomationGrantCeiling({ domainState, botId: input.botId, projectId }),
     }),
   };
+}
+
+export function buildWorkflowGrantPlan(
+  domainState: DomainProjectionState,
+  observationState: ObservationProjectionState,
+  rule: ObservationRule,
+  requestId: string,
+): AutomationCommandPlan {
+  const source = observationState.subscriptions[rule.subscriptionId];
+  const action = rule.pendingProposal?.proposedAction ?? rule.action;
+  const { audience, workflowVersion } = action;
+  const { workflowName, responsibleBotId } = rule;
+  if (
+    !source ||
+    !responsibleBotId ||
+    !workflowVersion ||
+    !workflowName ||
+    action.executorKind !== "deterministic_workflow" ||
+    rule.status !== "awaiting_approval"
+  ) {
+    return {
+      kind: "invalid",
+      reason: "workflow_unavailable",
+      message: m(msg("Choose a registered workflow version.")),
+    };
+  }
+  const owner =
+    source.ownerKind === "project"
+      ? { ownerKind: source.ownerKind, projectId: source.ownerId as ProjectId }
+      : source.ownerKind === "room"
+        ? { ownerKind: source.ownerKind, roomId: source.ownerId as RoomId }
+        : source.ownerKind === "bot_private"
+          ? { ownerKind: source.ownerKind, botId: source.ownerId as BotId }
+          : { ownerKind: source.ownerKind };
+  const target = action.reportTargetConversationId ?? rule.reportTargetConversationId;
+  return buildApproveContinuousGrantPlan(domainState, observationState, {
+    requestId,
+    botId: responsibleBotId,
+    projectId: rule.targetProjectId,
+    grantId: AutomationGrantId.make(requestId),
+    ceiling: {
+      schemaVersion: 1,
+      sourceSelectors: [
+        {
+          ...owner,
+          sourceKind: source.sourceKind,
+          subscription: {
+            subscriptionId: source.subscriptionId,
+            ruleId: rule.ruleId,
+            targetKey: source.targetKey,
+            filterDigest: source.filterDigest,
+          },
+        },
+      ],
+      triggers: [source.sourceKind],
+      allowedActions: [
+        {
+          schemaVersion: 1,
+          executorKind: "deterministic_workflow",
+          workflowName,
+          workflowVersion,
+          audience,
+        },
+      ],
+      allowedToolIds: [],
+      allowedAudiences: [audience],
+      allowedReportConversationIds: target ? [target] : [],
+      runtimeCeiling: { maxRuntimeMode: "approval-required" },
+      minIntervalMs: NonNegativeInt.make(0),
+      quotaWindowMs: rule.quotaWindowMs,
+      maxRunsPerWindow: rule.maxWakesPerWindow,
+      maxCostUnitsPerWindow: null,
+      maxConcurrency: PositiveInt.make(1),
+      maxDepth: NonNegativeInt.make(0),
+      maxFanOut: PositiveInt.make(1),
+      allowWebhook: source.sourceKind === "webhook" || source.sourceKind === "builtin.webhook",
+      allowOfflineCatchup: false,
+    },
+  });
 }
 
 export function buildRevokeContinuousGrantPlan(

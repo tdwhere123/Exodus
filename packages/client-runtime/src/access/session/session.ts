@@ -259,6 +259,20 @@ function makeEnvironmentSessionAtoms<R, E>(
       );
   });
 
+  // Draft access must never inherit a stale success while a new socket authenticates.
+  const verifiedSessionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const transport = get(transportSessionAtom(environmentId));
+      const result = get(sessionStateAtom(environmentId));
+      if (transport._tag !== "Success" || Option.isNone(transport.value) || result.waiting)
+        return null;
+      if (result._tag === "Failure" && isSessionRejection(result.cause))
+        return "unauthenticated" as const;
+      if (result._tag !== "Success") return null;
+      return result.value.authenticated ? result.value : ("unauthenticated" as const);
+    }),
+  );
+
   const sessionStateValueAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get): AuthSessionState | null =>
@@ -274,6 +288,7 @@ function makeEnvironmentSessionAtoms<R, E>(
     sessionStateAtom,
     sessionStateValueAtom,
     transportSessionAtom,
+    verifiedSessionAtom,
   };
 }
 

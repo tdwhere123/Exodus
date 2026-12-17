@@ -1,6 +1,7 @@
 import {
   commandDisplayText,
-  commandProgramName,
+  turnItemNeedsDetailFetch,
+  turnItemDetailRevision,
   exodusToolResultIndicatesFailure,
   liveThoughtLine,
   turnItemOutputText,
@@ -15,14 +16,19 @@ import { msg } from "gt-react";
 import { formatWorkspaceRelativePath } from "~/domains/conversation/markdown/syntax/filePathDisplay";
 import type { MessageResolver } from "~/i18n/messages";
 
-import type { ToolTraceStatus } from "./ConversationToolTrace";
 import {
+  callHeading,
   mapCheckpointStep,
   mapDynamicToolStep,
   mapSubagentStep,
   mapTodoListStep,
 } from "./traceRichStepMapping";
-import type { ExecutionTraceTurnItem, ProjectedStepEntry, TraceActionHooks } from "./traceTypes";
+import type {
+  ToolTraceStatus,
+  ExecutionTraceTurnItem,
+  ToolTraceStep,
+  TraceActionHooks,
+} from "./traceTypes";
 
 const EXECUTION_TRACE_TYPES = new Set<ExecutionTraceTurnItem["type"]>([
   "reasoning",
@@ -84,7 +90,7 @@ function mapReasoningStep(
   item: Extract<ExecutionTraceTurnItem, { type: "reasoning" }>,
   status: ToolTraceStatus,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const trimmed = item.text.trim();
   const title = item.title?.trim();
   const headline = title || (trimmed ? liveThoughtLine(trimmed) : "");
@@ -101,48 +107,15 @@ function mapReasoningStep(
         : resolve(msg("Thought", { $context: "noun, a reasoning step" })));
   const detail = trimmed && (trimmed.includes("\n") || trimmed !== label) ? trimmed : undefined;
 
-  return {
-    item,
-    bucket: "thinking",
-    status,
-    step: { id: item.id, kind: "thinking", label, ...(detail ? { detail } : {}), status },
-  };
-}
-
-function commandLabel(
-  program: string | null,
-  rawStatus: OrchestrationV2TurnItemStatus,
-  status: ToolTraceStatus,
-  resolve: MessageResolver,
-): string {
-  if (status === "running") {
-    return program
-      ? resolve(msg("Running {program}", { program }))
-      : resolve(msg("Running command"));
-  }
-  if (status === "error") {
-    if (rawStatus === "cancelled") {
-      return program
-        ? resolve(msg("Cancelled {program}", { program }))
-        : resolve(msg("Cancelled command"));
-    }
-    if (rawStatus === "interrupted") {
-      return program
-        ? resolve(msg("Stopped {program}", { program }))
-        : resolve(msg("Stopped command"));
-    }
-    return program ? resolve(msg("Failed {program}", { program })) : resolve(msg("Failed command"));
-  }
-  return program ? resolve(msg("Ran {program}", { program })) : resolve(msg("Ran command"));
+  return { id: item.id, kind: "thinking", label, ...(detail ? { detail } : {}), status };
 }
 
 function mapCommandStep(
   item: Extract<ExecutionTraceTurnItem, { type: "command_execution" }>,
   status: ToolTraceStatus,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const commandText = item.input.trim() ? commandDisplayText(item.input) : "";
-  const program = item.input.trim() ? commandProgramName(item.input) : null;
   const output = commandItemOutput(item);
   const monoOutput = output?.trim()
     ? output
@@ -151,18 +124,16 @@ function mapCommandStep(
       : undefined;
 
   return {
-    item,
-    bucket: "command",
+    id: item.id,
+    kind: "command",
+    ...(item.executionLocation ? { executionLocation: item.executionLocation } : {}),
+    ...callHeading({
+      name: item.title === "bash" || item.title === "powershell" ? item.title : item.type,
+      target: commandText.split(/\r?\n/, 1)[0],
+    }),
+    ...(item.input ? { detail: item.input } : {}),
+    ...(monoOutput !== undefined ? { monoOutput } : {}),
     status,
-    step: {
-      id: item.id,
-      kind: "command",
-      ...(item.executionLocation ? { executionLocation: item.executionLocation } : {}),
-      label: commandLabel(program, item.status, status, resolve),
-      ...(commandText ? { detail: commandText } : {}),
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      status,
-    },
   };
 }
 
@@ -171,25 +142,18 @@ function mapFileChangeStep(
   status: ToolTraceStatus,
   options: TraceActionHooks,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const path = formatWorkspaceRelativePath(item.fileName, options.workspaceRoot);
-  const label =
-    status === "running"
-      ? resolve(msg("Editing {path}", { path }))
-      : status === "error"
-        ? item.status === "cancelled"
-          ? resolve(msg("Cancelled edit to {path}", { path }))
-          : item.status === "interrupted"
-            ? resolve(msg("Stopped editing {path}", { path }))
-            : resolve(msg("Failed to edit {path}", { path }))
-        : resolve(msg("Edited {path}", { path }));
-
+  const heading = callHeading({
+    name: item.title === "edit" || item.title === "write" ? item.title : item.type,
+    target: path,
+  });
   const detail =
     item.changes && item.changes.length > 1
       ? item.changes
           .map((change) => formatWorkspaceRelativePath(change.path, options.workspaceRoot))
           .join("\n")
-      : undefined;
+      : item.fileName;
   const { additions, deletions } = item;
   const lineStats =
     additions !== undefined || deletions !== undefined ? { additions, deletions } : undefined;
@@ -211,121 +175,30 @@ function mapFileChangeStep(
         : undefined;
 
   return {
-    item,
-    bucket: "edit",
+    id: item.id,
+    kind: "edit",
+    ...heading,
+    ...(detail ? { detail } : {}),
+    ...(lineStats ? { lineStats } : {}),
+    ...(monoOutput !== undefined ? { monoOutput } : {}),
+    ...(action ? { actionLabel: action.actionLabel, onAction: action.onAction } : {}),
     status,
-    step: {
-      id: item.id,
-      kind: "edit",
-      label,
-      ...(detail ? { detail } : {}),
-      ...(lineStats ? { lineStats } : {}),
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      ...(action ? { actionLabel: action.actionLabel, onAction: action.onAction } : {}),
-      status,
-    },
   };
 }
 
-function mapFileSearchStep(
-  item: Extract<ExecutionTraceTurnItem, { type: "file_search" }>,
+function mapSearchStep(
+  item: Extract<ExecutionTraceTurnItem, { type: "file_search" | "web_search" }>,
   status: ToolTraceStatus,
-  resolve: MessageResolver,
-): ProjectedStepEntry {
-  const pattern = item.pattern?.trim();
-  const matchCount = item.results?.length ?? 0;
-  let label: string;
-  if (status === "running") {
-    label = pattern
-      ? resolve(msg("Searching files for {pattern}", { pattern }))
-      : resolve(msg("Searching files"));
-  } else if (status === "error") {
-    label =
-      item.status === "cancelled"
-        ? resolve(msg("Cancelled file search"))
-        : item.status === "interrupted"
-          ? resolve(msg("Stopped file search"))
-          : resolve(msg("File search failed"));
-  } else if (pattern && matchCount > 0) {
-    label = resolve(
-      msg("Found {count, plural, one {{count} match} other {{count} matches}} for {pattern}", {
-        count: matchCount,
-        pattern,
-      }),
-    );
-  } else if (pattern) {
-    label = resolve(msg("Searched files for {pattern}", { pattern }));
-  } else if (matchCount > 0) {
-    label = resolve(
-      msg("Found {count, plural, one {{count} file match} other {{count} file matches}}", {
-        count: matchCount,
-      }),
-    );
-  } else {
-    label = resolve(msg("Searched files"));
-  }
-
-  const monoOutput = turnItemOutputText(item) ?? undefined;
+): ToolTraceStep {
+  const target = item.type === "file_search" ? item.pattern?.trim() : item.patterns?.join(", ");
+  const monoOutput = turnItemOutputText(item);
   return {
-    item,
-    bucket: "search",
+    id: item.id,
+    kind: "search",
     status,
-    step: {
-      id: item.id,
-      kind: "search",
-      label,
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      status,
-    },
-  };
-}
-
-function mapWebSearchStep(
-  item: Extract<ExecutionTraceTurnItem, { type: "web_search" }>,
-  status: ToolTraceStatus,
-  resolve: MessageResolver,
-): ProjectedStepEntry {
-  const query = item.patterns
-    ?.map((part) => part.trim())
-    .filter(Boolean)
-    .join(", ");
-  const resultCount = item.results?.length ?? 0;
-  let label: string;
-  if (status === "running") {
-    label = query
-      ? resolve(msg("Searching web for {query}", { query }))
-      : resolve(msg("Searching the web"));
-  } else if (status === "error") {
-    label =
-      item.status === "cancelled"
-        ? resolve(msg("Cancelled web search"))
-        : item.status === "interrupted"
-          ? resolve(msg("Stopped web search"))
-          : resolve(msg("Web search failed"));
-  } else if (query) {
-    label = resolve(msg("Searched web for {query}", { query }));
-  } else if (resultCount > 0) {
-    label = resolve(
-      msg("Found {count, plural, one {{count} web result} other {{count} web results}}", {
-        count: resultCount,
-      }),
-    );
-  } else {
-    label = resolve(msg("Searched the web"));
-  }
-
-  const monoOutput = turnItemOutputText(item) ?? undefined;
-  return {
-    item,
-    bucket: "search",
-    status,
-    step: {
-      id: item.id,
-      kind: "search",
-      label,
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      status,
-    },
+    ...callHeading({ name: item.type, target }),
+    ...(target ? { detail: target } : {}),
+    ...(monoOutput ? { monoOutput } : {}),
   };
 }
 
@@ -333,7 +206,7 @@ function mapExecutionStep(
   item: ExecutionTraceTurnItem,
   options: TraceActionHooks,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const status = resolveTurnItemTraceStatus(item);
   switch (item.type) {
     case "reasoning":
@@ -343,9 +216,8 @@ function mapExecutionStep(
     case "file_change":
       return mapFileChangeStep(item, status, options, resolve);
     case "file_search":
-      return mapFileSearchStep(item, status, resolve);
     case "web_search":
-      return mapWebSearchStep(item, status, resolve);
+      return mapSearchStep(item, status);
     case "dynamic_tool":
       return mapDynamicToolStep(item, status, options, resolve);
     case "subagent":
@@ -361,36 +233,30 @@ export function projectExecutionStep(
   item: ExecutionTraceTurnItem,
   options: TraceActionHooks,
   resolve: MessageResolver,
-): ProjectedStepEntry {
-  const entry = mapExecutionStep(item, options, resolve);
+): ToolTraceStep {
+  const step = mapExecutionStep(item, options, resolve);
   const phase = item.status === "idle" ? "pending" : item.status;
   if (
-    phase !== "waiting" &&
-    phase !== "pending" &&
-    phase !== "cancelled" &&
-    phase !== "interrupted"
-  )
-    return entry;
-  // Waiting is not execution and a cancellation is not a failed attempt. Keep
-  // the provider's subject, but let the receipt carry the lifecycle verb.
-  const subject =
-    item.type === "command_execution"
-      ? commandProgramName(item.input)
-      : item.type === "file_change"
-        ? formatWorkspaceRelativePath(item.fileName, options.workspaceRoot)
-        : item.type === "dynamic_tool"
-          ? item.toolName
-          : item.type === "file_search"
-            ? item.pattern
-            : item.type === "web_search"
-              ? item.patterns?.join(", ")
-              : undefined;
-  return {
-    ...entry,
-    step: {
-      ...entry.step,
+    phase === "waiting" ||
+    phase === "pending" ||
+    phase === "cancelled" ||
+    phase === "interrupted"
+  ) {
+    return {
+      ...step,
       phase,
-      label: subject?.trim() || item.title?.trim() || resolve(msg("Tool activity")),
-    },
-  };
+      label: step.call ? step.label : item.title?.trim() || resolve(msg("Tool activity")),
+    };
+  }
+  if (step.status !== "running" && turnItemNeedsDetailFetch(item)) {
+    return {
+      ...step,
+      detailRequest: {
+        threadId: item.threadId,
+        itemId: item.id,
+        revision: turnItemDetailRevision(item),
+      },
+    };
+  }
+  return step;
 }

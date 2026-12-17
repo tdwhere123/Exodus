@@ -6,7 +6,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { Var, T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import {
   newExodusRequestId,
@@ -235,7 +235,9 @@ export function AskAboutFile({
               chooseTool(null);
             }}
           />
-          <T>Selected text ({size})</T>
+          <T>
+            Selected text (<Var>{size}</Var>)
+          </T>
         </label>
       ) : (
         <p className="text-(--ex-text-muted)">
@@ -301,8 +303,8 @@ export function AskAboutFile({
               {!providers.length ? (
                 <p role="status">
                   <T>
-                    This Bot needs an authorized direct provider for {requires.name} v
-                    {requires.major}.
+                    This Bot needs an authorized direct provider for <Var>{requires.name}</Var> v
+                    <Var>{requires.major}</Var>.
                   </T>
                 </p>
               ) : providerKey && !provider ? (

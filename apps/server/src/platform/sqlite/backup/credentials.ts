@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- credential packages use Node's scrypt and AES-256-GCM.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import { BackupError } from "@exodus/contracts/host";
 
 import * as Schema from "effect/Schema";
 
@@ -69,3 +73,67 @@ export const decryptCredentialPackage = (payload: Buffer, passphrase: string) =>
     key.fill(0);
   }
 };
+
+// The outer envelope is streamed. Never hand unauthenticated plaintext to the tar reader.
+const ARCHIVE_MAGIC = Buffer.from("EXODUS01");
+export async function sealArchive(source: string, destination: string, passphrase: string) {
+  const salt = NodeCrypto.randomBytes(16);
+  const iv = NodeCrypto.randomBytes(12);
+  const key = keyFrom(passphrase, salt);
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", key, iv);
+  key.fill(0);
+  const output = await NodeFSP.open(destination, "wx", 0o600);
+  try {
+    await output.writeFile(Buffer.concat([ARCHIVE_MAGIC, salt, iv]));
+    for await (const chunk of NodeFS.createReadStream(source))
+      await output.writeFile(cipher.update(chunk));
+    await output.writeFile(Buffer.concat([cipher.final(), cipher.getAuthTag()]));
+  } finally {
+    await output.close();
+  }
+}
+
+export async function openArchive(source: string, stage: string, passphrase?: string) {
+  const input = await NodeFSP.open(source, "r");
+  try {
+    const header = Buffer.alloc(36);
+    const { bytesRead } = await input.read(header);
+    if (!header.subarray(0, 8).equals(ARCHIVE_MAGIC)) return source;
+    const { size } = await input.stat();
+    if (!passphrase || bytesRead !== 36 || size <= 52) throw rejected();
+    const tag = Buffer.alloc(16);
+    await input.read(tag, 0, 16, size - 16);
+    const key = keyFrom(passphrase, header.subarray(8, 24));
+    const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", key, header.subarray(24));
+    key.fill(0);
+    decipher.setAuthTag(tag);
+    const destination = NodePath.join(stage, "unsealed.tar.gz");
+    const output = await NodeFSP.open(destination, "wx", 0o600);
+    try {
+      for await (const chunk of input.createReadStream({
+        start: 36,
+        end: size - 17,
+        autoClose: false,
+      })) {
+        await output.writeFile(decipher.update(chunk));
+      }
+      let tail;
+      try {
+        tail = decipher.final();
+      } catch {
+        throw rejected();
+      }
+      await output.writeFile(tail);
+    } finally {
+      await output.close();
+    }
+    return destination;
+  } finally {
+    await input.close();
+  }
+}
+const rejected = () =>
+  new BackupError({
+    code: "PASSPHRASE_REJECTED",
+    detail: "The encrypted archive could not be unlocked.",
+  });

@@ -7,7 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
-import { createSpaceStore, defaultSpaceStore } from "~/space/spaceStore";
+import { createSpaceStore, defaultSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import type { ActivityFeedWorkspaceProps } from "~/domains/work/activity/ActivityFeedWorkspace";
 import ActivityFeedResourceView from "~/domains/work/activity/ActivityFeedResourceView";
 import { render } from "../../../render";
@@ -78,14 +78,16 @@ vi.mock("~/domains/work/activity/ActivityFeedWorkspace", () => ({
   ),
 }));
 
-function renderActivity() {
+function renderActivity(store = defaultSpaceStore) {
   return render(
     <GTProvider locale="en" translations={{ en: {} }}>
-      <ActivityFeedResourceView
-        container="resources"
-        resource={{ kind: "activity-feed", filter: {} }}
-        visible
-      />
+      <SpaceStoreContext value={store}>
+        <ActivityFeedResourceView
+          container="resources"
+          resource={{ kind: "activity-feed", filter: {} }}
+          visible
+        />
+      </SpaceStoreContext>
     </GTProvider>,
     { router: false },
   );
@@ -95,9 +97,10 @@ it.each(["selected", "fallback", "rejected"] as const)(
   "opens a conversation in the activity pane and only selects a successfully requested chat (%s)",
   async (scenario) => {
     const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
-    using open = vi
+    using open = vi.spyOn(store, "openResourceInTemporaryLayer");
+    using globalOpen = vi
       .spyOn(defaultSpaceStore, "openResourceInTemporaryLayer")
-      .mockImplementation(store.openResourceInTemporaryLayer);
+      .mockReturnValue(false);
     if (scenario !== "selected") open.mockReturnValueOnce(false);
     const current = ConversationId.make("original-chat");
     defaultInteractionTargetStore.setExplicitTarget({ conversationId: current }, "user-select");
@@ -114,9 +117,10 @@ it.each(["selected", "fallback", "rejected"] as const)(
       },
     });
     try {
-      await using screen = await renderActivity();
+      await using screen = await renderActivity(store);
       const name = scenario === "fallback" ? "Inspect artifact" : "Inspect source";
       await screen.getByRole("button", { name }).click();
+      expect(globalOpen).not.toHaveBeenCalled();
       await expect.poll(() => open.mock.calls.length).toBe(scenario === "fallback" ? 2 : 1);
       expect(open).toHaveBeenLastCalledWith(
         { ...source, conversationId },
@@ -140,6 +144,33 @@ it.each(["selected", "fallback", "rejected"] as const)(
     }
   },
 );
+
+it("does not open a late source in another space even when the chat stays selected", async () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  using globalOpen = vi
+    .spyOn(defaultSpaceStore, "openResourceInTemporaryLayer")
+    .mockReturnValue(false);
+  const lookup = Promise.withResolvers<unknown>();
+  mocked.resolve.mockReturnValueOnce(lookup.promise);
+  const current = ConversationId.make("unchanged-chat");
+  defaultInteractionTargetStore.setExplicitTarget({ conversationId: current }, "user-select");
+  try {
+    await using screen = await renderActivity(store);
+    await screen.getByRole("button", { name: "Inspect source" }).click();
+    store.createSpace({ name: "Other", mode: "blank" });
+    lookup.resolve({
+      _tag: "Success",
+      value: { status: "allowed", route: { resource: source } },
+    });
+    await lookup.promise;
+    expect(globalOpen).not.toHaveBeenCalled();
+    expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(current);
+  } finally {
+    defaultInteractionTargetStore.setExplicitTarget(null, "user-select");
+    store.dispose();
+  }
+});
 
 it("ignores a late chat lookup after the user has chosen a different target", async () => {
   const next = ConversationId.make("new-chat");

@@ -366,6 +366,26 @@ export const installInput = (rt: ServerBrowserRuntime) => {
         }
         tab.control.trackUntilHandoff(tab.page.reload(VIEWER_NAVIGATION_OPTIONS));
         return;
+      case "inspect": {
+        const { id, x, y } = message;
+        if (
+          typeof id !== "number" ||
+          typeof x !== "number" ||
+          typeof y !== "number" ||
+          !(x >= 0 && x < 1 && y >= 0 && y < 1)
+        )
+          return;
+        const generation = tab.navigationGeneration;
+        const result = await inspectElement(session, x, y, message.details === true).catch(
+          () => null,
+        );
+        viewer.push({
+          _tag: "inspect",
+          id,
+          result: !tab.loading && generation === tab.navigationGeneration ? result : null,
+        });
+        return;
+      }
       case "probe": {
         const x = num(message.x);
         const y = num(message.y);
@@ -388,3 +408,41 @@ export const installInput = (rt: ServerBrowserRuntime) => {
   rt.requireTab = requireTab;
   rt.markUsed = markUsed;
 };
+
+// Only the requesting viewer receives this hit test. Run outside page scripts and
+// return visible bounds, never DOM text, form values or document markup.
+async function inspectElement(session: CDPSession, x: number, y: number, details: boolean) {
+  const { frameTree } = await session.send("Page.getFrameTree");
+  const { executionContextId } = await session.send("Page.createIsolatedWorld", {
+    frameId: frameTree.frame.id,
+    worldName: "exodus-preview-inspect",
+  });
+  const { result } = await session.send("Runtime.evaluate", {
+    contextId: executionContextId,
+    returnByValue: true,
+    timeout: 500,
+    expression: `(() => {
+      const el = document.elementFromPoint(${x} * innerWidth, ${y} * innerHeight);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const left = Math.max(0, r.left), top = Math.max(0, r.top);
+      let label = "";
+      if (${details}) {
+        const path = [];
+        for (let node = el; node && path.length < 6; node = node.parentElement) {
+          if (node.id) { path.unshift("#" + CSS.escape(node.id)); break; }
+          let index = 1;
+          for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) index++;
+          path.unshift(node.localName + ":nth-child(" + index + ")");
+        }
+        const component = el.closest("[data-component]")?.getAttribute("data-component");
+        const source = el.closest("[data-source]")?.getAttribute("data-source");
+        label = [path.join(" > ").slice(-300), component?.slice(0,80), source?.slice(0,120)].filter(Boolean).join(" · ");
+      }
+      return { x: left / innerWidth, y: top / innerHeight,
+        width: (Math.min(innerWidth, r.right) - left) / innerWidth,
+        height: (Math.min(innerHeight, r.bottom) - top) / innerHeight, label };
+    })()`,
+  });
+  return result.value ?? null;
+}

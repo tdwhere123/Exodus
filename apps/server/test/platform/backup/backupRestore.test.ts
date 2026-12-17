@@ -1,3 +1,5 @@
+import { makeOfflineRestore } from "../../../src/platform/sqlite/backup/offlineRestore.ts";
+import { makeBackupHistory } from "../../../src/platform/sqlite/backup/backupHistory.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- the backup test reads archive bytes and a live SQLite file.
 // @effect-diagnostics globalTimers:off -- concurrent writes pause outside Effect so the snapshot can overlap them.
 import * as NodeCrypto from "node:crypto";
@@ -911,16 +913,25 @@ it.effect(
         homeDir,
         buildMigrationHead: BUILD_MIGRATION_HEAD,
         includeSecrets: true,
+        encryptArchive: true,
         passphrase: "correct horse battery",
         purpose: "export",
       });
       assert.equal(created.manifest.credentialsIncluded, true);
-      const paths = yield* Effect.promise(() => archivePaths(archivePath));
-      assert.ok(paths.includes("credentials.enc"));
+      assert.equal(created.manifest.encrypted, true);
       assert.equal(
-        paths.some((entry) => entry.endsWith("token.bin") || entry.endsWith("auth.json")),
-        false,
+        Buffer.from(yield* fs.readFile(archivePath))
+          .subarray(0, 8)
+          .toString(),
+        Buffer.from("EXODUS01").toString(),
       );
+      const verified = yield* verifyBackup({
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "correct horse battery",
+      });
+      assert.equal(verified.manifest.encrypted, true);
       const wrong = yield* Effect.flip(
         verifyBackup({
           archivePath,
@@ -1595,4 +1606,94 @@ it.effect(
         live.close();
       }
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps manual archives and refuses retention of replaced automatic files", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const folder = yield* fs.makeTempDirectoryScoped();
+    const baseDir = NodePath.join(folder, "profile");
+    yield* fs.makeDirectory(NodePath.join(baseDir, "userdata"), { recursive: true });
+    const history = yield* makeBackupHistory(baseDir);
+    const inspect = history.manage({ confirmed: true, action: "inspect" });
+    yield* history.tick;
+    assert.equal((yield* inspect).history.length, 0);
+    yield* history.create({ confirmed: true, outputPath: NodePath.join(folder, "manual.tar.gz") });
+    const manual = (yield* inspect).history[0]!;
+    yield* Effect.flip(history.manage({ confirmed: true, action: "delete", id: manual.id }));
+    yield* history.manage({
+      confirmed: true,
+      action: "schedule",
+      schedule: { folder, days: 1, keep: 1 },
+    });
+    yield* history.tick;
+    yield* history.tick;
+    assert.equal((yield* inspect).history.length, 2);
+    const auto = (yield* inspect).history[0]!;
+    yield* TestClock.adjust("1 day");
+    yield* history.tick;
+    assert.equal(yield* fs.exists(auto.archivePath), false);
+    assert.equal(yield* fs.exists(manual.archivePath), true);
+    const latest = (yield* inspect).history[0]!;
+    yield* fs.writeFileString(latest.archivePath, "replacement");
+    yield* Effect.flip(history.manage({ confirmed: true, action: "delete", id: latest.id }));
+    assert.equal(yield* fs.readFileString(latest.archivePath), "replacement");
+  }).pipe(Effect.provide(layerSqliteMigrator.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.effect("defers encrypted import until shutdown and rejects a changed preview", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const homeDir = yield* fs.makeTempDirectoryScoped();
+    const baseDir = NodePath.join(homeDir, "source");
+    const destination = NodePath.join(homeDir, "destination");
+    yield* seedHome(baseDir, NodePath.join(homeDir, "missing"), NodePath.join(homeDir, "project"));
+    yield* fs.makeDirectory(destination);
+    const archivePath = NodePath.join(homeDir, "transfer");
+    const passphrase = "test only passphrase";
+    const buildMigrationHead = BUILD_MIGRATION_HEAD;
+    yield* createBackup({
+      homeDir,
+      baseDir,
+      buildMigrationHead,
+      outputPath: archivePath,
+      encryptArchive: true,
+      passphrase,
+    });
+    const preview = yield* verifyBackup({
+      homeDir,
+      archivePath,
+      buildMigrationHead,
+      passphrase,
+      restorePreview: { remap: [] },
+    });
+    assert.equal(preview.manifest.credentialsIncluded, false);
+    const offline = yield* makeOfflineRestore(destination);
+    const input = {
+      action: "restore",
+      confirmed: true,
+      digest: preview.digest!,
+      request: { confirmed: true, archivePath, passphrase },
+    } as const;
+    yield* Effect.flip(offline.queue({ ...input, digest: "wrong" }, buildMigrationHead));
+    yield* offline.queue(input, buildMigrationHead);
+    assert.equal(yield* offline.last, null);
+    const db = NodePath.join(destination, "userdata", "statev2.sqlite");
+    assert.equal(yield* fs.exists(db), false);
+    yield* offline.finish;
+    assert.match((yield* offline.last) ?? "", /^Restored/);
+    assert.equal(integrityOk(db), true);
+    assert.equal(
+      yield* fs.readFileString(NodePath.join(destination, "userdata", "persona", "ada.md")),
+      "persona-body",
+    );
+    assert.equal(
+      yield* fs.exists(NodePath.join(destination, "userdata", "secrets", "token.bin")),
+      false,
+    );
+    yield* offline.queue(input, buildMigrationHead);
+    yield* fs.writeFileString(archivePath, "changed");
+    yield* offline.finish;
+    assert.match((yield* offline.last) ?? "", /CHECKSUM_MISMATCH/);
+  }).pipe(Effect.provide(layerDatabaseOwnershipLock.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

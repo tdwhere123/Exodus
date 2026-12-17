@@ -1,4 +1,9 @@
-import { BotId, ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  ConversationId,
+  EnvironmentId,
+  ProjectId,
+} from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
@@ -327,4 +332,47 @@ describe("interaction target store", () => {
       "Recoverable text",
     );
   });
+});
+
+it("isolates pending edits, selections, attachments and reloads by host and confirmed subject", () => {
+  const storage = memoryStorage([[storageKey(first), "unassigned"]]);
+  const read = vi.spyOn(storage, "getItem");
+  const store = createInteractionTargetStore({ storage, session: "unknown" });
+  const owner = {
+    environmentId: EnvironmentId.make("host"),
+    localSubjectId: "owner",
+    canSend: true,
+  };
+  store.setDraftText(first, "unverified");
+  expect(store.getDraft(first)).toBeUndefined();
+  expect(read).not.toHaveBeenCalled();
+  store.setSession(owner);
+  expect(store.getDraft(first)).toBeUndefined();
+  store.setExplicitTarget({ conversationId: first }, "user-select");
+  store.setDraftText(first, "original");
+  store.setDraftSelection(first, selection);
+  store.addDraftAttachment(first, { ...attachment, previewLabel: "selection" });
+  store.setDraftText(second, "another target");
+  const original = store.getDraft(first);
+  store.setSession("unknown");
+  store.clearDraft(first);
+  expect(store.getDraft(first)).toBeUndefined();
+  expect(store.canSend(owner.environmentId)).toBe(false);
+  store.setSession({ ...owner, localSubjectId: "other" });
+  expect(store.getDraft(first)).toBeUndefined();
+  expect(store.getActiveTarget()).toBeNull();
+  store.setExplicitTarget({ conversationId: second }, "user-select");
+  store.setDraftText(first, "different owner");
+  store.setSession({ ...owner, environmentId: EnvironmentId.make("another-host") });
+  expect(store.getDraft(first)).toBeUndefined();
+  expect(store.canSend(owner.environmentId)).toBe(false);
+  store.setSession("unauthenticated");
+  expect(store.getDraft(first)).toBeUndefined();
+  store.setSession(owner);
+  expect(store.getActiveTarget()?.conversationId).toBe(first);
+  expect(store.getDraft(first)).toBe(original);
+  expect(store.getDraft(second)?.text).toBe("another target");
+  const reopened = createInteractionTargetStore({ storage, session: owner });
+  expect(reopened.getDraft(first)).toEqual(original);
+  expect(storage.getItem(storageKey(first))).toBe("unassigned");
 });

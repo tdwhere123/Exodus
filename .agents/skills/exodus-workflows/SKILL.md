@@ -11,7 +11,7 @@ description: 维护 Exodus 的持久工作流定义、步骤、等待、信号�
 
 - 把持续性定时、Webhook、Issue/PR 事件工作纳入当前 Automation 的来源、授权、暂停和预算语义。Workflow 提供持久步骤与恢复内核；不要另建调度器，也不要推荐旧 scheduled-task MCP 入口或直接写旧表。
 - 把模型执行交给明确授权、明确负责 Bot 的独立 Worker。后台 Worker 不挂 Main 的父 Run、不伪造用户消息，完成不自动唤醒 Bot。负责 Bot 提供权限上限和责任归属，不给 Worker 一个 Bot 身份。
-- 保留现有 `T3` 名称：运行时确实注入 `T3`、`Effect`、`Schema`、`Option`、`Duration`、`Schedule`。从 `T3` 解构所用原语；不要自行改名为 Exodus、导入第二份 Effect 或假造包入口。
+- 运行时注入 `Exodus`、`Effect`、`Schema`、`Option`、`Duration`、`Schedule`。从 `Exodus` 解构所用原语，或直接调用 `Exodus.workflow`。不要导入第二份 Effect 或假造包入口。
 - Workflow TS 在服务进程中求值，是宿主信任代码。Bot/Automation grant 只授权已注册且版本绑定的受限 capability，不授权任意源码写入、导入或 module evaluation；加载定义须在当前宿主代码授权范围内，不能由模型正文或运行 grant 自证授权。
 - 区分 DSL 声明与生产 adapter 支持。当前本地正式 Worker adapter 拒绝 `thread` 续跑及 `outputSchema` / launch 参数；旧 `agent(... { returns, workspace, runtimeMode, interactionMode })` 示例不能直接使用。先读 [运行边界](references/runtime-boundaries.md)，不要靠旧类型或 mock 测试判断功能已接通。
 

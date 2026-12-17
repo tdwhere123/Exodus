@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AskAboutFile } from "./AskAboutFile";
 import type { CurrentFileRequest, CurrentFileResponse } from "@exodus/contracts/observation";
-import { T, useGT } from "gt-react";
+import { Var, T, useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { HardDrives } from "~/ui/icons";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
@@ -75,10 +75,14 @@ export function CurrentFileDetails({
           ) : snapshot.state === "available" ? (
             <>
               <p>
-                <T>{snapshot.byteSize.toLocaleString()} bytes</T>
+                <T>
+                  <Var>{snapshot.byteSize.toLocaleString()}</Var> bytes
+                </T>
               </p>
               <p>
-                <T>Modified {new Date(snapshot.modifiedAt).toLocaleString()}</T>
+                <T>
+                  Modified <Var>{new Date(snapshot.modifiedAt).toLocaleString()}</Var>
+                </T>
               </p>
             </>
           ) : snapshot.state === "not_authorized" ? (

@@ -1,5 +1,5 @@
 [data-inbox-notifications] {
-  --archive-peek: 12px;
+  --archive-peek: 6px;
   min-width: 0;
   overflow: clip;
   padding: 4px 5px 8px;
@@ -54,6 +54,13 @@
   background: none;
   transform-origin: 50% 100%;
 
+  /* Keep the front sheet above both moving sheets through the entire disclosure. */
+  &:nth-child(2) {
+    z-index: 2;
+  }
+  &:nth-child(n + 3) {
+    z-index: 1;
+  }
   &[data-peek] {
     position: absolute;
     inset: 0 0 auto;
@@ -61,11 +68,9 @@
     pointer-events: none;
   }
   &[data-peek="1"] {
-    z-index: 2;
     transform: translateY(var(--archive-peek)) scale(0.95);
   }
   &[data-peek="2"] {
-    z-index: 1;
     transform: translateY(calc(2 * var(--archive-peek))) scale(0.9);
   }
   &[data-peek] [data-inbox-message-paper] {
@@ -84,17 +89,16 @@
 }
 
 [data-inbox-message-paper] {
-  --inbox-fog-face: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 95.55%, var(--ex-text)),
-    color-mix(in srgb, var(--ex-canvas) 76%, var(--ex-text))
-  );
   --inbox-card-quiet: light-dark(
     color-mix(in srgb, var(--ex-text-muted) 90%, var(--ex-text)),
     color-mix(in srgb, var(--ex-text-muted) 53%, var(--ex-text))
   );
   position: relative;
   border-radius: inherit;
-  background-color: var(--inbox-fog-face);
+  background-color: light-dark(
+    var(--inbox-sheet, color-mix(in srgb, var(--ex-canvas) 95.55%, var(--ex-text))),
+    color-mix(in srgb, var(--ex-canvas) 76%, var(--ex-text))
+  );
   box-shadow:
     0 2px 6px -2px
       light-dark(
@@ -114,33 +118,37 @@
 /* The rear layers are the actual cards, not borders or duplicate silhouettes. */
 [data-inbox-notice][data-peek="1"] [data-inbox-message-paper] {
   background-color: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 91.4%, var(--ex-text)),
+    var(--inbox-middle, color-mix(in srgb, var(--ex-canvas) 91.4%, var(--ex-text))),
     color-mix(in srgb, var(--ex-canvas) 80.5%, var(--ex-text))
   );
 }
 
 [data-inbox-notice][data-peek="2"] [data-inbox-message-paper] {
   background-color: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 87.2%, var(--ex-text)),
+    var(--inbox-back, color-mix(in srgb, var(--ex-canvas) 87.2%, var(--ex-text))),
     color-mix(in srgb, var(--ex-canvas) 85%, var(--ex-text))
   );
 }
 
-/* The matte levels are already distinct with opaque paint. Where allowed, diffuse
-   just a hint of the backdrop; never use a gloss, rim light, or filter on the ink. */
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
-    [data-inbox-notice]:not([data-peek], [data-dragging]) [data-inbox-message-paper] {
-      background-color: color-mix(in srgb, var(--inbox-fog-face) 98%, transparent);
-      backdrop-filter: blur(2px);
-      -webkit-backdrop-filter: blur(2px);
-    }
+/* The rail is darker than the floating surface. Keep the sheet light against it. */
+[data-slot="navigation-inbox"] {
+  --inbox-sheet: var(--ex-reading-paper);
+  --inbox-middle: color-mix(in srgb, var(--inbox-sheet) 94%, var(--ex-text));
+  --inbox-back: color-mix(in srgb, var(--inbox-sheet) 88%, var(--ex-text));
+}
+
+[data-inbox-source-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline: -6px;
+  &:empty {
+    display: none;
   }
 }
 
 [data-inbox-message-content] {
   overflow-wrap: anywhere;
-  padding: 7px 11px 6px;
+  padding: 5px 12px 10px;
 
   > header,
   > footer {
@@ -152,14 +160,32 @@
   }
   > header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    &:has([data-inbox-group-toggle]) {
+      grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    }
+    gap: 2px;
+    margin-inline: -4px -7px;
+    [data-inbox-text-action] {
+      min-width: 26px;
+      padding-inline: 4px;
+      align-self: center;
+      min-height: 26px;
+    }
+    [data-inbox-source-label] {
+      padding-inline: 3px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
   time {
     color: var(--inbox-card-quiet, var(--ex-text-muted));
     font-size: var(--ex-text-micro);
-  }
-  > footer {
-    margin: 5px -3px 0;
+    font-variant-numeric: tabular-nums;
+    &[aria-hidden] {
+      visibility: hidden;
+    }
   }
   [data-archive-notification] {
     margin-inline-start: auto;
@@ -180,7 +206,7 @@
 [data-notification-text] {
   width: fit-content;
   max-width: 100%;
-  margin: 8px 0 0;
+  margin: 2px 0 0;
   line-height: var(--ex-leading-ui);
   font-size: var(--ex-text-ui);
   font-weight: var(--ex-weight-medium);
@@ -280,24 +306,6 @@
   margin: 4px 0 11px;
 }
 
-[data-inbox-category-heading] {
-  display: flex;
-  align-items: center;
-  min-height: 22px;
-  padding-inline-start: 2px;
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-micro);
-  font-weight: var(--ex-weight-medium);
-}
-
-[data-inbox-message-aux] {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: end;
-  gap: 5px;
-}
-
 [data-inbox-source-mark] {
   display: inline-grid;
   flex: none;
@@ -329,11 +337,10 @@
 }
 
 [data-inbox-message-content] > [data-inbox-message-footer] {
-  justify-content: space-between;
-  margin: 3px -3px -2px;
-  min-height: 19px;
-  time {
-    margin-inline-start: auto;
+  justify-content: end;
+  margin: 2px -6px -7px;
+  &:empty {
+    display: none;
   }
 }
 
@@ -378,8 +385,8 @@
   overflow-wrap: anywhere;
 
   &:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: var(--ex-hover-fill);
+    color: var(--ex-text);
   }
   &:focus-visible {
     outline: 2px solid var(--ex-focus-ring);
@@ -393,11 +400,20 @@
     flex: none;
   }
 }
+[data-inbox-single-toggle] {
+  justify-content: center;
+}
 
-[data-expand-group-on-paper] {
+[data-inbox-message-paper] {
   cursor: pointer;
 }
-[data-inbox-group-toggle][aria-expanded="true"] svg {
+[data-inbox-single-detail] {
+  cursor: auto;
+}
+:is([data-inbox-group-toggle], [data-inbox-single-toggle]) svg {
+  transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
+}
+:is([data-inbox-group-toggle], [data-inbox-single-toggle])[aria-expanded="true"] svg {
   transform: rotate(0.5turn);
 }
 
@@ -436,12 +452,41 @@
   }
 }
 
-[data-inbox-pending-review-card][data-review-kind="approval"] {
-  background-color: color-mix(in srgb, var(--ex-warning) 10%, var(--ex-surface));
+[data-review-kind="approval"] [data-inbox-text-action]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  background: var(--ex-error);
+  border-radius: 50%;
 }
-[data-inbox-pending-review-card][data-review-kind="question"] {
-  background-color: color-mix(in srgb, var(--ex-accent) 6%, var(--ex-surface));
+[data-inbox-pending-review-card] {
+  padding: 6px 10px 11px;
+  border-radius: var(--ex-radius-floating);
+  background: light-dark(var(--ex-reading-paper), var(--ex-surface));
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
+  [data-inbox-text-action] {
+    white-space: nowrap;
+  }
+  [data-inbox-pending-source] span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
+[data-inbox-pending-detail] [data-inbox-context] {
+  background: var(--ex-selected-fill);
+  padding: 8px 12px;
+  border-radius: var(--ex-radius-row);
+  margin: 10px 0;
+}
+[data-inbox-pending-detail] [data-slot="attention-question"] fieldset {
+  background: light-dark(var(--ex-celadon-nap), var(--ex-well-bg));
+  padding: 10px 12px;
+  border-radius: var(--ex-radius-floating);
+  gap: 8px;
+}
+
 [data-slot="inbox-pending-row-shell"] > [data-inbox-pending-review-card] {
   margin: 2px 7px;
 }
@@ -450,7 +495,7 @@
   max-height: var(--available-height);
   overflow: auto;
   color: var(--ex-text);
-  padding: 8px 11px 10px;
+  padding: 13px 16px 16px;
   overflow-wrap: anywhere;
 
   header,

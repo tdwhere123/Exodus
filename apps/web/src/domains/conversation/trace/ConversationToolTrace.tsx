@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
+import { ConnectorIcon } from "~/ui/brand/ConnectorIcon";
 import {
   Brain,
   CaretRight,
@@ -12,6 +13,7 @@ import {
   PencilSimple,
   TerminalWindow,
   UsersThree,
+  Wrench,
 } from "~/ui/icons";
 import { ActivityShimmer } from "~/ui/motion/ActivityShimmer";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -24,7 +26,7 @@ import {
   WorkLogList,
   WorkLogRow,
 } from "../rows/WorkLog";
-import { HistoryTraceStepDetail, TraceStepDetail } from "./HistoryTraceStepDetail";
+import { FetchedTraceStepDetail, TraceStepDetail } from "./TraceStepDetail";
 import type { ToolTraceStatus, ToolTraceStep } from "./traceTypes";
 import "./trace.css";
 
@@ -33,6 +35,7 @@ export { TraceStepDetail };
 
 const stepIcons = {
   thinking: Brain,
+  tool: Wrench,
   read: FileText,
   edit: PencilSimple,
   search: MagnifyingGlass,
@@ -42,6 +45,7 @@ const stepIcons = {
 
 interface ConversationToolTraceProps {
   readonly summary: string;
+  readonly summaryStep?: ToolTraceStep | undefined;
   readonly durationLabel?: string;
   readonly status?: ToolTraceStatus | "neutral";
   readonly steps: readonly ToolTraceStep[];
@@ -81,6 +85,37 @@ function resolveLiveTraceSnippet(summary: string, activeStep: ToolTraceStep): st
   return stepLabel && stepLabel !== trimmedSummary ? stepLabel : undefined;
 }
 
+function StepIcon({ step, size }: { step: ToolTraceStep; size: number }) {
+  if (step.phase === "waiting" || step.phase === "pending")
+    return <Clock size={size} aria-hidden />;
+  if (step.call?.service)
+    return <ConnectorIcon service={step.call.service} fallback={Wrench} size={size} aria-hidden />;
+  const Icon = stepIcons[step.kind];
+  return <Icon size={size} aria-hidden />;
+}
+
+function TraceLabel({
+  step,
+  label,
+  active,
+}: {
+  step?: ToolTraceStep | undefined;
+  label: string;
+  active: boolean;
+}) {
+  const call = step?.call;
+  if (!call) return <ActivityShimmer active={active}>{label}</ActivityShimmer>;
+  return (
+    <span data-slot="tool-trace-call" dir="ltr">
+      {call.service && <bdi data-slot="tool-trace-service">{call.service} · </bdi>}
+      <bdi data-slot="tool-trace-function">
+        <ActivityShimmer active={active}>{call.name}</ActivityShimmer>
+      </bdi>
+      {call.target && <bdi data-slot="tool-trace-target"> {call.target}</bdi>}
+    </span>
+  );
+}
+
 function TraceStep({
   step,
   environmentId,
@@ -89,18 +124,21 @@ function TraceStep({
   readonly environmentId: ConversationToolTraceProps["environmentId"];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const request = environmentId ? step.historyDetailRequest : undefined;
+  const request = environmentId ? step.detailRequest : undefined;
   const hasSeparateDetails = Boolean(
-    request || step.historyCitations !== undefined || step.monoOutput !== undefined,
+    request ||
+    (step.call && (step.detail || step.call.qualifiedName || step.durationLabel)) ||
+    step.historyCitations !== undefined ||
+    step.monoOutput !== undefined,
   );
   const { detail, lineStats } = step;
   const active = step.status === "running" && !step.phase;
-  const Icon = step.phase === "waiting" || step.phase === "pending" ? Clock : stepIcons[step.kind];
   const hasLongOrMultilineDetail =
     detail !== undefined &&
     detail.length > 0 &&
     (step.kind === "thinking" || detail.includes("\n") || detail.length > 80);
-  const expandable = step.kind === "command" || hasSeparateDetails || hasLongOrMultilineDetail;
+  const expandable =
+    (!step.call && step.kind === "command") || hasSeparateDetails || hasLongOrMultilineDetail;
   const showInlineDetail =
     detail !== undefined &&
     detail.length > 0 &&
@@ -119,13 +157,13 @@ function TraceStep({
       <WorkLogRow
         icon={
           <span data-slot="tool-trace-step-node" data-kind={step.kind} data-status={step.status}>
-            {step.status !== "error" && <Icon size={13} aria-hidden />}
+            {step.status !== "error" && <StepIcon step={step} size={13} />}
           </span>
         }
         label={
           <span data-slot="tool-trace-step-label">
             <span data-slot="tool-trace-step-title">
-              <ActivityShimmer active={active}>{step.label}</ActivityShimmer>
+              <TraceLabel label={step.label} step={step} active={active} />
             </span>
             {showInlineDetail && <span data-slot="tool-trace-inline-detail">{step.detail}</span>}
             {lineStats && (
@@ -173,7 +211,7 @@ function TraceStep({
             <WorkLogDetails followLive={active}>
               <div data-slot="tool-trace-detail" data-kind={step.kind} data-status={step.status}>
                 {environmentId && request ? (
-                  <HistoryTraceStepDetail
+                  <FetchedTraceStepDetail
                     step={step}
                     environmentId={environmentId}
                     request={request}
@@ -197,6 +235,7 @@ function TraceStep({
 
 export function ConversationToolTrace({
   summary,
+  summaryStep,
   durationLabel,
   status,
   steps,
@@ -213,17 +252,17 @@ export function ConversationToolTrace({
     waiting ?? steps.findLast((step) => step.phase === "cancelled" || step.phase === "interrupted");
   const active = status === "running" && Boolean(current);
   const liveSnippet =
-    active && !open && current ? resolveLiveTraceSnippet(summary, current) : undefined;
-  const failedSteps = steps.filter((step) => step.status === "error" && !step.phase).length;
-  const showFailureCount = failedSteps > 0 && steps.length > 1;
-  const showFailure = failedSteps > 0 || (status === "error" && !suspended);
-  const Icon = current
-    ? stepIcons[current.kind]
-    : waiting
-      ? Clock
-      : steps.every((step) => step.kind === "thinking")
-        ? Brain
-        : Hammer;
+    active && !open && current && !current.call
+      ? resolveLiveTraceSnippet(summary, current)
+      : undefined;
+  const failures = steps.filter((step) => step.status === "error" && !step.phase);
+  const callCount = steps.filter((step) => step.call).length;
+  const count = callCount && failures.every((step) => step.call) ? callCount : steps.length;
+  const showFailureCount = failures.length > 0 && count > 1;
+  const showFailure = failures.length > 0 || (status === "error" && !suspended);
+  const failure = failures.at(-1);
+  const iconStep = summaryStep ?? current ?? waiting ?? failure;
+  const GroupIcon = steps.every((step) => step.kind === "thinking") ? Brain : Hammer;
 
   return (
     <WorkLogBlock>
@@ -243,13 +282,17 @@ export function ConversationToolTrace({
               aria-label={active ? gt("Running") : undefined}
               aria-hidden={!active || undefined}
             >
-              <Icon size={15} aria-hidden />
+              {iconStep ? (
+                <StepIcon step={iconStep} size={15} />
+              ) : (
+                <GroupIcon size={15} aria-hidden />
+              )}
             </span>
           }
           label={
             <span data-slot="tool-trace-header-label">
               <span data-slot="tool-trace-summary">
-                <ActivityShimmer active={active}>{summary}</ActivityShimmer>
+                <TraceLabel label={summary} step={summaryStep} active={active} />
               </span>
               {liveSnippet && <span data-slot="tool-trace-live-preview">{liveSnippet}</span>}
             </span>
@@ -260,14 +303,17 @@ export function ConversationToolTrace({
               {showFailure && (
                 <span data-slot="tool-trace-error">
                   {showFailureCount ? (
-                    gt("{failed} of {total} failed", { failed: failedSteps, total: steps.length })
+                    gt("{failed} of {total} failed", {
+                      failed: failures.length,
+                      total: count,
+                    })
                   ) : (
                     <T>Failed</T>
                   )}
                 </span>
               )}
-              {steps.length > 1 && !showFailureCount && (
-                <span data-slot="tool-trace-count">{steps.length}</span>
+              {count > 1 && !showFailureCount && (summaryStep || !callCount) && (
+                <span data-slot="tool-trace-count">{count}</span>
               )}
               {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
               <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />

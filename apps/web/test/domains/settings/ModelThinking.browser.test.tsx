@@ -5,10 +5,12 @@ import { GTProvider } from "gt-react";
 import { it, expect, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../render";
+import "~/index.css";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { mapModelsFromProviders } from "~/domains/settings/connected/settingsProjection";
 
 it("shows independent Host levels for the same slug across instances and hides unsupported controls", async () => {
+  await page.viewport(1040, 800);
   const a = ProviderInstanceId.make("pi");
   const b = ProviderInstanceId.make("pi-two");
   const slug = "demo/a";
@@ -81,6 +83,14 @@ it("shows independent Host levels for the same slug across instances and hides u
   await using screen = await render(view(slug, "high"), { router: false });
   const primary = screen.getByRole("combobox", { name: "Title and Git reasoning" });
   const fallback = screen.getByRole("combobox", { name: "Fallback reasoning" });
+  const controls = primary.element().closest('[data-slot="form-row-control"]')!;
+  const model = controls.querySelector('[aria-label="Text generation model"]')!;
+  expect(
+    Math.abs(model.getBoundingClientRect().top - primary.element().getBoundingClientRect().top),
+  ).toBeLessThan(2);
+  expect(
+    controls.querySelector('[aria-label="Text generation model"] [data-provider-mark]'),
+  ).toBeTruthy();
   await expect.element(primary).toHaveTextContent("High");
   await expect.element(fallback).toHaveTextContent("Max");
   await primary.click();

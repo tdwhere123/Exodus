@@ -36,6 +36,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 
+### Workflow authoring API
+
+Trusted workflow scripts use the host-injected `Exodus` global. The editor starter,
+loader diagnostics and authoring examples share that name. Existing hand-written
+scripts need their old global references updated. Stored plans and run IDs are unchanged.
+
 ### Local document extensions and editor disclosure
 
 The Effect Host shares a bounded document executor between review, selected

@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { grantKey, type DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useGT } from "gt-react";
 import { useState } from "react";
@@ -46,6 +46,7 @@ import {
   buildSetRoomProjectPlan,
   classifyRoomCommandDispatchResult,
   projectRoomManagementState,
+  roomProjectAccessBlocker,
 } from "./roomManagementController";
 import type {
   AnyRoomManagementEnvelope,
@@ -107,8 +108,6 @@ function renderDialogHeadingTitle(intent: RoomManageIntent) {
   switch (intent) {
     case "remove_member":
       return <T>Remove Room member</T>;
-    case "rename":
-      return <T>Rename Room</T>;
     case "mount_project":
       return <T>Room project</T>;
     case "change_coordinator":
@@ -134,18 +133,35 @@ function RoomManageDialogBody({
   const [selectedProjectValue, setSelectedProjectValue] = useState<string>(
     projected.projectId ?? ROOM_NO_PROJECT_VALUE,
   );
-  const [selectedCoordinatorId, setSelectedCoordinatorId] = useState<string>(
-    projected.eligibleCoordinatorSuccessors[0]?.botId ?? "",
+  const [replacement, setReplacement] = useState<BotId | null>(null);
+  const selectedCoordinatorId =
+    projected.eligibleCoordinatorSuccessors.find((member) => member.botId === replacement)?.botId ??
+    projected.coordinatorBotId;
+  const coordinatorOptions = projected.members.filter(
+    (member) => member.isCoordinator || member.canSetAsCoordinator,
   );
-  const [selectedAddBotId, setSelectedAddBotId] = useState<string>(
-    projected.availableBots[0]?.id ?? "",
-  );
+  const [selectedAddBotId, setSelectedAddBotId] = useState("");
   const [pendingRemoveBotId, setPendingRemoveBotId] = useState<BotId | null>(
     initialIntent === "remove_member" ? initialTargetBotId : null,
   );
   const [successorBotId, setSuccessorBotId] = useState<string>("");
-  const [grantBlocker, setGrantBlocker] = useState<RoomProjectGrantBlocker | null>(
-    projected.projectGrantBlocker,
+  const chosenProject = projected.projectOptions.find(
+    (project) => project.id === selectedProjectValue,
+  );
+  const grantBlocker =
+    selectedProjectValue === projected.projectId
+      ? projected.projectGrantBlocker
+      : chosenProject
+        ? roomProjectAccessBlocker(state, projected.room, chosenProject)
+        : null;
+  const [confirmedGrants, setConfirmedGrants] = useState<
+    ReturnType<typeof buildGrantMemberProjectEnvelopes>
+  >([]);
+  const awaitingGrants = confirmedGrants.some(
+    ({ payload, expectedVersion }) =>
+      payload.projectId === grantBlocker?.projectId &&
+      (state.grants[grantKey(payload.botId, payload.projectId)]?.revision ?? null) ===
+        expectedVersion,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -166,7 +182,7 @@ function RoomManageDialogBody({
 
   async function runEnvelope(
     envelope: AnyRoomManagementEnvelope,
-    onAccepted: () => void,
+    onAccepted?: () => void,
   ): Promise<void> {
     setIsBusy(true);
     setErrorMessage(null);
@@ -176,7 +192,7 @@ function RoomManageDialogBody({
       m(msg("Room update failed.")),
     );
     setIsBusy(false);
-    if (step.kind === "accepted") onAccepted();
+    if (step.kind === "accepted") onAccepted?.();
     else setErrorMessage(step.message);
   }
 
@@ -194,9 +210,7 @@ function RoomManageDialogBody({
       setErrorMessage(plan.message);
       return;
     }
-    await runEnvelope(plan.envelope, () => {
-      if (initialIntent === "rename") onClose();
-    });
+    await runEnvelope(plan.envelope);
   }
 
   async function handleApplyProject(targetProjectId: ProjectId | null) {
@@ -206,27 +220,20 @@ function RoomManageDialogBody({
       projectId: targetProjectId,
     });
     if (plan.kind === "unchanged") {
-      setGrantBlocker(null);
-      return;
-    }
-    if (plan.kind === "grantRequired") {
-      setGrantBlocker(plan);
-      setErrorMessage(null);
       return;
     }
     if (plan.kind !== "ready") {
       setErrorMessage(plan.message);
       return;
     }
-    setGrantBlocker(null);
     await runEnvelope(plan.envelope, () => {
       setSelectedProjectValue(targetProjectId ?? ROOM_NO_PROJECT_VALUE);
       if (initialIntent === "mount_project") onClose();
     });
   }
 
-  async function handleGrantAndMount(blocker: RoomProjectGrantBlocker) {
-    if (isBusy) return;
+  async function handleGrantAccess(blocker: RoomProjectGrantBlocker) {
+    if (isBusy || awaitingGrants) return;
     const grantEnvelopes = buildGrantMemberProjectEnvelopes(state, {
       blocker,
       nextRequestId: newExodusRequestId,
@@ -239,27 +246,9 @@ function RoomManageDialogBody({
     setErrorMessage(null);
     const failureMessage = m(msg("Failed to grant project access."));
     const granted = await dispatchRoomEnvelopes(dispatchCommand, grantEnvelopes, failureMessage);
-    const mountPlan =
-      granted.kind === "accepted"
-        ? buildSetRoomProjectPlan(state, projected.room, projects, {
-            requestId: newExodusRequestId(),
-            projectId: blocker.projectId,
-          })
-        : null;
-    const mounted: RoomDispatchStep =
-      granted.kind !== "accepted"
-        ? granted
-        : mountPlan?.kind !== "ready"
-          ? { kind: "error", message: mountPlan?.message ?? failureMessage }
-          : await dispatchRoomEnvelopes(dispatchCommand, [mountPlan.envelope], failureMessage);
     setIsBusy(false);
-    if (mounted.kind !== "accepted") {
-      setErrorMessage(mounted.message);
-      return;
-    }
-    setGrantBlocker(null);
-    setSelectedProjectValue(blocker.projectId);
-    if (initialIntent === "mount_project") onClose();
+    if (granted.kind === "error") setErrorMessage(granted.message);
+    else setConfirmedGrants(grantEnvelopes);
   }
 
   async function handleChangeCoordinator(targetBotId: BotId) {
@@ -274,6 +263,7 @@ function RoomManageDialogBody({
       return;
     }
     await runEnvelope(plan.envelope, () => {
+      setReplacement(null);
       if (initialIntent === "change_coordinator") onClose();
     });
   }
@@ -304,7 +294,7 @@ function RoomManageDialogBody({
     });
   }
 
-  const showRename = initialIntent === "manage" || initialIntent === "rename";
+  const showRename = initialIntent === "manage";
   const showProject = initialIntent === "manage" || initialIntent === "mount_project";
   const showCoordinator = initialIntent === "manage" || initialIntent === "change_coordinator";
   const showMembers = initialIntent === "manage" || initialIntent === "remove_member";
@@ -314,15 +304,17 @@ function RoomManageDialogBody({
     <DialogPopup>
       <DialogHeader>
         <div data-slot="connected-room-summary-head">
-          <DialogTitle>{renderDialogHeadingTitle(initialIntent)}</DialogTitle>
           <RoomAvatarStack
             members={projected.avatarStackMembers}
             coordinatorId={projected.coordinatorBotId}
-            size={24}
+            size={26}
             decorative
           />
+          <DialogTitle>{renderDialogHeadingTitle(initialIntent)}</DialogTitle>
         </div>
-        <DialogDescription>{projected.name}</DialogDescription>
+        <DialogDescription className={showRename ? "sr-only" : undefined}>
+          {projected.name}
+        </DialogDescription>
       </DialogHeader>
 
       <DialogPanel data-slot="connected-room-dialog-section">
@@ -341,15 +333,17 @@ function RoomManageDialogBody({
                   setErrorMessage(null);
                 }}
               />
-              <Button
-                type="button"
-                size="sm"
-                variant={sectionActionVariant}
-                disabled={isBusy}
-                onClick={() => void handleRenameSubmit()}
-              >
-                <T>Save name</T>
-              </Button>
+              {nameInput.trim() !== projected.name && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={sectionActionVariant}
+                  disabled={isBusy}
+                  onClick={() => void handleRenameSubmit()}
+                >
+                  <T>Save name</T>
+                </Button>
+              )}
             </div>
           </div>
         ) : null}
@@ -360,14 +354,14 @@ function RoomManageDialogBody({
             selectedProjectValue={selectedProjectValue}
             onSelectedProjectValueChange={(value) => {
               setSelectedProjectValue(value);
-              setGrantBlocker(null);
               setErrorMessage(null);
             }}
             grantBlocker={grantBlocker}
             isBusy={isBusy}
             primaryActionVariant={sectionActionVariant}
             onApplyProject={(projectId) => void handleApplyProject(projectId)}
-            onGrantAndMount={(blocker) => void handleGrantAndMount(blocker)}
+            awaitingGrants={awaitingGrants}
+            onGrantAccess={(blocker) => void handleGrantAccess(blocker)}
             {...(onConfigureMember ? { onConfigureMember } : {})}
           />
         ) : null}
@@ -384,7 +378,7 @@ function RoomManageDialogBody({
             ) : (
               <div data-slot="connected-room-inline-row">
                 <Select
-                  items={projected.eligibleCoordinatorSuccessors.map((member) => ({
+                  items={coordinatorOptions.map((member) => ({
                     label: member.name,
                     value: member.botId,
                   }))}
@@ -392,31 +386,33 @@ function RoomManageDialogBody({
                   disabled={isBusy}
                   onValueChange={(value) => {
                     if (typeof value === "string") {
-                      setSelectedCoordinatorId(value);
+                      setReplacement(value as BotId);
                       setErrorMessage(null);
                     }
                   }}
                 >
-                  <SelectTrigger aria-label={gt("Replacement Coordinator")}>
+                  <SelectTrigger aria-label={gt("Room Coordinator")}>
                     <SelectValue placeholder={gt("Select active member")} />
                   </SelectTrigger>
                   <SelectPopup>
-                    {projected.eligibleCoordinatorSuccessors.map((member) => (
+                    {coordinatorOptions.map((member) => (
                       <SelectItem key={member.botId} value={member.botId}>
                         {member.name}
                       </SelectItem>
                     ))}
                   </SelectPopup>
                 </Select>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={sectionActionVariant}
-                  disabled={isBusy || selectedCoordinatorId.length === 0}
-                  onClick={() => void handleChangeCoordinator(selectedCoordinatorId as BotId)}
-                >
-                  <T>Change Coordinator</T>
-                </Button>
+                {selectedCoordinatorId !== projected.coordinatorBotId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={sectionActionVariant}
+                    disabled={isBusy}
+                    onClick={() => void handleChangeCoordinator(selectedCoordinatorId)}
+                  >
+                    <T>Change Coordinator</T>
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -431,7 +427,7 @@ function RoomManageDialogBody({
               setErrorMessage(null);
             }}
             onAddMember={() => void handleAddMember()}
-            onSetCoordinator={(botId) => void handleChangeCoordinator(botId)}
+
             {...(onConfigureMember ? { onConfigureMember } : {})}
             onStartRemoveMember={(botId) => {
               setPendingRemoveBotId(botId);
@@ -471,7 +467,7 @@ function RoomManageDialogBody({
               variant={initialIntent === "manage" ? "default" : "ghost-muted"}
               disabled={isBusy}
             >
-              <T>Done</T>
+              {initialIntent === "manage" ? <T>Done</T> : <T>Cancel</T>}
             </Button>
           }
         />

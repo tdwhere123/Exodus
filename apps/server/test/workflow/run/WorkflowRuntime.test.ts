@@ -24,11 +24,11 @@ import * as Workflows from "../../../src/workflow/run/Workflows.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 
 /** Waits to be let go. */
-const hold = `T3.workflow("hold", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
-  Effect.map(T3.wait("go", { returns: Schema.String }), (said) => Option.getOrElse(said, () => "nobody")),
+const hold = `Exodus.workflow("hold", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
+  Effect.map(Exodus.wait("go", { returns: Schema.String }), (said) => Option.getOrElse(said, () => "nobody")),
 );
 `;
-const greet = (says: string) => `const { workflow } = T3;
+const greet = (says: string) => `const { workflow } = Exodus;
 workflow("greet", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
   Effect.succeed(${JSON.stringify(says)}),
 );
@@ -44,7 +44,7 @@ const setup = Effect.fn("setup")(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-defs-" });
+  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "exodus-workflow-defs-" });
   const directory = path.join(home, "workflows");
   const at = (name: string) => path.join(directory, name);
   yield* fileSystem.makeDirectory(directory);
@@ -92,7 +92,7 @@ it.effect(
         const legacyTarget = yield* definitions.save(
           "legacy.ts",
           `
-          T3.workflow("legacy", {
+          Exodus.workflow("legacy", {
             version: 2, payload: Schema.Struct({}),
             agent: { botId: "bot", projectId: null, target: { kind: "main", threadId: "thread:main" } },
           }, () => Effect.void);
@@ -108,7 +108,7 @@ it.effect(
         yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
 
         // A file that does not parse is not written, and says where it breaks.
-        const broken = yield* definitions.save("greet.ts", "T3.workflow(\n  'x',\n];\n");
+        const broken = yield* definitions.save("greet.ts", "Exodus.workflow(\n  'x',\n];\n");
         assert.isFalse(broken.changed);
         assert.deepStrictEqual(
           broken.problems.map((problem) => [problem.file, problem.line]),
@@ -131,37 +131,38 @@ it.effect(
           'export default [{ name: "shaped", version: 1, body: () => Effect.void }];\n',
         );
         assert.include(shaped.problems[0]?.message ?? "", "is not a workflow");
+        assert.include(shaped.problems[0]?.message ?? "", "Exodus.workflow");
         // Nor one with an option nothing reads, or a time a schedule cannot fire at.
         const misspelt = yield* definitions.save(
           "misspelt.ts",
-          'T3.workflow("misspelt", { version: 1, payload: Schema.Struct({}), retries: 2 }, () => Effect.void);\n',
+          'Exodus.workflow("misspelt", { version: 1, payload: Schema.Struct({}), retries: 2 }, () => Effect.void);\n',
         );
         assert.include(misspelt.problems[0]?.message ?? "", "does not take `retries`");
         const noPayload = yield* definitions.save(
           "no-payload.ts",
-          'T3.workflow("no-payload", { version: 1 }, () => Effect.void);\n',
+          'Exodus.workflow("no-payload", { version: 1 }, () => Effect.void);\n',
         );
         assert.isFalse(noPayload.changed);
         assert.include(noPayload.problems[0]?.message ?? "", "requires a payload schema");
         const late = yield* definitions.save(
           "late.ts",
-          'T3.workflow("late", { version: 1, payload: T3.Tick, triggers: [T3.daily("9am")] }, () => Effect.void);\n',
+          'Exodus.workflow("late", { version: 1, payload: Exodus.Tick, triggers: [Exodus.daily("9am")] }, () => Effect.void);\n',
         );
         assert.include(late.problems[0]?.message ?? "", "24-hour time");
         const banana = yield* definitions.save(
           "banana.ts",
-          'T3.workflow("banana", { version: 1, payload: T3.Tick, triggers: [T3.every("banana")] }, () => Effect.void);\n',
+          'Exodus.workflow("banana", { version: 1, payload: Exodus.Tick, triggers: [Exodus.every("banana")] }, () => Effect.void);\n',
         );
         assert.include(banana.problems[0]?.message ?? "", 'Write one such as "5 minutes"');
         const twoHooks = yield* definitions.save(
           "hooks.ts",
-          'T3.workflow("hooks", { version: 1, payload: T3.WebhookRequest, triggers: [T3.webhook("in"), T3.webhook("in")] }, () => Effect.void);\n',
+          'Exodus.workflow("hooks", { version: 1, payload: Exodus.WebhookRequest, triggers: [Exodus.webhook("in"), Exodus.webhook("in")] }, () => Effect.void);\n',
         );
         assert.include(twoHooks.problems[0]?.message ?? "", 'two hooks named "in"');
         // Plain ids are accepted; a blank botId fails the file at load, not later at agent start.
         const blankBot = yield* definitions.save(
           "blank-bot.ts",
-          'T3.workflow("blank-bot", { version: 1, payload: Schema.Struct({}), agent: { botId: "", projectId: null, target: { kind: "worker" } } }, () => Effect.void);\n',
+          'Exodus.workflow("blank-bot", { version: 1, payload: Schema.Struct({}), agent: { botId: "", projectId: null, target: { kind: "worker" } } }, () => Effect.void);\n',
         );
         assert.isFalse(blankBot.changed);
         assert.include(blankBot.problems[0]?.message ?? "", "non-blank");
@@ -185,7 +186,7 @@ it.effect(
         );
         // Only that file is held back: another file's change still runs, and the held one says why.
         const other =
-          'T3.workflow("other", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n';
+          'Exodus.workflow("other", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n';
         // A file the folder's naming leaves out says so, instead of never running without a word.
         yield* fileSystem.writeFileString(at("my flow.ts"), other);
         assert.deepStrictEqual(yield* definitions.save("other.ts", other), {
@@ -231,7 +232,7 @@ it.effect(
             Stream.filter((snapshot) => (snapshot.definition?.problem != null) === wanted),
             Stream.runHead,
           );
-        yield* fileSystem.writeFileString(at("greet.ts"), "T3.workflow(");
+        yield* fileSystem.writeFileString(at("greet.ts"), "Exodus.workflow(");
         yield* problem(true);
         const read = yield* definitions.read;
         assert.deepStrictEqual(
@@ -337,7 +338,7 @@ it.effect(
         // A definition that passes the checks but takes the engine down at start changes nothing.
         yield* fileSystem.writeFileString(
           at("broken.ts"),
-          'T3.workflow("broken", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n',
+          'Exodus.workflow("broken", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n',
         );
         const fellBack = yield* definitions.save("greet.ts", greet("hello"));
         assert.isTrue(fellBack.changed);
@@ -375,12 +376,12 @@ it.effect("a file given up on registers nothing into the file that loads after i
     const { at, fileSystem } = yield* setup();
     yield* fileSystem.writeFileString(
       at("slow.ts"),
-      'await new Promise((resolve) => { globalThis.t3TestResume = resolve; });\nT3.workflow("slow", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n',
+      'await new Promise((resolve) => { globalThis.exodusTestResume = resolve; });\nExodus.workflow("slow", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);\n',
     );
     // The second file goes on loading until the first one's top level has run to its end.
     yield* fileSystem.writeFileString(
       at("next.ts"),
-      `${greet("hi")}globalThis.t3TestResume();\nawait new Promise((resolve) => setImmediate(resolve));\n`,
+      `${greet("hi")}globalThis.exodusTestResume();\nawait new Promise((resolve) => setImmediate(resolve));\n`,
     );
     yield* WorkflowRuntime.loadDefinitions(at("slow.ts"), 0, 50).pipe(Effect.flip);
     const loaded = yield* WorkflowRuntime.loadDefinitions(at("next.ts"));
@@ -513,7 +514,9 @@ it.effect(
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-dormant-" });
+      const home = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "exodus-workflow-dormant-",
+      });
       const directory = path.join(home, "workflows");
       yield* fileSystem.makeDirectory(directory);
       const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
@@ -650,7 +653,7 @@ it.effect(
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-retire-" });
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "exodus-workflow-retire-" });
       const directory = path.join(home, "workflows");
       const at = (name: string) => path.join(directory, name);
       yield* fileSystem.makeDirectory(directory);
@@ -782,6 +785,97 @@ it.effect(
         assert.equal((yield* workflows.get("r-orphan")).run.status, "cancelled");
       }).pipe(
         Effect.provide(Layer.effectContext(buildRuntime())),
+        Effect.scoped,
+        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "structured definitions reject code, preserve pinned versions and resume a decision after reload",
+  () =>
+    Effect.gen(function* () {
+      const { runtime } = yield* setup();
+      yield* Effect.gen(function* () {
+        const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+        const service = yield* Workflows.Workflows;
+        const file = "report.2.flow.json";
+        const plan = {
+          name: "report",
+          version: 2,
+          botId: null,
+          nodes: [
+            { id: "first", kind: "read", parameter: "a", inputs: [] },
+            { id: "second", kind: "read", parameter: "b", inputs: [] },
+            {
+              id: "combine",
+              kind: "join",
+              parameter: " ",
+              inputs: [
+                { from: "first", when: "always" },
+                { from: "second", when: "always" },
+              ],
+            },
+            {
+              id: "review",
+              kind: "decision",
+              parameter: "Keep?",
+              inputs: [{ from: "combine", when: "always" }],
+            },
+            {
+              id: "draft",
+              kind: "output",
+              parameter: "",
+              inputs: [
+                { from: "combine", when: "always" },
+                { from: "review", when: "yes" },
+              ],
+            },
+            {
+              id: "discard",
+              kind: "output",
+              parameter: "",
+              inputs: [{ from: "review", when: "no" }],
+            },
+          ],
+        } as const;
+        assert.isFalse((yield* definitions.save(file, "throw new Error()")).changed);
+        assert.isFalse(
+          (yield* definitions.save("hold.2.flow.json", JSON.stringify({ ...plan, name: "hold" })))
+            .changed,
+        );
+        assert.isFalse(
+          (yield* definitions.save(
+            file,
+            JSON.stringify({ ...plan, nodes: [...plan.nodes].reverse() }),
+          )).changed,
+        );
+        assert.isFalse(
+          (yield* definitions.save(file, JSON.stringify({ ...plan, source: "evil" }))).changed,
+        );
+        assert.deepStrictEqual(yield* definitions.save(file, JSON.stringify(plan)), {
+          changed: true,
+          problems: [],
+        });
+        assert.isFalse((yield* definitions.save(file, JSON.stringify(plan))).changed);
+        const start = service.start(
+          "report",
+          { a: "one", b: "two" },
+          { version: 2, idempotencyKey: "report-key" },
+        );
+        const { runId } = yield* start;
+        yield* service.waitFor(runId, (r) => r.status === "waiting");
+        assert.isTrue(
+          (yield* definitions.save("report.3.flow.json", JSON.stringify({ ...plan, version: 3 })))
+            .changed,
+        );
+        assert.equal((yield* start).runId, runId);
+        assert.deepStrictEqual((yield* service.get(runId)).plan, plan);
+        yield* service.answer(runId, "review", { choice: "yes" });
+        const end = yield* service.waitFor(runId, (r) => r.status === "completed");
+        assert.deepStrictEqual(end.result, { draft: "one two" });
+      }).pipe(
+        Effect.provide(runtime),
         Effect.scoped,
         Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
       );

@@ -100,19 +100,21 @@ export function observedInboxSource(
   )
     return undefined;
   const subscription = observation.subscriptions[item.subscriptionId];
-  if (
-    !subscription ||
-    subscription.subscriptionId !== item.subscriptionId ||
-    subscription.status === "deleted" ||
-    subscription.status === "revoked"
-  )
-    return undefined;
+  if (!subscription || subscription.subscriptionId !== item.subscriptionId) return undefined;
   const target = item.inboxObservationTarget;
   if (target && (target.subscriptionId !== item.subscriptionId || !hasExactObservation(item)))
     return undefined;
 
   // The host/session is already a keyed boundary at ConnectedInboxHost. No filter,
   // display name, URL or secret reference is a rendered label or a React key.
+  return subscriptionSource(subscription, projectNames);
+}
+
+export function subscriptionSource(
+  subscription: ObservationSubscription,
+  projectNames?: ReadonlyMap<ProjectId, string>,
+): InboxObservedSource | undefined {
+  if (subscription.status === "deleted" || subscription.status === "revoked") return undefined;
   const scope = JSON.stringify(["subscription", subscription.subscriptionId]);
   if (subscription.sourceKind === GMAIL_OBSERVATION_SOURCE_KIND) {
     if (

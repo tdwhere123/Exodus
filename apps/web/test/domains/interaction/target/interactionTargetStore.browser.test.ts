@@ -1,16 +1,23 @@
-import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ConversationId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 
+const session = {
+  environmentId: EnvironmentId.make("draft-test"),
+  localSubjectId: "owner",
+  canSend: true,
+};
+
 it("publishes edits and deletions from a different browser document through storage events", async () => {
   const conversation = ConversationId.make("storage-event-draft");
-  const key = `exodus:interaction-draft:v1:${conversation}`;
+  const key = `exodus:interaction:v2:["draft-test","owner"]:exodus:interaction-draft:v1:${conversation}`;
   const frame = document.createElement("iframe");
   document.body.append(frame);
 
-  const reader = createInteractionTargetStore();
+  const reader = createInteractionTargetStore({ session });
   const writer = createInteractionTargetStore({
+    session,
     storage: frame.contentWindow!.localStorage,
     persistDebounceMs: 0,
   });

@@ -20,6 +20,7 @@ import {
   DeviceMobile,
   Eye,
   File,
+  FolderSimple,
   FlowArrow,
   GitBranch,
   GitDiff,
@@ -76,9 +77,11 @@ export interface ViewWidthHint {
 
 export interface ViewProps<K extends ResourceRefKind = ResourceRefKind> {
   readonly resource: ResourceRefOf<K>;
+  readonly tabs?: readonly ViewRef[] | undefined;
   readonly container: ContainerKind;
   readonly visible: boolean;
   readonly onFloat?: () => void;
+  readonly compact?: { readonly expand: () => void } | undefined;
 }
 
 export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {
@@ -90,6 +93,7 @@ export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {
   readonly identityKey: (ref: ResourceRefOf<K>) => string;
   readonly persistenceKey: (ref: ResourceRefOf<K>) => string;
   readonly widthHint?: ViewWidthHint;
+  readonly compactSize?: { readonly width: number; readonly height: number };
   readonly singleton?: boolean;
   readonly keepAlive?: boolean;
   readonly load: () => Promise<{ readonly default: ComponentType<ViewProps<K>> }>;
@@ -328,6 +332,10 @@ export function describeResourceKind(kind: ResourceRefKind): {
       return { label: msg("Background work"), icon: ListChecks };
     case "automation":
       return { label: msg("Automation"), icon: Clock };
+    case "matter":
+      return { label: msg("Matters"), icon: ListChecks };
+    case "daily-files":
+      return { label: msg("Daily files"), icon: FolderSimple };
     case "file":
       return { label: msg("File"), icon: File };
     case "diff":
@@ -371,6 +379,10 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
       return ref.ruleId
         ? translate(msg("Automation {id}", { id: ref.ruleId }))
         : translate(msg("Automation"));
+    case "matter":
+      return translate(msg("Matters"));
+    case "daily-files":
+      return translate(msg("Daily files"));
     case "file":
       return isProjectFilesRootPath(ref.path)
         ? translate(msg("Files"))

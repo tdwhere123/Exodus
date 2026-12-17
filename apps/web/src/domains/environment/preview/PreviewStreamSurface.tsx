@@ -1,3 +1,5 @@
+import { PreviewPicker, type PreviewPick } from "./PreviewPicker";
+import type { PreviewStreamElement } from "@exodus/client-runtime/workspace";
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
@@ -32,6 +34,8 @@ export interface PreviewStreamCommandHandle {
 }
 
 export interface PreviewStreamSurfaceProps {
+  readonly pick?: PreviewPick | null;
+  readonly onPickReady?: (ready: boolean) => void;
   readonly environmentId: EnvironmentId;
   readonly threadId: string;
   readonly tabId: string;
@@ -41,6 +45,10 @@ export interface PreviewStreamSurfaceProps {
   readonly onConnectedChange?: (connected: boolean) => void;
   readonly onGone?: () => void;
   readonly onHostSetup?: (message: string) => void;
+}
+
+function canInspect(control: PreviewStreamControl | null) {
+  return control?.canOperate === true && control.controller === "you" && !control.dialog;
 }
 
 function mouseButtonFromEvent(button: number): PreviewStreamMouseButton {
@@ -78,6 +86,10 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const requestId = useRef(0);
+  const response = useRef<((id: number, element: PreviewStreamElement | null) => void) | null>(
+    null,
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clientRef = useRef<PreviewStreamClient | null>(null);
   const controlRef = useRef<PreviewStreamControl | null>(null);
@@ -90,6 +102,9 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const [chooser, setChooser] = useState<PreviewStreamFileChooser | null>(null);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+
+  const ready = connected && hasFrame && canInspect(control) && !hostSetup;
+  const notifyReady = useEffectEvent((value: boolean) => props.onPickReady?.(value));
 
   const notifyCommandHandle = useEffectEvent((handle: PreviewStreamCommandHandle | null) =>
     props.onCommandHandle?.(handle),
@@ -108,7 +123,12 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
 
     const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
     const rect = viewportEl.getBoundingClientRect();
+    let painted = false;
     const painter = createPreviewFramePainter(canvas, () => {
+      if (!painted) {
+        painted = true;
+        notifyReady(canInspect(controlRef.current));
+      }
       setHasFrame(true);
     });
 
@@ -122,6 +142,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
         interactive: true,
       },
       {
+        onInspect: (id, element) => response.current?.(id, element),
         onFrame: (jpeg) => {
           painter.paint(jpeg);
         },
@@ -131,6 +152,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
         onControl: (nextControl) => {
           controlRef.current = nextControl;
           setControl(nextControl);
+          notifyReady(painted && canInspect(nextControl));
           if (nextControl.controller === "you" && pendingCommandRef.current !== null) {
             const pending = pendingCommandRef.current;
             pendingCommandRef.current = null;
@@ -145,6 +167,13 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
         },
         onConnectedChange: (next) => {
           setConnected(next);
+          if (!next) {
+            painted = false;
+            controlRef.current = null;
+            notifyReady(false);
+            setHasFrame(false);
+            setControl(null);
+          }
           notifyConnected(next);
           if (next) {
             const currentRect = viewportEl.getBoundingClientRect();
@@ -204,6 +233,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
       controlRef.current = null;
       pendingCommandRef.current = null;
       notifyCommandHandle(null);
+      notifyReady(false);
     };
   }, [access, props.environmentId, props.threadId, props.tabId]);
 
@@ -289,6 +319,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
         tabIndex={0}
         aria-label={gt("Interactive browser preview")}
         onKeyDown={(event) => {
+          if (props.pick) return;
           const client = clientRef.current;
           if (!client || !connected) return;
           const printable =
@@ -303,6 +334,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
           });
         }}
         onKeyUp={(event) => {
+          if (props.pick) return;
           const client = clientRef.current;
           if (!client || !connected) return;
           client.send({
@@ -339,6 +371,19 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
           }}
         />
 
+        {props.pick && ready && (
+          <PreviewPicker
+            pick={props.pick}
+            canvasRef={canvasRef}
+            response={response}
+            inspect={(point, details) => {
+              const id = ++requestId.current;
+              return clientRef.current?.send({ type: "inspect", id, ...point, details })
+                ? id
+                : null;
+            }}
+          />
+        )}
         {(!connected || !hasFrame) && (
           <div data-slot="preview-centered-state">
             <Empty>

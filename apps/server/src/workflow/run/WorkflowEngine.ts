@@ -53,6 +53,7 @@ import {
 } from "../step/stepServices.ts";
 import {
   makeScheduleTriggerSweep,
+  type TriggerAdmission,
   makeTriggerAccounting,
 } from "../observation/triggerAccounting.ts";
 import { WorkflowAgents } from "../step/WorkflowAgents.ts";
@@ -196,7 +197,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   );
 
   const start = Effect.fn("Workflows.start")(function* (
-    ...[name, input, options]: Parameters<Workflows["Service"]["start"]>
+    ...[name, input, options, triggerAdmission]: [
+      ...Parameters<Workflows["Service"]["start"]>,
+      TriggerAdmission?,
+    ]
   ) {
     const authorization = yield* AuthorizedObservationWorkflow;
     const admit =
@@ -205,10 +209,23 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       authorization.key === options.idempotencyKey
         ? authorization.claimInTx
         : undefined;
+    if (
+      authorization &&
+      (!admit ||
+        (authorization.subscriptionId &&
+          (yield* observations
+            .ownsSubscription(name, latest(name)?.[0].triggers ?? [], authorization.subscriptionId)
+            .pipe(Effect.mapError(observationError)))))
+    )
+      return yield* new WorkflowInputError({
+        problem: "Invalid or duplicate workflow trigger admission.",
+      });
     const admitting = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      (admit === undefined && options.parent === undefined
+      (triggerAdmission === undefined && admit === undefined && options.parent === undefined
         ? effect
-        : sql.withTransaction(effect)
+        : sql.withTransaction(
+            triggerAdmission ? Effect.andThen(triggerAdmission.checkInTx, effect) : effect,
+          )
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(SqlClient.SafeIntegers, false),
@@ -418,7 +435,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
                   !turnedDown.has(key) &&
                   (yield* store.runByKey(definition.name, key)) === undefined
                 ) {
-                  yield* start(definition.name, entry, { idempotencyKey: key }).pipe(
+                  yield* start(definition.name, entry, { idempotencyKey: key }, recorded).pipe(
                     // What started the run is the first thing it touched.
                     Effect.flatMap(({ runId }) =>
                       noteFor(
@@ -521,7 +538,9 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         )
         .pipe(Effect.mapError(observationError));
       if (!recorded) return Option.none();
-      return Option.some(yield* start(hook.workflow, delivery.request, { idempotencyKey }));
+      return Option.some(
+        yield* start(hook.workflow, delivery.request, { idempotencyKey }, recorded),
+      );
     },
   );
 
@@ -756,14 +775,23 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   };
   const summaries = [...new Set(registered.map(([definition]) => definition.name))].flatMap(
     (name) => {
-      const found = latest(name);
-      return found === undefined
-        ? []
-        : [{ name, version: found[0].version, triggers: found[0].triggers.map(triggerText) }];
+      const definition = latest(name)?.[0];
+      if (!definition) return [];
+      return [
+        {
+          name,
+          automationVersions: registered.flatMap(([candidate]) =>
+            candidate.name === name && !candidate.agent ? [candidate.version] : [],
+          ),
+          version: definition.version,
+          triggers: definition.triggers.map(triggerText),
+        },
+      ];
     },
   );
   const storeReaders = readFromStore(store, {
     workflows: summaries,
+    planFor: (tag) => definitionByTag.get(tag)?.plan,
     hasTag: (tag) => byTag.has(tag),
     resumesAt: (row) => {
       const due = resumesAt(row);

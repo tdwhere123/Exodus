@@ -254,13 +254,20 @@ export function buildResourcePaneChrome({
         textOnly={freeformDocking?.textOnly}
         showSingleTabClose={!freeformDocking}
         featuredTabs={freeformDocking?.featuredTabs}
-        tabs={grouped.map((item) => ({
-          id: item.id,
-          title: item.title,
-          icon: tabIcon(item),
-          closable: item.closable,
-          dockBeforeKey: item.viewRefs[0]?.identityKey,
-        }))}
+        tabs={grouped.map((item) => {
+          const resource = activeView(item)?.resource;
+          return {
+            id: item.id,
+            title: item.title,
+            directory:
+              resource?.kind === "terminal"
+                ? freeformDocking?.terminalDirectories?.get(resource.terminalId)
+                : undefined,
+            icon: tabIcon(item),
+            closable: item.closable,
+            dockBeforeKey: item.viewRefs[0]?.identityKey,
+          };
+        })}
         activeTabId={activeGroupedId}
         onActiveTabChange={(tabId) => {
           const item = grouped.find((entry) => entry.id === tabId);

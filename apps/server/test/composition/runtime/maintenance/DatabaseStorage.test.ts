@@ -173,10 +173,12 @@ it.effect(
       // A database that already shrinks on its own (or a stale dialog after another client's
       // repair) has nothing to reclaim, so it must not restart.
       for (const autoVacuum of ["FULL", "INCREMENTAL"] as const) {
-        const refused = yield* request.pipe(
-          Effect.flip,
-          Effect.provide(reclaimLayer(restart, autoVacuum)),
-        );
+        const refused = yield* Effect.gen(function* () {
+          const storage = yield* DatabaseStorage.DatabaseStorage;
+          const snapshot = Option.getOrThrow(yield* Stream.runHead(storage.status));
+          assert.isFalse(snapshot?.canReclaim, autoVacuum);
+          return yield* Effect.flip(request);
+        }).pipe(Effect.provide(reclaimLayer(restart, autoVacuum)));
         assert.equal(refused._tag, "DatabaseReclaimError", autoVacuum);
       }
       assert.isFalse(yield* fs.exists(files.request));
@@ -190,6 +192,7 @@ it.effect(
           Effect.map((status) => {
             const snapshot = Option.getOrThrow(status);
             assert.equal(snapshot?.databasePath, config.dbPath);
+            assert.isTrue(snapshot?.canReclaim);
             return snapshot?.reclaimFailure;
           }),
         );

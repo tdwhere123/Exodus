@@ -2,7 +2,7 @@ import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import { AuthSettingsWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import { T } from "gt-react";
+import { Var, T } from "gt-react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentScope } from "~/environments/access";
@@ -18,7 +18,7 @@ import { ConnectedBotConfigModal } from "~/domains/relations/bot-config/Connecte
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import ContactsView from "~/domains/relations/contacts/ContactsView";
 import { ConnectedNavigationInbox } from "~/domains/work/inbox/ConnectedInboxHost";
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
 import { CompactNavigation } from "./CompactNavigation";
@@ -43,11 +43,8 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
   const environmentId = usePrimaryEnvironmentId();
   const contactActions = useContext(WorkspaceContactActions);
   const compactNavigation = useContext(CompactNavigation);
-  const spaceSnapshot = useSyncExternalStore(
-    defaultSpaceStore.subscribe,
-    defaultSpaceStore.getSnapshot,
-    defaultSpaceStore.getSnapshot,
-  );
+  const store = useContext(SpaceStoreContext);
+  const spaceSnapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [createDialog, setCreateDialog] = useState<WorkspaceCreationKind | null>(null);
   const [configModal, setConfigModal] = useState<BotConfigModalState | null>(null);
   const openCreate = contactActions?.onCreate ?? setCreateDialog;
@@ -62,7 +59,7 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
   function expandNavigation() {
     if (!collapsed) return;
     if (compactNavigation) compactNavigation.show();
-    else defaultSpaceStore.toggleNavigationExpanded();
+    else store.toggleNavigationExpanded();
   }
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Companion can open Inbox from outside the rail, while the drawer and rail can close independently.
@@ -84,7 +81,7 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
             open={inboxOpen && !collapsed}
             onOpenChange={inbox.onOpenChange}
             onOpenResource={(resource) => {
-              if (!openWorkspaceInboxTarget(resource)) return false;
+              if (!openWorkspaceInboxTarget(resource, store)) return false;
               compactNavigation?.close();
               return true;
             }}
@@ -109,8 +106,7 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
                     sections:
                       spaceSnapshot.effectiveLayout.navigation.sections ??
                       DEFAULT_NAVIGATION_SECTIONS,
-                    onToggle: (id) =>
-                      defaultSpaceStore.editNavigation({ action: "toggleExpanded", id }),
+                    onToggle: (id) => store.editNavigation({ action: "toggleExpanded", id }),
                   }
                 : undefined
             }
@@ -129,11 +125,11 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
               expandNavigation();
             }}
             onSelectConversation={(conversationId) => {
-              const result = focusWorkspaceConversation(conversationId);
+              const result = focusWorkspaceConversation(conversationId, store);
               if (props.container === "navigation") compactNavigation?.close();
               return result;
             }}
-            onOpenResource={(resource) => openWorkspaceResource(defaultSpaceStore, resource)}
+            onOpenResource={(resource) => openWorkspaceResource(store, resource)}
             onCreateBot={() => openCreate("bot")}
             onCreateRoom={() => openCreate("room")}
             {...(contactActions
@@ -187,6 +183,7 @@ function DocumentNavigation({
   readonly environmentId: EnvironmentId;
   readonly sections: readonly ExtensionNavigationRef[];
 }) {
+  const store = useContext(SpaceStoreContext);
   const generation = useAtomValue(
     environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
   );
@@ -228,7 +225,9 @@ function DocumentNavigation({
                 {item.id} · {release.version}
               </p>
               <p>
-                <T>Authorized Bots: {item.botIds.length}</T>
+                <T>
+                  Authorized Bots: <Var>{item.botIds.length}</Var>
+                </T>
               </p>
               <p>
                 <T>
@@ -239,7 +238,7 @@ function DocumentNavigation({
               <Button
                 variant="secondary"
                 size="xs"
-                onClick={() => defaultSpaceStore.setExtensionSection(ref, false)}
+                onClick={() => store.setExtensionSection(ref, false)}
               >
                 <T>Remove from this space</T>
               </Button>

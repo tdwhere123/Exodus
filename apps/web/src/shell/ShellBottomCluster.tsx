@@ -3,10 +3,14 @@ import "./shell.css";
 import { useGT, useLocale } from "gt-react";
 import { useState, type ReactNode } from "react";
 
-import { Gear } from "~/ui/icons";
+import { ExtensionMark } from "~/ui/brand/ExtensionMark";
+import { Gear, User } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
 
 export interface ShellBottomClusterProps {
   readonly expanded: boolean;
+  readonly onOpenProfile?: (() => void) | undefined;
+  readonly avatarUrl?: string | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly onOpenCapabilities?: (() => void) | undefined;
 }
@@ -20,38 +24,16 @@ type Attention = {
 
 const REST: Attention = { pointer: null, keyboard: null, latest: "pointer" };
 
-/** The extensions launcher mark is local to the rail, not the directory's plugin category. */
-function ExtensionMark() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={17}
-      height={17}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.65}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      data-ex-extension-mark=""
-    >
-      <path d="M16.8 20.25A9.25 9.25 0 1 1 21.2 12.1c0 2.8-1.74 5.03-4.56 5.03-2.52 0-4.4-.96-6.12-2.73" />
-      <path
-        d="M9.1 10.55h5.8v2.18a2.9 2.9 0 0 1-5.8 0v-2.18Zm1.02 0V7.98m3.76 2.57V7.98"
-        transform="rotate(43 12 12)"
-      />
-    </svg>
-  );
-}
-
 export function ShellBottomCluster({
   expanded,
+  onOpenProfile,
+  avatarUrl,
   onOpenSettings,
   onOpenCapabilities,
 }: ShellBottomClusterProps) {
   const gt = useGT();
   const locale = useLocale();
+  const [failedUrl, setFailedUrl] = useState<string>();
   const [attention, setAttention] = useState<Attention>(REST);
   const reveal =
     attention.latest === "pointer"
@@ -103,7 +85,7 @@ export function ShellBottomCluster({
     );
   }
 
-  return (
+  const launchers = (
     <div
       role="group"
       lang={locale}
@@ -166,6 +148,34 @@ export function ShellBottomCluster({
           </span>
         </button>
       ))}
+    </div>
+  );
+  if (!onOpenProfile) return launchers;
+  const profileLabel = gt("My profile");
+  return (
+    <div data-ex-rail-actions="" data-expanded={expanded}>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost-muted"
+        data-testid="shell-cluster-profile"
+        aria-label={profileLabel}
+        title={profileLabel}
+        onClick={onOpenProfile}
+      >
+        {avatarUrl && failedUrl !== avatarUrl ? (
+          <img
+            data-ex-user-avatar=""
+            src={avatarUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setFailedUrl(avatarUrl)}
+          />
+        ) : (
+          <User aria-hidden="true" />
+        )}
+      </Button>
+      {launchers}
     </div>
   );
 }

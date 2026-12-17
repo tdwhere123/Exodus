@@ -369,7 +369,7 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   background-color: var(--ex-hover-fill);
 }
 
-[data-ex-space-menu] [data-ex-icon-btn] {
+[data-ex-space-menu] [data-ex-icon-btn]:not([hidden]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -509,6 +509,25 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
       transition-delay: 0ms;
     }
   }
+}
+
+[data-ex-rail-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+
+  &[data-expanded="false"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}
+
+[data-ex-user-avatar] {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 /* One fixed group, two real controls. Giving both active states the same
@@ -766,4 +785,38 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 
 [data-ex-reduced-motion="true"] :is([data-ex-shell-topbar], [data-ex-bottom-cluster]) button {
   transition: none;
+}
+
+@property --ex-wave-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+[data-ex-space-wave] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--ex-text) 3%, transparent),
+    color-mix(in srgb, var(--ex-accent) 5%, transparent)
+  );
+  backdrop-filter: blur(1.6px);
+  mask-image: radial-gradient(
+    circle at var(--wave-origin),
+    transparent calc(var(--ex-wave-radius) - var(--wave-width)),
+    currentColor var(--ex-wave-radius),
+    transparent calc(var(--ex-wave-radius) + var(--wave-width))
+  );
+}
+
+[data-ex-desktop] [data-ex-empty-slot][role="status"] {
+  transition: filter var(--ex-duration-card) var(--ex-ease-crisp);
+}
+
+[data-ex-switching-space] [data-ex-empty-slot][role="status"]:not([inert] *) {
+  filter: blur(0.8px);
 }

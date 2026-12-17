@@ -1,0 +1,57 @@
+[data-slot="device-connection"] {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="device-connection"] > span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-well-bg);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="device-identity"],
+[data-slot="device-permissions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+[data-slot="device-identity"] > span:not([data-tone]) {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="device-permissions"] {
+  flex-wrap: nowrap;
+  gap: 5px;
+  margin-block-start: 3px;
+}
+
+[data-slot="device-permissions"] svg {
+  flex: none;
+}
+
+[data-slot="device-connection"][data-primary] {
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 14px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in oklab, var(--ex-accent) 9%, transparent),
+    var(--ex-well-bg)
+  );
+  padding: 8px 14px;
+  border-radius: var(--ex-radius-card);
+  & > span {
+    color: var(--ex-accent);
+    background: var(--ex-surface);
+    box-shadow: var(--ex-shadow-subtle);
+    border-radius: var(--ex-radius-card);
+  }
+}

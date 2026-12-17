@@ -486,15 +486,24 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         reason: event.toolName + " is disabled because tool discovery is inactive.",
       };
     }
+    const checkProjectFile = async () => {
+      if (!requiresGuard || !(READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))) return;
+      try {
+        await guard!.resource({ action: "filesystem", tool: event.toolName }, ctx.signal);
+      } catch {
+        return { block: true, reason: "Project file access was denied by Exodus." };
+      }
+      return checkNativePath();
+    };
     const mode = runtimeMode();
-    if (mode === "full-access") return;
+    if (mode === "full-access") return checkProjectFile();
     if (
       isRegisteredBridgeTool(event.toolName, registeredPersonaTools) ||
       (event.toolName === "tool_search" ? hasTrustedToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
       isRegisteredBridgeTool(event.toolName, readOnlyMcpTools)
-    ) return;
+    ) return checkProjectFile();
     if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
-      return;
+      return checkProjectFile();
     }
     const approved = await ctx.ui.confirm(
       \`Allow \${event.toolName}?\`,
@@ -504,7 +513,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     if (!approved) {
       return { block: true, reason: \`\${event.toolName} was declined in Exodus.\` };
     }
-    return checkNativePath();
+    return checkProjectFile();
   });
 
   if (endpoint === undefined || token === undefined) {

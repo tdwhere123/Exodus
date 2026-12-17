@@ -14,7 +14,8 @@ import "~/ui/tokens.css";
 
 const mounts = vi.hoisted(() => ({ live: 0, canReadDiagnostics: true }));
 
-vi.mock("~/environments/access", () => ({
+vi.mock("~/environments/access", async (original) => ({
+  ...(await original<typeof import("~/environments/access")>()),
   useEnvironmentScope: () => mounts.canReadDiagnostics,
 }));
 
@@ -57,13 +58,15 @@ vi.mock(
     }) as never,
 );
 
-vi.mock("~/environments/exodus", () => ({
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
   exodusStreams: {
     physicalResourceSnapshotQuery: () => ({ label: "admission-snapshot" }),
   },
 }));
 
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (original) => ({
+  ...(await original<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => async () => ({
     _tag: "Success",
     value: { signaled: true, message: { _tag: "None" } },

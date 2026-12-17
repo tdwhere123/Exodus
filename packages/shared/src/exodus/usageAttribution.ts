@@ -7,7 +7,7 @@ import type {
   ObservationSubscriptionId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { TurnTokenUsage, UsageSummaryInput } from "@exodus/contracts/execution";
+import type { TurnTokenUsage, UsageDay, UsageSummaryInput } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 export type UsageBindingKind = ExecutionCallerContext["kind"];
@@ -23,6 +23,7 @@ export interface AttributedTokenTotals {
 }
 
 export interface AttributedUsageEntry {
+  readonly day?: UsageDay;
   readonly attributionKind?: "bot_run";
   readonly botId: BotId;
   readonly runId: RunId;
@@ -49,7 +50,11 @@ export interface BotlessObservationUsageEntry {
 export type UsageAttributionRecord = AttributedUsageEntry | BotlessObservationUsageEntry;
 
 export interface AttributedUsageFilter {
-  readonly window?: Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone"> | undefined;
+  readonly window?:
+    | (Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone"> & {
+        readonly activitySinceDay?: UsageDay;
+      })
+    | undefined;
   readonly botId?: BotId | undefined;
   readonly runId?: RunId | undefined;
   readonly attemptId?: WorkAttemptId | null | undefined;
@@ -106,6 +111,8 @@ export interface AttemptUsageGroup extends AttributedUsageSummary {
 }
 
 export interface AttributedUsageResult {
+  readonly sentByDay?: ReadonlyArray<{ readonly day: UsageDay; readonly count: number }>;
+  readonly mainMessageCounts?: ReadonlyArray<{ readonly botId: BotId; readonly count: number }>;
   readonly entries: ReadonlyArray<AttributedUsageEntry>;
   readonly buckets: ReadonlyArray<AttributedUsageBucket>;
   readonly rollup: AttributedUsageCounts;

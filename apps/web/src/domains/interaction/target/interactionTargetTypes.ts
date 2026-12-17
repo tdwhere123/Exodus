@@ -24,6 +24,7 @@ export type InteractionTarget = typeof Target.Type;
 const Attachment = Schema.Struct({
   id: ChatAttachmentId,
   name: TrimmedNonEmptyString,
+  previewLabel: Schema.optionalKey(TrimmedNonEmptyString),
   mimeType: TrimmedNonEmptyString,
   sizeBytes: NonNegativeInt,
 });

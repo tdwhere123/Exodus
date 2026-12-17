@@ -196,7 +196,7 @@ it("keeps earlier Markdown at rest while history navigation uses the current han
   expect(old).not.toHaveBeenCalled();
 
   const detached = screen.container.querySelector<HTMLButtonElement>(
-    '[data-slot="markdown-history-chip"]',
+    '[data-slot="markdown-history-link"]',
   )!;
   const other = vi.fn();
   const otherEnv = EnvironmentId.make("other-history-environment");

@@ -12,7 +12,7 @@ import {
   type TraceDiffTarget,
 } from "./traceProjection";
 
-export type { ProjectedToolTraceGroup };
+export { projectTurnItemsToToolTrace, type ProjectedToolTraceGroup };
 
 export interface TurnToolTraceGroupProps {
   readonly visibility?: ToolCallVisibility;
@@ -74,6 +74,7 @@ export function TurnToolTraceGroup({
       ) : (
         <ConversationToolTrace
           summary={summaryOverride ?? projection.summary}
+          summaryStep={summaryOverride === undefined ? projection.summaryStep : undefined}
           {...(projection.durationLabel ? { durationLabel: projection.durationLabel } : {})}
           status={projection.status}
           steps={projection.steps}

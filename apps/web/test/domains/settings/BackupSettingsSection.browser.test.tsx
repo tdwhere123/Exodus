@@ -3,10 +3,9 @@ import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import {
-  BackupSettingsSection,
-  type BackupSettingsActions,
-} from "~/domains/settings/sections/BackupSettingsSection";
+import { SettingsJumpContext } from "~/domains/settings/navigation/SettingsJumpTarget";
+import { BackupSettingsSection } from "~/domains/settings/sections/BackupSettingsSection";
+import type { BackupSettingsActions } from "~/domains/settings/sections/storage/backupActions";
 import { act, render } from "../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -64,6 +63,8 @@ async function mount(actions: BackupSettingsActions | undefined) {
 it("exports a fresh archive path on the selected host without credentials by default", async () => {
   const actions = fakeActions();
   await using view = await mount(actions);
+  expect(view.container.querySelectorAll('[data-slot="backup-action"][open]')).toHaveLength(0);
+  await page.getByText("Create backup", { exact: true }).click();
   await page.getByLabelText("Destination folder").fill("C:\\Backups");
   await page.getByRole("button", { name: "Export backup" }).click();
   await expect
@@ -84,6 +85,7 @@ it("shows when the verified archive was created, rather than its verification ti
   const actions = fakeActions();
   actions.verify.mockResolvedValueOnce({ valid: true, manifest: { ...manifest, createdAt } });
   await using view = await mount(actions);
+  await page.getByText("Verify and restore", { exact: true }).click();
   await page.getByLabelText("Backup archive path").fill("/backups/november.exodus-backup.tar.gz");
   await page.getByRole("button", { name: "Verify archive" }).click();
   await expect
@@ -99,10 +101,10 @@ it("shows when the verified archive was created, rather than its verification ti
 it("requires a nonempty matching strong passphrase before opting in to credential export", async () => {
   const actions = fakeActions();
   await using view = await mount(actions);
+  await page.getByText("Create backup", { exact: true }).click();
   await page.getByLabelText("Destination folder").fill("/home/backup");
-  await page
-    .getByRole("checkbox", { name: "Include encrypted credentials (off by default)" })
-    .click();
+  await page.getByRole("switch", { name: "Include encrypted credentials" }).click();
+  await expect.element(page.getByRole("switch", { name: "Encrypt entire backup" })).toBeChecked();
   await page.getByLabelText("Backup passphrase").fill("too short");
   await page.getByLabelText("Confirm passphrase").fill("too short");
   await page.getByRole("button", { name: "Export backup" }).click();
@@ -131,6 +133,7 @@ it("only prepares offline restore after a successful checksum verification; edit
   const actions = fakeActions();
   actions.verify.mockRejectedValueOnce(new Error("fixture checksum mismatch"));
   await using view = await mount(actions);
+  await page.getByText("Verify and restore", { exact: true }).click();
   const archive = page.getByLabelText("Backup archive path");
   const verify = page.getByRole("button", { name: "Verify archive" });
   const restore = page.getByRole("button", { name: "Offline restore instructions" });
@@ -179,6 +182,7 @@ it("only prepares offline restore after a successful checksum verification; edit
 it("blocks offline command preparation for conflicting mapped projects without attempting restore", async () => {
   const actions = fakeActions();
   await using _screen = await mount(actions);
+  await page.getByText("Verify and restore", { exact: true }).click();
   await page.getByLabelText("Backup archive path").fill("/backups/verified.exodus-backup.tar.gz");
   const verify = page.getByRole("button", { name: "Verify archive" });
   await verify.click();
@@ -203,6 +207,7 @@ it("blocks offline command preparation for conflicting mapped projects without a
 it("does not keep reporting an old archive verification during or after a failed recheck", async () => {
   const actions = fakeActions();
   await using _screen = await mount(actions);
+  await page.getByText("Verify and restore", { exact: true }).click();
   await page.getByLabelText("Backup archive path").fill("/backups/current.exodus-backup.tar.gz");
   const verify = page.getByRole("button", { name: "Verify archive" });
   const success = page.getByText("Archive verified. No data was restored.", { exact: true });
@@ -253,4 +258,59 @@ it("does not keep reporting an old archive verification during or after a failed
   await expect.element(confirmation).not.toBeChecked();
   await expect.element(command).not.toBeInTheDocument();
   expect(actions.create).not.toHaveBeenCalled();
+});
+
+it("uses the preview digest and explicit confirmation for the supervised offline restart", async () => {
+  const actions = fakeActions();
+  const manage = vi.fn<NonNullable<BackupSettingsActions["manage"]>>(async () => ({
+    schedule: null,
+    history: [],
+    canRestore: true,
+    lastRestore: null,
+    cache: { bytes: 2048, eligible: 128 },
+    logs: null,
+    attachments: null,
+    workflows: null,
+    documents: null,
+    persona: null,
+  }));
+  actions.verify.mockResolvedValueOnce({
+    valid: true,
+    digest: "verified-copy",
+    manifest,
+    restorePreview: { databasePresent: true, truncated: false, projects: [] },
+  });
+  await using view = await mount({ ...actions, manage });
+  await page.getByRole("button", { name: "Clear expired cache" }).click();
+  expect(manage).toHaveBeenLastCalledWith({ confirmed: true, action: "clearCache" });
+  await page.getByText("Verify and restore", { exact: true }).click();
+  await page.getByLabelText("Backup archive path").fill("/downloads/transfer");
+  await page.getByRole("button", { name: "Verify archive" }).click();
+  await page.getByRole("button", { name: "Restore options" }).click();
+  const restart = page.getByRole("button", { name: "Stop server and restore" });
+  await expect.element(restart).not.toBeInTheDocument();
+  await page.getByRole("checkbox", { name: /I understand this is an offline restore/ }).click();
+  await restart.click();
+  expect(manage).toHaveBeenLastCalledWith({
+    confirmed: true,
+    action: "restore",
+    digest: "verified-copy",
+    request: { confirmed: true, archivePath: "/downloads/transfer", remap: [] },
+  });
+  await expect.poll(() => view.container.textContent).toContain("Restart requested.");
+});
+
+it("opens the restore form when arriving from a settings jump without verifying anything", async () => {
+  const actions = fakeActions();
+  await using view = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SettingsJumpContext value={{ section: "backup", row: "restore-archive" }}>
+        <BackupSettingsSection actions={actions} environmentLabel="Linux desktop" />
+      </SettingsJumpContext>
+    </GTProvider>,
+    { router: false },
+  );
+  await expect.element(page.getByLabelText("Backup archive path")).toBeVisible();
+  expect(view.container.querySelectorAll('[data-slot="backup-action"][open]')).toHaveLength(1);
+  expect(actions.verify).not.toHaveBeenCalled();
 });

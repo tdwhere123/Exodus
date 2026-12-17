@@ -121,6 +121,7 @@ export function ExodusComposer({
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
   const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
+  const draftSession = useSyncExternalStore(store.subscribe, store.getSession, store.getSession);
   const conversationId = target?.conversationId ?? null;
 
   const draft = useSyncExternalStore(
@@ -277,7 +278,7 @@ export function ExodusComposer({
     chosenDisposition?: QueuedSendDisposition,
     roomChoices?: readonly RoomRecipientChoice[],
   ) => {
-    if (target === null || !onDispatchEnvelope) return;
+    if (target === null || !onDispatchEnvelope || draftSession !== store.getSession()) return;
     const liveDraft = store.getDraft(target.conversationId);
     const steerTargetRunId = resolveComposerSteerTarget(
       target,
@@ -335,6 +336,7 @@ export function ExodusComposer({
           reason: "stale_pause_version",
         }),
     }).then((outcome) => {
+      if (draftSession !== store.getSession()) return;
       if (outcome.status === "dispatched" && outcome.classification.accepted) {
         setDispositionPrompt(null);
         setRoomPrompt(null);
@@ -420,6 +422,7 @@ export function ExodusComposer({
             contextCompaction.busy ||
             compactionRequested,
           onClick: () => {
+            if (draftSession !== store.getSession()) return;
             void executeComposerSend({
               store,
               target,
@@ -545,15 +548,17 @@ export function ExodusComposer({
                   disabled || readOnlyReason || !onDispatchEnvelope
                     ? undefined
                     : () => {
+                        if (draftSession !== store.getSession()) return;
                         void retryComposerSend(store, sendScope, onDispatchEnvelope)?.then(
                           (result) => {
-                            if (result.accepted) onSendAccepted?.();
+                            if (result.accepted && draftSession === store.getSession())
+                              onSendAccepted?.();
                           },
                         );
                       }
                 }
                 onDismiss={() => {
-                  if (readSendState().phase === "unknown")
+                  if (draftSession === store.getSession() && readSendState().phase === "unknown")
                     store.setComposerSendState(sendScope, IDLE_SEND_STATE);
                 }}
               />
@@ -591,7 +596,8 @@ export function ExodusComposer({
               placeholder={resolvedPlaceholder}
               rows={2}
               onPaste={(event) => {
-                if (isInputDisabled || readOnlyReason) return;
+                if (isInputDisabled || readOnlyReason || draftSession !== store.getSession())
+                  return;
                 const pastedImages = extractClipboardImageFiles(event.clipboardData);
                 if (pastedImages.length === 0) return;
                 event.preventDefault();
@@ -680,7 +686,9 @@ export function ExodusComposer({
               {...(onToggleModelFavorite === undefined ? {} : { onToggleModelFavorite })}
               {...(onManageModels === undefined ? {} : { onManageModels })}
               {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
-              {...(voiceControl === undefined ? {} : { voiceControl })}
+              {...(voiceControl === undefined
+                ? {}
+                : { voiceControl: { ...voiceControl, shortcutHost: hostRef } })}
               {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
               onNativeFilesSelected={handleNativeFilesSelected}
               onSelectModel={handleModelSelection}

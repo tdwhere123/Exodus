@@ -21,6 +21,14 @@
   overflow: hidden;
 }
 
+[data-slot="conversation-timeline-stage"][data-chat-width="wide"] {
+  --ex-timeline-lane-max: 960px;
+}
+
+[data-slot="conversation-timeline-stage"][data-chat-width="full"] {
+  --ex-timeline-lane-max: 100%;
+}
+
 [data-slot="conversation-timeline-body"] {
   position: relative;
   display: grid;
@@ -165,6 +173,19 @@
   box-shadow: var(--ex-card-ring-shadow);
   color: var(--ex-text);
   min-inline-size: 0;
+}
+
+[data-request-kind="approval"] > [data-slot="timeline-request-surface"] {
+  background: color-mix(in srgb, var(--ex-well-bg) 65%, var(--ex-canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ex-border) 48%, transparent);
+}
+
+[data-request-kind="approval"]
+  [data-slot="timeline-request-surface"]
+  [data-slot="timeline-runtime-request-detail"] {
+  background: var(--ex-canvas);
+  border-radius: var(--ex-radius-control);
+  padding: 9px 11px;
 }
 
 [data-slot="timeline-request-folded"] {
@@ -1054,6 +1075,31 @@
   margin-inline-start: 0.5em;
   white-space: nowrap;
   font-size: var(--ex-text-caption);
+}
+
+[data-slot="timeline-fork-conclusion"] {
+  margin: 0;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--ex-border);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="timeline-fork-conclusion"] blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+[data-slot="timeline-fork-conclusion"] figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 6px;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="timeline-fork-conclusion"] figcaption > svg {
+  flex: none;
 }
 
 [data-slot="conversation-timeline-notice"],

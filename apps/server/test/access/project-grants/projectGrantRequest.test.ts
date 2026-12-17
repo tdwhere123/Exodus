@@ -318,6 +318,7 @@ it.effect(
         requestId: RequestId.make("req-approve-worker"),
         command: ApproveProjectGrantRequestCommand,
         payload: {
+          access: "work",
           requestId: pending.request.requestId,
           expectedVersion: pending.request.version,
         },
@@ -332,6 +333,7 @@ it.effect(
       });
       expect(approved.grant).toMatchObject({
         botId,
+        access: "work",
         projectId: projectB,
         status: "active",
         revision: 1,
@@ -379,6 +381,7 @@ it.effect(
           requestId: RequestId.make("req-approve-worker"),
           command: ApproveProjectGrantRequestCommand,
           payload: {
+            access: "work",
             requestId: pending.request.requestId,
             expectedVersion: pending.request.version,
           },

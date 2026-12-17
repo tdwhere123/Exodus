@@ -168,6 +168,15 @@ describe("providerAuthModel", () => {
       "openai",
       "google",
       "deepseek",
+      "kimi-coding",
+      "moonshotai",
+      "moonshotai-cn",
+      "zai",
+      "zai-coding-cn",
+      "opencode",
+      "opencode-go",
+      "minimax",
+      "minimax-cn",
       "xai",
       "openrouter",
       "github-copilot",
@@ -373,17 +382,74 @@ describe("providerAuthModel", () => {
     expect(customItem?.methods[0]?.needsProviderIdInput).toBe(false);
   });
 
+  it.each([
+    ["moonshotai", "moonshotai-cn", "Kimi"],
+    ["zai-coding-cn", "zai", "GLM"],
+    ["opencode-go", "opencode", "OpenCode"],
+    ["minimax-cn", "minimax", "MiniMax"],
+  ])("keeps %s credentials and models separate from %s", (id, sibling, brand) => {
+    const methodId = `api-key:${id}`;
+    const items = buildUpstreamProviderAuthItems({
+      serverProvider: makeServerProvider({
+        models: [{ slug: `${id}/model`, name: "Model", subProvider: id }],
+      }),
+      authState: {
+        phase: "idle",
+        methods: [
+          { id: methodId, name: brand, description: null, type: "credentials", canRemove: true },
+        ],
+      },
+    });
+    const matches = items.filter((item) => item.id === id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({
+      name: expect.stringContaining(brand),
+      methods: [{ kind: "api-key", methodId }],
+      removableMethodIds: [methodId],
+      modelCount: 1,
+    });
+    expect(items.find((item) => item.id === sibling)).toMatchObject({
+      connected: false,
+      removableMethodIds: [],
+      modelCount: 0,
+    });
+  });
+
+  it("keeps the custom endpoint as the only key editor for a matching provider ID", () => {
+    const items = buildUpstreamProviderAuthItems({
+      authState: {
+        phase: "idle",
+        methods: [
+          {
+            id: "custom-endpoint:moonshotai",
+            name: "Custom: Moonshot",
+            description: null,
+            type: "credentials",
+            canRemove: true,
+          },
+          { id: "api-key:moonshotai", name: "Moonshot", description: null, type: "credentials" },
+        ],
+      },
+    });
+    expect(items.some((item) => item.id === "moonshotai")).toBe(false);
+    expect(items.find((item) => item.id === "custom:moonshotai")?.removableMethodIds).toEqual([
+      "custom-endpoint:moonshotai",
+    ]);
+  });
+
   it("surfaces dynamically configured non-curated providers with removal support", () => {
     const items = buildUpstreamProviderAuthItems({
       serverProvider: makeServerProvider({
-        models: [{ slug: "moonshotai/kimi-k2", name: "Kimi K2", subProvider: "moonshotai" }],
+        models: [
+          { slug: "example-provider/kimi-k2", name: "Kimi K2", subProvider: "example-provider" },
+        ],
       }),
       authState: {
         phase: "idle",
         methods: [
           {
-            id: "api-key:moonshotai",
-            name: "moonshotai API key",
+            id: "api-key:example-provider",
+            name: "example-provider API key",
             description: "Configured (API key)",
             type: "credentials",
             canRemove: true,
@@ -392,11 +458,11 @@ describe("providerAuthModel", () => {
       },
     });
 
-    const dynamic = items.find((item) => item.id === "moonshotai");
+    const dynamic = items.find((item) => item.id === "example-provider");
     expect(dynamic?.connected).toBe(true);
     expect(dynamic?.authKindLabel).toBe("API Key");
     expect(dynamic?.modelCount).toBe(1);
-    expect(dynamic?.removableMethodIds).toEqual(["api-key:moonshotai"]);
+    expect(dynamic?.removableMethodIds).toEqual(["api-key:example-provider"]);
   });
 
   it("builds exact BE-07 authForms payloads for API key and custom endpoint credentials", () => {

@@ -1,3 +1,5 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
+import { __setClientSettingsForTests } from "~/environments/settings/clientSettings";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
@@ -32,6 +34,7 @@ const resource = { kind: "terminal" as const, terminalId: "terminal-keepalive" }
 
 it("does not terminate the PTY session on hide or unmount and invokes termination only on explicit action", async () => {
   const onClear = vi.fn();
+  const onInterrupt = vi.fn();
   const onTerminate = vi.fn();
   const onRestart = vi.fn();
   const lifecycle = { attach: 0, dispose: 0 };
@@ -43,7 +46,6 @@ it("does not terminate the PTY session on hide or unmount and invokes terminatio
       visible={true}
       status="live"
       label="Interactive shell"
-      shellLabel="repo"
       fontFamily="monospace"
       fontSize={13}
       connect={connect}
@@ -53,7 +55,8 @@ it("does not terminate the PTY session on hide or unmount and invokes terminatio
     />,
   );
 
-  await expect.element(screen.getByText("Interactive shell")).toBeInTheDocument();
+  const terminal = screen.getByRole("region", { name: /Interactive shell/ });
+  await expect.element(terminal).toBeInTheDocument();
   expect(onTerminate).not.toHaveBeenCalled();
 
   await screen.rerender(
@@ -62,7 +65,6 @@ it("does not terminate the PTY session on hide or unmount and invokes terminatio
       visible={false}
       status="live"
       label="Interactive shell"
-      shellLabel="repo"
       fontFamily="monospace"
       fontSize={13}
       connect={connect}
@@ -82,21 +84,35 @@ it("does not terminate the PTY session on hide or unmount and invokes terminatio
       visible={true}
       status="live"
       label="Interactive shell"
-      shellLabel="repo"
       fontFamily="monospace"
       fontSize={13}
       connect={connect}
       onClear={onClear}
       onRestart={onRestart}
       onTerminate={onTerminate}
+      onInterrupt={onInterrupt}
     />,
   );
 
-  await screen.getByRole("button", { name: /^Clear$/i }).click();
+  expect(screen.container.textContent).not.toContain("Interrupt terminal process");
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Interrupt terminal process" }).click();
+  expect(onInterrupt).toHaveBeenCalledTimes(1);
+  expect(onTerminate).not.toHaveBeenCalled();
+
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: /^Clear$/i }).click();
   expect(onClear).toHaveBeenCalledTimes(1);
   expect(onTerminate).not.toHaveBeenCalled();
 
-  await screen.getByRole("button", { name: /^Terminate session$/i }).click();
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: /^Terminate session$/i }).click();
+  expect(onTerminate).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(onTerminate).not.toHaveBeenCalled();
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Terminate session" }).click();
+  await screen.getByRole("button", { name: "Terminate session" }).click();
   expect(onTerminate).toHaveBeenCalledTimes(1);
 
   await screen.unmount();
@@ -122,7 +138,9 @@ it("unmounting a mounted terminal view without clicking Terminate never invokes 
     />,
   );
 
-  await expect.element(screen.getByRole("button", { name: /^Terminate session$/i })).toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: /^Terminate session$/i }))
+    .not.toBeInTheDocument();
   await screen.unmount();
   expect(onTerminate).not.toHaveBeenCalled();
 });
@@ -154,4 +172,34 @@ it("displays exit code and triggers restart from exited state, and derives 16 to
   expect(viewEl).toBeInstanceOf(HTMLElement);
   const theme = resolveTerminalThemeFromTokens(viewEl as HTMLElement);
   expect(theme.palette).toHaveLength(16);
+});
+
+it("terminates directly when confirmation is disabled and never offers termination after exit", async ({
+  onTestFinished,
+}) => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: false });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const onTerminate = vi.fn();
+  const workspace = (status: "live" | "exited") => (
+    <ConnectedTerminalWorkspace
+      resource={resource}
+      visible
+      status={status}
+      label="Shell"
+      fontFamily="monospace"
+      fontSize={13}
+      connect={null}
+      onTerminate={onTerminate}
+      onRestart={() => {}}
+    />
+  );
+  await using screen = await render(workspace("live"));
+  const terminal = screen.getByRole("region", { name: /Shell/ });
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Terminate session" }).click();
+  expect(onTerminate).toHaveBeenCalledTimes(1);
+  await screen.rerender(workspace("exited"));
+  await terminal.click({ button: "right" });
+  await expect.element(screen.getByRole("menuitem", { name: "Restart" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Terminate session" }).query()).toBeNull();
 });

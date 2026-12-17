@@ -10,7 +10,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import {
   defaultInteractionTargetStore,
@@ -18,7 +18,7 @@ import {
 } from "~/domains/interaction/target/interactionTargetStore";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext, type SpaceStore } from "~/space/spaceStore";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
@@ -80,7 +80,8 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
   const deliveredReceiptKeysRef = useRef<Set<string>>(new Set());
 
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
-  const spaceStore = props.spaceStore ?? defaultSpaceStore;
+  const workspace = useContext(SpaceStoreContext);
+  const spaceStore = props.spaceStore ?? workspace;
   const createRequestId = props.createRequestId ?? newExodusRequestId;
 
   const delegations = projectWorkerDelegations({

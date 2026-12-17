@@ -20,8 +20,9 @@ import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmen
 import { useEnvironmentScope } from "~/environments/access";
 import { issueEnvironment } from "~/environments/workspace/sourceControl";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { Bug, Cloud, GitPullRequest, MagnifyingGlass, Plus, WarningCircle, X } from "~/ui/icons";
+import { Bug, Cloud, MagnifyingGlass, Plus, WarningCircle, X } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
+import { SourceControlBrowserToolbar } from "./WorkbenchControls";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -89,7 +90,7 @@ export interface IssueBrowserPanelProps {
   readonly environmentId: EnvironmentId | null;
   readonly listQueryOverride?: EnvironmentQueryView<IssueListResult, unknown> | undefined;
   readonly onSelectIssue: (next: IssueResourceRef) => void;
-  readonly onSwitchToPullRequests: () => void;
+  readonly onSwitchToPullRequests: (() => void) | undefined;
 }
 
 export function IssueBrowserPanel({
@@ -208,22 +209,9 @@ export function IssueBrowserPanel({
     entries.length === 0;
 
   const stateItems: ReadonlyArray<SegmentedControlItem<IssueListState>> = [
-    { id: "open", label: <T>Open</T> },
+    { id: "open", label: gt("Open") },
     { id: "closed", label: <T>Closed</T> },
     { id: "all", label: <T>All</T> },
-  ];
-
-  const suiteItems: ReadonlyArray<SegmentedControlItem<"pr" | "issue">> = [
-    {
-      id: "pr",
-      label: <T>Pull Requests</T>,
-      icon: <GitPullRequest size={13} aria-hidden="true" />,
-    },
-    {
-      id: "issue",
-      label: <T>Issues</T>,
-      icon: <Bug size={13} aria-hidden="true" />,
-    },
   ];
 
   const handleLoadMore = async () => {
@@ -317,46 +305,38 @@ export function IssueBrowserPanel({
       data-visible={visible ? "true" : "false"}
       aria-label={gt("Issues")}
     >
-      <header data-slot="pr-toolbar">
-        <SegmentedControl<"pr" | "issue">
-          variant="text"
-          ariaLabel={gt("Source control views")}
-          size="sm"
-          items={suiteItems}
-          value="issue"
-          onValueChange={(next) => {
-            if (next === "pr") onSwitchToPullRequests();
-          }}
-        />
-        <div data-slot="secondary-resource-actions">
-          {canCreate ? (
-            <Button
-              size="micro"
-              variant="secondary"
-              onClick={() => setShowCreateForm((open) => !open)}
-            >
-              <Plus size={12} aria-hidden="true" />
-              <T>New issue</T>
-            </Button>
-          ) : null}
-          {environmentId !== null ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt("Refresh issues")}
-              disabled={listQuery.isPending}
-              onClick={() => {
-                setExtraPages(null);
-                listQuery.refresh();
-              }}
-            >
-              <RefreshIcon size="sm" refreshing={listQuery.isPending} />
-            </Button>
-          ) : null}
-        </div>
-      </header>
-
-      <div data-slot="sc-browser-controls">
+      <SourceControlBrowserToolbar
+        view="issue"
+        onSwitch={onSwitchToPullRequests}
+        actions={
+          <div data-slot="secondary-resource-actions">
+            {canCreate ? (
+              <Button
+                size="micro"
+                variant="secondary"
+                onClick={() => setShowCreateForm((open) => !open)}
+              >
+                <Plus size={12} aria-hidden="true" />
+                <T>New issue</T>
+              </Button>
+            ) : null}
+            {environmentId !== null ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Refresh issues")}
+                disabled={listQuery.isPending}
+                onClick={() => {
+                  setExtraPages(null);
+                  listQuery.refresh();
+                }}
+              >
+                <RefreshIcon size="sm" refreshing={listQuery.isPending} />
+              </Button>
+            ) : null}
+          </div>
+        }
+      >
         <SegmentedControl<IssueListState>
           variant="text"
           ariaLabel={gt("Issue state filter")}
@@ -381,7 +361,7 @@ export function IssueBrowserPanel({
             aria-label={gt("Search issues")}
           />
         </div>
-      </div>
+      </SourceControlBrowserToolbar>
 
       {actionError ? (
         <div data-slot="sc-action-error" role="alert">

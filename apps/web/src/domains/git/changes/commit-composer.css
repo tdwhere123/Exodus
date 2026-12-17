@@ -1,19 +1,27 @@
-/* One writing surface for the message and its actions. */
 [data-slot="git-commit-composer"] {
   display: flex;
   flex: none;
   flex-direction: column;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--ex-border);
-  &:focus-within {
-    background-color: var(--ex-field-focus-bg);
-    border-color: var(--ex-focus-rim);
-  }
+  padding: 4px 8px;
+  gap: 3px;
 }
 
 [data-slot="git-commit-input-wrap"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--ex-radius-control);
+  background: var(--ex-field-bg);
+  &:hover {
+    background: var(--ex-field-hover-bg);
+  }
+  &:focus-within {
+    background: var(--ex-field-focus-bg);
+    box-shadow: var(--ex-field-focus-shadow);
+    outline: 1px solid var(--ex-focus-rim);
+  }
+  @media (forced-colors: active), (prefers-contrast: more) {
+    border: 1px solid currentColor;
+  }
 }
 
 [data-slot="git-commit-input-wrap"]::after {
@@ -30,7 +38,7 @@
   width: 100%;
   min-height: 44px;
   max-height: 104px;
-  padding: 6px 4px;
+  padding: 7px 9px;
   border: 0;
   background: transparent;
   color: var(--ex-text);

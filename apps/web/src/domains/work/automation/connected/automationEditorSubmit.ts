@@ -62,6 +62,10 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly executorKind: AutomationExecutorKind;
   readonly responsibleBotId: BotId | null;
   readonly workflowName?: string | null | undefined;
+  readonly workflowVersion?: number | undefined;
+  readonly params?:
+    | import("@exodus/contracts/automation").AutomationRuleAction["params"]
+    | undefined;
   readonly reportTargetConversationId: ConversationId | null;
   readonly subscriptionSelection: string;
   readonly grantId?: AutomationGrantId | null | undefined;
@@ -220,6 +224,7 @@ export async function submitConnectedAutomationEditor(input: {
     executorKind: values.executorKind,
     responsibleBotId: values.responsibleBotId,
     workflowName: values.workflowName,
+    workflowVersion: values.workflowVersion,
     reportTargetConversationId: values.reportTargetConversationId,
   });
   if (!ruleValidation.ok) {
@@ -315,6 +320,7 @@ export async function submitConnectedAutomationEditor(input: {
         : null;
 
   const rulePlan = buildCreateAutomationRulePlan(domainState, effectiveObservationState, {
+    params: values.params,
     requestId: nextRequestId(),
     subscriptionId,
     title: values.title,
@@ -322,6 +328,7 @@ export async function submitConnectedAutomationEditor(input: {
     responsibleBotId: values.responsibleBotId,
     targetProjectId: inferredProjectId,
     workflowName: values.workflowName,
+    workflowVersion: values.workflowVersion,
     grantId: matchedGrantId,
     reportTargetConversationId: values.reportTargetConversationId,
   });

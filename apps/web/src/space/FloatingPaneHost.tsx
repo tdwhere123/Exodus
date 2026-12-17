@@ -10,7 +10,16 @@ import {
 import { createPortal } from "react-dom";
 
 import { observeResize } from "~/ui/dom/observeResize";
-import { ArrowSquareOut, ArrowsInSimple, CaretDown, Minus, PushPin, X } from "~/ui/icons";
+import {
+  ArrowSquareOut,
+  ArrowsInSimple,
+  CaretDown,
+  CornersIn,
+  CornersOut,
+  Minus,
+  PushPin,
+  X,
+} from "~/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import {
   clampFloatingBounds,
@@ -29,6 +38,7 @@ export interface FloatingPaneChrome {
   readonly header: ReactNode;
   readonly onTitleDrag?: (event: ReactPointerEvent<HTMLElement>, bounds: FloatingBounds) => void;
   readonly movingBounds?: FloatingBounds;
+  readonly widget?: { readonly expanded: boolean; readonly toggle: () => void } | undefined;
 }
 
 export function FloatingPaneHost({
@@ -157,15 +167,20 @@ export function FloatingPaneHost({
         const controls = chrome.get(pane.paneId);
         const stored =
           controls?.movingBounds ?? (draft?.paneId === pane.paneId ? draft.bounds : pane.bounds);
+        const widget = controls?.widget;
+        // The expanded rectangle is presentation only. The saved position stays untouched.
+        const rect = widget?.expanded
+          ? { ...stored, width: Math.max(stored.width, 640), height: Math.max(stored.height, 520) }
+          : stored;
         const bounds =
-          frame && frame.width > 0 && frame.height > 0
-            ? clampFloatingBounds(stored, frame)
-            : stored;
+          frame && frame.width > 0 && frame.height > 0 ? clampFloatingBounds(rect, frame) : rect;
         const title = controls?.title ?? gt("Floating view");
         return (
           <section
             key={pane.paneId}
             data-ex-floating-pane=""
+            data-ex-widget={widget ? (widget.expanded ? "expanded" : "compact") : undefined}
+            data-resizing={draft?.paneId === pane.paneId ? "" : undefined}
             data-moving={controls?.movingBounds ? "" : undefined}
             data-pinned={pane.pinned ? "true" : "false"}
             style={{
@@ -179,7 +194,7 @@ export function FloatingPaneHost({
             <header
               data-ex-floating-title=""
               onPointerDown={(event) => {
-                if (event.button !== 0 || !event.isPrimary) return;
+                if (widget?.expanded || event.button !== 0 || !event.isPrimary) return;
                 const target = event.target;
                 if (target instanceof Element && target.closest("button")) return;
                 event.preventDefault();
@@ -194,6 +209,20 @@ export function FloatingPaneHost({
             >
               <span data-ex-floating-title-text="">{title}</span>
               <span data-ex-floating-title-actions="">
+                {widget && (
+                  <button
+                    type="button"
+                    aria-label={widget.expanded ? gt("Collapse") : gt("Expand")}
+                    aria-expanded={widget.expanded}
+                    onClick={widget.toggle}
+                  >
+                    {widget.expanded ? (
+                      <CornersIn size={14} aria-hidden="true" />
+                    ) : (
+                      <CornersOut size={14} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={pane.pinned}
@@ -225,19 +254,20 @@ export function FloatingPaneHost({
               {controls?.header}
               <FloatingOutlet paneId={pane.paneId} bindOutlet={bindOutlet} />
             </div>
-            {HANDLES.map((handle) => (
-              <span
-                key={handle}
-                data-ex-floating-handle={handle}
-                onPointerDown={(event) => {
-                  if (event.button !== 0 || !event.isPrimary) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onFocus(pane.paneId);
-                  start(event, pane.paneId, bounds, handle);
-                }}
-              />
-            ))}
+            {!widget?.expanded &&
+              HANDLES.map((handle) => (
+                <span
+                  key={handle}
+                  data-ex-floating-handle={handle}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onFocus(pane.paneId);
+                    start(event, pane.paneId, bounds, handle);
+                  }}
+                />
+              ))}
           </section>
         );
       })}

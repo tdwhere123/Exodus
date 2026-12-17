@@ -33,12 +33,7 @@ export type CommandPaletteIconKind =
   | "automation"
   | "subscription"
   | "settings"
-  | "profile"
-  | "appearance"
-  | "models"
-  | "projects"
-  | "devices"
-  | "diagnostics"
+  | SettingsSectionId
   | "new-space"
   | "switch-theme"
   | "view"
@@ -108,6 +103,7 @@ export interface CommandPaletteEntry {
   readonly shortcut?: readonly string[] | undefined;
   readonly badge?: string | undefined;
   readonly badgeTone?: CommandPaletteBadgeTone | undefined;
+  readonly avatar?: string | null | undefined;
   readonly iconKind?: CommandPaletteIconKind | undefined;
   readonly resourceKind?: ResourceRefKind | undefined;
   readonly current?: boolean | undefined;
@@ -116,6 +112,7 @@ export interface CommandPaletteEntry {
 }
 
 export interface CommandPaletteBotInput {
+  readonly avatar?: string | null | undefined;
   readonly botId: BotId;
   readonly name: string;
   readonly conversationId: ConversationId | null;

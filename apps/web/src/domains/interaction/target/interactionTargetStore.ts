@@ -1,4 +1,8 @@
-import { ConversationId, type BotId } from "@exodus/contracts/protocol/identity";
+import {
+  ConversationId,
+  type BotId,
+  type EnvironmentId,
+} from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 import {
@@ -21,10 +25,35 @@ import {
 
 const DRAFT_KEY_PREFIX = "exodus:interaction-draft:v1:";
 const decodeConversationId = Schema.decodeUnknownSync(ConversationId);
-const storageKey = (id: ConversationId) => DRAFT_KEY_PREFIX + id;
+export type DraftSession =
+  | "unknown"
+  | "disconnected"
+  | "unauthenticated"
+  | {
+      readonly environmentId: EnvironmentId;
+      readonly localSubjectId: string;
+      readonly canSend: boolean;
+    };
+
+export function draftOwnerKey(session: Extract<DraftSession, object>) {
+  return JSON.stringify([session.environmentId, session.localSubjectId]);
+}
+
+function createDraftPartition(prefix: string) {
+  return {
+    draftPrefix: prefix + DRAFT_KEY_PREFIX,
+    submissionPrefix: prefix + COMPOSER_SUBMISSION_KEY_PREFIX,
+    target: null as InteractionTarget | null,
+    entries: new Map<ConversationId, DraftEntry>(),
+    sendStates: new Map<string, { state: ComposerSendState; raw: string | null }>(),
+    pendingIds: new Set<ConversationId>(),
+    uploads: new Map<DraftAttachmentRef["id"], DraftAttachmentUpload>(),
+  };
+}
 
 interface InteractionTargetStoreOptions {
   readonly storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  readonly session?: DraftSession;
   readonly persistDebounceMs?: number;
 }
 
@@ -105,12 +134,16 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   const observeBrowserStorage = options?.storage === undefined && storage !== null;
   const debounceMs = options?.persistDebounceMs ?? 150;
   const listeners = new Set<() => void>();
-  const entries = new Map<ConversationId, DraftEntry>();
-  const pendingIds = new Set<ConversationId>();
+  const partitions = new Map<string, ReturnType<typeof createDraftPartition>>();
   const timers = new Map<ConversationId, ReturnType<typeof setTimeout>>();
-  const sendStates = new Map<string, { state: ComposerSendState; raw: string | null }>();
-  let activeTarget: InteractionTarget | null = null;
-  let attachmentUploads: ReadonlyMap<DraftAttachmentRef["id"], DraftAttachmentUpload> = new Map();
+  // Standalone stores use their caller's isolated storage. The app starts locked.
+  let session: DraftSession | undefined;
+  let partition = createDraftPartition("");
+  const storageKey = (id: ConversationId) => partition.draftPrefix + id;
+  const readable = () => typeof session !== "string";
+  const canSend = (environmentId: EnvironmentId | null | undefined) =>
+    session === undefined ||
+    (typeof session === "object" && session.canSend && session.environmentId === environmentId);
 
   const cancelTimer = (id: ConversationId) => {
     clearTimeout(timers.get(id));
@@ -122,10 +155,10 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   };
 
   const read = (id: ConversationId) => {
-    let entry = entries.get(id);
+    let entry = partition.entries.get(id);
     if (!entry) {
       entry = { stored: missing };
-      entries.set(id, entry);
+      partition.entries.set(id, entry);
     }
     if (!storage) return { entry, available: true };
     try {
@@ -134,7 +167,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
         // An edit based on a replaced record must never overwrite that record.
         entry.stored = decodeStoredDraft(id, raw);
         delete entry.pending;
-        pendingIds.delete(id);
+        partition.pendingIds.delete(id);
         cancelTimer(id);
       }
       return { entry, available: true };
@@ -146,7 +179,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   const persistDraft = (id: ConversationId) => {
     cancelTimer(id);
     if (!storage) return true;
-    const before = entries.get(id)?.pending?.draft;
+    const before = partition.entries.get(id)?.pending?.draft;
     const { entry, available } = read(id);
     if (!available) return false;
     if (!entry.pending) {
@@ -164,7 +197,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
         entry.stored = { kind: "valid", raw, draft };
       }
       delete entry.pending;
-      pendingIds.delete(id);
+      partition.pendingIds.delete(id);
       return true;
     } catch {
       // Preserve the in-memory edit for a later retry.
@@ -173,7 +206,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   };
 
   const flushPersistence = () => {
-    for (const id of pendingIds) persistDraft(id);
+    for (const id of partition.pendingIds) persistDraft(id);
   };
 
   const commitDraft = (
@@ -184,7 +217,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     if (visibleDraft(entry) === draft) return;
     entry.pending = { draft };
     if (storage) {
-      pendingIds.add(id);
+      partition.pendingIds.add(id);
       cancelTimer(id);
       if (debounceMs <= 0) persistDraft(id);
       else
@@ -196,20 +229,62 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     notify();
   };
 
-  const getDraft = (id: ConversationId) => visibleDraft(read(id).entry);
+  const setSession = (next: DraftSession) => {
+    if (typeof next === "object" && (!next.environmentId || !next.localSubjectId.trim()))
+      next = "unknown";
+    if (
+      session === next ||
+      (typeof session === "object" &&
+        typeof next === "object" &&
+        session.environmentId === next.environmentId &&
+        session.localSubjectId === next.localSubjectId &&
+        session.canSend === next.canSend)
+    )
+      return;
+    flushPersistence();
+    for (const record of partition.sendStates.values()) {
+      if (record.state.phase === "sending" && record.state.submission) {
+        record.state = { ...record.state, phase: "unknown", submission: record.state.submission };
+      }
+    }
+    for (const [id, upload] of partition.uploads) {
+      if (upload.status === "uploading")
+        partition.uploads.set(id, { status: "failed", file: upload.file, reason: "unavailable" });
+    }
+    const previousTarget = partition.target;
+    session = typeof next === "object" ? Object.freeze({ ...next }) : next;
+    if (typeof next === "object") {
+      const prefix = "exodus:interaction:v2:" + draftOwnerKey(next) + ":";
+      partition = partitions.get(prefix) ?? createDraftPartition(prefix);
+      // Preserve an explicit startup selection until the first session resolves.
+      if (partitions.size === 0) partition.target = previousTarget;
+      partitions.set(prefix, partition);
+    } else {
+      partition = createDraftPartition("");
+      if (partitions.size === 0) partition.target = previousTarget;
+    }
+    // Invalidate delayed target-bound actions, including preview captures.
+    if (partition.target) partition.target = Object.freeze({ ...partition.target });
+    notify();
+  };
+  if (options?.storage === undefined || options.session !== undefined)
+    setSession(options?.session ?? "unknown");
+
+  const getDraft = (id: ConversationId) => (readable() ? visibleDraft(read(id).entry) : undefined);
 
   const getComposerSendState = (scopeKey: string) => {
-    const cached = sendStates.get(scopeKey);
+    if (!readable()) return undefined;
+    const cached = partition.sendStates.get(scopeKey);
     if (!storage) return cached?.state;
     try {
-      const raw = storage.getItem(COMPOSER_SUBMISSION_KEY_PREFIX + scopeKey);
+      const raw = storage.getItem(partition.submissionPrefix + scopeKey);
       if (cached !== undefined && raw === cached.raw) return cached.state;
       if (raw === null) {
-        sendStates.delete(scopeKey);
+        partition.sendStates.delete(scopeKey);
         return undefined;
       }
       const state = restoreComposerSubmission(raw, getDraft);
-      sendStates.set(scopeKey, { state, raw });
+      partition.sendStates.set(scopeKey, { state, raw });
       return state;
     } catch {
       return cached?.state;
@@ -220,10 +295,11 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     scopeKey: string,
     submission: FrozenComposerSubmission,
   ): FreezeSubmissionResult => {
-    if (storageConfig === "unavailable") return { ok: false, reason: "storage_write_failed" };
+    if (!readable() || storageConfig === "unavailable")
+      return { ok: false, reason: "storage_write_failed" };
     let raw: string | null = null;
     if (storage) {
-      const key = COMPOSER_SUBMISSION_KEY_PREFIX + scopeKey;
+      const key = partition.submissionPrefix + scopeKey;
       if (!persistDraft(submission.conversationId)) {
         return { ok: false, reason: "storage_write_failed" };
       }
@@ -234,7 +310,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
         return { ok: false, reason: "storage_write_failed" };
       }
     }
-    sendStates.set(scopeKey, {
+    partition.sendStates.set(scopeKey, {
       raw,
       state: { phase: "sending", requestId: submission.envelope.requestId, submission },
     });
@@ -256,17 +332,17 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       return { ok: false, reason: "missing_frozen_submission" };
     }
 
-    const raw = sendStates.get(scopeKey)?.raw ?? null;
+    const raw = partition.sendStates.get(scopeKey)?.raw ?? null;
     let retryBlockedReason = options?.retryBlockedReason;
     if (retryBlockedReason === undefined && storage !== null && raw !== null) {
       try {
         // The saved record already restores as unknown. Keep its original draft snapshot intact.
-        storage.setItem(COMPOSER_SUBMISSION_KEY_PREFIX + scopeKey, raw);
+        storage.setItem(partition.submissionPrefix + scopeKey, raw);
       } catch {
         retryBlockedReason = "storage_write_failed";
       }
     }
-    sendStates.set(scopeKey, {
+    partition.sendStates.set(scopeKey, {
       raw,
       state: {
         phase: "unknown",
@@ -285,26 +361,28 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     scopeKey: string,
     state: Exclude<ComposerSendState, { readonly phase: "sending" | "unknown" }>,
   ) => {
-    let raw = sendStates.get(scopeKey)?.raw ?? null;
+    if (!readable()) return;
+    let raw = partition.sendStates.get(scopeKey)?.raw ?? null;
     if (storage && raw !== null) {
       try {
-        storage.removeItem(COMPOSER_SUBMISSION_KEY_PREFIX + scopeKey);
+        storage.removeItem(partition.submissionPrefix + scopeKey);
         raw = null;
       } catch {
         // Preserve the current result and let a reload reconcile the saved submission.
       }
     }
-    sendStates.set(scopeKey, { state, raw });
+    partition.sendStates.set(scopeKey, { state, raw });
     notify();
   };
 
   const forgetAttachmentUploads = (ids: readonly DraftAttachmentRef["id"][]) => {
-    const next = new Map(attachmentUploads);
+    const next = new Map(partition.uploads);
     for (const id of ids) next.delete(id);
-    attachmentUploads = next;
+    partition.uploads = next;
   };
 
   const editDraft = (conversationId: ConversationId, edit: DraftEdit) => {
+    if (!readable()) return;
     const id = decodeConversationId(conversationId);
     const { entry } = read(id);
     if (entry.stored.kind === "corrupt") return;
@@ -333,14 +411,14 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   };
 
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea !== storage) return;
+    if (!readable() || event.storageArea !== storage) return;
     if (event.key === null) {
-      for (const id of entries.keys()) read(id);
-    } else if (event.key.startsWith(DRAFT_KEY_PREFIX)) {
-      const id = event.key.slice(DRAFT_KEY_PREFIX.length) as ConversationId;
-      if (entries.has(id)) read(id);
-    } else if (event.key.startsWith(COMPOSER_SUBMISSION_KEY_PREFIX)) {
-      getComposerSendState(event.key.slice(COMPOSER_SUBMISSION_KEY_PREFIX.length));
+      for (const id of partition.entries.keys()) read(id);
+    } else if (event.key.startsWith(partition.draftPrefix)) {
+      const id = event.key.slice(partition.draftPrefix.length) as ConversationId;
+      if (partition.entries.has(id)) read(id);
+    } else if (event.key.startsWith(partition.submissionPrefix)) {
+      getComposerSendState(event.key.slice(partition.submissionPrefix.length));
     } else {
       return;
     }
@@ -348,12 +426,15 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   };
 
   return {
-    getActiveTarget: () => activeTarget,
+    getSession: () => session,
+    setSession,
+    canSend,
+    getActiveTarget: () => partition.target,
     setExplicitTarget: (target: InteractionTarget | null, reason: ExplicitTargetReason) => {
       decodeExplicitTargetReason(reason);
       const next = target === null ? null : Object.freeze(decodeInteractionTarget(target));
-      if (next?.conversationId === activeTarget?.conversationId) return;
-      activeTarget = next;
+      if (next?.conversationId === partition.target?.conversationId) return;
+      partition.target = next;
       notify();
     },
     getDraft,
@@ -361,14 +442,14 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     setComposerSendState,
     setFrozenSubmission,
     markFrozenSubmissionUnknown,
-    getDraftAttachmentUploads: () => attachmentUploads,
+    getDraftAttachmentUploads: () => partition.uploads,
     setDraftAttachmentUpload: (
       conversationId: ConversationId,
       attachmentId: DraftAttachmentRef["id"],
       upload: DraftAttachmentUpload,
     ) => {
       if (!getDraft(conversationId)?.attachments.some(({ id }) => id === attachmentId)) return;
-      attachmentUploads = new Map(attachmentUploads).set(attachmentId, upload);
+      partition.uploads = new Map(partition.uploads).set(attachmentId, upload);
       notify();
     },
     setDraftText: (conversationId: ConversationId, text: string, richDoc?: unknown) => {
@@ -405,6 +486,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     },
     // Read storage before acting on a receipt, including before its storage event arrives.
     clearDraft: (conversationId: ConversationId, submittedDraft?: ConversationDraft) => {
+      if (!readable()) return;
       const id = decodeConversationId(conversationId);
       const { entry, available } = read(id);
       if (!available) return;
@@ -417,8 +499,8 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       }
       if (current?.attachments.length)
         forgetAttachmentUploads(current.attachments.map(({ id }) => id));
-      entries.delete(id);
-      pendingIds.delete(id);
+      partition.entries.delete(id);
+      partition.pendingIds.delete(id);
       cancelTimer(id);
       notify();
     },

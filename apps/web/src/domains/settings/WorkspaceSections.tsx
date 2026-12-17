@@ -1,8 +1,24 @@
+import { ProjectAccessSelect } from "~/domains/relations/bot-config/ProjectAccessSelect";
 import { T, useGT, Var } from "gt-react";
 import { useState, type FormEvent } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
-import { ArrowCounterClockwise, CaretRight, House, PencilSimple, Plus, Trash } from "~/ui/icons";
+import {
+  DEFAULT_NAVIGATION_SECTIONS,
+  type LayoutNode,
+  type SpaceLayout,
+} from "~/space/spaceLayout";
+import {
+  ArrowUp,
+  ArrowDown,
+  ArrowCounterClockwise,
+  CaretRight,
+  ChatCircle,
+  UsersThree,
+  PencilSimple,
+  Plus,
+  Trash,
+} from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
@@ -12,28 +28,64 @@ import { SettingsGroup, SettingsSegmentedRow, SettingsSwitchRow } from "./fields
 import {
   formatCountValue,
   type AuthorizedProjectItem,
-  type CatalogFilter,
   type SettingsSurfaceProps,
   type SpacesSettingsData,
 } from "./settingsTypes";
 import { ProjectPreferenceFields, WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";
 import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
-import { ViewPluginCatalog } from "./ViewPluginCatalog";
 import "./settings.css";
 
 export { DevicesSettingsSection } from "./sections/DevicesSettingsSection";
 export { DiagnosticsSettingsSection } from "./sections/DiagnosticsSettingsSection";
 
+function PaneSketch({ node }: { readonly node: LayoutNode }) {
+  if (node.kind === "pane") return <span data-slot="space-sketch-pane" />;
+  const tracks = `${node.ratio}fr ${1 - node.ratio}fr`;
+  return (
+    <span
+      className="grid min-h-0 min-w-0 gap-px"
+      style={
+        node.orientation === "horizontal"
+          ? { gridTemplateColumns: tracks }
+          : { gridTemplateRows: tracks }
+      }
+    >
+      <PaneSketch node={node.first} />
+      <PaneSketch node={node.second} />
+    </span>
+  );
+}
+
+function SavedLayoutSketch({ layout }: { readonly layout: SpaceLayout }) {
+  return (
+    <span data-slot="space-sketch" aria-hidden="true">
+      <span data-slot="space-sketch-navigation" data-expanded={layout.navigation.expanded} />
+      <span data-slot="space-sketch-conversation" />
+      {!layout.resources.collapsed && (
+        <span className="grid min-w-0 flex-1">
+          <PaneSketch node={layout.resources.root} />
+        </span>
+      )}
+      {layout.floating.some((pane) => !pane.minimized) && <span data-slot="space-sketch-float" />}
+    </span>
+  );
+}
+
 function SpaceRow({
   space,
+  moveUp,
+  moveDown,
   onRenameSpace,
   onDeleteSpace,
 }: {
+  readonly moveUp: (() => void) | undefined;
+  readonly moveDown: (() => void) | undefined;
   readonly space: SpacesSettingsData["spaces"][number];
   readonly onRenameSpace?: SettingsSurfaceProps["onRenameSpace"] | undefined;
   readonly onDeleteSpace?: SettingsSurfaceProps["onDeleteSpace"] | undefined;
 }) {
   const gt = useGT();
+  const name = space.isDefault ? gt("Default") : space.name;
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(space.name);
 
@@ -73,43 +125,71 @@ function SpaceRow({
             className="inline-flex min-w-0 items-center gap-2"
             data-slot="settings-inline-row-lead"
           >
-            {space.isDefault ? <House size={15} weight="regular" aria-hidden="true" /> : null}
-            <span>{space.isDefault ? gt("Default") : space.name}</span>
-            {space.isActive ? (
-              <span className="text-(length:--ex-text-caption) text-(--ex-accent)">
-                {gt("Current")}
+            {space.layout && <SavedLayoutSketch layout={space.layout} />}
+            <span className="grid min-w-0 gap-1">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="wrap-anywhere">{name}</span>
+                {space.isActive ? (
+                  <span className="text-(length:--ex-text-caption) text-(--ex-accent)">
+                    {gt("Current")}
+                  </span>
+                ) : null}
+                {space.isDefault ? (
+                  <span className="sr-only">
+                    <T>Protected</T>
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-            {space.isDefault ? (
-              <span className="sr-only">
-                <T>Protected</T>
+              <span className="text-(length:--ex-text-caption) font-normal text-(--ex-text-muted) wrap-anywhere">
+                <T>Conversation</T>
+                {space.viewNames?.length ? (
+                  <span> · {space.viewNames.join(" · ")}</span>
+                ) : space.viewCount > 0 ? (
+                  <T>
+                    {" "}
+                    + <Var>{formatCountValue(space.viewCount)}</Var> views
+                  </T>
+                ) : null}
               </span>
-            ) : null}
+            </span>
           </span>
         )
       }
-      description={
-        <>
-          <T>
-            <Var>{formatCountValue(space.viewCount)}</Var> views
-          </T>
-          {space.viewNames?.length ? <span> · {space.viewNames.join(" / ")}</span> : null}
-        </>
-      }
       control={
-        !renaming && !space.isDefault && (onRenameSpace || onDeleteSpace) ? (
+        !renaming &&
+        (moveUp || moveDown || (!space.isDefault && (onRenameSpace || onDeleteSpace))) ? (
           <>
-            {onRenameSpace ? (
+            {moveUp && (
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("Rename {name}", { name: space.name })}
+                aria-label={gt("Move {name} up", { name })}
+                onClick={moveUp}
+              >
+                <ArrowUp size={14} aria-hidden />
+              </Button>
+            )}
+            {moveDown && (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Move {name} down", { name })}
+                onClick={moveDown}
+              >
+                <ArrowDown size={14} aria-hidden />
+              </Button>
+            )}
+            {!space.isDefault && onRenameSpace ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Rename {name}", { name })}
                 onClick={() => (setDraftName(space.name), setRenaming(true))}
               >
                 <PencilSimple size={13} weight="regular" aria-hidden="true" />
               </Button>
             ) : null}
-            {onDeleteSpace ? (
+            {!space.isDefault && onDeleteSpace ? (
               <Button size="xs" variant="ghost-destructive" onClick={() => onDeleteSpace(space.id)}>
                 <T>Remove</T>
               </Button>
@@ -122,23 +202,30 @@ function SpaceRow({
 }
 
 export function SpacesSettingsSection({
-  catalogFilter,
+  onMoveSpace,
   spaces,
+  spaceNavigation,
   onRestoreDefaultSpaces,
   onRenameSpace,
   onDeleteSpace,
-  onToggleViewCapability,
+  onManageViews,
 }: Pick<
   SettingsSurfaceProps,
-  "spaces" | "onRestoreDefaultSpaces" | "onRenameSpace" | "onDeleteSpace" | "onToggleViewCapability"
-> & { readonly catalogFilter?: readonly [CatalogFilter, (next: CatalogFilter) => void] }) {
+  | "spaces"
+  | "spaceNavigation"
+  | "onRestoreDefaultSpaces"
+  | "onRenameSpace"
+  | "onDeleteSpace"
+  | "onMoveSpace"
+  | "onManageViews"
+>) {
   const gt = useGT();
   return (
     <>
       <SettingsGroup
         title={gt("Saved layouts")}
         description={gt(
-          "Arrange your tabs, then save the current layout as a new space from the top-left menu.",
+          "Save a layout from the top-left space menu. Switching spaces keeps your conversation and project.",
         )}
         action={
           onRestoreDefaultSpaces ? (
@@ -155,21 +242,110 @@ export function SpacesSettingsSection({
             description={<T>Restore the default space to reset your layout.</T>}
           />
         ) : (
-          spaces.spaces.map((s) => (
+          spaces.spaces.map((s, index) => (
             <SpaceRow
               key={s.id}
               space={s}
+              moveUp={onMoveSpace && index > 0 ? () => onMoveSpace(s.id, -1) : undefined}
+              moveDown={
+                onMoveSpace && index < spaces.spaces.length - 1
+                  ? () => onMoveSpace(s.id, 1)
+                  : undefined
+              }
               onRenameSpace={onRenameSpace}
               onDeleteSpace={onDeleteSpace}
             />
           ))
         )}
       </SettingsGroup>
-      <ViewPluginCatalog
-        capabilities={spaces.viewCapabilities}
-        filter={catalogFilter}
-        onToggleViewCapability={onToggleViewCapability}
-      />
+      {spaceNavigation && (
+        <SettingsGroup
+          title={
+            <SettingsJumpTarget id="space-navigation">
+              {gt("Customize navigation")}
+            </SettingsJumpTarget>
+          }
+          description={
+            spaceNavigation.syncPending ? (
+              <span role="status">{gt("Layout not yet synced")}</span>
+            ) : (
+              gt("Choose which groups appear in the sidebar of this space and in what order.")
+            )
+          }
+          action={
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => spaceNavigation.edit({ action: "reset" })}
+            >
+              <ArrowCounterClockwise size={13} aria-hidden />
+              {gt("Restore default navigation")}
+            </Button>
+          }
+        >
+          {(spaceNavigation.sections ?? DEFAULT_NAVIGATION_SECTIONS).map(
+            ({ id, visible }, index) => {
+              const name = id === "neighbors" ? gt("Neighbors") : gt("Rooms");
+              const up = index > 0;
+              const Arrow = up ? ArrowUp : ArrowDown;
+              return (
+                <FormRow
+                  key={id}
+                  label={
+                    <span className="inline-flex items-center gap-2">
+                      {id === "neighbors" ? (
+                        <ChatCircle size={15} aria-hidden />
+                      ) : (
+                        <UsersThree size={15} aria-hidden />
+                      )}
+                      {name}
+                    </span>
+                  }
+                  control={
+                    <>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={
+                          up ? gt("Move {name} up", { name }) : gt("Move {name} down", { name })
+                        }
+                        onClick={() => spaceNavigation.edit({ action: up ? "up" : "down", id })}
+                      >
+                        <Arrow size={14} aria-hidden />
+                      </Button>
+                      <Switch
+                        aria-label={name}
+                        checked={visible}
+                        onCheckedChange={() =>
+                          spaceNavigation.edit({ action: "toggleVisible", id })
+                        }
+                      />
+                    </>
+                  }
+                />
+              );
+            },
+          )}
+        </SettingsGroup>
+      )}
+      <SettingsGroup
+        title={<SettingsJumpTarget id="view-catalog">{gt("Views")}</SettingsJumpTarget>}
+      >
+        <FormRow
+          label={gt("Workspace views")}
+          description={gt(
+            "Enable or disable views for all spaces in Extensions. Saved layouts and Bot permissions stay unchanged.",
+          )}
+          control={
+            onManageViews && (
+              <Button size="xs" variant="ghost-muted" onClick={onManageViews}>
+                <T>Manage views</T>
+                <CaretRight size={14} aria-hidden />
+              </Button>
+            )
+          }
+        />
+      </SettingsGroup>
     </>
   );
 }
@@ -277,26 +453,43 @@ function ProjectFolderRow({
                 >
                   {bg.botName}
                 </span>
-                <Switch
-                  size="sm"
-                  checked={bg.granted}
-                  disabled={!onToggleProjectBotGrant}
-                  aria-label={gt("Grant {bot} access to {project}", {
-                    bot: bg.botName,
-                    project: folder.name,
-                  })}
-                  onCheckedChange={(checked) =>
-                    onToggleProjectBotGrant?.(folder.id, bg.botId, checked)
-                  }
-                />
+                <div className="flex flex-col items-end gap-1">
+                  <ProjectAccessSelect
+                    label={gt("Grant {bot} access to {project}", {
+                      bot: bg.botName,
+                      project: folder.name,
+                    })}
+                    value={bg.access}
+                    disabled={!onToggleProjectBotGrant}
+                    onChange={(next) => onToggleProjectBotGrant?.(folder.id, bg.botId, next)}
+                    onRemove={() => onToggleProjectBotGrant?.(folder.id, bg.botId, null)}
+                  />
+                  {bg.pending?.map((request) => (
+                    <ProjectAccessSelect
+                      key={request.id}
+                      label={request.label}
+                      placeholder={request.label}
+                      value={null}
+                      disabled={!onToggleProjectBotGrant}
+                      onChange={(next) =>
+                        onToggleProjectBotGrant?.(folder.id, bg.botId, next, request.id)
+                      }
+                    />
+                  ))}
+                </div>
               </div>
             ))}
             {expanded && folder.preferences ? (
-              <ProjectPreferenceFields
-                preferences={folder.preferences}
-                folder={folder.name}
-                onUpdate={onUpdateProjectPreference}
-              />
+              <details>
+                <summary>
+                  <T>Advanced development settings</T>
+                </summary>
+                <ProjectPreferenceFields
+                  preferences={folder.preferences}
+                  folder={folder.name}
+                  onUpdate={onUpdateProjectPreference}
+                />
+              </details>
             ) : null}
           </div>
         </RevealDisclosure>
@@ -306,6 +499,7 @@ function ProjectFolderRow({
 }
 
 export function ProjectsSettingsSection({
+  issueTrackersSlot,
   projects,
   onAddProjectFolder,
   onToggleProjectBotGrant,
@@ -316,6 +510,7 @@ export function ProjectsSettingsSection({
 }: Pick<
   SettingsSurfaceProps,
   | "projects"
+  | "issueTrackersSlot"
   | "onAddProjectFolder"
   | "onToggleProjectBotGrant"
   | "onRevokeProjectFolder"
@@ -338,10 +533,25 @@ export function ProjectsSettingsSection({
       <SettingsGroup
         title={
           <SettingsJumpTarget id="authorized-folders">
-            <T>Authorized folders</T>
+            <T>External projects</T>
           </SettingsJumpTarget>
         }
-        description={<T>Folders bots can access when attached to a conversation.</T>}
+        description={
+          <span className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <strong className="font-medium text-(--ex-text)">
+              <T>Read only</T>
+            </strong>
+            <span>
+              <T>Browse and search files.</T>
+            </span>
+            <strong className="font-medium text-(--ex-text)">
+              <T>Can work</T>
+            </strong>
+            <span>
+              <T>Also edit files and run commands, subject to tool approvals.</T>
+            </span>
+          </span>
+        }
         action={
           onAddProjectFolder ? (
             <Button size="xs" variant="ghost-muted" onClick={onAddProjectFolder}>
@@ -370,89 +580,114 @@ export function ProjectsSettingsSection({
         )}
       </SettingsGroup>
 
-      {worktreeDefaults ? (
-        <SettingsGroup title={<T>Git &amp; worktree defaults</T>}>
-          <FormRow
-            label={<T>Worktrees directory</T>}
-            description={<T>Leave blank to use the host default worktree location.</T>}
-            control={
-              <Input
-                size="sm"
-                font="mono"
-                value={dirDraft}
-                disabled={!onUpdateWorktreeDefaults}
-                aria-label={gt("Worktrees directory")}
-                placeholder={gt("Host default")}
-                onValueChange={setDirDraft}
-                onBlur={() => {
-                  const trimmed = dirDraft.trim();
-                  if (trimmed !== (worktreeDefaults.worktreesDirectory ?? ""))
-                    onUpdateWorktreeDefaults?.({ worktreesDirectory: trimmed });
-                }}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      {worktreeDefaults || issueTrackersSlot ? (
+        <details className="mt-3 space-y-4 [&:not(:has(section))]:hidden">
+          <summary className="cursor-pointer font-medium text-(--ex-text-muted)">
+            <T>Advanced development settings</T>
+          </summary>
+          {worktreeDefaults ? (
+            <>
+              <SettingsGroup title={<T>Git &amp; worktree defaults</T>}>
+                <FormRow
+                  label={<T>Worktrees directory</T>}
+                  description={<T>Leave blank to use the host default worktree location.</T>}
+                  control={
+                    <Input
+                      size="sm"
+                      font="mono"
+                      value={dirDraft}
+                      disabled={!onUpdateWorktreeDefaults}
+                      aria-label={gt("Worktrees directory")}
+                      placeholder={gt("Host default")}
+                      onValueChange={setDirDraft}
+                      onBlur={() => {
+                        const trimmed = dirDraft.trim();
+                        if (trimmed !== (worktreeDefaults.worktreesDirectory ?? ""))
+                          onUpdateWorktreeDefaults?.({ worktreesDirectory: trimmed });
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                    />
+                  }
+                />
+                <SettingsSegmentedRow<
+                  "inherit" | NonNullable<typeof worktreeDefaults.defaultThreadEnvMode>
+                >
+                  label={<T>Default session workspace</T>}
+                  optimistic={false}
+                  ariaLabel={gt("Default session workspace")}
+                  description={
+                    <T>Controls whether new sessions start in-place or in a worktree.</T>
+                  }
+                  value={worktreeDefaults.defaultThreadEnvMode ?? "inherit"}
+                  disabled={!onUpdateWorktreeDefaults}
+                  items={[
+                    ["inherit", <T key="inherit">Project default</T>],
+                    ["local", <T key="local">Local checkout</T>],
+                    ["worktree", <T key="worktree">Worktree</T>],
+                  ]}
+                  onValueChange={(defaultThreadEnvMode) =>
+                    onUpdateWorktreeDefaults?.({
+                      defaultThreadEnvMode:
+                        defaultThreadEnvMode === "inherit" ? null : defaultThreadEnvMode,
+                    })
+                  }
+                />
+                <SettingsSwitchRow
+                  label={<T>Start new worktrees from origin</T>}
+                  description={
+                    <T>Prefer the remote branch when it exists, for example origin/main.</T>
+                  }
+                  disabled={!onUpdateWorktreeDefaults}
+                  checked={worktreeDefaults.newWorktreesStartFromOrigin}
+                  onCheckedChange={(newWorktreesStartFromOrigin) =>
+                    onUpdateWorktreeDefaults?.({ newWorktreesStartFromOrigin })
+                  }
+                />
+                <SettingsSegmentedRow<
+                  "inherit" | NonNullable<typeof worktreeDefaults.worktreeSubmodules>
+                >
+                  label={<T>Git submodules</T>}
+                  optimistic={false}
+                  ariaLabel={gt("Git submodules")}
+                  description={
+                    <T>Choose which nested repositories to initialize in a new worktree.</T>
+                  }
+                  value={worktreeDefaults.worktreeSubmodules ?? "inherit"}
+                  disabled={!onUpdateWorktreeDefaults}
+                  items={[
+                    ["inherit", <T key="inherit">Project default</T>],
+                    ["recursive", <T key="recursive">All levels</T>],
+                    ["top-level", <T key="top-level">First level</T>],
+                    ["none", <T key="none">Skip</T>],
+                  ]}
+                  onValueChange={(worktreeSubmodules) =>
+                    onUpdateWorktreeDefaults?.({
+                      worktreeSubmodules:
+                        worktreeSubmodules === "inherit" ? null : worktreeSubmodules,
+                    })
+                  }
+                />
+                <SettingsSwitchRow
+                  label={<T>Auto-pull default branch</T>}
+                  description={
+                    <T>Fetch and fast-forward default branches when creating worktrees.</T>
+                  }
+                  disabled={!onUpdateWorktreeDefaults}
+                  checked={worktreeDefaults.defaultAutoPull}
+                  onCheckedChange={(defaultAutoPull) =>
+                    onUpdateWorktreeDefaults?.({ defaultAutoPull })
+                  }
+                />
+              </SettingsGroup>
+
+              <WorktreeCleanupSection
+                defaults={worktreeDefaults}
+                onUpdate={onUpdateWorktreeDefaults}
               />
-            }
-          />
-          <SettingsSegmentedRow<
-            "inherit" | NonNullable<typeof worktreeDefaults.defaultThreadEnvMode>
-          >
-            label={<T>Default session workspace</T>}
-            optimistic={false}
-            ariaLabel={gt("Default session workspace")}
-            description={<T>Controls whether new sessions start in-place or in a worktree.</T>}
-            value={worktreeDefaults.defaultThreadEnvMode ?? "inherit"}
-            disabled={!onUpdateWorktreeDefaults}
-            items={[
-              ["inherit", <T key="inherit">Project default</T>],
-              ["local", <T key="local">Local checkout</T>],
-              ["worktree", <T key="worktree">Worktree</T>],
-            ]}
-            onValueChange={(defaultThreadEnvMode) =>
-              onUpdateWorktreeDefaults?.({
-                defaultThreadEnvMode:
-                  defaultThreadEnvMode === "inherit" ? null : defaultThreadEnvMode,
-              })
-            }
-          />
-          <SettingsSwitchRow
-            label={<T>Start new worktrees from origin</T>}
-            description={<T>Prefer the remote branch when it exists, for example origin/main.</T>}
-            disabled={!onUpdateWorktreeDefaults}
-            checked={worktreeDefaults.newWorktreesStartFromOrigin}
-            onCheckedChange={(newWorktreesStartFromOrigin) =>
-              onUpdateWorktreeDefaults?.({ newWorktreesStartFromOrigin })
-            }
-          />
-          <SettingsSegmentedRow<"inherit" | NonNullable<typeof worktreeDefaults.worktreeSubmodules>>
-            label={<T>Git submodules</T>}
-            optimistic={false}
-            ariaLabel={gt("Git submodules")}
-            description={<T>Choose which nested repositories to initialize in a new worktree.</T>}
-            value={worktreeDefaults.worktreeSubmodules ?? "inherit"}
-            disabled={!onUpdateWorktreeDefaults}
-            items={[
-              ["inherit", <T key="inherit">Project default</T>],
-              ["recursive", <T key="recursive">All levels</T>],
-              ["top-level", <T key="top-level">First level</T>],
-              ["none", <T key="none">Skip</T>],
-            ]}
-            onValueChange={(worktreeSubmodules) =>
-              onUpdateWorktreeDefaults?.({
-                worktreeSubmodules: worktreeSubmodules === "inherit" ? null : worktreeSubmodules,
-              })
-            }
-          />
-          <SettingsSwitchRow
-            label={<T>Auto-pull default branch</T>}
-            description={<T>Fetch and fast-forward default branches when creating worktrees.</T>}
-            disabled={!onUpdateWorktreeDefaults}
-            checked={worktreeDefaults.defaultAutoPull}
-            onCheckedChange={(defaultAutoPull) => onUpdateWorktreeDefaults?.({ defaultAutoPull })}
-          />
-        </SettingsGroup>
-      ) : null}
-      {worktreeDefaults ? (
-        <WorktreeCleanupSection defaults={worktreeDefaults} onUpdate={onUpdateWorktreeDefaults} />
+            </>
+          ) : null}
+          {issueTrackersSlot}
+        </details>
       ) : null}
     </>
   );

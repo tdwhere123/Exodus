@@ -7,24 +7,8 @@ import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
-import {
-  Archive,
-  ArrowBendUpLeft,
-  Bell,
-  Clock,
-  Cpu,
-  DeviceMobile,
-  FolderSimple,
-  Layout,
-  MagnifyingGlass,
-  Palette,
-  SlidersHorizontal,
-  TreeStructure,
-  TrendUp,
-  UserCircle,
-  Wrench,
-  X,
-} from "~/ui/icons";
+import { ArrowBendUpLeft, CaretRight, MagnifyingGlass, TreeStructure, X } from "~/ui/icons";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { EXODUS_EASE_CRISP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
@@ -36,8 +20,13 @@ import { TooltipProvider, TooltipScrollDismissArea } from "~/ui/overlays/tooltip
 import { Input } from "~/ui/primitives/input";
 import { Button } from "~/ui/primitives/button";
 import { AppearanceSection } from "./AppearanceSection";
+import { KeyboardShortcutsSection } from "./fields/KeyboardShortcutsSection";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
-import { PersonalCenterSection } from "./PersonalCenterSection";
+import {
+  AccountSettingsSection,
+  PersonalCenterSection,
+  ProfileAvatar,
+} from "./PersonalCenterSection";
 import { ProvidersModelsSection } from "./ProvidersModelsSection";
 import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
@@ -46,14 +35,14 @@ import {
   ProjectsSettingsSection,
   SpacesSettingsSection,
 } from "./WorkspaceSections";
+import { SETTINGS_NAVIGATION, settingsPageFor } from "./navigation/settingsNavigation";
+import { SETTINGS_SECTION_ICONS } from "./navigation/settingsSectionIcons";
 import { SettingsJumpContext, SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import { BackupSettingsSection } from "./sections/BackupSettingsSection";
 import {
-  SETTINGS_NAVIGATION,
   SETTINGS_SECTIONS,
   type SettingsNavSectionId,
   type SettingsSurfaceProps,
-  type CatalogFilter,
   type SettingsRowId,
   type SettingsRowNavigation,
 } from "./settingsTypes";
@@ -66,21 +55,7 @@ export { SettingsSelect } from "./fields/SettingsFields";
 
 // The optional library belongs to this surface only. Unconnected hosts expose no route for it.
 type Pane = SettingsNavSectionId | "extensions";
-const SECTION_ICONS = {
-  extensions: TreeStructure,
-  general: SlidersHorizontal,
-  profile: UserCircle,
-  appearance: Palette,
-  models: Cpu,
-  projects: FolderSimple,
-  automations: Clock,
-  observation: Bell,
-  spaces: Layout,
-  usage: TrendUp,
-  devices: DeviceMobile,
-  diagnostics: Wrench,
-  backup: Archive,
-} satisfies Record<Pane, typeof Cpu>;
+const SECTION_ICONS = { ...SETTINGS_SECTION_ICONS, extensions: TreeStructure };
 
 const STATE_CARD_CLS =
   "flex flex-col items-start gap-2.5 rounded-(--ex-radius-card) border-0 bg-(--ex-well-bg) p-5";
@@ -106,11 +81,13 @@ function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
 }
 
 function SettingsNavigation({
+  profile,
   libraryTitle,
   currentSection,
   onSelect,
   onClose,
 }: {
+  readonly profile: SettingsSurfaceProps["profile"];
   readonly libraryTitle: string | undefined;
   readonly currentSection: Pane;
   readonly onSelect: (section: Pane, row?: SettingsRowId) => void;
@@ -123,6 +100,8 @@ function SettingsNavigation({
   const [query, setQuery] = useState("");
   const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
   const searching = terms.length > 0;
+  const currentPage =
+    currentSection === "extensions" ? currentSection : settingsPageFor(currentSection).id;
   const results: {
     section: Pane;
     row?: SettingsRowId;
@@ -136,15 +115,29 @@ function SettingsNavigation({
     };
     for (const item of SETTINGS_SECTIONS) {
       const title = translate(item.title);
+      const start = results.length;
       if ("rows" in item) {
         for (const row of item.rows) {
           const label = translate(row.title);
           if (matches([label, ...row.keywords])) {
-            results.push({ section: item.id, row: row.id, title: label, context: title });
+            results.push({
+              section: item.id,
+              row: row.id,
+              title: label,
+              context: label === title ? "" : title,
+            });
           }
         }
       }
-      if (matches([title, translate(item.subtitle), ...item.keywords])) {
+      if (
+        results.length === start &&
+        matches([
+          title,
+          translate(item.subtitle),
+          ...("pageTitle" in item ? [translate(item.pageTitle)] : []),
+          ...item.keywords,
+        ])
+      ) {
         results.push({ section: item.id, title });
       }
     }
@@ -181,9 +174,11 @@ function SettingsNavigation({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- An external section change reveals the selected item, without moving focus.
   useLayoutEffect(() => {
     const nav = navRef.current;
-    const selected = nav?.querySelector<HTMLElement>(`[data-section="${currentSection}"]`);
+    const selected = nav?.querySelector<HTMLElement>(
+      `[data-section="${searching ? currentSection : currentPage}"]`,
+    );
     if (nav && selected) revealSettingsNavItem(nav, selected);
-  }, [currentSection]);
+  }, [currentSection, currentPage, searching]);
 
   return (
     <aside
@@ -270,6 +265,22 @@ function SettingsNavigation({
           revealSettingsNavItem(e.currentTarget, e.target)
         }
       >
+        {!searching && (
+          <button
+            type="button"
+            data-slot="settings-nav-item"
+            data-section="profile"
+            className="flex min-h-8 min-w-0 flex-none items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) text-(--ex-text)"
+            aria-label={gt("My profile")}
+            aria-current={currentPage === "profile" ? "page" : undefined}
+            data-active={currentPage === "profile" ? "" : undefined}
+            onClick={() => onSelect("profile")}
+          >
+            <ProfileAvatar profile={profile} />
+            <span className="truncate">{profile.displayName || gt("My profile")}</span>
+            <CaretRight className="ms-auto shrink-0" size={13} aria-hidden="true" />
+          </button>
+        )}
         {searching ? (
           <div data-slot="settings-find-results">
             {!results.length ? <p role="status">{gt("No matching settings")}</p> : null}
@@ -281,6 +292,7 @@ function SettingsNavigation({
                   key={row ?? section}
                   data-slot="settings-nav-item"
                   data-section={section}
+                  data-active={section === currentSection && !row ? "" : undefined}
                   aria-current={section === currentSection && !row ? "page" : undefined}
                   onClick={() => onSelect(section, row)}
                 >
@@ -311,19 +323,19 @@ function SettingsNavigation({
                 {translate(group.title)}
               </h3>
               <div className="flex min-w-0 flex-col gap-0.5" data-slot="settings-nav-group-items">
-                {(libraryTitle && group.id === "connections-automation"
-                  ? [{ id: "extensions" as const, title: libraryTitle }, ...group.sections]
+                {(libraryTitle && group.id === "workspace"
+                  ? [...group.sections, { id: "extensions" as const, title: libraryTitle }]
                   : group.sections
                 ).map((item) => {
                   const sectionId = item.id;
-                  const active = sectionId === currentSection;
+                  const active = sectionId === currentPage;
                   const Icon = SECTION_ICONS[sectionId];
                   return (
                     <button
                       key={sectionId}
                       type="button"
                       aria-current={active ? "page" : undefined}
-                      className="flex min-h-8 w-full items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text-muted) transition-[background-color,color,transform]"
+                      className="flex min-h-8 w-full items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal text-(--ex-text-muted) transition-[background-color,color,transform]"
                       data-slot="settings-nav-item"
                       data-section={sectionId}
                       data-active={active ? "" : undefined}
@@ -336,7 +348,9 @@ function SettingsNavigation({
                         <Icon size={15} weight="regular" aria-hidden="true" />
                       </span>
                       <span className="truncate" data-slot="settings-nav-label">
-                        {item.id === "extensions" ? item.title : translate(item.title)}
+                        {item.id === "extensions"
+                          ? item.title
+                          : translate("pageTitle" in item ? item.pageTitle : item.title)}
                       </span>
                     </button>
                   );
@@ -400,24 +414,31 @@ function SettingsPane({
   section,
   settings,
   onOpen,
-  catalogFilter,
 }: {
-  readonly catalogFilter: readonly [CatalogFilter, (next: CatalogFilter) => void];
   readonly onOpen: (section: Pane, row?: SettingsRowId) => void;
   readonly section: SettingsNavSectionId;
   readonly settings: SettingsSurfaceProps;
 }) {
+  if (section === "shortcuts")
+    return <KeyboardShortcutsSection key={settings.environmentId ?? "unbound"} {...settings} />;
   if (section === "general") return <GeneralSettingsSection {...settings} />;
-  if (section === "profile") return <PersonalCenterSection {...settings} />;
+  if (section === "profile")
+    return (
+      <PersonalCenterSection
+        {...settings}
+        onOpenAccount={() => onOpen("account")}
+        onOpenUsage={() => onOpen("usage")}
+      />
+    );
+  if (section === "account") return <AccountSettingsSection {...settings} />;
   if (section === "appearance") return <AppearanceSection {...settings} />;
   if (section === "models") return <ProvidersModelsSection {...settings} />;
-  if (section === "spaces")
-    return <SpacesSettingsSection {...settings} catalogFilter={catalogFilter} />;
+  if (section === "spaces") return <SpacesSettingsSection {...settings} />;
   if (section === "projects")
     return (
       <>
+        {settings.partnerFilesSlot}
         <ProjectsSettingsSection {...settings} />
-        {settings.issueTrackersSlot}
       </>
     );
   if (section === "usage") return <UsageSettingsSection {...settings} />;
@@ -425,7 +446,15 @@ function SettingsPane({
   if (section === "backup")
     return (
       <BackupSettingsSection
-        actions={settings.backupActions}
+        key={settings.environmentId ?? "unbound"}
+        actions={
+          settings.backupActions && {
+            ...settings.backupActions,
+            ...(settings.partnerFilesSlot && { openCompanionFiles: () => onOpen("projects") }),
+          }
+        }
+        diagnostics={settings.diagnostics}
+        {...(settings.onReclaimDatabase && { onReclaimDatabase: settings.onReclaimDatabase })}
         environmentLabel={settings.environmentLabel}
       />
     );
@@ -484,7 +513,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
   const prefersReducedMotion = useExodusReducedMotion();
   const {
     activeSection,
-    defaultSection = "profile",
+    defaultSection = "account",
     onSelectSection,
     onSelectNavSection,
     onClose,
@@ -509,21 +538,11 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     selection === "extensions" && !settings.extensionLibrary
       ? (activeSection ?? defaultSection)
       : selection;
-  const sectionTitle = SETTINGS_SECTIONS.find(({ id }) => id === section)?.title;
-  // Keep the view filter while visiting other settings sections.
-  const catalogFilter = useState<CatalogFilter>({ query: "", status: "all" });
+  const page = section === "extensions" ? undefined : settingsPageFor(section);
+  const sectionTitle = page && ("pageTitle" in page ? page.pageTitle : page.title);
   const [localJump, setLocalJump] = useState<SettingsRowNavigation | undefined>();
   const select = (next: Pane, row?: SettingsRowId) => {
-    const destination =
-      row ??
-      (next === "spaces" &&
-      catalogFilter[0].query &&
-      (section === "extensions" || section === "observation")
-        ? "view-catalog"
-        : undefined);
-    setLocalJump(
-      next !== "extensions" && destination ? { section: next, row: destination } : undefined,
-    );
+    setLocalJump(next !== "extensions" && row ? { section: next, row } : undefined);
     if (section === next) return;
     setSelection(next);
     if (next === "extensions") return;
@@ -563,13 +582,11 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         data-slot="settings-surface"
         data-active-section={section}
         data-status={status}
-        data-bio-empty={
-          status === "ready" && settings.profile.bio.trim().length === 0 ? "" : undefined
-        }
         className={cn("block size-full min-h-0 min-w-0 flex-1", settings.className)}
       >
         <div className="flex h-full min-h-0 min-w-0 flex-row" data-slot="settings-layout">
           <SettingsNavigation
+            profile={settings.profile}
             libraryTitle={settings.extensionLibrary?.title}
             currentSection={section}
             onSelect={select}
@@ -579,12 +596,12 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
             className="mr-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
             data-slot="settings-main"
           >
-            <TooltipScrollDismissArea key={section} data-slot="settings-scroll">
+            <TooltipScrollDismissArea key={page?.id ?? section} data-slot="settings-scroll">
               <div className="mx-auto w-full max-w-3xl min-w-0" data-slot="settings-content">
                 {status === "ready" ? (
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
-                      key={section}
+                      key={page?.id ?? section}
                       initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={
@@ -596,7 +613,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                     >
                       {section !== "profile" && (
                         <header
-                          className="mb-6.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5"
+                          className="mb-6.5 flex flex-wrap items-center gap-x-4 gap-y-1.5"
                           data-slot="settings-page-header"
                           data-save-error={settings.autosaveStatus === "error" ? "" : undefined}
                         >
@@ -608,8 +625,20 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                               ? settings.extensionLibrary?.title
                               : sectionTitle && translate(sectionTitle)}
                           </h1>
+                          {page && "related" in page && section !== "extensions" && (
+                            <SegmentedControl<SettingsNavSectionId>
+                              ariaLabel={translate(page.pageTitle)}
+                              value={section}
+                              onValueChange={(next) => select(next)}
+                              items={[page, ...page.related].map((item) => ({
+                                id: item.id,
+                                label: translate(item.title),
+                              }))}
+                              variant="text"
+                            />
+                          )}
                           <div
-                            className="inline-flex min-w-0 items-center gap-2"
+                            className="ms-auto inline-flex min-w-0 items-center gap-2"
                             data-slot="settings-page-status"
                           >
                             <AutosaveStatus
@@ -640,12 +669,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                         ) : (
                           <>
                             {settings.sectionExample}
-                            <SettingsPane
-                              section={section}
-                              settings={settings}
-                              onOpen={select}
-                              catalogFilter={catalogFilter}
-                            />
+                            <SettingsPane section={section} settings={settings} onOpen={select} />
                           </>
                         )}
                       </SettingsJumpContext>

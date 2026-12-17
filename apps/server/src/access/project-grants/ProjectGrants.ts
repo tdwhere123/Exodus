@@ -52,7 +52,7 @@ export const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql`
-    SELECT bot_id AS botId, project_id AS projectId, status, revision,
+    SELECT bot_id AS botId, project_id AS projectId, status, access, revision,
            created_at AS createdAt, updated_at AS updatedAt
     FROM exodus_bot_project_grants
     WHERE bot_id = ${botId} AND project_id = ${projectId}
@@ -64,13 +64,14 @@ const insertGrant = Effect.fn("ExodusProjectGrants.insert")(function* (
   botId: BotId,
   projectId: ProjectId,
   now: string,
+  access: "read" | "work",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql`
     INSERT INTO exodus_bot_project_grants (
-      bot_id, project_id, status, revision, created_at, updated_at
-    ) VALUES (${botId}, ${projectId}, 'active', 1, ${now}, ${now})
-    RETURNING bot_id AS botId, project_id AS projectId, status, revision,
+      bot_id, project_id, status, access, revision, created_at, updated_at
+    ) VALUES (${botId}, ${projectId}, 'active', ${access}, 1, ${now}, ${now})
+    RETURNING bot_id AS botId, project_id AS projectId, status, access, revision,
               created_at AS createdAt, updated_at AS updatedAt
   `;
   return yield* decodeGrant(row).pipe(Effect.orDie);
@@ -81,13 +82,14 @@ const updateGrantStatus = Effect.fn("ExodusProjectGrants.updateStatus")(function
   projectId: ProjectId,
   status: "active" | "revoked",
   now: string,
+  access: "read" | "work",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql`
     UPDATE exodus_bot_project_grants
-    SET status = ${status}, revision = revision + 1, updated_at = ${now}
+    SET status = ${status}, access = ${access}, revision = revision + 1, updated_at = ${now}
     WHERE bot_id = ${botId} AND project_id = ${projectId}
-    RETURNING bot_id AS botId, project_id AS projectId, status, revision,
+    RETURNING bot_id AS botId, project_id AS projectId, status, access, revision,
               created_at AS createdAt, updated_at AS updatedAt
   `;
   return yield* decodeGrant(row).pipe(Effect.orDie);
@@ -131,18 +133,25 @@ export const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* 
       payload.botId,
       payload.projectId,
       DateTime.formatIso(yield* DateTime.now),
+      payload.access ?? "read",
     );
     return { value: grant, changes: [grantChange(grant)], effects: [] as const };
   }
   yield* requireExpectedVersion(envelope.expectedVersion, existing.revision);
-  if (existing.status === "active") {
+  const access =
+    payload.access ?? (existing.status === "active" ? existing.access : undefined) ?? "read";
+  if (existing.status === "active" && existing.access === access) {
     return { value: existing, changes: [] as const, effects: [] as const };
+  }
+  if (envelope.expectedVersion === null && payload.access !== undefined) {
+    return yield* Effect.fail({ _tag: "target_invalidated" as const });
   }
   const grant = yield* updateGrantStatus(
     payload.botId,
     payload.projectId,
     "active",
     DateTime.formatIso(yield* DateTime.now),
+    access,
   );
   return { value: grant, changes: [grantChange(grant)], effects: [] as const };
 });
@@ -161,7 +170,7 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   const grant =
     existing.status === "revoked"
       ? existing
-      : yield* updateGrantStatus(payload.botId, payload.projectId, "revoked", now);
+      : yield* updateGrantStatus(payload.botId, payload.projectId, "revoked", now, "read");
   const bindings = yield* invalidateGrantedBindings(payload.botId, payload.projectId, now);
   return {
     value: grant,

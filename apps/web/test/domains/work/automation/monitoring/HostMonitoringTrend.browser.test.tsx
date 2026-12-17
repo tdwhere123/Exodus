@@ -349,7 +349,7 @@ it("reads retained resource history on the actual monitoring page without subscr
   const registry = AtomRegistry.make();
   try {
     await using screen = await render(view(registry, studio), { router: false });
-    const card = screen.getByRole("region", { name: "Recent resources", exact: true });
+    const card = screen.getByRole("region", { name: "Process resource history", exact: true });
     await expect.element(card.getByText("Tracked Exodus processes · not host-wide")).toBeVisible();
     const settings = screen.getByRole("region", {
       name: "Local workspace monitoring",
@@ -397,6 +397,14 @@ it("reads retained resource history on the actual monitoring page without subscr
     expect(rss.element().querySelectorAll("[data-host-trend-gap]").length).toBe(1);
     expect(controls.reads).toEqual([{ method: "tracked", environmentId: studio }]);
 
+    const slider = card.getByRole("slider", { name: "Process RSS peak" });
+    (slider.element() as HTMLInputElement).focus();
+    await userEvent.keyboard("{Home}");
+    expect(slider.element().getAttribute("aria-valuetext")).toContain("1.52 GiB");
+    await userEvent.keyboard("{ArrowRight}".repeat(7));
+    expect(slider.element().getAttribute("aria-valuetext")).toContain("No sample");
+    (slider.element() as HTMLInputElement).blur();
+    await expect.element(card.getByText("3.74", { exact: true })).toBeVisible();
     const trendDetails = card
       .element()
       .querySelector<HTMLDetailsElement>('[data-slot="host-trend-details"]')!;
@@ -489,7 +497,7 @@ it("keeps the narrow dark chart legible and the metric controls keyboard-visible
   const registry = AtomRegistry.make();
   try {
     await using screen = await render(view(registry, studio, "dark"), { router: false });
-    const card = screen.getByRole("region", { name: "Recent resources", exact: true });
+    const card = screen.getByRole("region", { name: "Process resource history", exact: true });
     const plot = card.getByRole("img", { name: "Retained process memory trend" });
     await expect.element(plot).toBeVisible();
     expectTrendPaint(card.element(), plot.element(), "14px");

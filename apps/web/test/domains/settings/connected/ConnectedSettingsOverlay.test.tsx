@@ -161,18 +161,6 @@ function buildSampleProps(
     automationsSlot: <div data-test="mounted-automations">Global Automations Mounted</div>,
     spaces: {
       spaces: [{ id: "default", name: "Default", isDefault: true, viewCount: 2 }],
-      viewCapabilities: [
-        {
-          id: "git",
-          name: "Git",
-          description:
-            "Disabling stops loading this view bundle and pauses its subscriptions without revoking Bot permissions.",
-          enabled: true,
-          category: "engineering",
-          icon: "git",
-          builtIn: true,
-        },
-      ],
     },
     projects: {
       folders: [
@@ -581,7 +569,7 @@ describe("SettingsSurface dialog presentation", () => {
       <SettingsSurface
         dialog
         {...buildSampleProps({
-          activeSection: "profile",
+          activeSection: "account",
           autosaveStatus: "error",
           autosaveError: "Profile changed elsewhere. Refresh or edit again to retry.",
           profile: {
@@ -675,6 +663,25 @@ const DEFAULT_SERIALIZATION = {
 } as const;
 
 describe("profile autosave serialization and coalescing", () => {
+  it("shares the pending profile read between workspace and account, aborting on last detach", () => {
+    const registry = createProfileAutosaveRegistry();
+    const envId = EnvironmentId.make("shared-profile");
+    const read = vi.fn(
+      (_args: unknown, options?: { signal: AbortSignal }) =>
+        new Promise<never>((_, reject) =>
+          options?.signal.addEventListener("abort", () => reject(options.signal.reason)),
+        ),
+    );
+    const detachAvatar = registry.attach(envId, vi.fn(), read);
+    const detachEditor = registry.attach(envId, vi.fn(), read);
+    expect(read).toHaveBeenCalledTimes(1);
+    const signal = read.mock.calls[0]![1]!.signal;
+    detachEditor();
+    expect(signal.aborted).toBe(false);
+    detachAvatar();
+    expect(signal.aborted).toBe(true);
+  });
+
   it("serializes overlapping edits so edit 2 waits for edit 1 and uses the newly committed revision", async () => {
     const envId = EnvironmentId.make("env-overlap");
     const harness = createHarness();

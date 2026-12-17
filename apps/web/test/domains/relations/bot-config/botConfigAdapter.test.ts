@@ -491,8 +491,8 @@ describe("mapDomainBotToConfigView", () => {
       "openai/gpt-5.4",
     ]);
     expect(view!.projects).toEqual([
-      { id: PROJ_APP, name: "Exodus App", pathHint: "/work/exodus", granted: true },
-      { id: PROJ_DOCS, name: "Field Notes", pathHint: "/work/notes", granted: false },
+      { id: PROJ_APP, name: "Exodus App", pathHint: "/work/exodus", access: "read" },
+      { id: PROJ_DOCS, name: "Field Notes", pathHint: "/work/notes", access: null },
     ]);
     expect(view!.globalSkills.state).toBe("ready");
     if (view!.globalSkills.state === "ready") {
@@ -899,7 +899,7 @@ describe("pure envelope builders", () => {
         domainState: emptyState,
         botId: BOT_MAIN,
         projectId: PROJ_APP,
-        granted: true,
+        access: "read",
         requestId: "req-g1",
       }),
     ).toMatchObject({
@@ -916,7 +916,7 @@ describe("pure envelope builders", () => {
         domainState: emptyState,
         botId: BOT_MAIN,
         projectId: PROJ_APP,
-        granted: false,
+        access: null,
       }),
     ).toEqual({
       ok: false,
@@ -951,7 +951,7 @@ describe("pure envelope builders", () => {
         domainState: stateWithExisting,
         botId: BOT_MAIN,
         projectId: PROJ_APP,
-        granted: false,
+        access: null,
         requestId: "req-g2",
       }),
     ).toMatchObject({

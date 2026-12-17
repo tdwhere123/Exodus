@@ -8,6 +8,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
+import { readHistoryPreview } from "~/domains/conversation/history/historyCitation";
 import * as legacy from "~/domains/conversation/history/historyNavigation";
 import * as signals from "~/domains/conversation/history/historyNavigationSignals";
 import { roomTimelineMessageKey as timelineRoomKey } from "~/domains/conversation/timeline/timelineState";
@@ -19,7 +20,55 @@ import {
   roomConversationId,
   roomHistoryMessage,
   roomId,
+  sampleForkReply,
 } from "../conversationWorkspace.test-fixtures";
+import { timelineWindow } from "../timeline/timeline.test-fixtures";
+
+it("previews only a committed Room original with the matching source and revision", async () => {
+  const message = roomHistoryMessage();
+  const state = { ...makeWorkspaceDomainState(), roomMessages: { [message.messageId]: message } };
+  const read = vi.fn();
+  const target = {
+    conversationId: roomConversationId,
+    roomSeq: message.seq,
+    sourceId: message.sourceId,
+    revision: message.revision,
+  };
+  const signal = new AbortController().signal;
+  expect(await readHistoryPreview(state, read, target, signal)).toMatchObject({
+    original: { text: message.bodyText, author: "bot" },
+  });
+  expect(
+    await readHistoryPreview(state, read, { ...target, revision: Revision.make(2) }, signal),
+  ).toBeNull();
+  expect(
+    await readHistoryPreview(
+      state,
+      read,
+      { ...target, sourceId: SourceId.make("different-source") },
+      signal,
+    ),
+  ).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("never substitutes a nearby Fork message or a different binding for the quoted turn", async () => {
+  const state = makeWorkspaceDomainState();
+  const { bindingId, turnItemId } = sampleForkReply;
+  const link = { conversationId: forkId, bindingId, turnItemId };
+  const read = async () =>
+    timelineWindow([{ ...sampleForkReply, bindingId: BindingId.make("other") }, sampleForkReply], {
+      conversationId: forkId,
+    });
+  const signal = new AbortController().signal;
+  const preview = await readHistoryPreview(state, read, link, signal);
+  expect(preview?.original.text).toBe(sampleForkReply.textPreview);
+  expect(preview?.before).toBeUndefined();
+  expect(await readHistoryPreview(state, read, { ...link, messageId: "other" }, signal)).toBeNull();
+  expect(
+    await readHistoryPreview(state, read, { ...link, conversationId: mainId }, signal),
+  ).toBeNull();
+});
 
 it("resolves a projected Room citation when roomSeq and messageId match a committed row", () => {
   const message = roomHistoryMessage();

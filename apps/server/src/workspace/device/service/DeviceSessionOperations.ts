@@ -1,4 +1,9 @@
 import {
+  developOnHost,
+  type DevelopmentRequest,
+  type DevelopmentReport,
+} from "./DeviceDevelopment.ts";
+import {
   DeviceHostId,
   DeviceId,
   DeviceHostAmbiguousError,
@@ -427,6 +432,76 @@ export const makeDeviceSessionOperations = (input: {
     return yield* detail({ hostId: ready.hostId, deviceId: device.id });
   });
 
+  const develop = Effect.fn("DeviceService.develop")(function* (
+    request: DevelopmentRequest,
+    readProjects: Effect.Effect<DevelopmentReport["projects"], DeviceError>,
+  ) {
+    const { hostId } = request;
+    const host = hosts.get(hostId);
+    const denied = new DeviceHostUnavailableError({
+      hostId,
+      reason: "Enable device support and connect a local or SSH development host first.",
+    });
+    if (!host || !(yield* readDeviceSettings).enabled) return yield* denied;
+    const summary = yield* host.summary;
+    if (summary.kind !== "local" && summary.kind !== "ssh") return yield* denied;
+    const current = yield* currentReadiness(hostId);
+    const runtime =
+      current ??
+      (host.developmentTools
+        ? yield* host.developmentTools.pipe(Effect.mapError(() => denied))
+        : null);
+    if (!runtime) return yield* denied;
+    const tools = { hostId, nodePath: runtime.nodePath, run: runtime.run };
+    const { state } = yield* SynchronizedRef.get(stateRef);
+    if (hosts.get(hostId) !== host) return yield* denied;
+    if (request.type === "probe") {
+      const projects = summary.kind === "local" ? yield* readProjects : [];
+      return { ...state, development: yield* developOnHost(tools, request, projects) };
+    }
+    const result = yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        if (hosts.get(hostId) !== host || !(yield* readDeviceSettings).enabled)
+          return yield* denied;
+        const latest = (yield* SynchronizedRef.get(stateRef)).state;
+        if (request.type === "create") {
+          yield* developOnHost(tools, request, []);
+          return latest;
+        }
+        const status = latest.hostStatuses[hostId];
+        if (
+          !current ||
+          summary.kind !== "local" ||
+          status?.status !== "ready" ||
+          status.androidDiscoveryIncomplete ||
+          status.incompletePlatforms?.includes("android") ||
+          !latest.sessions.some(
+            (s) =>
+              s.hostId === hostId &&
+              s.threadId === request.threadId &&
+              s.openedAt === request.openedAt &&
+              s.deviceId === request.deviceId &&
+              s.platform === "android",
+          ) ||
+          !latest.devices.some(
+            (d) =>
+              d.hostId === hostId &&
+              d.id === request.deviceId &&
+              d.booted &&
+              d.platform === "android",
+          )
+        )
+          return yield* new DeviceHostUnavailableError({
+            hostId,
+            reason: "Open a live Android session first.",
+          });
+        const projects = yield* readProjects;
+        yield* runAgent(hostId, request.deviceId, developOnHost(tools, request, projects));
+        return latest;
+      }),
+    );
+    return request.type === "create" && current ? yield* refresh(current) : result;
+  });
   const sessionsForThread = (threadId: ThreadId) =>
     SynchronizedRef.get(stateRef).pipe(
       Effect.map(({ state }) => state.sessions.filter((session) => session.threadId === threadId)),
@@ -466,6 +541,7 @@ export const makeDeviceSessionOperations = (input: {
     screenshot,
     detail,
     action,
+    develop,
     sessionsForThread,
     locateDevice,
     locateSession,

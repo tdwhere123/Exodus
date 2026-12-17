@@ -56,7 +56,6 @@ export function useSpecimenSettings(
   const [reduced, setReduced] = useState(false);
   const [speech, setSpeech] = useState(false);
   const [paired, setPaired] = useState(true);
-  const [cache, setCache] = useState("18 MB");
   const [signedIn, setSignedIn] = useState(true);
   const [projects, setProjects] = useState(PROJECTS);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
@@ -147,8 +146,6 @@ export function useSpecimenSettings(
     setSpeech,
     paired,
     setPaired,
-    cache,
-    setCache,
     providerAuthState,
     profile,
     updateProfile,

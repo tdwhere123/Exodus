@@ -77,3 +77,16 @@ it("localizes only errors and leaves ordinary system text alone", () => {
   expect(render({ ...notice, level: "error" })).toContain("<summary>系统出错</summary>");
   expect(render({ ...notice, level: "info" })).toContain(">Raw preview</p>");
 });
+
+it("shows the full conclusion and branch title only for a marked citation", () => {
+  const notice = {
+    ...turnItemBase("notice", 1),
+    type: "system_notice" as const,
+    title: "雨天方案",
+    message: "二楼见。\n集合时间不变。",
+  };
+  expect(render(notice)).not.toContain("雨天方案");
+  const html = render({ ...notice, forkConclusion: true });
+  expect(html).toContain(notice.message);
+  expect(html).toContain("来自分支 · 雨天方案");
+});

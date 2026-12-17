@@ -12,7 +12,7 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import type { UserProfilePatch } from "../settingsTypes";
 import type { SettingsDispatchCommand } from "./controllers/useSettingsActions";
-import { serializeAboutMePersonaDocument } from "./settingsProjection";
+import { parseAboutMePersonaDocument, serializeAboutMePersonaDocument } from "./settingsProjection";
 
 export type ProfileSaveOutcome =
   | { readonly kind: "saved"; readonly doc: PersonaDocumentView; readonly refreshWarning?: string }
@@ -48,6 +48,7 @@ interface ProfileAutosaveRegistry {
   readonly attach: (
     environmentId: EnvironmentId,
     listener: ProfileAutosaveUiListener,
+    readCurrent?: ReadPersonaFn,
   ) => () => void;
   readonly getSnapshot: (environmentId: EnvironmentId) => EnvironmentAutosaveSnapshot;
   readonly applyLoadedDocument: (environmentId: EnvironmentId, doc: PersonaDocumentView) => boolean;
@@ -71,10 +72,13 @@ const isNewer = (cur: PersonaDocumentView | null, next: PersonaDocumentView) =>
 const errMsg = (e: unknown) =>
   e instanceof Error ? e.message : m(msg("Could not save profile changes."));
 
-type ReadPersonaFn = (args: {
-  readonly environmentId: EnvironmentId;
-  readonly input: { readonly selector: { readonly kind: "about_me" } };
-}) => Promise<AtomCommandResult<PersonaCurrentQueryResponse, unknown>>;
+type ReadPersonaFn = (
+  args: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly selector: { readonly kind: "about_me" } };
+  },
+  options?: { signal: AbortSignal },
+) => Promise<AtomCommandResult<PersonaCurrentQueryResponse, unknown>>;
 
 async function readLatest(readCurrent: ReadPersonaFn, environmentId: EnvironmentId) {
   try {
@@ -158,6 +162,7 @@ export const shouldAcceptLoadedAboutMeDoc = (
 ) => cur === null || (loaded.revision ?? 0) > (cur.revision ?? 0);
 
 type EnvSlot = {
+  loading?: AbortController;
   acknowledgedDoc: PersonaDocumentView | null;
   inFlight: boolean;
   inFlightPatch: UserProfilePatch | null;
@@ -232,6 +237,13 @@ const idleSnap = (environmentId: EnvironmentId): EnvironmentAutosaveSnapshot => 
 export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
   const slots = new Map<EnvironmentId, EnvSlot>();
   const getSlot = (id: EnvironmentId) => slots.get(id) ?? slots.set(id, emptySlot()).get(id)!;
+  const applyLoadedDocument: ProfileAutosaveRegistry["applyLoadedDocument"] = (envId, doc) => {
+    const s = getSlot(envId);
+    if (!shouldAcceptLoadedAboutMeDoc(s.acknowledgedDoc, doc)) return false;
+    s.acknowledgedDoc = doc;
+    notify(envId, s);
+    return true;
+  };
 
   const settle = (envId: EnvironmentId, s: EnvSlot, out: ProfileSaveOutcome) => {
     s.inFlight = false;
@@ -287,28 +299,37 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
   };
 
   return {
-    attach: (envId, listener) => {
+    attach: (envId, listener, readCurrent) => {
       const s = getSlot(envId);
       s.listeners.add(listener);
       listener(buildSnap(envId, s));
+      if (readCurrent && !s.loading) {
+        const request = new AbortController();
+        s.loading = request;
+        void readLatest((args) => readCurrent(args, { signal: request.signal }), envId).then(
+          (doc) => {
+            if (s.loading !== request) return;
+            delete s.loading;
+            if (doc) applyLoadedDocument(envId, doc);
+          },
+        );
+      }
       let off = false;
       return () => {
         if (off) return;
         off = true;
         s.listeners.delete(listener);
+        if (!s.listeners.size) {
+          s.loading?.abort();
+          delete s.loading;
+        }
       };
     },
     getSnapshot: (envId) => {
       const s = slots.get(envId);
       return s ? buildSnap(envId, s) : idleSnap(envId);
     },
-    applyLoadedDocument: (envId, doc) => {
-      const s = getSlot(envId);
-      if (!shouldAcceptLoadedAboutMeDoc(s.acknowledgedDoc, doc)) return false;
-      s.acknowledgedDoc = doc;
-      notify(envId, s);
-      return true;
-    },
+    applyLoadedDocument,
     enqueuePatch: ({ environmentId, patch, defaults, saveProfile }) => {
       const s = getSlot(environmentId);
       s.pendingPatch = mergePatches(s.pendingPatch, patch);
@@ -323,6 +344,28 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
 }
 
 const defaultProfileAutosaveRegistry: ProfileAutosaveRegistry = createProfileAutosaveRegistry();
+
+export function useWorkspaceAvatarUrl(environmentId: EnvironmentId | null) {
+  const readCurrent = useAtomCommand(exodusStreams.personaCurrent, { reportFailure: false });
+  const [avatar, setAvatar] = useState<{ environmentId: EnvironmentId; url: string | undefined }>();
+  const attach = useEffectEvent((id: EnvironmentId) =>
+    defaultProfileAutosaveRegistry.attach(
+      id,
+      ({ acknowledgedDoc }) => {
+        const url = parseAboutMePersonaDocument(acknowledgedDoc).avatarUrl;
+        setAvatar((previous) =>
+          previous?.environmentId === id && previous.url === url
+            ? previous
+            : { environmentId: id, url },
+        );
+      },
+      readCurrent,
+    ),
+  );
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Observe only the active host's acknowledged profile.
+  useEffect(() => (environmentId ? attach(environmentId) : undefined), [environmentId]);
+  return avatar?.environmentId === environmentId ? avatar.url : undefined;
+}
 
 const snapToState = (snap: EnvironmentAutosaveSnapshot | null) => ({
   aboutMeEntry: snap?.acknowledgedDoc
@@ -356,45 +399,28 @@ export function useAboutMeProfileController(opts: {
     );
   }
 
-  const onEnvMount = useEffectEvent((envId: EnvironmentId | null, signal: AbortSignal) => {
+  const onEnvMount = useEffectEvent((envId: EnvironmentId | null) => {
     if (!envId) return () => {};
     let hydrated = false;
     let lastStatus: AutosaveState | null = null;
-    const detach = defaultProfileAutosaveRegistry.attach(envId, (snap) => {
-      if (signal.aborted) return;
-      const keep = !hydrated || snap.status !== "idle" || lastStatus !== "idle";
-      setState((p) => ({
-        ...snapToState(snap),
-        autosaveStatus: keep ? snap.status : p.autosaveStatus,
-        autosaveError: keep ? snap.error : p.autosaveError,
-      }));
-      hydrated = true;
-      lastStatus = snap.status;
-    });
-    void readPersonaCurrent(
-      { environmentId: envId, input: { selector: { kind: "about_me" } } },
-      { signal },
-    )
-      .then(
-        (res) =>
-          !signal.aborted &&
-          res._tag === "Success" &&
-          "selector" in res.value &&
-          defaultProfileAutosaveRegistry.applyLoadedDocument(envId, res.value),
-      )
-      .catch(() => {});
-    return detach;
+    return defaultProfileAutosaveRegistry.attach(
+      envId,
+      (snap) => {
+        const keep = !hydrated || snap.status !== "idle" || lastStatus !== "idle";
+        setState((p) => ({
+          ...snapToState(snap),
+          autosaveStatus: keep ? snap.status : p.autosaveStatus,
+          autosaveError: keep ? snap.error : p.autosaveError,
+        }));
+        hydrated = true;
+        lastStatus = snap.status;
+      },
+      readPersonaCurrent,
+    );
   });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" doc and attach persistent autosave listener.
-  useEffect(() => {
-    const ac = new AbortController();
-    const detach = onEnvMount(resolvedEnvId, ac.signal);
-    return () => {
-      ac.abort();
-      detach();
-    };
-  }, [resolvedEnvId]);
+  useEffect(() => onEnvMount(resolvedEnvId), [resolvedEnvId]);
 
   const doc = resolvedEnvId
     ? state.aboutMeEntry?.environmentId === resolvedEnvId

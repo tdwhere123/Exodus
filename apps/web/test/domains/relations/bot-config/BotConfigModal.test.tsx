@@ -76,7 +76,7 @@ function makeProps(overrides: Partial<BotConfigModalProps> = {}): BotConfigModal
       { id: "low", name: "Low" },
       { id: "medium", name: "Medium" },
     ],
-    projects: [{ id: "proj-1", name: "Exodus", pathHint: "~/vibe/Exodus", granted: false }],
+    projects: [{ id: "proj-1", name: "Exodus", pathHint: "~/vibe/Exodus", access: null }],
     globalSkills: {
       state: "ready",
       skills: [{ id: "skill-commit", name: "Commit", enabled: true }],
@@ -132,7 +132,7 @@ const renderModal = (overrides: Partial<BotConfigModalProps> = {}) =>
   renderTree(<BotConfigModal {...makeProps(overrides)} />);
 
 describe("BotConfigModal", () => {
-  it("shows the current portrait and model without mounting the avatar library", () => {
+  it("groups the Bot defaults with identity and project access without opening the avatar library", () => {
     const html = renderModal({
       bot: {
         ...makeProps().bot,
@@ -144,6 +144,8 @@ describe("BotConfigModal", () => {
     expect(html).toContain("Change avatar");
     expect(html).toContain("Model not ready");
     expect(html).toContain("Reasoning effort");
+    expect(html).toContain("Default model");
+    expect(html).toContain("Project access");
     expect(html).not.toContain('data-relation="portrait-picker"');
     expect(html.match(/data-slot="portrait-stage"/g)).toHaveLength(1);
     expect(html).not.toContain("Long-term memory");
@@ -164,7 +166,7 @@ describe("BotConfigModal", () => {
   });
 
   it("describes the default read-only history capability without a control", () => {
-    const html = renderModal();
+    const html = renderModal({ initialSection: "more" });
     expect(html).toContain("History inspection");
     expect(html).toContain("Enabled by default");
     expect(html).toContain("its own conversations, Forks, and active Rooms");
@@ -172,10 +174,10 @@ describe("BotConfigModal", () => {
     expect(html).not.toContain('role="switch"');
   });
 
-  it("renders Project access section with grant switches and read-only note when archived", () => {
+  it("renders Project access section with grant levels and read-only note when archived", () => {
     const activeHtml = renderModal({ initialSection: "access" });
     expect(activeHtml).toContain("~/vibe/Exodus");
-    expect(activeHtml).toContain('aria-checked="false"');
+    expect(activeHtml).toContain("No access");
 
     const archivedHtml = renderModal({
       initialSection: "access",

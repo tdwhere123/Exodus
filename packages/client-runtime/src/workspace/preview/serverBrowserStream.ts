@@ -98,6 +98,13 @@ export type PreviewStreamInput =
   | { readonly type: "history"; readonly delta: -1 | 1 }
   | { readonly type: "reload"; readonly ignoreCache?: boolean }
   | { readonly type: "stopLoading" }
+  | {
+      readonly type: "inspect";
+      readonly id: number;
+      readonly x: number;
+      readonly y: number;
+      readonly details: boolean;
+    }
   | { readonly type: "probe"; readonly x: number; readonly y: number };
 
 export interface PreviewStreamDownload {
@@ -155,6 +162,14 @@ const previewStreamDownloadUrl = (
     target.access,
   );
 
+export interface PreviewStreamElement {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly label: string;
+}
+
 export interface PreviewStreamProbe {
   readonly x: number;
   readonly y: number;
@@ -193,6 +208,7 @@ export interface PreviewStreamTarget {
 export interface PreviewStreamEvents {
   readonly onFrame: (jpeg: ArrayBuffer) => void;
   readonly onViewport: (viewport: PreviewStreamViewport) => void;
+  readonly onInspect?: (id: number, result: PreviewStreamElement | null) => void;
   readonly onProbe?: (probe: PreviewStreamProbe) => void;
   readonly onPointer?: (pointer: PreviewStreamPointer) => void;
   readonly onControl?: (control: PreviewStreamControl) => void;
@@ -330,6 +346,26 @@ export function createPreviewStreamClient(
       } else if (type === "viewport" && typeof width === "number" && typeof height === "number") {
         failures = 0;
         events.onViewport({ width, height });
+      } else if (type === "inspect" && typeof id === "number") {
+        const value = (message as Record<string, unknown>)
+          .result as Partial<PreviewStreamElement> | null;
+        const { x, y, width, height, label } = value ?? {};
+        events.onInspect?.(
+          id,
+          typeof x === "number" &&
+            typeof y === "number" &&
+            typeof width === "number" &&
+            typeof height === "number" &&
+            x >= 0 &&
+            y >= 0 &&
+            width > 0 &&
+            height > 0 &&
+            x + width <= 1.000001 &&
+            y + height <= 1.000001 &&
+            typeof label === "string"
+            ? { x, y, width, height, label: label.slice(0, 512) }
+            : null,
+        );
       } else if (
         type === "probe" &&
         typeof x === "number" &&

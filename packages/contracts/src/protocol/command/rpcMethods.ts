@@ -233,6 +233,7 @@ export const WS_METHODS = {
   contentProbeConverters: "content.probeConverters",
   backupCreate: "backup.create",
   backupVerify: "backup.verify",
+  backupManage: "backup.manage",
   backupRestore: "backup.restore",
 } as const;
 

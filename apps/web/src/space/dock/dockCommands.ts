@@ -1,7 +1,10 @@
 import { msg } from "gt-react";
+import { nextTerminalId } from "@exodus/shared/terminalLabels";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
+  collectFloatingViews,
+  collectResourcesViews,
   createViewRef,
   findViewLocation,
   findViewRefInLayout,
@@ -49,6 +52,11 @@ function opensView(source: DockDragSource) {
 }
 
 export type DockCommand =
+  | {
+      readonly kind: "split-terminal";
+      readonly identityKey: string;
+      readonly edge: "right" | "bottom";
+    }
   | {
       readonly kind: "reorder-tab";
       readonly location: DockSourceLocation;
@@ -173,6 +181,7 @@ export function applyDockCommandToLayout(
   layout: SpaceLayout,
   command: DockCommand,
   registry?: Pick<ViewRegistry, "get">,
+  terminalSuffix?: string,
 ): SpaceLayout | null {
   if (command.kind === "reorder-tab") {
     if (command.location.container === "activity") {
@@ -218,6 +227,27 @@ export function applyDockCommandToLayout(
   }
 
   const existing = findViewRefInLayout(layout, command.identityKey);
+  if (command.kind === "split-terminal") {
+    const source = findViewLocation(layout, command.identityKey);
+    if (
+      existing?.resource.kind !== "terminal" ||
+      source?.container !== "resources" ||
+      !allowsViewContainer(existing, "resources", registry)
+    )
+      return null;
+    const ids = [
+      ...collectResourcesViews(layout.resources),
+      ...collectFloatingViews(layout),
+    ].flatMap(({ resource }) => (resource.kind === "terminal" ? [resource.terminalId] : []));
+    const terminalId = nextTerminalId(ids, terminalSuffix);
+    return splitViewToEdge(
+      layout,
+      createViewRef({ kind: "terminal", terminalId }),
+      command.edge,
+      undefined,
+      source.paneId,
+    );
+  }
   const opening = "openResource" in command && command.openResource;
   if (opening && existing) return null;
   const view = opening ? createViewRef(opening) : existing;
@@ -247,7 +277,12 @@ export function applyDockCommandToLayout(
   if (command.kind === "float-view") {
     return allowsViewContainer(view, "resources", registry) ||
       allowsViewContainer(view, "activity", registry)
-      ? floatViewInLayout(layout, view, command.bounds)
+      ? floatViewInLayout(
+          layout,
+          view,
+          command.bounds,
+          registry?.get(view.resource.kind)?.compactSize,
+        )
       : null;
   }
 
@@ -469,6 +504,7 @@ export function getDockMoveActions(
   const pushIfAllowed = (id: DockMoveActionId, labelKey: string, command: DockCommand) => {
     if (opensView(sourceLocation)) {
       if (
+        command.kind === "split-terminal" ||
         command.kind === "close-tab" ||
         command.kind === "reorder-tab" ||
         command.kind === "dock-back"
@@ -528,18 +564,31 @@ export function getDockMoveActions(
   if (sourceLocation.container !== "floating") {
     const target =
       sourceLocation.container === "activity" ? panes.find((pane) => pane.views.length) : undefined;
-    pushIfAllowed("split-resources", msg("Split right"), {
-      kind: "split-resources",
-      identityKey,
-      edge: "right",
-      ...(target && { targetPaneId: target.id }),
-    });
-    pushIfAllowed("split-resources-below", msg("Split down"), {
-      kind: "split-resources",
-      identityKey,
-      edge: "bottom",
-      ...(target && { targetPaneId: target.id }),
-    });
+    if (viewRef.resource.kind === "terminal" && sourceLocation.container === "resources") {
+      pushIfAllowed("split-resources", msg("Split right"), {
+        kind: "split-terminal",
+        identityKey,
+        edge: "right",
+      });
+      pushIfAllowed("split-resources-below", msg("Split down"), {
+        kind: "split-terminal",
+        identityKey,
+        edge: "bottom",
+      });
+    } else {
+      pushIfAllowed("split-resources", msg("Split right"), {
+        kind: "split-resources",
+        identityKey,
+        edge: "right",
+        ...(target && { targetPaneId: target.id }),
+      });
+      pushIfAllowed("split-resources-below", msg("Split down"), {
+        kind: "split-resources",
+        identityKey,
+        edge: "bottom",
+        ...(target && { targetPaneId: target.id }),
+      });
+    }
     pushIfAllowed("float-view", msg("Float"), { kind: "float-view", identityKey });
   }
 

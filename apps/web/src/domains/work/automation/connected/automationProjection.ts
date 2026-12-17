@@ -313,27 +313,51 @@ function projectSubscription(input: {
   };
 }
 
+interface AutomationListOptions {
+  readonly resolve?: MessageResolver;
+  readonly nowMs?: number;
+  readonly search?: string;
+}
+
+function matchesAutomation(search = "") {
+  const term = search.trim().toLowerCase();
+  return (item: ProjectedAutomationRule | ProjectedObservationSubscription) => {
+    if (!term) return true;
+    const { title, responsibleBotName, scheduleSummary } = item.summary;
+    return [
+      title,
+      responsibleBotName,
+      scheduleSummary,
+      item.subscription?.targetKey,
+      item.kind === "rule" ? item.rule.workflowName : item.subscription.sourceKind,
+    ].some((value) => value?.toLowerCase().includes(term));
+  };
+}
+
 /** Single source of truth for automations attributed strictly to `responsibleBotId`. */
 export function selectAutomationsByResponsibleBot(
   domainState: DomainProjectionState = emptyDomainProjectionState,
   observationState: ObservationProjectionState = emptyObservationProjectionState,
   botId: BotId,
-  options?: { readonly resolve?: MessageResolver; readonly nowMs?: number },
+  options?: AutomationListOptions,
 ): BotAutomationGroup {
   const resolve = options?.resolve ?? m;
   const nowMs = options?.nowMs ?? Date.now();
   const bot = selectBotById(domainState, botId);
   const portrait = resolveNeighborPortrait(bot?.avatar, "headshot");
 
-  const rules = selectObservationRules(observationState, { responsibleBotId: botId }).map((rule) =>
-    projectRule({ domainState, observationState, rule, resolve, nowMs }),
-  );
+  const matches = matchesAutomation(options?.search);
+  const rules = selectObservationRules(observationState, { responsibleBotId: botId })
+    .map((rule) => projectRule({ domainState, observationState, rule, resolve, nowMs }))
+    .filter(matches);
   const subscriptions = selectObservationSubscriptions(observationState)
     .filter((sub) => subscriptionResponsibleBotId(sub) === botId)
     .map((subscription) =>
       projectSubscription({ domainState, observationState, subscription, resolve }),
-    );
+    )
+    .filter(matches);
   const continuousGrants = selectAutomationGrants(observationState, {
+    forRuleId: null,
     botId,
     includeRevoked: true,
   });
@@ -363,7 +387,7 @@ export function selectAutomationsByResponsibleBot(
 export function selectGlobalAutomationsGroupedByBot(
   domainState: DomainProjectionState = emptyDomainProjectionState,
   observationState: ObservationProjectionState = emptyObservationProjectionState,
-  options?: { readonly resolve?: MessageResolver; readonly nowMs?: number },
+  options?: AutomationListOptions,
 ): GlobalAutomationsGroupedByBot {
   const resolve = options?.resolve ?? m;
   const nowMs = options?.nowMs ?? Date.now();
@@ -386,10 +410,12 @@ export function selectGlobalAutomationsGroupedByBot(
     botIdSet.add(disclosure.targetBotId);
   }
 
+  const matches = matchesAutomation(options?.search);
   const botGroups = [...botIdSet]
     .map((botId) =>
       selectAutomationsByResponsibleBot(domainState, observationState, botId, options),
     )
+    .filter((group) => !options?.search?.trim() || group.summaries.length > 0)
     .sort((left, right) => {
       if (left.botActive !== right.botActive) return left.botActive ? -1 : 1;
       return left.botName.localeCompare(right.botName) || left.botId.localeCompare(right.botId);
@@ -397,13 +423,15 @@ export function selectGlobalAutomationsGroupedByBot(
 
   const deterministicRules = allRules
     .filter((rule) => rule.responsibleBotId === null)
-    .map((rule) => projectRule({ domainState, observationState, rule, resolve, nowMs }));
+    .map((rule) => projectRule({ domainState, observationState, rule, resolve, nowMs }))
+    .filter(matches);
 
   const standaloneSubscriptions = allSubscriptions
     .filter((sub) => subscriptionResponsibleBotId(sub) === null)
     .map((subscription) =>
       projectSubscription({ domainState, observationState, subscription, resolve }),
-    );
+    )
+    .filter(matches);
 
   const unassignedSummaries = [
     ...deterministicRules.map((r) => r.summary),

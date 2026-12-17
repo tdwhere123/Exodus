@@ -12,6 +12,10 @@ export function createBackupCommands<R, ER>(
       label: "environment-data:host:backup:create",
       tag: WS_METHODS.backupCreate,
     }),
+    manageBackup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:host:backup:manage",
+      tag: WS_METHODS.backupManage,
+    }),
     verifyBackup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:host:backup:verify",
       tag: WS_METHODS.backupVerify,

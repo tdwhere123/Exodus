@@ -571,12 +571,15 @@ export function mapDomainBotToConfigView(
     efforts: resolveModelEfforts(matched?.model),
     projects: projects
       .filter((p) => p.isScratch !== true)
-      .map((p) => ({
-        id: p.id,
-        name: p.title,
-        pathHint: p.workspaceRoot,
-        granted: domainState.grants[grantKey(bot.botId, p.id)]?.status === "active",
-      })),
+      .map((p) => {
+        const grant = domainState.grants[grantKey(bot.botId, p.id)];
+        return {
+          id: p.id,
+          name: p.title,
+          pathHint: p.workspaceRoot,
+          access: grant?.status === "active" ? (grant.access ?? "read") : null,
+        };
+      }),
     globalSkills,
     projectSkills,
     persona: {

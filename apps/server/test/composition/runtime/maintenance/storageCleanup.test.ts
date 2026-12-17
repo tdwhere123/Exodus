@@ -3917,6 +3917,30 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
+  it.live(
+    "clears only expired browser cache and leaves rotated logs for the maintenance sweep",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const { service, fs, config, enableFiles, disable } = yield* cleanupFixture();
+          disable();
+          enableFiles();
+          const old = config.browserArtifactsDir + "/expired.png";
+          const log = config.logsDir + "/server.log.1";
+          for (const root of [config.browserArtifactsDir, config.logsDir])
+            yield* fs.makeDirectory(root, { recursive: true });
+          for (const file of [old, log]) {
+            yield* fs.writeFileString(file, "past");
+            yield* fs.utimes(file, 1, 1);
+          }
+          yield* fs.writeFileString(config.browserArtifactsDir + "/fresh.png", "new");
+          const after = yield* service.manageBackup({ confirmed: true, action: "clearCache" });
+          expect(after.cache).toEqual({ bytes: 3, eligible: 0 });
+          expect(yield* fs.exists(old)).toBe(false);
+          expect(yield* fs.exists(log)).toBe(true);
+        }),
+      ),
+  );
   it.live("aggregates expired artifacts and rotated logs while retaining current logs", () =>
     runCleanupTest(
       Effect.gen(function* () {
@@ -3935,6 +3959,9 @@ describe("storage cleanup reports and local file policies", () => {
           yield* fs.writeFileString(file, "log");
           yield* fs.utimes(file, 1, 1);
         }
+        const inspection = yield* service.manageBackup({ confirmed: true, action: "inspect" });
+        expect(inspection.cache).toEqual({ bytes: 14, eligible: 14 });
+        expect(inspection.logs).toEqual({ bytes: 9, eligible: 6 });
         const report = yield* service.runNow;
         expect(report.entries.filter((entry) => entry.kind !== "worktree")).toMatchObject([
           {

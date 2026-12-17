@@ -5,8 +5,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 
 import {
   ArrowBendUpLeft,
-  ArrowDown,
-  ArrowUp,
+  DotsThree,
   ArrowCounterClockwise,
   CaretDown,
   Check,
@@ -29,81 +28,11 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
-import { DEFAULT_NAVIGATION_SECTIONS } from "../space/spaceLayout";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "~/ui/overlays/menu";
 
 interface SpaceSwitcherProps {
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
-}
-
-function NavigationMenu({ store, snapshot }: SpaceSwitcherProps) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const { sections = DEFAULT_NAVIGATION_SECTIONS } = snapshot.effectiveLayout.navigation;
-  return (
-    <>
-      <button
-        type="button"
-        role="menuitem"
-        data-ex-space-menu-item=""
-        data-ex-navigation-menu=""
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <CaretDown size={14} aria-hidden />
-        {gt("Customize navigation")}
-      </button>
-      {open && (
-        <div role="group" aria-label={gt("Navigation sections")}>
-          {sections.map(({ id, visible }, index) => {
-            const name = id === "neighbors" ? gt("Neighbors") : gt("Rooms");
-            const up = index > 0;
-            const Arrow = up ? ArrowUp : ArrowDown;
-            return (
-              <div key={id} data-ex-space-row="" data-ex-section={id}>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={visible}
-                  data-ex-space-menu-item=""
-                  onClick={() => store.editNavigation({ action: "toggleVisible", id })}
-                >
-                  <Check size={14} aria-hidden visibility={visible ? "visible" : "hidden"} />
-                  {name}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-ex-icon-btn=""
-                  aria-label={
-                    up ? gt("Move {name} up", { name }) : gt("Move {name} down", { name })
-                  }
-                  onClick={() => store.editNavigation({ action: up ? "up" : "down", id })}
-                >
-                  <Arrow size={14} aria-hidden />
-                </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            role="menuitem"
-            data-ex-space-menu-item=""
-            data-ex-reset-navigation=""
-            onClick={() => store.editNavigation({ action: "reset" })}
-          >
-            <ArrowCounterClockwise size={14} aria-hidden />
-            {gt("Restore default navigation")}
-          </button>
-          {snapshot.layoutSync === "pending" && (
-            <span role="status" data-ex-space-menu-label="">
-              {gt("Layout not yet synced")}
-            </span>
-          )}
-        </div>
-      )}
-    </>
-  );
 }
 
 function SpaceRenameField({
@@ -171,6 +100,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
     readonly name: string;
   } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const { activeSpace, spaces } = snapshot;
   const activeSpaceName = activeSpace.isDefault ? gt("Default") : activeSpace.name;
@@ -181,6 +111,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   };
 
   const finishRename = (spaceId: string, restoreFocus: boolean) => {
+    if (restoreFocus) menuRef.current?.focus();
     setRenamingId(null);
     if (restoreFocus) {
       requestAnimationFrame(() => {
@@ -191,14 +122,20 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   };
 
   const handleMenuKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target instanceof HTMLInputElement) return;
+    if (
+      event.target instanceof HTMLInputElement ||
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       closeMenu();
       return;
     }
-    const items = Array.from(event.currentTarget.querySelectorAll("button"));
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([hidden])"),
+    );
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     const next =
       event.key === "ArrowDown"
@@ -229,6 +166,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
         }}
       >
         <PopoverTrigger
+          ref={triggerRef}
           data-ex-space-trigger=""
           data-testid="space-switcher-trigger"
           aria-haspopup="menu"
@@ -255,6 +193,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
         >
           <div
             ref={menuRef}
+            tabIndex={-1}
             data-ex-space-menu-content=""
             role="menu"
             aria-label={gt("Spaces")}
@@ -309,42 +248,42 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                       </button>
                     )}
 
-                    {!space.isDefault && !isRenaming ? (
-                      <>
-                        <button
-                          type="button"
+                    {!space.isDefault ? (
+                      <Menu modal={false}>
+                        <MenuTrigger
+                          hidden={isRenaming}
                           role="menuitem"
                           data-ex-icon-btn=""
-                          aria-label={gt("Rename {name}", { name: space.name })}
-                          onClick={() => setRenamingId(space.id)}
+                          aria-label={gt("More actions for {name}", { name: space.name })}
                         >
-                          <PencilSimple size={12} weight="regular" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          data-ex-icon-btn=""
-                          aria-label={gt("Duplicate {name}", { name: space.name })}
-                          onClick={() => {
-                            store.duplicateSpace(space.id);
-                            closeMenu();
-                          }}
-                        >
-                          <Copy size={12} weight="regular" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          data-ex-icon-btn=""
-                          aria-label={gt("Delete {name}", { name: space.name })}
-                          onClick={() => {
-                            closeMenu();
-                            setPendingDeleteSpace({ id: space.id, name: space.name });
-                          }}
-                        >
-                          <Trash size={12} weight="regular" aria-hidden="true" />
-                        </button>
-                      </>
+                          <DotsThree size={16} aria-hidden />
+                        </MenuTrigger>
+                        <MenuPopup align="end" finalFocus={!isRenaming}>
+                          <MenuItem onClick={() => setRenamingId(space.id)}>
+                            <PencilSimple aria-hidden />
+                            {gt("Rename")}
+                          </MenuItem>
+                          <MenuItem
+                            onClick={() => {
+                              store.duplicateSpace(space.id);
+                              closeMenu();
+                            }}
+                          >
+                            <Copy aria-hidden />
+                            {gt("Duplicate")}
+                          </MenuItem>
+                          <MenuItem
+                            variant="destructive"
+                            onClick={() => {
+                              closeMenu();
+                              setPendingDeleteSpace({ id: space.id, name: space.name });
+                            }}
+                          >
+                            <Trash aria-hidden />
+                            {gt("Delete")}
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
                     ) : null}
                   </div>
                 );
@@ -410,15 +349,19 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
               data-ex-space-menu-item=""
               data-testid="space-create-new"
               onClick={() => {
+                const names = new Set(spaces.map((space) => space.name));
+                let count = spaces.length + 1;
+                let name = gt("Space {count}", { count });
+                while (names.has(name)) name = gt("Space {count}", { count: ++count });
                 store.createSpace({
-                  name: gt("Space {count}", { count: spaces.length + 1 }),
+                  name,
                   mode: "current",
                 });
                 closeMenu();
               }}
             >
               <Plus size={14} weight="regular" aria-hidden="true" />
-              {gt("Save current layout as new space")}
+              {gt("Save as new space")}
             </button>
 
             {snapshot.temporaryStack.length > 0 && (
@@ -451,22 +394,6 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                 </button>
               </>
             )}
-            <NavigationMenu key={activeSpace.id} store={store} snapshot={snapshot} />
-
-            <div data-ex-space-menu-divider="" />
-            <button
-              type="button"
-              role="menuitem"
-              data-ex-space-menu-item=""
-              data-testid="space-restore-default"
-              onClick={() => {
-                store.restoreDefaultSpace();
-                closeMenu();
-              }}
-            >
-              <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-              <T>Restore system default</T>
-            </button>
           </div>
         </PopoverPopup>
       </Popover>
@@ -477,7 +404,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
           if (!nextOpen) setPendingDeleteSpace(null);
         }}
       >
-        <AlertDialogPopup>
+        <AlertDialogPopup finalFocus={triggerRef}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {gt("Delete {name}?", { name: pendingDeleteSpace?.name ?? "" })}

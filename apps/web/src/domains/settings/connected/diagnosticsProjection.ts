@@ -4,7 +4,6 @@ import type {
   ServerConfig,
   ServerProcessDiagnosticsResult,
   ServerProvider,
-  StorageCleanupReport,
 } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
@@ -35,7 +34,6 @@ export interface MapDiagnosticsInput {
   readonly serverConfig?: Pick<ServerConfig, "environment" | "observability"> | null | undefined;
   readonly serverProviders?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly databaseStorage?: DatabaseStorageStatus | null | undefined;
-  readonly storageCleanupReport?: StorageCleanupReport | null | undefined;
   readonly usage?: UsageProjectionResult | null | undefined;
   readonly sqlitePath?: string | null | undefined;
   readonly appDisplayName?: string | undefined;
@@ -189,14 +187,6 @@ function buildHostResourceMetrics(
   return rows;
 }
 
-const sumCleanupBytes = (
-  report: StorageCleanupReport | null | undefined,
-  kind: StorageCleanupReport["entries"][number]["kind"],
-) => {
-  const vals = (report?.entries ?? []).filter((e) => e.kind === kind && e.bytes !== null);
-  return vals.length > 0 ? vals.reduce((a, b) => a + (b.bytes ?? 0), 0) : null;
-};
-
 export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): DiagnosticsSettingsData {
   const tr = input.translate ?? m;
   const telemetryMetrics = input.physicalResource
@@ -275,12 +265,6 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
   const reclaimableSizeLabel =
     reclaimBytes !== null && reclaimBytes > 0 ? formatBytes(reclaimBytes) : null;
   const canReclaimDatabase = Boolean(input.databaseStorage?.canReclaim && reclaimableSizeLabel);
-  const cleanupBytes =
-    sumCleanupBytes(input.storageCleanupReport, "browser-artifacts") ??
-    (input.storageCleanupReport && input.storageCleanupReport.bytesFreed > 0
-      ? input.storageCleanupReport.bytesFreed
-      : null);
-  const logsBytes = sumCleanupBytes(input.storageCleanupReport, "logs");
   const sqliteSizeLabel =
     sqliteBytes === null
       ? UNKNOWN_METRIC
@@ -292,8 +276,8 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
             }),
           )
         : formatBytes(sqliteBytes);
-  const cacheSizeLabel = cleanupBytes !== null ? formatBytes(cleanupBytes) : UNKNOWN_METRIC;
-  const logsSizeLabel = logsBytes !== null ? formatBytes(logsBytes) : UNKNOWN_METRIC;
+  const cacheSizeLabel = UNKNOWN_METRIC;
+  const logsSizeLabel = UNKNOWN_METRIC;
 
   const summaryLines = [
     `App: ${appDisplayName} ${appVersion}`,

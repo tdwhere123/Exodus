@@ -15,11 +15,9 @@ import {
 } from "@exodus/client-runtime/host";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
-import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { mapUsagePreferences } from "../fields/usagePreferences";
 import { makeWindow } from "@exodus/shared/usageFormat";
 import { Atom } from "effect/reactivity";
-import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
@@ -47,6 +45,7 @@ import {
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/environments/server";
 import { useClientSettings } from "~/environments/settings/clientSettings";
+import { shellEnvironment } from "~/environments/shell";
 import { ensureLocalApi } from "~/host/localApi";
 import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
@@ -58,12 +57,13 @@ import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Button } from "~/ui/primitives/button";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
 import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
+import { PartnerFilesSection } from "../sections/storage/PartnerFilesSection";
 import {
   mapConnectDevicesFromAccess,
   mapPairedDevicesFromAccess,
   useHostBudgetControls,
 } from "../hostBudgetControls";
-import type { BackupSettingsActions } from "../sections/BackupSettingsSection";
+import type { BackupSettingsActions } from "../sections/storage/backupActions";
 import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import { SettingsSurface } from "../SettingsSurface";
@@ -81,8 +81,8 @@ import {
   type LocalGoogleAuthController,
 } from "./controllers/useSettingsPreferences";
 import { useAboutMeProfileController } from "./profileAutosave";
+import { AddProjectFolderDialog } from "../fields/WorkbenchFolderDialog";
 import {
-  AddProjectFolderDialog,
   LocalGoogleSignInDialog,
   PairNewClientDialog,
   ProviderConfigDialog,
@@ -106,7 +106,7 @@ import {
 import { createSpacesController, type SpacesController } from "./spacesController";
 
 export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
-export { saveAboutMeProfile } from "./profileAutosave";
+export { saveAboutMeProfile, useWorkspaceAvatarUrl } from "./profileAutosave";
 export type { LocalGoogleAuthController };
 
 const DeviceHostSettingsPanel = lazy(async () =>
@@ -163,9 +163,12 @@ const PRIVATE_CMD = { reportFailure: false, reportDefect: false };
 function useBackupSettingsActions(
   envId: EnvironmentId | null,
   canMaintain: boolean,
+  canReveal: boolean,
 ): BackupSettingsActions | undefined {
   const create = useAtomCommand(backup.createBackup, PRIVATE_CMD);
   const verify = useAtomCommand(backup.verifyBackup, PRIVATE_CMD);
+  const manage = useAtomCommand(backup.manageBackup, PRIVATE_CMD);
+  const reveal = useAtomCommand(shellEnvironment.openInEditor, PRIVATE_CMD);
   if (envId === null || !canMaintain) return undefined;
   const run = async <I, O>(
     fn: (arg: { environmentId: EnvironmentId; input: I }) => Promise<AtomCommandResult<O, unknown>>,
@@ -179,15 +182,28 @@ function useBackupSettingsActions(
   return {
     create: (i) => run(create, i, "Backup create failed."),
     verify: (i) => run(verify, i, "Backup verify failed."),
+    manage: (i) => run(manage, i, "Backup management failed."),
+    ...(typeof window !== "undefined" && window.desktopBridge
+      ? { pickFolder: () => ensureLocalApi().dialogs.pickFolder({ targetEnvironmentId: envId }) }
+      : {}),
+    ...(canReveal && {
+      revealArchive: async (cwd: string) => {
+        const result = await reveal({
+          environmentId: envId,
+          input: { cwd, editor: "file-manager", reveal: true, position: {} },
+        });
+        if (result._tag === "Failure") throw new Error("Could not reveal backup.");
+      },
+    }),
   };
 }
 
-const isResourceRefKind = Schema.is(ResourceRefKind);
 const EMPTY_SERVER_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null).pipe(
   Atom.withLabel("web-connected-settings:empty-server-settings"),
 );
 
 interface ConnectedSettingsOverlayProps {
+  readonly onManageViews?: (() => void) | undefined;
   readonly onManageSkills?: ((botId: BotId) => void) | undefined;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly spaceStore?: SpaceStore | undefined;
@@ -199,6 +215,7 @@ interface ConnectedSettingsOverlayProps {
   readonly onSelectNavSection?: ((section: SettingsNavSectionId) => void) | undefined;
   readonly onClose: () => void;
   readonly automationsSlot?: ReactNode | undefined;
+  readonly sourceAlertsSlot?: ReactNode;
   readonly localGoogleAuth?: LocalGoogleAuthController | undefined;
   readonly onAddProjectFolder?: (() => void) | undefined;
   readonly onOpenLogs?: (() => void) | undefined;
@@ -333,6 +350,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   });
 
   const { profile } = mapProfileFromProjection({
+    activity: activeAttribution.response,
     domainProjection: domainProjection.state,
     personaAboutMe: effectiveAboutMeDoc,
     usageSummary,
@@ -361,17 +379,24 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     useEnvironmentScope(envId, AuthEnvironmentMaintainScope),
     useEnvironmentScope(envId, AuthOrchestrationOperateScope),
   ];
-  const backupActions = useBackupSettingsActions(envId, canMaintain && canOperate && canReadOrch);
+  const backupActions = useBackupSettingsActions(
+    envId,
+    canMaintain && canOperate && canReadOrch,
+    serverCfg?.shellRevealInFileManager === true,
+  );
   const accessQuery = useEnvironmentQuery(
     envId && canReadAccess
       ? authEnvironment.accessChanges({ environmentId: envId, input: null })
       : null,
   );
+  const hostStatus = resolveHostConnectionStatus(activeEnv?.connection.phase);
+  const access =
+    hostStatus === "online" && accessQuery.isSuccess && accessQuery.data?.type === "snapshot"
+      ? accessQuery.data
+      : null;
+  const canPairClient = Boolean(envId && hostStatus === "online" && canWriteAccess && canReadOrch);
   const dbStorageQuery = useEnvironmentQuery(
     envId ? serverEnvironment.databaseStorage({ environmentId: envId, input: {} }) : null,
-  );
-  const cleanupReportQuery = useEnvironmentQuery(
-    envId ? serverEnvironment.storageCleanupReport({ environmentId: envId, input: {} }) : null,
   );
 
   const actions = useSettingsActions({
@@ -380,6 +405,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     serverConfig: serverCfg,
     projects,
     grants: domainProjection.state.grants,
+    projectGrantRequests: domainProjection.state.projectGrantRequests,
     dispatchCommand,
     serverProviders,
     environmentSettings: envSettings,
@@ -394,7 +420,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     onConfigureProviderOverride: props.onConfigureProvider,
     onRefreshStorage: () => {
       dbStorageQuery.refresh();
-      cleanupReportQuery.refresh();
     },
   });
 
@@ -403,7 +428,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     serverConfig: serverCfg,
     serverProviders,
     databaseStorage: dbStorageQuery.data,
-    storageCleanupReport: cleanupReportQuery.data,
     usage: usageResolution,
     translate,
   });
@@ -467,6 +491,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           />
         )}
         automationsSlot={props.automationsSlot}
+        sourceAlertsSlot={props.sourceAlertsSlot}
         onClose={props.onClose}
         autosaveStatus={autosaveStatus}
         general={general}
@@ -524,10 +549,26 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             )
             .then((ok) => ok && controller.deleteSpace(spaceId) && statusCallbacks.markSaved());
         }}
-        onToggleViewCapability={(id, on) =>
-          isResourceRefKind(id) && controller.setViewEnabled(id, on) && statusCallbacks.markSaved()
+        spaceNavigation={{
+          sections: spaceSnapshot.effectiveLayout.navigation.sections,
+          syncPending: spaceSnapshot.layoutSync === "pending",
+          edit: controller.editNavigation,
+        }}
+        onManageViews={props.onManageViews}
+        onMoveSpace={(id, direction) =>
+          controller.moveSpace(id, direction) && statusCallbacks.markSaved()
         }
         projects={projectSettings}
+        partnerFilesSlot={
+          envId && envId === primaryEnvId && canReadOrch ? (
+            <PartnerFilesSection
+              key={envId}
+              onOpen={(botId) => {
+                if (store.addViewToResources({ kind: "daily-files", botId })) props.onClose();
+              }}
+            />
+          ) : null
+        }
         issueTrackersSlot={
           envId === null ? null : <IssueTrackerSettingsSection environmentId={envId} />
         }
@@ -539,6 +580,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             isLoading: usageState.isPending,
             attribution: activeAttribution,
             botNames,
+            bots: domainProjection.state.bots,
             providers: serverProviders,
             quotaProbe: quotas.probe,
           }),
@@ -574,10 +616,12 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         devices={mapDevicesFromHost({
           hostName: activeEnv?.label,
           hostAddress: activeEnv?.displayUrl,
-          hostStatus: resolveHostConnectionStatus(activeEnv?.connection.phase),
+          hostStatus,
           serverVersion: serverCfg?.environment.serverVersion ?? null,
-          canPairClient: Boolean(envId && canWriteAccess),
-          pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
+          canPairClient,
+          canRevoke: canWriteAccess,
+          pairedDevices: mapPairedDevicesFromAccess(access, gt),
+          pairingLinks: access?.payload.pairingLinks,
           clientSettings,
           serverSettings: loadedServerSettings,
           translate,
@@ -594,7 +638,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             />
           ) : null
         }
-        connectDevices={mapConnectDevicesFromAccess(accessQuery.data)}
+        connectDevices={mapConnectDevicesFromAccess(access)}
         keybindings={keybindingRowsFromConfig(serverCfg?.keybindings)}
         diagnostics={diagnostics}
         onCopyDiagnostics={() => {
@@ -611,11 +655,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         key={`project-folder:${envId}`}
         open={canOperate && actions.addProjectOpen}
         onOpenChange={actions.setAddProjectOpen}
-        existingProjects={projects}
         environmentId={envId}
-        submitting={actions.projectSubmitting}
-        error={actions.projectDialogError}
-        onSubmit={(workspaceRoot) => void actions.registerProjectFolder(workspaceRoot)}
+        onSubmit={actions.registerProjectFolder}
       />
       <ProviderConfigDialog
         key={JSON.stringify([envId, actions.configuringProvider?.instanceId])}
@@ -632,7 +673,9 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChangeIdleCompaction={actions.handleChangeProviderIdleCompaction}
       />
       <PairNewClientDialog
-        open={actions.pairClientOpen}
+        key={`${envId}:${canPairClient && actions.pairClientOpen}`}
+        canOperate={canOperate}
+        open={canPairClient && actions.pairClientOpen}
         onOpenChange={actions.setPairClientOpen}
         onIssueCredential={actions.handleCreatePairingCredential}
       />

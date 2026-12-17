@@ -9,6 +9,7 @@ export * from "./project/projectGrouping.ts";
 export * from "./files/filePreview.ts";
 export * from "./files/workspaceBasenameLookup.ts";
 export * from "./files/fileMetadata.ts";
+export { partnerStorage } from "./files/partnerStorage.ts";
 export * from "./files/filesystem.ts";
 export * from "./files/collaboration.ts";
 export * from "./terminal/terminal.ts";

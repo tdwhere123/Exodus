@@ -5,6 +5,7 @@ export {
   MatterQuery,
   MatterQueryResult,
   MatterText,
+  MatterSuggestion,
   type MatterCard,
 } from "./matter/matters.ts";
 export {

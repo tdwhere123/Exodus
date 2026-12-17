@@ -21,8 +21,6 @@
   --terminal-ansi-14: var(--ex-file-icon-sky-light);
   --terminal-ansi-15: var(--ex-canvas);
 
-  container-type: inline-size;
-  container-name: terminal-resource-view;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -50,139 +48,6 @@
   --terminal-ansi-15: var(--ex-text);
 }
 
-[data-slot="terminal-process-interrupt"] {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-surface);
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-caption);
-}
-
-[data-slot="terminal-utility-bar"] {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 38px;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-surface);
-}
-
-[data-slot="terminal-identity"] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-[data-slot="terminal-title-icon"] {
-  flex: none;
-  color: var(--ex-text-muted);
-}
-
-[data-slot="terminal-title-text"] {
-  font-size: var(--ex-text-ui);
-  font-weight: var(--ex-weight-medium);
-  line-height: var(--ex-leading-ui);
-  color: var(--ex-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-slot="terminal-shell-label"] {
-  font-family: var(--ex-font-mono);
-  font-size: var(--ex-text-micro);
-  line-height: var(--ex-leading-micro);
-  color: var(--ex-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-slot="terminal-status-pill"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  padding: 0 2px;
-  font-size: var(--ex-text-micro);
-  font-weight: var(--ex-weight-medium);
-  line-height: var(--ex-leading-micro);
-  color: var(--ex-text-muted);
-}
-
-[data-slot="terminal-status-dot"] {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: var(--ex-radius-pill);
-  background-color: var(--ex-text-muted);
-}
-
-[data-slot="terminal-status-dot"][data-status="live"] {
-  background-color: var(--ex-diff-add);
-}
-
-[data-slot="terminal-status-dot"][data-status="connecting"] {
-  background-color: var(--ex-warning);
-  animation: terminal-status-pulse 1.4s ease-in-out infinite;
-}
-
-[data-slot="terminal-status-dot"][data-status="exited"] {
-  background-color: var(--ex-text-muted);
-}
-
-[data-slot="terminal-status-dot"][data-status="unavailable"] {
-  background-color: var(--ex-border);
-}
-
-[data-slot="terminal-status-dot"][data-status="error"] {
-  background-color: var(--ex-error);
-}
-
-@keyframes terminal-status-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="terminal-status-dot"][data-status="connecting"] {
-    animation: none;
-  }
-}
-
-[data-ex-reduced-motion="true"] [data-slot="terminal-status-dot"][data-status="connecting"] {
-  animation: none;
-}
-
-[data-slot="terminal-actions"] {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-
-@container terminal-resource-view (max-width: 460px) {
-  [data-slot="terminal-shell-label"],
-  [data-slot="terminal-action-label"] {
-    display: none;
-  }
-}
-
 [data-slot="terminal-stage"] {
   position: relative;
   display: flex;
@@ -199,7 +64,7 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 6px 8px;
+  padding: 6px 14px 10px;
 }
 
 [data-terminal-surface] .xterm {
@@ -255,10 +120,4 @@
   min-height: 0;
   padding: 20px;
   background-color: var(--ex-canvas);
-}
-
-@container terminal-resource-view (max-width: 420px) {
-  [data-slot="terminal-shell-label"] {
-    display: none;
-  }
 }

@@ -1,8 +1,9 @@
+import { WorkflowGraph } from "./WorkflowGraph";
 import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowQuestion, WorkflowRunStatus, WorkflowStep } from "@exodus/contracts/workflow";
-import { T, Var, useGT, useMessages } from "gt-react";
+import { T, Var, useGT, useLocale, useMessages } from "gt-react";
 import type { Json } from "effect/Schema";
 import { useState } from "react";
 
@@ -38,7 +39,7 @@ export function WorkflowRunStatusBadge({
 
 function ResultValue({ value }: { readonly value: Json }) {
   return (
-    <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere text-sm">
+    <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere text-xs">
       {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
     </pre>
   );
@@ -92,11 +93,11 @@ function WorkflowQuestionCard({
             <T>No answer choices are available.</T>
           </p>
         )}
-        {[...new Set(prompt.choices)].map((choice) => (
+        {[...new Set(prompt.choices)].map((choice, index) => (
           <Button
             key={choice}
             size="compact"
-            variant="secondary"
+            variant={index === 0 ? "default" : "ghost-muted"}
             disabled={disabled || submitted}
             onClick={async () => {
               if (await onAnswer(choice, reason.trim())) setSubmitted(true);
@@ -127,6 +128,7 @@ export function WorkflowRunDetail({
   readonly connected: boolean;
 }) {
   const resolve = useMessages();
+  const locale = useLocale();
   const target = { environmentId, input: { runId } };
   const detail = useEnvironmentQuery(serverEnvironment.workflowRun(target), resolve);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -141,27 +143,71 @@ export function WorkflowRunDetail({
 
   const { run, steps } = detail.data;
   const disabled = !connected || !canOperate || detail.isPending || mutation.pending;
+  const cards = new Map(
+    questions.map(
+      (question) =>
+        [
+          question.name,
+          <WorkflowQuestionCard
+            key={JSON.stringify([question.name, question.askedAt])}
+            question={question}
+            disabled={disabled}
+            onAnswer={(choice, reason) =>
+              mutation.run(() =>
+                answer({
+                  environmentId,
+                  input: {
+                    runId,
+                    name: question.name,
+                    choice,
+                    ...(reason.length > 0 ? { reason } : {}),
+                  },
+                }),
+              )
+            }
+          />,
+        ] as const,
+    ),
+  );
   return (
-    <section className="space-y-3 border-t border-(--ex-border) pt-3">
+    <section className="space-y-3 pt-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-semibold wrap-anywhere">{run.title || run.workflow}</h2>
         <WorkflowRunStatusBadge status={run.status} />
       </div>
-      <p className="text-sm wrap-anywhere text-(color:--ex-text-muted)">
+      <details className="text-xs wrap-anywhere text-(color:--ex-text-muted)">
+        <summary className="cursor-pointer tabular-nums">
+          <T>Run details</T> ·{" "}
+          <time dateTime={run.startedAt}>{new Date(run.startedAt).toLocaleString(locale)}</time>
+          {run.endedAt && (
+            <>
+              {" "}
+              → <time dateTime={run.endedAt}>{new Date(run.endedAt).toLocaleString(locale)}</time>
+            </>
+          )}
+        </summary>
         <T>
           <Var>{run.workflow}</Var> · Version <Var>{run.version}</Var> · Run <Var>{run.runId}</Var>
         </T>
-      </p>
+      </details>
       {run.retired && (
         <p>
           <T>This workflow version is no longer registered.</T>
         </p>
       )}
+      {detail.data.plan && (
+        <WorkflowGraph
+          nodes={detail.data.plan.nodes}
+          steps={steps}
+          payload={detail.data.planInput}
+          questions={cards}
+        />
+      )}
       {run.detail !== null && <p className="whitespace-pre-wrap wrap-anywhere">{run.detail}</p>}
       {run.resumesAt !== null && (
         <p>
           <T>
-            Scheduled resume <Var>{new Date(run.resumesAt).toLocaleString()}</Var>
+            Scheduled resume <Var>{new Date(run.resumesAt).toLocaleString(locale)}</Var>
           </T>
         </p>
       )}
@@ -195,26 +241,7 @@ export function WorkflowRunDetail({
           <T>Waiting for the server…</T>
         </p>
       )}
-      {questions.map((question) => (
-        <WorkflowQuestionCard
-          key={JSON.stringify([question.name, question.askedAt])}
-          question={question}
-          disabled={disabled}
-          onAnswer={(choice, reason) =>
-            mutation.run(() =>
-              answer({
-                environmentId,
-                input: {
-                  runId,
-                  name: question.name,
-                  choice,
-                  ...(reason.length > 0 ? { reason } : {}),
-                },
-              }),
-            )
-          }
-        />
-      ))}
+      {!detail.data.plan && [...cards.values()]}
       {run.result !== null && (
         <section data-slot="secondary-resource-card">
           <h3 className="font-medium">
@@ -223,10 +250,12 @@ export function WorkflowRunDetail({
           <ResultValue value={run.result} />
         </section>
       )}
-      <h3 className="font-medium">
-        <T>Steps</T>
-      </h3>
-      {steps.length === 0 ? (
+      {!detail.data.plan && (
+        <h3 className="font-medium">
+          <T>Steps</T>
+        </h3>
+      )}
+      {detail.data.plan ? null : steps.length === 0 ? (
         <p>
           <T>No steps recorded.</T>
         </p>

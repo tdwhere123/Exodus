@@ -125,7 +125,7 @@ const sampleProviders: ReadonlyArray<ServerProvider> = [
     checkedAt: NOW,
     models: [
       {
-        slug: "claude-sonnet-4",
+        slug: "anthropic/claude-sonnet-4",
         name: "Claude Sonnet 4",
         shortName: "Claude Sonnet",
         isCustom: false,
@@ -206,7 +206,7 @@ function makeBot(id: string, name: string, avatar: string | null, isMain = false
     name,
     avatar,
     identityColor: "ember",
-    defaultModel: { instanceId: PROVIDER_ID, model: "claude-sonnet-4", effort: "high" },
+    defaultModel: { instanceId: PROVIDER_ID, model: "anthropic/claude-sonnet-4", effort: "high" },
     lifecycle: "active",
     deletionBarrierAt: null,
     isMain,
@@ -217,7 +217,22 @@ function makeBot(id: string, name: string, avatar: string | null, isMain = false
 }
 
 describe("companionProjection", () => {
-  it("maps Bot identity, model, bound project, active Workers with responsible Bot portrait, and available skills", () => {
+  it("only offers model repair after provider availability is known", () => {
+    const botId = BotId.make("mira");
+    const domainState = {
+      ...emptyDomainProjectionState,
+      bots: { [botId]: makeBot(botId, "Mira", "mira") },
+    };
+    expect(mapDomainProjectionToCompanionBot({ domainState, botId })).toMatchObject({
+      statusSubtitle: "Loading…",
+    });
+    expect(mapDomainProjectionToCompanionBot({ domainState, botId })?.modelIssue).toBeUndefined();
+    expect(mapDomainProjectionToCompanionBot({ domainState, botId, providers: [] })).toMatchObject({
+      modelIssue: true,
+    });
+  });
+
+  it("maps Bot identity, model readiness, bound project, active Workers with responsible Bot portrait, and available skills", () => {
     const miraId = BotId.make("bot-mira");
     const renId = BotId.make("bot-ren");
     const mainConvId = ConversationId.make("conv-mira-main");
@@ -337,8 +352,7 @@ describe("companionProjection", () => {
     expect(model!.id).toBe(miraId);
     expect(model!.displayName).toBe("Mira");
     expect(model!.portraitSrc).toBeTruthy();
-    expect(model!.modelLabel).toBe("Claude Sonnet");
-    expect(model!.effortLabel).toBe("high");
+    expect(model!.modelIssue).toBeUndefined();
     expect(model!.project).toEqual({
       id: projectId,
       name: "Exodus",
@@ -356,6 +370,7 @@ describe("companionProjection", () => {
       responsibleBotName: "Ren",
     });
     expect(model!.runningWorkers[0]?.responsibleBotPortraitSrc).toBeTruthy();
+    expect(model!.recentWork).toEqual([{ id: workCompletedId, title: "Finished task" }]);
 
     expect(model!.skills).toEqual([
       expect.objectContaining({
@@ -672,7 +687,9 @@ describe("companionProjection", () => {
       ),
     );
     expect(html).not.toContain("Bind project");
-    expect(html).toContain('data-slot="companion-overflow-trigger"');
+    expect(html).toContain('data-slot="companion-project-row"');
+    expect(html).toContain("Project access");
+    expect(html).not.toContain('data-slot="companion-overflow-trigger"');
     expect(html).not.toContain("Internal Scratch");
     expect(html).not.toContain("Foreign Project");
     expect(html).not.toContain(scratchProjectId);

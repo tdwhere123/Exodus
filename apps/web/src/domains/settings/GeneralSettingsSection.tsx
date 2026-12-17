@@ -1,7 +1,11 @@
 import { T, useGT, useLocale } from "gt-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { VoiceSettingsSection } from "~/domains/interaction/voice/voiceSettings";
+import { FormRow } from "~/ui/form/FormRow";
 import { InsetGroup } from "~/ui/form/InsetGroup";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import {
   SettingsDisclosure,
   SettingsGroup,
@@ -9,6 +13,7 @@ import {
   SettingsSelectRow,
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
+import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import {
   DEFAULT_GENERAL,
   type GeneralSettingsData,
@@ -21,12 +26,66 @@ const modKey = () =>
     ? "⌘"
     : "Ctrl";
 
-export function GeneralSettingsSection({
-  locale,
-  onLocaleChange,
-  general: provided,
-  onChangeGeneral,
-}: Pick<SettingsSurfaceProps, "locale" | "onLocaleChange" | "general" | "onChangeGeneral">) {
+const readNotificationPermission = () =>
+  typeof Notification === "undefined" ? null : Notification.permission;
+
+function NotificationPermissionRow() {
+  const [permission, setPermission] = useState(readNotificationPermission);
+  const [requesting, setRequesting] = useState(false);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Refresh browser permission when returning from device settings.
+  useEffect(() => {
+    const refresh = () => setPermission(readNotificationPermission());
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  if (permission === "granted") return null;
+  const request = async () => {
+    setRequesting(true);
+    try {
+      setPermission(await Notification.requestPermission());
+    } catch {
+      setPermission(null);
+    } finally {
+      setRequesting(false);
+    }
+  };
+  return (
+    <FormRow
+      label={<T>System notification permission</T>}
+      description={
+        permission === "denied" ? (
+          <T>Allow notifications in your browser or device settings.</T>
+        ) : permission === null ? (
+          <T>This client cannot request notifications. You can use in-app banners.</T>
+        ) : null
+      }
+      control={
+        permission === "default" ? (
+          <Button size="sm" variant="secondary" disabled={requesting} onClick={request}>
+            <T>Allow notifications</T>
+          </Button>
+        ) : null
+      }
+    />
+  );
+}
+
+export function GeneralSettingsSection(
+  p: Pick<
+    SettingsSurfaceProps,
+    | "locale"
+    | "onLocaleChange"
+    | "general"
+    | "onChangeGeneral"
+    | "sourceAlertsSlot"
+    | "devices"
+    | "environmentId"
+    | "environmentLabel"
+    | "onToggleSpeech"
+    | "onChangeSpeechSettings"
+  >,
+) {
+  const { locale, onLocaleChange, general: provided, onChangeGeneral } = p;
   const gt = useGT();
   const currentLocale = useLocale();
   const g = provided ?? DEFAULT_GENERAL;
@@ -34,24 +93,19 @@ export function GeneralSettingsSection({
   const toolVisibility: GeneralSettingsData["toolCallVisibility"] =
     g.toolCallVisibility === "zen" ? "hideAll" : g.toolCallVisibility;
   const off = !onChangeGeneral;
+  const quiet = g.notificationQuietHours;
   const hostReady = g.hostAccess !== "pending";
   const hostOff = off || !hostReady || g.hostAccess === "readOnly";
 
   const sw = (
-    k:
-      | "promptSuggestionsEnabled"
-      | "inAppNotificationsEnabled"
-      | "confirmTerminalClose"
-      | "keepAwakeWhileAgentsWork",
+    k: "inAppNotificationsEnabled" | "confirmTerminalClose" | "keepAwakeWhileAgentsWork",
     label: ReactNode,
-    description: ReactNode,
+    description?: ReactNode,
   ) => (
     <SettingsSwitchRow
       label={label}
       description={description}
-      disabled={
-        k === "promptSuggestionsEnabled" || k === "keepAwakeWhileAgentsWork" ? hostOff : off
-      }
+      disabled={k === "keepAwakeWhileAgentsWork" ? hostOff : off}
       checked={g[k]}
       onCheckedChange={(v) => onChangeGeneral?.({ [k]: v })}
     />
@@ -63,7 +117,6 @@ export function GeneralSettingsSection({
         <SettingsSegmentedRow
           label={<T>Interface language</T>}
           ariaLabel={gt("Interface language")}
-          description={<T>Applies across menus, settings, and workspace chrome.</T>}
           value={resolvedLocale}
           disabled={!onLocaleChange}
           items={[
@@ -76,7 +129,6 @@ export function GeneralSettingsSection({
           rowKey="send-shortcut"
           label={<T>Send shortcut</T>}
           ariaLabel={gt("Send shortcut")}
-          description={<T>Choose which key combination submits a message from the composer.</T>}
           value={g.sendShortcut === "enter" ? "enter" : "mod-enter"}
           disabled={off}
           items={[
@@ -99,9 +151,6 @@ export function GeneralSettingsSection({
           ]}
           onValueChange={(followUpBehavior) => onChangeGeneral?.({ followUpBehavior })}
         />
-      </SettingsGroup>
-
-      <SettingsGroup title={<T>Work location</T>}>
         <SettingsSegmentedRow<GeneralSettingsData["workLocationDisplay"]>
           rowKey="work-location"
           label={<T>Path display</T>}
@@ -125,7 +174,7 @@ export function GeneralSettingsSection({
           !hostReady
             ? gt("Waiting for host preferences…")
             : g.hostAccess === "readOnly"
-              ? gt("Reply display and prompt suggestions are read-only on this host.")
+              ? gt("Reply display is read-only on this host.")
               : undefined
         }
       >
@@ -148,7 +197,6 @@ export function GeneralSettingsSection({
           rowKey="tool-visibility"
           label={<T>Tool call visibility</T>}
           ariaLabel={gt("Tool call visibility")}
-          description={<T>Control how much tool activity stays visible in the conversation.</T>}
           value={toolVisibility}
           disabled={off}
           selectedLabel={
@@ -165,12 +213,6 @@ export function GeneralSettingsSection({
           ]}
           onValueChange={(toolCallVisibility) => onChangeGeneral?.({ toolCallVisibility })}
         />
-        {hostReady &&
-          sw(
-            "promptSuggestionsEnabled",
-            <T>Prompt suggestions</T>,
-            <T>Suggest likely follow-up prompts after completed turns.</T>,
-          )}
       </SettingsGroup>
 
       <SettingsGroup title={<T>Notifications</T>}>
@@ -178,7 +220,7 @@ export function GeneralSettingsSection({
           rowKey="notification-mode"
           label={<T>Notification mode</T>}
           ariaLabel={gt("Notification mode")}
-          description={<T>Controls desktop alerts and sound when a turn needs your attention.</T>}
+          description={<T>Desktop alerts and sounds on this device.</T>}
           value={g.notificationMode}
           disabled={off}
           selectedLabel={
@@ -198,10 +240,51 @@ export function GeneralSettingsSection({
           ]}
           onValueChange={(notificationMode) => onChangeGeneral?.({ notificationMode })}
         />
+        {(g.notificationMode === "notifications" ||
+          g.notificationMode === "notifications-and-sound") && <NotificationPermissionRow />}
         {sw(
           "inAppNotificationsEnabled",
           <T>In-app notifications</T>,
           <T>Show subtle banners inside the workspace for attention items.</T>,
+        )}
+        {p.sourceAlertsSlot && (
+          <FormRow label={<T>Activity sources</T>} control={p.sourceAlertsSlot} />
+        )}
+        <SettingsSwitchRow
+          label={<T>Quiet hours</T>}
+          description={<T>Mute banners, sound, and system alerts. New items stay in the inbox.</T>}
+          disabled={off}
+          checked={Boolean(quiet)}
+          onCheckedChange={(enabled) =>
+            onChangeGeneral?.({
+              notificationQuietHours: enabled ? { start: "22:00", end: "08:00" } : null,
+            })
+          }
+        />
+        {quiet && (
+          <FormRow
+            label={quiet.start === quiet.end ? <T>All day</T> : <T>Local time</T>}
+            control={
+              <div className="flex items-center gap-1.5">
+                {(["start", "end"] as const).map((field) => (
+                  <Input
+                    key={field}
+                    type="time"
+                    nativeInput
+                    size="compact"
+                    disabled={off}
+                    aria-label={field === "start" ? gt("Quiet hours start") : gt("Quiet hours end")}
+                    value={quiet[field]}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      if (value)
+                        onChangeGeneral?.({ notificationQuietHours: { ...quiet, [field]: value } });
+                    }}
+                  />
+                ))}
+              </div>
+            }
+          />
         )}
       </SettingsGroup>
 
@@ -209,7 +292,6 @@ export function GeneralSettingsSection({
         <SettingsSegmentedRow<GeneralSettingsData["confirmQuit"]>
           label={<T>Quit confirmation</T>}
           ariaLabel={gt("Quit confirmation")}
-          description={<T>Prevent accidentally closing the desktop window during active work.</T>}
           value={g.confirmQuit}
           disabled={off}
           items={[
@@ -219,11 +301,7 @@ export function GeneralSettingsSection({
           ]}
           onValueChange={(confirmQuit) => onChangeGeneral?.({ confirmQuit })}
         />
-        {sw(
-          "confirmTerminalClose",
-          <T>Confirm before closing active terminals</T>,
-          <T>Ask for confirmation when closing a running terminal session.</T>,
-        )}
+        {sw("confirmTerminalClose", <T>Confirm before closing active terminals</T>)}
       </SettingsGroup>
 
       {hostReady ? (
@@ -237,6 +315,18 @@ export function GeneralSettingsSection({
           </InsetGroup>
         </SettingsDisclosure>
       ) : null}
+      <VoiceSettingsSection
+        title={
+          <SettingsJumpTarget id="voice-dictation">
+            <T>Voice &amp; dictation</T>
+          </SettingsJumpTarget>
+        }
+        devices={p.devices}
+        environmentId={p.environmentId}
+        environmentLabel={p.environmentLabel}
+        onToggleSpeech={p.onToggleSpeech}
+        onChangeSpeechSettings={p.onChangeSpeechSettings}
+      />
     </>
   );
 }

@@ -19,7 +19,10 @@ import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "~/s
 import { readPrimaryEnvironmentId } from "~/environments/environments";
 import { previewEnvironment } from "~/environments/workspace/collaboration";
 import { primaryServerKeybindingsAtom } from "~/environments/server";
-import { useKnownTerminalSessions } from "~/environments/workspace/terminalSessions";
+import {
+  useKnownTerminalSessions,
+  USER_TERMINAL_THREAD_ID,
+} from "~/environments/workspace/terminalSessions";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceDocking,
@@ -76,8 +79,15 @@ export function useWorkspaceViewOptions({
     environmentId: registry.isEnabled("terminal") ? environmentId : null,
     threadId: null,
   });
+  const currentTerminals = terminalSessions?.filter(
+    ({ target }) => target.threadId === (threadId ?? USER_TERMINAL_THREAD_ID),
+  );
+  const terminalDirectories = new Map<string, string>();
+  for (const { target, state } of currentTerminals ?? []) {
+    if (state.summary?.cwd) terminalDirectories.set(target.terminalId, state.summary.cwd);
+  }
   const terminalId =
-    terminalSessions?.find(({ target }) => target.threadId === threadId)?.target.terminalId ??
+    currentTerminals?.[0]?.target.terminalId ??
     nextTerminalId(terminalSessions?.map(({ target }) => target.terminalId) ?? []);
   const liveResources: readonly ResourceRef[] = [
     { kind: "terminal", terminalId },
@@ -113,6 +123,7 @@ export function useWorkspaceViewOptions({
     addableViews,
     freeformDocking: {
       ...docking,
+      terminalDirectories,
       startDragRef,
       projectTitles: new Map(registeredProjects.map(({ id, title }) => [id, title])),
     },
@@ -151,14 +162,19 @@ export function captureWorkspaceFocus(environmentId: EnvironmentId | null) {
     revision === defaultSpaceStore.getSnapshot().revision;
 }
 
-export function focusWorkspaceConversation(conversationId: ConversationId) {
+export function focusWorkspaceConversation(
+  conversationId: ConversationId,
+  store: SpaceStore = defaultSpaceStore,
+) {
   defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "user-select");
-  revealWorkspaceConversation(conversationId);
+  revealWorkspaceConversation(conversationId, store);
 }
 
 /** Explicit navigation reveals a moved timeline in place, even in a collapsed pane. */
-export function revealWorkspaceConversation(conversationId: ConversationId) {
-  const store = defaultSpaceStore;
+export function revealWorkspaceConversation(
+  conversationId: ConversationId,
+  store: SpaceStore = defaultSpaceStore,
+) {
   while (store.getSnapshot().effectivePresentation === "focus") {
     if (!store.popTemporaryLayer()) break;
   }
@@ -206,13 +222,16 @@ export function popWorkspaceForkLayer(
   );
 }
 
-export function openWorkspaceInboxTarget(resource: ResourceRef): boolean {
+export function openWorkspaceInboxTarget(
+  resource: ResourceRef,
+  store: SpaceStore = defaultSpaceStore,
+): boolean {
   if (resource.kind === "conversation") {
-    focusWorkspaceConversation(resource.conversationId);
+    focusWorkspaceConversation(resource.conversationId, store);
     return true;
   }
-  if (resource.kind === "activity-feed") return defaultSpaceStore.addViewToResources(resource);
-  return defaultSpaceStore.openResourceInTemporaryLayer(resource);
+  if (resource.kind === "activity-feed") return store.addViewToResources(resource);
+  return store.openResourceInTemporaryLayer(resource);
 }
 
 export function useWorkspaceSettingsShortcut(onOpenSettings: () => void, enabled = true) {

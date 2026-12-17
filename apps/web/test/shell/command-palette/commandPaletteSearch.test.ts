@@ -243,10 +243,12 @@ describe("commandPaletteSearch", () => {
     ["用量", "usage"],
     ["Backup", "backup"],
     ["备份", "backup"],
-    ["Sign in with Google", "profile"],
-    ["Google login", "profile"],
-    ["使用 Google 登录", "profile"],
-    ["谷歌登陆", "profile"],
+    ["Sign in with Google", "account"],
+    ["Google login", "account"],
+    ["使用 Google 登录", "account"],
+    ["谷歌登陆", "account"],
+    ["快捷键", "shortcuts"],
+    ["keyboard shortcuts", "shortcuts"],
     ["环境监听", "observation"],
     ["provider", "models"],
     ["Projects & Access", "projects"],
@@ -256,6 +258,7 @@ describe("commandPaletteSearch", () => {
     const result = searchCommandPalette(makeSampleDataSource(), query);
     const settings = result.rankedEntries.find(({ entry }) => entry.group === "settings")?.entry;
     expect(settings?.action).toEqual({ kind: "open-settings", section });
+    expect(settings?.iconKind).toBe(section);
   });
 
   it.each([
@@ -266,8 +269,6 @@ describe("commandPaletteSearch", () => {
     ["外部账号", "observation", "external-accounts"],
     ["检查更新", "diagnostics", "check-updates"],
     ["Check for updates", "diagnostics", "check-updates"],
-    ["快捷键", "devices", "keyboard-shortcuts"],
-    ["keyboard shortcuts", "devices", "keyboard-shortcuts"],
     ["日志路径", "diagnostics", "logs-path"],
     ["log path", "diagnostics", "logs-path"],
   ] as const)(

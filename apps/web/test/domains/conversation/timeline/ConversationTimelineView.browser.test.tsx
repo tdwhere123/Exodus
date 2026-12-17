@@ -38,6 +38,7 @@ import "~/space/space.css";
 import "~/domains/interaction/composer/composer.css";
 
 import { act, render } from "../../../render";
+import { persistClientSettingsPatch } from "~/environments/settings/clientSettings";
 import {
   adaId,
   linId,
@@ -229,6 +230,7 @@ it.each([
   { width: 460, docked: false },
   { width: 850, docked: true },
   { width: 1200, docked: true },
+  { width: 1200, docked: false },
 ])(
   "keeps the reading lane and input aligned at $width px (docked: $docked)",
   async ({ width, docked }) => {
@@ -251,8 +253,10 @@ it.each([
               renderBranchRail: () => <aside style={{ width: 28 }} aria-label="Timeline rail" />,
               renderComposer: () => (
                 <div data-slot="composer-shell">
-                  <div data-slot="composer-surface">
-                    <textarea aria-label="Draft" />
+                  <div data-slot="exodus-composer">
+                    <div data-slot="composer-surface">
+                      <textarea aria-label="Draft" />
+                    </div>
                   </div>
                 </div>
               ),
@@ -294,6 +298,34 @@ it.each([
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");
     await expect.element(input).toHaveValue("A draft stays editable");
+    const readingWidth = composer.getBoundingClientRect().width;
+    const persist = async () => {};
+    try {
+      for (const chatWidth of ["wide", "full", "comfortable"] as const) {
+        await act(async () => {
+          await persistClientSettingsPatch({ chatWidth }, persist);
+        });
+        await vi.waitFor(() => {
+          const box = composer.getBoundingClientRect();
+          const lane = viewport
+            .querySelector('[data-slot="conversation-timeline-row"]')!
+            .getBoundingClientRect();
+          expect(Math.abs(box.left - lane.left)).toBeLessThan(1);
+          expect(Math.abs(box.right - lane.right)).toBeLessThan(1);
+          if (width === 460 || chatWidth === "comfortable") expect(box.width).toBe(readingWidth);
+          if (width === 1200 && !docked) {
+            expect(readingWidth).toBe(740);
+            if (chatWidth === "wide") expect(box.width).toBe(960);
+            if (chatWidth === "full") expect(box.width).toBeGreaterThan(960);
+          }
+        });
+        await expect.element(input).toHaveValue("A draft stays editable");
+      }
+    } finally {
+      await act(async () => {
+        await persistClientSettingsPatch({ chatWidth: "comfortable" }, persist);
+      });
+    }
   },
 );
 

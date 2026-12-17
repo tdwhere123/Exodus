@@ -6,7 +6,7 @@
 
 | 层                     | 当前源码事实                                                                                                                | 对编写者的要求                                                                                         |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 注入                   | `apps/server/src/workflow/run/WorkflowRuntime.ts:130–151` 把 `T3` 和 Effect 等对象放到 globals                              | 保留 T3，不导入第二份 Effect。                                                                         |
+| 注入                   | `apps/server/src/workflow/run/WorkflowRuntime.ts:130–151` 把 `Exodus` 和 Effect 等对象放到 globals                          | 从 Exodus 解构，不导入第二份 Effect。                                                                  |
 | 定义                   | `definition/workflow.ts:721–774` 支持 version/payload/returns/resumeAfter/triggers/agent/onEnd                              | 普通确定性 workflow/step 可以使用 codec；不要删掉整个 DSL。                                            |
 | assignment             | `step/WorkflowAgents.ts:34–40,165–207` 描述负责 Bot、可空 projectId、target；禁止步骤覆盖 definition 的目标                 | 新 assignment 用受信任本地定义，不从模型 payload 接收授权结论。                                        |
 | 运行注入               | `step/stepServices.ts:473–488` 在 start 时读取 runScope，再调用 startAssignedAgent                                          | 拿到 agent 函数不代表拥有任意派发权。                                                                  |

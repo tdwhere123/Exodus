@@ -43,6 +43,7 @@ function hostSettingsPatch(settings: ServerSettings, host: SshDeviceHostConfig, 
 }
 
 function DeviceSupportControls({
+  canOperate,
   environmentId,
   state,
   enabled,
@@ -51,6 +52,7 @@ function DeviceSupportControls({
   canWrite,
   operation,
 }: {
+  readonly canOperate: boolean;
   readonly environmentId: EnvironmentId;
   readonly state: DeviceServiceState | null;
   readonly enabled: boolean | undefined;
@@ -118,8 +120,18 @@ function DeviceSupportControls({
           <Button
             size="sm"
             variant="secondary"
-            disabled={disabled || state.hostStatus === "disabled"}
-            onClick={() => void operation.run(() => list({ environmentId, input: {} }))}
+            disabled={disabled || !canOperate || state.hostStatus === "disabled"}
+            onClick={() =>
+              void operation.run(async () =>
+                (await ensureLocalApi().dialogs.confirm(
+                  gt(
+                    "Discover devices? Missing device hub tools may be downloaded and started on configured hosts.",
+                  ),
+                ))
+                  ? list({ environmentId, input: {} })
+                  : null,
+              )
+            }
           >
             <T>Discover devices</T>
           </Button>
@@ -290,6 +302,7 @@ export default function DeviceHostsSettings({
     hosts,
     patchHost,
   } = useDeviceHostSettings(environmentId);
+  const gt = useGT();
   return (
     <div className="space-y-3">
       <DeviceStateNotice
@@ -311,6 +324,7 @@ export default function DeviceHostsSettings({
       )}
       {operation.error && <p role="alert">{operation.error}</p>}
       <DeviceSupportControls
+        canOperate={canOperate}
         environmentId={environmentId}
         state={state}
         enabled={settings?.enableDeviceSupport}
@@ -321,6 +335,7 @@ export default function DeviceHostsSettings({
       />
       {state && (
         <DeviceInventory
+          environmentId={environmentId}
           state={state}
           store={store}
           primary={primaryEnvironmentId === environmentId}
@@ -328,7 +343,13 @@ export default function DeviceHostsSettings({
           disabled={disabled}
           onOpenView={onOpenView}
           onRetryHost={(id) =>
-            void operation.run(() => list({ environmentId, input: { retryHostId: id } }))
+            void operation.run(async () =>
+              (await ensureLocalApi().dialogs.confirm(
+                gt("Retry this host? Missing device tools may be downloaded and started."),
+              ))
+                ? list({ environmentId, input: { retryHostId: id } })
+                : null,
+            )
           }
         />
       )}

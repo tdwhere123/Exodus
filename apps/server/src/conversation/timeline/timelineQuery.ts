@@ -1,5 +1,6 @@
 import {
   PositiveInt,
+  type MessageId,
   type ThreadId,
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
@@ -44,6 +45,7 @@ import {
   readWorkerDispatchAnchorsForConversationInTx,
 } from "../fork/forkStore.ts";
 import {
+  readThreadMessageSourceRefsInTx,
   searchConversationHistoryInTx,
   searchRoomHistoryInTx,
   summarizeTurnItemPreview,
@@ -389,8 +391,9 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       ON snapshot.run_id = run.run_id AND snapshot.thread_id = run.thread_id
     WHERE item.turn_item_id IN (SELECT value FROM json_each(${encodedIds}))
   `;
-  const payloadById = new Map<string, TurnPayloadRow>();
-  for (const row of payloadRows) payloadById.set(row.turn_item_id, row);
+  const payloadById = new Map(payloadRows.map((row) => [row.turn_item_id, row]));
+  const messages: MessageId[] = [];
+  const userMessages: MessageId[] = [];
   const decodedEntries: Array<{
     readonly entry: ConversationTimelineEntry;
     readonly decoded: Effect.Success<ReturnType<typeof decodeTurnItemPayload>>;
@@ -402,6 +405,10 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     const row = payloadById.get(entry.turnItemId);
     if (row === undefined) continue;
     const decoded = yield* decodeTurnItemPayload(row.payload_json);
+    if (entry.messageId && !entry.messageStreaming) {
+      messages.push(entry.messageId);
+      if (decoded.type === "user_message") userMessages.push(entry.messageId);
+    }
     const userRunCompleted =
       decoded.type === "user_message" &&
       decoded.inputIntent !== "steer" &&
@@ -427,29 +434,24 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     `;
     for (const row of statusRows) {
       const status = decodeRuntimeRequestStatus(row.status);
-      if (Option.isSome(status)) {
-        runtimeRequestStatusById.set(row.runtime_request_id, status.value);
-      }
+      if (Option.isSome(status)) runtimeRequestStatusById.set(row.runtime_request_id, status.value);
     }
   }
   const botBatchCards =
     conversationKind === "main"
       ? yield* readTimelineBotBatchCards({
           conversationId: slicedEntries[0]!.conversationId,
-          messageIds: decodedEntries.flatMap(({ entry, decoded }) =>
-            decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
-              ? [entry.messageId]
-              : [],
-          ),
+          messageIds: userMessages,
         })
       : undefined;
+  const sources = yield* readThreadMessageSourceRefsInTx(sql, messages);
   const items: Array<TimelineWindowItem> = [];
   for (const { entry, decoded, userRunCompleted, runLocation } of decodedEntries) {
+    const id = entry.messageStreaming ? null : entry.messageId;
     const botBatchResults =
-      decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
-        ? botBatchCards?.get(entry.messageId)
-        : undefined;
+      id && decoded.type === "user_message" ? botBatchCards?.get(id) : undefined;
     const projected = projectTurnItemForWire(decoded);
+    const sourceRef = id ? sources.get(`${entry.threadId}:${id}`) : undefined;
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
         ? runtimeRequestStatusById.get(decoded.requestId)
@@ -465,6 +467,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runId: entry.runId,
       messageId: entry.messageId,
       item: projected,
+      ...(sourceRef ? { sourceRef } : {}),
       ...(runLocation ? { runLocation } : {}),
       ...(userRunCompleted ? { userRunCompleted: true as const } : {}),
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),

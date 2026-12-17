@@ -27,6 +27,8 @@ const CLIENT_LOCAL_RESOURCE_KINDS: ReadonlySet<ResourceRefKind> = new Set<Resour
   "contacts",
   "attention",
   "activity-feed",
+  "matter",
+  "daily-files",
   "terminal",
   "preview",
   "pr",
@@ -86,6 +88,10 @@ export function resourceRefIdentityKey(ref: ResourceRef): string {
       return `bot-profile:${ref.botId}`;
     case "attention":
       return "attention";
+    case "matter":
+      return ref.matterId === undefined ? "matter" : `matter:${ref.matterId}`;
+    case "daily-files":
+      return ref.botId === undefined ? "daily-files" : `daily-files:${ref.botId}`;
     case "activity-feed":
       return `activity-feed:${stableFilterKey(ref.filter)}`;
     case "background-work":

@@ -2,7 +2,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 
-import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
+import { AccountSettingsSection } from "~/domains/settings/PersonalCenterSection";
 import {
   feedbackForProfileRead,
   feedbackForSignInOutcome,
@@ -38,7 +38,7 @@ const profile = {
 function renderNotice(phase: "loading" | "unavailable" | "cancelled" | "error", notice: string) {
   return renderToStaticMarkup(
     <GTProvider locale="en" translations={{ en: {} }}>
-      <PersonalCenterSection
+      <AccountSettingsSection
         googleSignInNotice={notice}
         googleSignInPhase={phase}
         onSignInGoogle={() => {}}
@@ -120,7 +120,7 @@ it("distinguishes Google sign-in loading, unavailable, cancel, and retryable err
 it("uses Chinese copy throughout Google's personal sign-in flow", () => {
   const html = renderToStaticMarkup(
     <GTProvider locale="zh" translations={{ zh }}>
-      <PersonalCenterSection googleSignInPending onSignInGoogle={() => {}} profile={profile} />
+      <AccountSettingsSection googleSignInPending onSignInGoogle={() => {}} profile={profile} />
     </GTProvider>,
   );
   expect(html).toContain("等待 Google 登录");

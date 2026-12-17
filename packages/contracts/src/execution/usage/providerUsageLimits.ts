@@ -78,6 +78,14 @@ export const ServerProviderQuota = Schema.Struct({
   // Diagnostics readers need neither account fingerprints nor redemption capabilities.
   limits: Schema.Struct({
     checkedAt: ServerProviderUsageLimits.fields.checkedAt,
+    balances: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          currency: Schema.Literals(["USD", "CNY"]),
+          amount: Schema.Finite,
+        }),
+      ),
+    ),
     windows: ServerProviderUsageLimits.fields.windows,
     zeroSpendCap: ServerProviderUsageLimits.fields.zeroSpendCap,
     noSpendCap: ServerProviderUsageLimits.fields.noSpendCap,

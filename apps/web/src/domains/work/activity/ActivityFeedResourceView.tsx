@@ -6,10 +6,11 @@ import {
 import type { EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { useContext, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -18,12 +19,12 @@ import {
   useExodusObservationProjection,
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
-import { updateClientSettings, useClientSettings } from "~/environments/settings/clientSettings";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { openWorkSource } from "../attention/attentionSourceNavigation";
-import { ActivityFeedWorkspace, type ActivityFeedWorkspaceStatus } from "./ActivityFeedWorkspace";
+import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
 function formatProjectionError(error: unknown): string | null {
@@ -37,12 +38,16 @@ type InspectContext = { readonly title: string; readonly sourceLabel: string };
 export default function ActivityFeedResourceView({
   resource,
   visible,
+  compact,
+  onFloat,
 }: ViewProps<"activity-feed">) {
   const gt = useGT();
   const locale = useLocale();
   const resolve = useMessages();
   const registry = useContext(RegistryContext) ?? appAtomRegistry;
-  const environmentId = usePrimaryEnvironmentId();
+  const store = useContext(SpaceStoreContext);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentId = visible ? primaryEnvironmentId : null;
 
   const observationInput = {
     ...(resource.filter.subscriptionId === undefined
@@ -78,6 +83,13 @@ export default function ActivityFeedResourceView({
     readonly context: InspectContext;
   } | null>(null);
   const inspectAttempt = useRef(0);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- invalidate pending source lookups when this view is hidden, replaced or unmounted.
+  useLayoutEffect(() => {
+    if (environmentId === null) return;
+    return () => {
+      inspectAttempt.current++;
+    };
+  }, [environmentId]);
 
   const projection = projectActivityFeed({
     domainState: domain.state,
@@ -89,7 +101,7 @@ export default function ActivityFeedResourceView({
     locale,
   });
 
-  let status: ActivityFeedWorkspaceStatus;
+  let status: ActivityFeedWorkspaceProps["status"];
   if (environmentId === null) {
     status = "ready";
   } else if (domain.status === "error" || observation.status === "error") {
@@ -137,7 +149,7 @@ export default function ActivityFeedResourceView({
     setInspectNotice(null);
     setInspectFailure(null);
     const openResolvedResource = (resource: ResourceRef) => {
-      if (!openWorkSource(target, resource)) {
+      if (!openWorkSource(store, target, resource)) {
         setInspectNotice(
           gt("Source reference ready ({source}): {title}", {
             source: context.sourceLabel,
@@ -157,8 +169,10 @@ export default function ActivityFeedResourceView({
       return;
     }
     const activeTarget = defaultInteractionTargetStore.getActiveTarget();
+    const { activeSpaceId } = store.getSnapshot();
     const isCurrent = () =>
       attempt === inspectAttempt.current &&
+      store.getSnapshot().activeSpaceId === activeSpaceId &&
       readPrimaryEnvironmentId() === environmentId &&
       defaultInteractionTargetStore.getActiveTarget() === activeTarget;
     let result: Awaited<ReturnType<typeof runOpenDeepLink>>;
@@ -182,7 +196,7 @@ export default function ActivityFeedResourceView({
       return;
     }
     const route = result.value.route;
-    if (openWorkSource(target, route.resource)) return;
+    if (openWorkSource(store, target, route.resource)) return;
     if (route.workItemId !== undefined) {
       openResolvedResource({ kind: "background-work", filter: { workItemId: route.workItemId } });
       return;
@@ -234,6 +248,8 @@ export default function ActivityFeedResourceView({
         </div>
       ) : null}
       <ActivityFeedWorkspace
+        compact={compact !== undefined}
+        onFloat={onFloat}
         className="flex-1"
         alertPreferences={alertPreferences}
         systemNotificationsEnabled={systemNotificationsEnabled}
@@ -244,15 +260,7 @@ export default function ActivityFeedResourceView({
         }
         errorMessage={errorMessage}
         inspectNotice={inspectNotice}
-        onChangeAlertIntensity={(sourceId, intensity) => {
-          defaultActivityAlertPreferencesStore.setIntensity(sourceId, intensity);
-          if (intensity === "system_notification" && !systemNotificationsEnabled) {
-            void updateClientSettings({
-              notificationMode:
-                notificationMode === "sound" ? "notifications-and-sound" : "notifications",
-            });
-          }
-        }}
+        onChangeAlertIntensity={defaultActivityAlertPreferencesStore.setIntensity}
         onDismissInspectNotice={() => setInspectNotice(null)}
         onInspectTarget={(target, context) => void handleInspectTarget(target, context)}
         onRefreshAll={environmentId === null ? undefined : handleRefreshAll}

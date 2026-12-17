@@ -7,14 +7,13 @@ import { useState } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { m, type MessageResolver } from "~/i18n/messages";
-import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/environments/exodus";
-import { WarningCircle } from "~/ui/icons";
+import { Check, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {
   Dialog,
@@ -26,9 +25,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/ui/overlays/dialog";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import { Checkbox } from "~/ui/primitives/checkbox";
 import { Input } from "~/ui/primitives/input";
 import {
   Select,
@@ -49,8 +46,6 @@ import type {
   RoomProjectInput,
 } from "./roomManagementTypes";
 import "../room.css";
-
-const NO_PROJECT_VALUE = "__no_project__";
 
 export interface SubmitCreateRoomInput {
   readonly state: DomainProjectionState;
@@ -127,7 +122,6 @@ export interface CreateRoomModalProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId?: EnvironmentId | null;
   readonly state?: DomainProjectionState | null;
-  readonly projects?: ReadonlyArray<RoomProjectInput>;
   readonly onDispatchCommand?: (envelope: AnyRoomManagementEnvelope) => Promise<unknown>;
   readonly onCreated?: (
     outcome: Extract<RoomCommandDispatchOutcome, { readonly kind: "accepted" }>,
@@ -136,7 +130,6 @@ export interface CreateRoomModalProps {
 
 interface CreateRoomModalBodyProps {
   readonly state: DomainProjectionState | null;
-  readonly projects: ReadonlyArray<RoomProjectInput>;
   readonly onDispatchCommand: (envelope: AnyRoomManagementEnvelope) => Promise<unknown>;
   readonly onCreated?:
     | ((outcome: Extract<RoomCommandDispatchOutcome, { readonly kind: "accepted" }>) => void)
@@ -146,25 +139,21 @@ interface CreateRoomModalBodyProps {
 
 function CreateRoomModalBody({
   state,
-  projects,
   onDispatchCommand,
   onCreated,
   onClose,
 }: CreateRoomModalBodyProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
-  const candidates = state
-    ? projectRoomCreateCandidates(state, projects)
-    : { activeBots: [], projectOptions: [] };
+  const activeBots = state ? projectRoomCreateCandidates(state) : [];
 
   const [name, setName] = useState("");
   const [selectedMemberIds, setSelectedMemberIds] = useState<ReadonlyArray<BotId>>([]);
   const [coordinatorBotId, setCoordinatorBotId] = useState<BotId | null>(null);
-  const [selectedProjectValue, setSelectedProjectValue] = useState<string>(NO_PROJECT_VALUE);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const selectedBots = candidates.activeBots.filter((bot) => selectedMemberIds.includes(bot.botId));
+  const selectedBots = activeBots.filter((bot) => selectedMemberIds.includes(bot.botId));
   const activeMemberIds = new Set(selectedBots.map((bot) => bot.botId));
   const mainBotId = state ? selectMainBot(state)?.botId : undefined;
   const defaultCoordinatorId =
@@ -176,18 +165,11 @@ function CreateRoomModalBody({
       ? coordinatorBotId
       : defaultCoordinatorId;
 
+  const responder = selectedBots.find((bot) => bot.botId === effectiveCoordinatorId);
   const coordinatorItems = selectedBots.map((bot) => ({
     label: bot.name,
     value: bot.botId,
   }));
-  const projectItems = [
-    { label: gt("No project mounted"), value: NO_PROJECT_VALUE },
-    ...candidates.projectOptions.map((project) => ({
-      label: project.title,
-      value: project.id,
-    })),
-  ];
-
   function toggleMember(botId: BotId) {
     if (isSubmitting) {
       return;
@@ -221,16 +203,14 @@ function CreateRoomModalBody({
 
     setIsSubmitting(true);
     setErrorMessage(null);
-    const projectId =
-      selectedProjectValue === NO_PROJECT_VALUE ? null : (selectedProjectValue as ProjectId);
     const result = await submitCreateRoomPlan({
       state,
-      projects,
+      projects: [],
       requestId: newExodusRequestId(),
       name,
       memberBotIds: selectedMemberIds,
       coordinatorBotId: effectiveCoordinatorId,
-      projectId,
+      projectId: null,
       dispatchCommand: onDispatchCommand,
       resolve: resolveMessage,
     });
@@ -246,16 +226,13 @@ function CreateRoomModalBody({
   }
 
   return (
-    <DialogPopup bottomStickOnMobile={false} data-ex-glass="dropdown">
+    <DialogPopup bottomStickOnMobile={false} data-room-create="">
       <DialogHeader className="shrink-0">
         <DialogTitle>
           <T>Create Room</T>
         </DialogTitle>
-        <DialogDescription>
-          <T>
-            Assemble active Bots in a shared Room, assign a Coordinator, and optionally mount a
-            project.
-          </T>
+        <DialogDescription className="sr-only">
+          <T>Choose who to invite and who replies when no one is mentioned.</T>
         </DialogDescription>
       </DialogHeader>
 
@@ -273,7 +250,7 @@ function CreateRoomModalBody({
             </label>
             <Input
               id="connected-create-room-name"
-              placeholder={gt("For example, Release triage")}
+              placeholder={gt("For example, Weekend book club")}
               value={name}
               disabled={isSubmitting}
               onChange={(event) => {
@@ -284,115 +261,82 @@ function CreateRoomModalBody({
           </div>
 
           <div data-slot="connected-room-field">
-            <span data-slot="connected-room-field-label">
+            <span id="connected-create-room-members" data-slot="connected-room-field-label">
               <T>Room members</T>
             </span>
-            {candidates.activeBots.length === 0 ? (
+            {activeBots.length === 0 ? (
               <p data-slot="connected-room-field-hint">
                 <T>No active Bots are available to add right now.</T>
               </p>
             ) : (
-              <div data-slot="connected-room-member-picker">
-                {candidates.activeBots.map((bot) => {
+              <div
+                data-slot="room-create-members"
+                role="group"
+                aria-labelledby="connected-create-room-members"
+              >
+                {activeBots.map((bot) => {
                   const isSelected = selectedMemberIds.includes(bot.botId);
-                  const isCoordinator = effectiveCoordinatorId === bot.botId;
                   return (
-                    <div
+                    <button
                       key={bot.botId}
-                      data-slot="connected-room-member-row"
-                      data-selected={isSelected ? "true" : "false"}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
+                      aria-label={gt("Include {name} in Room", { name: bot.name })}
+                      disabled={isSubmitting}
+                      onClick={() => toggleMember(bot.botId)}
                     >
-                      <label data-slot="connected-room-member-identity">
-                        <Checkbox
-                          checked={isSelected}
-                          disabled={isSubmitting}
-                          aria-label={gt("Include {name} in Room", { name: bot.name })}
-                          onCheckedChange={() => toggleMember(bot.botId)}
-                        />
+                      <span data-slot="room-create-portrait">
                         <NeighborAvatar
                           variant="headshot"
-                          size={20}
+                          size={56}
+                          shape="soft-round"
                           avatar={bot.avatar}
                           name={bot.name}
                           decorative
                         />
-                        <span data-slot="connected-room-member-name">{bot.name}</span>
-                      </label>
-                      {isCoordinator ? (
-                        <Badge variant="secondary" size="sm">
-                          <T>Coordinator</T>
-                        </Badge>
-                      ) : null}
-                    </div>
+                        {isSelected && (
+                          <span data-slot="room-create-check">
+                            <Check size={11} weight="bold" aria-hidden="true" />
+                          </span>
+                        )}
+                      </span>
+                      <span data-slot="room-create-name">{bot.name}</span>
+                    </button>
                   );
                 })}
               </div>
             )}
           </div>
 
-          <div data-slot="connected-room-field">
-            <span data-slot="connected-room-field-label">
-              <T>Coordinator</T>
-            </span>
-            <Select
-              items={coordinatorItems}
-              value={effectiveCoordinatorId ?? ""}
-              disabled={isSubmitting || selectedBots.length === 0}
-              onValueChange={(value) => {
-                if (typeof value === "string" && value.length > 0) {
-                  setCoordinatorBotId(value as BotId);
-                  setErrorMessage(null);
-                }
-              }}
-            >
-              <SelectTrigger aria-label={gt("Room Coordinator")}>
-                <SelectValue placeholder={gt("Select active member")} />
-              </SelectTrigger>
-              <SelectPopup>
-                {selectedBots.map((bot) => (
-                  <SelectItem key={bot.botId} value={bot.botId}>
-                    {bot.name}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <p data-slot="connected-room-field-hint">
-              {gt(
-                "Defaults to the Main Bot if included, otherwise the first selected member. You can choose another Coordinator.",
-              )}
-            </p>
-          </div>
-
-          <div data-slot="connected-room-field">
-            <span data-slot="connected-room-field-label">
-              <T>Project (optional)</T>
-            </span>
-            <Select
-              items={projectItems}
-              value={selectedProjectValue}
-              disabled={isSubmitting}
-              onValueChange={(value) => {
-                if (typeof value === "string") {
-                  setSelectedProjectValue(value);
-                  setErrorMessage(null);
-                }
-              }}
-            >
-              <SelectTrigger aria-label={gt("Optional project to mount")}>
-                <SelectValue placeholder={gt("No project mounted")} />
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value={NO_PROJECT_VALUE}>
-                  <T>No project mounted</T>
-                </SelectItem>
-                {candidates.projectOptions.map((project) => (
-                  <SelectItem key={project.id} value={project.id}>
-                    {project.title}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
+          {responder && (
+            <div data-slot="room-default-reply">
+              <Select
+                items={coordinatorItems}
+                value={effectiveCoordinatorId ?? ""}
+                disabled={isSubmitting}
+                onValueChange={(value) => {
+                  if (typeof value === "string" && value.length > 0) {
+                    setCoordinatorBotId(value as BotId);
+                    setErrorMessage(null);
+                  }
+                }}
+              >
+                <SelectTrigger size="compact" variant="ghost" aria-label={gt("Room Coordinator")}>
+                  <SelectValue>
+                    {gt("{name} replies by default", { name: responder.name })}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {selectedBots.map((bot) => (
+                    <SelectItem key={bot.botId} value={bot.botId}>
+                      {bot.name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          )}
 
           {errorMessage ? (
             <div data-slot="connected-room-callout" data-tone="error" role="alert">
@@ -425,14 +369,12 @@ export function CreateRoomModal({
   onOpenChange,
   environmentId,
   state: stateOverride,
-  projects: projectsOverride,
   onDispatchCommand,
   onCreated,
 }: CreateRoomModalProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
   const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
-  const storeProjects = useProjects();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [sessionGeneration, setSessionGeneration] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
@@ -444,7 +386,6 @@ export function CreateRoomModal({
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
-  const resolvedProjects = projectsOverride ?? storeProjects;
   const defaultDispatch = (envelope: AnyRoomManagementEnvelope) =>
     resolvedEnvironmentId
       ? dispatchCommand(resolvedEnvironmentId, envelope)
@@ -455,7 +396,6 @@ export function CreateRoomModal({
       <CreateRoomModalBody
         key={`create-room-body-${sessionGeneration}`}
         state={resolvedState}
-        projects={resolvedProjects}
         onDispatchCommand={onDispatchCommand ?? defaultDispatch}
         onCreated={onCreated}
         onClose={() => onOpenChange(false)}

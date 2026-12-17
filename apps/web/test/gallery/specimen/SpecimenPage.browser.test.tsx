@@ -171,7 +171,7 @@ describe("Visual north star specimen", () => {
     const rail = screen.getByRole("navigation", { name: "通讯录" });
     const select = (name: RegExp) => userEvent.click(rail.getByRole("button", { name }).first());
     expect(q(screen, '[data-relation="contact-inspect"]')).toBeNull();
-    await expectVisible(rail.getByText("邻居", { exact: true }));
+    await expectVisible(rail.getByText("邻伴", { exact: true }));
     await expectVisible(rail.getByText("聊天室", { exact: true }));
 
     await userEvent.click(rail.getByRole("button", { name: "搜索邻伴、聊天室和聊天内容" }));
@@ -182,7 +182,7 @@ describe("Visual north star specimen", () => {
     await userEvent.keyboard("{Escape}");
 
     await select(/^Ren/);
-    await expectVisible(screen.getByText("已停止 · 2 条排队已暂停"));
+    await expectVisible(screen.getByText("队列已暂停 · 2 条消息"));
     await clickBtn(screen, "继续", true);
     await clickBtn(screen, /已自动压缩/);
     await clickBtn(screen, "进入分支");
@@ -209,8 +209,8 @@ describe("Visual north star specimen", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "Ellis" }));
     await expectVisible(screen.getByText("4 位成员").first());
     await clickBtn(screen, "Ren 的成员操作");
-    await userEvent.click(page.getByRole("menuitem", { name: "设为协调者" }));
-    await expectVisible(screen.getByRole("group", { name: "协调者：Ren" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "设为默认接话人" }));
+    await expectVisible(screen.getByRole("group", { name: "默认接话人：Ren" }));
     await clickBtn(screen, "聊天室伴侣小卡");
 
     await clickBtn(screen, "@Ren", true);
@@ -220,9 +220,10 @@ describe("Visual north star specimen", () => {
     expect(deliveryTrigger.textContent).toContain("4 位成员");
     expect(deliveryTrigger.textContent).toContain("1 个核对中");
     await userEvent.click(deliveryTrigger);
-    await clickBtn(screen, "停止 Ren");
-    await clickBtn(screen, "重新投递给 Xi");
-    await expectVisible(screen.getByRole("button", { name: "停止 Xi" }));
+    const delivery = screen.getByRole("list", { name: "各成员的投递状态" });
+    await delivery.getByRole("button", { name: "停止 Ren" }).click();
+    await delivery.getByRole("button", { name: "重新投递给 Xi" }).click();
+    await expectVisible(delivery.getByRole("button", { name: "停止 Xi" }));
     await expectVisible(
       screen.getByRole("listitem").filter({ hasText: "Ellis" }).getByText("正在核实状态…"),
     );
@@ -289,20 +290,25 @@ describe("Visual north star specimen", () => {
   it("edits a Bot's project grant and skill and inspects its persona revisions", async () => {
     await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
-    await clickBtn(screen, /^人格：/);
-    await expectVisible(page.getByRole("dialog").getByText("长期约定", { exact: true }));
+    await clickBtn(screen, "长期约定", true);
+    await expectAttr(
+      page.getByRole("dialog").getByRole("button", { name: "长期约定", exact: true }),
+      "aria-pressed",
+      "true",
+    );
     await userEvent.keyboard("{Escape}");
     await clickBtn(screen, "配置 Mira", true);
     const dialog = page.getByRole("dialog");
-    await userEvent.click(dialog.getByRole("button", { name: "项目准入", exact: true }));
-    const grant = dialog.getByRole("switch").first();
-    await userEvent.click(grant);
-    await expectAttr(grant, "aria-checked", "false");
+    await userEvent.click(dialog.getByRole("button", { name: "项目访问权限", exact: true }));
+    const grant = dialog.getByRole("combobox").first();
+    await expectText(grant, "只读");
+    await userEvent.click(dialog.getByRole("button", { name: "移除访问" }).first());
+    await expectText(grant, "未授权");
     await userEvent.click(dialog.getByRole("button", { name: "技能", exact: true }));
     const skill = dialog.getByRole("switch").first();
     await userEvent.click(skill);
     await expectAttr(skill, "aria-checked", "false");
-    await userEvent.click(dialog.getByRole("button", { name: "人格", exact: true }));
+    await userEvent.click(dialog.getByRole("button", { name: "长期约定", exact: true }));
     await userEvent.click(dialog.getByText("版本记录").first());
     await userEvent.click(dialog.getByText("v1", { exact: true }).first());
     await expectVisible(dialog.getByText("先弄清问题。", { exact: true }));
@@ -324,7 +330,7 @@ describe("Visual north star specimen", () => {
     dialog = page.getByRole("dialog");
     await userEvent.fill(dialog.getByRole("textbox"), "周末读书会");
     await userEvent.click(dialog.getByRole("checkbox", { name: "Jun" }));
-    await userEvent.click(dialog.getByRole("combobox", { name: "协调者" }));
+    await userEvent.click(dialog.getByRole("combobox", { name: "默认接话人" }));
     await userEvent.click(page.getByRole("option", { name: "Jun", exact: true }));
     await userEvent.click(dialog.getByRole("button", { name: "创建聊天室", exact: true }));
     await expectVisible(screen.getByRole("heading", { name: "周末读书会" }));
@@ -480,10 +486,10 @@ describe("Visual north star specimen", () => {
     await expect.poll(() => rectOf(popover).top - shellTop).toBeGreaterThanOrEqual(82);
     await userEvent.click(popover.getByRole("button", { name: "配置聊天室" }));
     const config = page.getByRole("dialog", { name: "配置 架构评审室" });
-    await userEvent.click(config.getByRole("combobox", { name: "协调者" }));
+    await userEvent.click(config.getByRole("combobox", { name: "默认接话人" }));
     await userEvent.click(page.getByRole("option", { name: "Ren", exact: true }));
     await userEvent.keyboard("{Escape}");
-    await expectVisible(screen.getByRole("group", { name: "协调者：Ren" }));
+    await expectVisible(screen.getByRole("group", { name: "默认接话人：Ren" }));
   });
 
   it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
@@ -534,9 +540,9 @@ describe("Visual north star specimen", () => {
     await userEvent.click(viewModeGroup.getByRole("button", { name: "预览", exact: true }));
     await openScene(screen, "settings");
     await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
-    await expectVisible(screen.getByRole("heading", { name: "关于我" }));
-    await clickBtn(screen, "模型与 Pi 运行时");
-    await expectVisible(screen.getByRole("heading", { name: "模型与 Pi 运行时" }));
+    await expectVisible(screen.getByRole("heading", { name: "Lin" }));
+    await clickBtn(screen, "模型与用量");
+    await expectVisible(screen.getByRole("heading", { name: "模型与用量" }));
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
     await expectVisible(screen.getByTestId("provider-row-anthropic").getByText("Claude Opus 5.5"));
 
@@ -562,7 +568,8 @@ describe("Visual north star specimen", () => {
     await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
     await clickBtn(screen, "待处理演示");
-    await clickBtn(screen, /自动化 2 项/);
+    await clickBtn(screen, "自动化", true);
+    await userEvent.click(q(screen, '[data-slot="bot-automations-trigger"]')!);
     await clickBtn(screen, "新建", true);
     const editor = page.getByRole("dialog", { name: "新建自动化" });
     await expectAttr(editor, "data-ex-glass", "dropdown");
@@ -585,6 +592,7 @@ describe("Visual north star specimen", () => {
         ),
       )
       .toEqual(["companion"]);
+    await clickBtn(screen, "自动化", true);
     const group = q(screen, '[data-slot="bot-automations-trigger"]')!;
     if (group.getAttribute("aria-expanded") !== "true") await userEvent.click(group);
     const timeline = screen.getByTestId("specimen-timeline").element();
@@ -595,8 +603,9 @@ describe("Visual north star specimen", () => {
       .toHaveValue("请帮我为 Mira 设置自动化：");
     expect(timeline.querySelectorAll("[data-message-id]")).toHaveLength(turns);
     await clickId(screen, "shell-cluster-settings");
-    await clickBtn(screen, "项目与工作树");
-    await userEvent.click(screen.getByRole("button", { name: /撤销|撤回/ }).first());
+    await clickBtn(screen, "项目与访问权限");
+    await clickBtn(screen, "Exodus", true);
+    await userEvent.click(screen.getByRole("button", { name: "移除访问" }).first());
     await openScene(screen, "companion-card");
     expect(q(screen, '[data-slot="companion-project-row"]')?.getAttribute("data-bound")).toBe(
       "false",
@@ -639,13 +648,13 @@ describe("Visual north star specimen", () => {
     await using screen = await openSpecimen();
     await clickId(screen, "specimen-option-en");
     await openScene(screen, "settings");
-    await clickBtn(screen, "Edit", true);
+    await clickBtn(screen, "Edit profile", true);
     await userEvent.fill(screen.getByRole("textbox", { name: "Bio" }), "Reading field journals.");
     await expectVisible(screen.getByText("Saved", { exact: true }));
     await clickBtn(screen, "Sign out");
     await clickBtn(screen, "Sign in with Google");
-    await expectVisible(screen.getByText("Signed in with Google"));
-    await clickBtn(screen, "Appearance & Editor", true);
+    await expectVisible(screen.getByText(/Signed in with Google/));
+    await clickBtn(screen, "Appearance", true);
     await clickBtn(screen, "Customize theme");
     await expectVisible(page.getByRole("dialog", { name: "Customize theme" }));
     await userEvent.click(page.getByRole("button", { name: "Close theme editor" }));
@@ -657,43 +666,23 @@ describe("Visual north star specimen", () => {
     await expect.element(screen.getByRole("radio", { name: "Nightfall" })).toBeChecked();
     await clickBtn(screen, "General", true);
     await clickTab(screen, "中文", true);
-    await clickBtn(screen, "外观与编辑器", true);
+    await clickBtn(screen, "外观", true);
     await clickTab(screen, "自适应圆点");
-    await clickBtn(screen, "模型与 Pi 运行时");
+    await clickBtn(screen, "模型与用量");
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
     const opusSwitch = screen.getByRole("switch", { name: "在模型选择器中显示 Claude Opus 5.5" });
     await expectAttr(opusSwitch, "aria-checked", "true");
     await userEvent.click(opusSwitch);
     await expectAttr(opusSwitch, "aria-checked", "false");
     await clickBtn(screen, "空间与视图");
-    const views = screen.getByRole("region", { name: "全局视图", exact: true });
-    await expectVisible(views);
-    expect(views.element().querySelectorAll('[data-slot="view-store-card"]')).toHaveLength(6);
-    const addedCount = views.getByRole("status");
-    const terminal = views.getByRole("button", { name: "管理已添加视图：终端", exact: true });
-    const addTerminal = views.getByRole("button", { name: "添加终端", exact: true });
-    await expectText(addedCount, "已添加 5 / 6");
-    await userEvent.click(terminal);
-    await expectAttr(terminal, "aria-expanded", "true");
-    await userEvent.click(views.getByRole("button", { name: "从全局视图移出", exact: true }));
-    await expectVisible(views.getByText(/保存的布局和 Bot 权限不变/));
-    await expectText(addedCount, "已添加 5 / 6");
-    await userEvent.click(views.getByRole("button", { name: "确认移出", exact: true }));
-    await expectVisible(addTerminal);
-    await expectAbsent(terminal);
-    await expectText(addedCount, "已添加 4 / 6");
+    expect(q(screen, "[data-view-catalog]")).toBeNull();
 
     await openScene(screen, "study-chat");
     expect(q(screen, "[data-composer-effort-glyph]")).toBeTruthy();
     await clickId(screen, "shell-cluster-settings");
     await expectVisible(screen.getByText("Reading field journals."));
     await clickBtn(screen, "空间与视图");
-    await expectVisible(addTerminal);
-    await expectText(addedCount, "已添加 4 / 6");
-    await userEvent.click(addTerminal);
-    await expectVisible(terminal);
-    await expectAttr(terminal, "aria-expanded", "false");
-    await expectText(addedCount, "已添加 5 / 6");
+    expect(q(screen, "[data-view-catalog]")).toBeNull();
   });
 
   it.each(EXODUS_THEME_IDS)("opens the narrow inbox and workbench sheet in %s", async (theme) => {
@@ -722,7 +711,7 @@ describe("Visual north star specimen", () => {
     await userEvent.keyboard("{Escape}");
 
     await openScene(screen, "settings");
-    await clickBtn(screen, "模型与 Pi 运行时");
+    await clickBtn(screen, "模型与用量");
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
     await expectVisible(screen.getByText("Claude Haiku 5.5"));
     await userEvent.click(
@@ -737,9 +726,12 @@ describe("Visual north star specimen", () => {
     await userEvent.keyboard("{Escape}");
 
     await openScene(screen, "settings");
-    await clickBtn(screen, "模型与 Pi 运行时");
+    await clickBtn(screen, "模型与用量");
 
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
+    await userEvent.click(
+      screen.getByTestId("provider-row-anthropic").getByRole("button", { name: "连接设置" }),
+    );
     await expectVisible(screen.getByTestId("provider-inline-tray-anthropic"));
     await clickId(screen, "provider-start-oauth-anthropic");
     await expectVisible(screen.getByTestId("provider-oauth-waiting-anthropic"));
@@ -752,17 +744,26 @@ describe("Visual north star specimen", () => {
     await expectAbsent(screen.getByTestId("provider-oauth-waiting-anthropic"));
 
     await userEvent.click(screen.getByTestId("provider-row-openai").getByRole("button").first());
+    await userEvent.click(
+      screen.getByTestId("provider-row-openai").getByRole("button", { name: "连接设置" }),
+    );
     await clickId(screen, "provider-method-openai-oauth-device");
     await clickId(screen, "provider-start-oauth-openai");
     await expectVisible(screen.getByTestId("provider-device-card-openai"));
     await expectVisible(screen.getByText("WDJB-MJHT"));
 
+    await clickBtn(screen, "添加提供方", true);
     await userEvent.click(
       screen.getByTestId("provider-row-custom-endpoint").getByRole("button").first(),
     );
     await expectVisible(screen.getByTestId("provider-inline-tray-custom-endpoint"));
     await clickId(screen, "save-custom-endpoint-button");
-    await expectVisible(screen.getByText("端点已保存"));
+    await expectVisible(
+      screen
+        .getByTestId("provider-row-custom-endpoint")
+        .getByText("已连接", { exact: true })
+        .first(),
+    );
 
     await openScene(screen, "onboarding");
     await expectVisible(screen.getByTestId("specimen-onboarding"));

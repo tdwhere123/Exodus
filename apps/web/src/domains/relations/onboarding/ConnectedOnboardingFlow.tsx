@@ -31,6 +31,7 @@ export function ConnectedOnboardingFlow({
   environmentId,
   defaultStep,
   onOpenProviderSettings,
+  onRestoreBackup,
   onViewArchivedBots,
   onCompleted,
   showWordmark,
@@ -118,6 +119,7 @@ export function ConnectedOnboardingFlow({
       defaultStep={defaultStep}
       onRetry={handleRetry}
       onOpenProviderSettings={onOpenProviderSettings}
+      onRestoreBackup={onRestoreBackup}
       onViewArchivedBots={onViewArchivedBots}
       onRefreshProviders={providerController.onRefreshProviders}
       onCreateBot={handleCreateBot}

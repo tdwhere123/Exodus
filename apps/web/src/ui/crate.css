@@ -831,6 +831,27 @@
   transition-timing-function: var(--ex-ease-exit);
 }
 
+/* Reveal from the resolved side, including when the positioner flips at an edge. */
+[data-slot="popover-popup"][data-reveal-from-trigger] {
+  clip-path: inset(0 round var(--ex-radius-row));
+  transition-property: transform, opacity, clip-path;
+  transition-duration: var(--ex-duration-panel);
+  transition-timing-function: var(--ex-ease-smooth);
+
+  &:is([data-starting-style], [data-ending-style]) {
+    &[data-side="right"] {
+      clip-path: inset(0 48% 35% 0 round var(--ex-radius-row));
+    }
+    &[data-side="left"] {
+      clip-path: inset(0 0 35% 48% round var(--ex-radius-row));
+    }
+  }
+  &[data-ending-style] {
+    transition-duration: var(--ex-duration-card-exit);
+    transition-timing-function: var(--ex-ease-exit);
+  }
+}
+
 /* The companion card owns its reversible transition, including dismissal. */
 [data-slot="popover-popup"][data-floating-details-motion]:is(
     [data-starting-style],
@@ -854,6 +875,11 @@
 [data-slot="tooltip-popup"][data-ending-style] {
   opacity: 0;
   transform: scale(0.97);
+}
+
+[data-slot="tooltip-popup"][data-variant="unframed"] {
+  transform: none;
+  transition-property: opacity;
 }
 
 [data-slot="tooltip-popup"][data-ending-style] {

@@ -1,10 +1,16 @@
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
-import type { BotId } from "@exodus/contracts/protocol/identity";
-import type { SourceRevisionRef } from "@exodus/contracts/source";
+import type {
+  BindingId,
+  BotId,
+  ConversationId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import { SourceRevisionRef } from "@exodus/contracts/source";
 import {
   MatterChangeResult,
   MatterDraft,
   MatterText,
+  MatterSuggestion,
   type MatterChange,
   type MatterQuery,
   type MatterCard,
@@ -33,9 +39,12 @@ const decodeResult = Schema.decodeUnknownEffect(MatterChangeResult);
 const encodeResult = Schema.encodeEffect(MatterChangeResult);
 const encodeDraft = Schema.encodeEffect(Schema.fromJsonString(MatterDraft));
 const encodeText = Schema.encodeEffect(Schema.fromJsonString(MatterText));
+const encodeSources = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SourceRevisionRef)));
 const encodeIds = Schema.encodeEffect(Schema.fromJsonString(MatterDraft.fields.documentIds));
 const draftFromJson = Schema.decodeUnknownEffect(Schema.fromJsonString(MatterDraft));
 const textFromJson = Schema.decodeUnknownEffect(Schema.fromJsonString(MatterText));
+const suggestionFromJson = Schema.decodeUnknownEffect(Schema.fromJsonString(MatterSuggestion));
+const isMatterText = Schema.is(MatterText);
 const idsFromJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(MatterDraft.fields.documentIds),
 );
@@ -81,6 +90,83 @@ const validDraft = Effect.fn("Matters.validDraft")(function* (
   );
 });
 
+const recordReceipt = Effect.fn("Matters.recordReceipt")(function* (
+  matterId: string,
+  version: number,
+  source: SourceRevisionRef,
+  text: MatterText,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO exodus_matter_receipts(matter_id,source_id,revision,version,title,goal,next)
+    VALUES (${matterId},${source.sourceId},${source.revision},${version},${text.title},
+      ${version === 1 ? text.goal.slice(0, 256) : ""},${version === 1 ? text.next.slice(0, 256) : ""})`;
+});
+
+const readReceipts = Effect.fn("Matters.readReceipts")(function* (
+  principal: VerifiedHumanPrincipal,
+  sources: readonly SourceRevisionRef[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    SourceRevisionRef & {
+      matterId: string;
+      version: number;
+      title: string;
+      goal: string;
+      next: string;
+    }
+  >`
+    SELECT r.source_id AS sourceId,r.revision,r.matter_id AS matterId,r.version,r.title,r.goal,r.next
+    FROM json_each(${yield* encodeSources(sources)}) AS requested
+    JOIN exodus_matter_receipts r ON r.source_id=json_extract(requested.value,'$.sourceId')
+      AND r.revision=json_extract(requested.value,'$.revision')
+    JOIN exodus_matters m ON m.matter_id=r.matter_id
+    WHERE EXISTS (SELECT 1 FROM json_each(m.draft_json,'$.sources') link
+      WHERE json_extract(link.value,'$.sourceId')=r.source_id AND json_extract(link.value,'$.revision')=r.revision)
+    ORDER BY r.rowid`;
+  const items = [];
+  for (const { sourceId, revision, ...item } of rows) {
+    const source = { sourceId, revision };
+    if ((yield* usableSources(principal, [source])).length) items.push({ ...item, source });
+  }
+  return { kind: "receipts", items } as const;
+});
+
+const discussionLinks = Effect.fn("Matters.discussionLinks")(function* (
+  sources: readonly SourceRevisionRef[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const links = [];
+  for (const source of sources) {
+    const [row] = yield* sql<{
+      conversationId: ConversationId;
+      messageId: string;
+      bindingId: BindingId | null;
+      turnItemId: TurnItemId | null;
+    }>`
+      SELECT COALESCE(b.conversation_id,r.conversation_id) AS conversationId, s.native_id AS messageId,
+        b.binding_id AS bindingId, i.turn_item_id AS turnItemId
+      FROM exodus_source_refs s
+      LEFT JOIN exodus_rooms r ON s.native_kind='room_message' AND r.room_id=s.native_scope_id
+      LEFT JOIN exodus_execution_bindings b ON s.native_kind='thread_message' AND b.thread_id=s.native_scope_id
+        AND b.kind IN ('bot_main','bot_fork')
+      LEFT JOIN orchestration_v2_projection_turn_items i ON i.thread_id=b.thread_id
+        AND i.type IN ('user_message','assistant_message') AND json_extract(i.payload_json,'$.messageId')=s.native_id
+      WHERE s.source_id=${source.sourceId} AND s.revision=${source.revision}
+        AND (r.conversation_id IS NOT NULL OR i.turn_item_id IS NOT NULL)`;
+    if (row)
+      links.push({
+        source,
+        conversationId: row.conversationId,
+        messageId: row.messageId,
+        ...(row.bindingId && row.turnItemId
+          ? { bindingId: row.bindingId, turnItemId: row.turnItemId }
+          : {}),
+      });
+  }
+  return links;
+});
+
 const write = Effect.fn("Matters.write")(function* (
   principal: VerifiedHumanPrincipal,
   baseDir: string,
@@ -93,6 +179,8 @@ const write = Effect.fn("Matters.write")(function* (
   if (input.action === "organize") {
     const matterId = uuidV4Unsafe();
     yield* sql`INSERT INTO exodus_matters(matter_id,version,status,draft_json,updated_at) VALUES(${matterId},1,'active',${yield* encodeDraft(input.draft)},${now})`;
+    if (input.draft.sources[0])
+      yield* recordReceipt(matterId, 1, input.draft.sources[0], input.draft.text);
     return { matterId, version: 1 };
   }
   const { matterId, expectedVersion } = input;
@@ -125,14 +213,57 @@ const write = Effect.fn("Matters.write")(function* (
       (yield* outputs(principal, baseDir, docIds, input.botId)).length !== docIds.length
     )
       return yield* Effect.fail(invalid);
-    yield* sql`INSERT INTO exodus_matter_shares(matter_id,bot_id,text_json,document_ids_json)
-      VALUES (${matterId},${input.botId},${yield* encodeText(input.text)},${yield* encodeIds(docIds)})
-      ON CONFLICT(matter_id,bot_id) DO UPDATE SET text_json=excluded.text_json,document_ids_json=excluded.document_ids_json`;
+    yield* sql`INSERT INTO exodus_matter_shares(matter_id,bot_id,text_json,document_ids_json,snapshot_id)
+      VALUES (${matterId},${input.botId},${yield* encodeText(input.text)},${yield* encodeIds(docIds)},${uuidV4Unsafe()})
+      ON CONFLICT(matter_id,bot_id) DO UPDATE SET text_json=excluded.text_json,document_ids_json=excluded.document_ids_json,
+        snapshot_id=excluded.snapshot_id,suggestion_json=NULL`;
   }
   if (input.action === "revoke")
     yield* sql`DELETE FROM exodus_matter_shares WHERE matter_id=${matterId} AND bot_id=${input.botId}`;
+  let replacement = input.action === "edit" ? input.draft : null;
+  if (input.action === "review") {
+    const [share] = yield* sql<{
+      suggestion: string;
+    }>`SELECT suggestion_json AS suggestion FROM exodus_matter_shares
+      WHERE matter_id=${matterId} AND bot_id=${input.botId} AND snapshot_id=${input.snapshotId} AND suggestion_json IS NOT NULL`;
+    if (!share) return yield* Effect.fail(invalid);
+    if (input.decision === "accept") {
+      const original = yield* draftFromJson(before.draft);
+      const { progress, next } = yield* suggestionFromJson(share.suggestion);
+      const text = {
+        ...original.text,
+        progress: [original.text.progress, progress].filter(Boolean).join("\n"),
+        next: next ?? original.text.next,
+      };
+      if (!isMatterText(text)) return yield* Effect.fail(invalid);
+      replacement = { ...original, text };
+    }
+    // Consume the review key so a delayed tool retry cannot recreate a decided suggestion.
+    yield* sql`UPDATE exodus_matter_shares SET suggestion_json=NULL,snapshot_id=${uuidV4Unsafe()} WHERE snapshot_id=${input.snapshotId}`;
+  }
+  if (input.action === "editText") {
+    // The reader may see only some links. Only replace text and explicitly append a verified source.
+    const original = yield* draftFromJson(before.draft);
+    const source = input.source;
+    if (source) {
+      if (
+        original.sources.length >= 64 ||
+        original.sources.some(
+          (ref) => ref.sourceId === source.sourceId && ref.revision === source.revision,
+        ) ||
+        !(yield* usableSources(principal, [source])).length
+      )
+        return yield* Effect.fail(invalid);
+      yield* recordReceipt(matterId, version, source, input.text);
+    }
+    replacement = {
+      ...original,
+      text: input.text,
+      sources: source ? [...original.sources, source] : original.sources,
+    };
+  }
   yield* sql`UPDATE exodus_matters SET version=${version},updated_at=${now},
-    draft_json=COALESCE(${input.action === "edit" ? yield* encodeDraft(input.draft) : null},draft_json),
+    draft_json=COALESCE(${replacement ? yield* encodeDraft(replacement) : null},draft_json),
     status=COALESCE(${input.action === "status" ? input.status : null},status) WHERE matter_id=${matterId}`;
   return { matterId, version };
 });
@@ -170,6 +301,7 @@ const read = Effect.fn("Matters.read")(function* (
 ) {
   const { baseDir } = yield* ServerConfig;
   if (!isVerifiedHumanPrincipal(principal)) return unavailable;
+  if (input.action === "receipts") return yield* readReceipts(principal, input.sources);
   if (input.action === "preview")
     return (yield* validDraft(principal, baseDir, input.draft))
       ? ({ kind: "preview", draft: input.draft } as const)
@@ -184,8 +316,10 @@ const read = Effect.fn("Matters.read")(function* (
     draft: string;
     share: string | null;
     docIds: string | null;
+    pending: number;
   }>`
-    SELECT m.matter_id AS matterId,m.version,m.status,m.updated_at AS updatedAt,m.draft_json AS draft,s.text_json AS share,s.document_ids_json AS docIds
+    SELECT m.matter_id AS matterId,m.version,m.status,m.updated_at AS updatedAt,m.draft_json AS draft,s.text_json AS share,s.document_ids_json AS docIds,
+      (SELECT COUNT(*) FROM exodus_matter_shares p WHERE p.matter_id=m.matter_id AND p.suggestion_json IS NOT NULL) AS pending
     FROM exodus_matters m LEFT JOIN exodus_matter_shares s ON m.matter_id=s.matter_id AND s.bot_id=${viewer ?? null}
     WHERE ${input.action === "open" ? sql`m.matter_id=${input.matterId}` : input.history ? sql`m.status='completed'` : sql`m.status<>'completed'`}
     ${viewer ? sql`AND EXISTS(SELECT 1 FROM exodus_bots WHERE bot_id=s.bot_id AND lifecycle='active' AND deletion_barrier_at IS NULL)` : sql``}
@@ -204,21 +338,36 @@ const read = Effect.fn("Matters.read")(function* (
       status,
       updatedAt,
       title: text.title,
+      ...(!viewer && row.pending ? { pendingSuggestions: row.pending } : {}),
       questions: text.questions,
       outputs: yield* outputs(principal, baseDir, links, viewer),
     };
     if (input.action === "open") {
-      const shares = viewer
+      const sources = viewer ? [] : yield* usableSources(principal, draft.sources);
+      const snapshots = viewer
         ? []
         : yield* sql<{
             botId: BotId;
-          }>`SELECT bot_id AS botId FROM exodus_matter_shares WHERE matter_id=${matterId} ORDER BY bot_id`;
+            snapshotId: string;
+            text: string;
+            suggestion: string | null;
+          }>`SELECT bot_id AS botId,snapshot_id AS snapshotId,text_json AS text,suggestion_json AS suggestion
+            FROM exodus_matter_shares WHERE matter_id=${matterId} ORDER BY bot_id`;
+      const shares = [];
+      for (const snapshot of snapshots)
+        shares.push({
+          botId: snapshot.botId,
+          snapshotId: snapshot.snapshotId,
+          text: yield* textFromJson(snapshot.text),
+          suggestion: snapshot.suggestion ? yield* suggestionFromJson(snapshot.suggestion) : null,
+        });
       return {
         kind: "open",
         card,
         text,
-        sources: viewer ? [] : yield* usableSources(principal, draft.sources),
-        sharedWith: shares.map((s) => s.botId),
+        sources,
+        discussions: yield* discussionLinks(sources),
+        shares,
       } as const;
     }
     items.push(card);

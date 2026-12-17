@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
   GrantSourceDisclosureCommand,
@@ -90,6 +91,10 @@ import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
+import { compileWorkflowPlan } from "../../../src/workflow/definition/plan.ts";
+import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
+import { Workflows } from "../../../src/workflow/run/Workflows.ts";
+import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 
 const services = Layer.mergeAll(
   layerObservationCrud,
@@ -223,6 +228,7 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
   readonly allowedReportConversationIds: ReadonlyArray<ConversationId>;
   readonly reportTargetConversationId: ConversationId | null;
   readonly payload?: Record<string, string>;
+  readonly params?: Record<string, string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const targetBotId = input.responsibleBotId ?? botId;
@@ -269,7 +275,7 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
         ? { workflowVersion: PositiveInt.make(1) }
         : {}),
       subject: input.subject ?? `Watch ${input.suffix}`,
-      params: {},
+      params: input.params ?? {},
       toolIds: [],
       audience: { kind: "bot_private", botId: targetBotId },
       ...(input.reportTargetConversationId === null
@@ -742,6 +748,90 @@ it.effect(
         }>`SELECT delivery_status AS deliveryStatus FROM exodus_automation_reports WHERE delivery_id = ${mainPrivate.deliveryId}`,
       ).toEqual([{ deliveryStatus: "withheld_disclosure" }]);
     }).pipe(Effect.provide(services)),
+);
+
+it.live(
+  "executes the authorized structured version once, publishes its output and refuses a revoked rule",
+  () => {
+    const definitions = [1, 2].map((version) =>
+      compileWorkflowPlan(
+        JSON.stringify({
+          name: "digest",
+          version,
+          botId: null,
+          nodes: [
+            { id: "read", kind: "read", parameter: "text", inputs: [] },
+            {
+              id: "summary",
+              kind: "output",
+              parameter: "",
+              inputs: [{ from: "read", when: "always" }],
+            },
+          ],
+        }),
+        `digest.${version}.flow.json`,
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* seedProjectAndRoom();
+      yield* grantProject("grant:project:digest", { botId, projectId: projectA });
+      const sql = yield* SqlClient.SqlClient;
+      const grant = {
+        executorKind: "deterministic_workflow",
+        workflowName: "digest",
+        allowedReportConversationIds: [mainCaller.conversationId],
+        reportTargetConversationId: mainCaller.conversationId,
+        params: { text: "Reviewed notes" },
+      } as const;
+      const allowed = yield* seedWebhookRuleAndEvent({ ...grant, suffix: "allowed" });
+      const revoked = yield* seedWebhookRuleAndEvent({ ...grant, suffix: "revoked" });
+      const receipt = yield* (yield* AutomationGrants).dispatchCommand({
+        command: "automation.revokeGrant",
+        requestId: RequestId.make("revoke:digest"),
+        expectedVersion: Revision.make(1),
+        payload: { grantId: revoked.rule.grantId!, botId, projectId: projectA },
+      });
+      expect(receipt.outcome.kind).toBe("success");
+      const workflows = yield* Workflows;
+      const execution = makeObservationExecution({ workflows });
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE channel = 'deterministic_execution'`;
+      yield* execution.drain();
+      const runs = yield* sql<{
+        runId: string;
+        version: number;
+      }>`SELECT run_id AS runId, version FROM workflow_runs WHERE workflow = 'digest'`;
+      expect(runs).toMatchObject([{ version: 1 }]);
+      const run = yield* workflows
+        .waitFor(runs[0]!.runId, (r) => r.status === "completed" || r.status === "paused")
+        .pipe(Effect.timeout("20 seconds"));
+      expect(run.result).toEqual({ summary: "Reviewed notes" });
+      yield* execution.drain();
+      yield* execution.drain();
+      expect(
+        yield* sql`SELECT delivery_id, summary, delivery_status FROM exodus_automation_reports`,
+      ).toEqual([
+        {
+          delivery_id: allowed.deliveryId,
+          summary: "Reviewed notes",
+          delivery_status: "delivered",
+        },
+      ]);
+      expect(yield* sql`SELECT run_id FROM workflow_runs WHERE workflow = 'digest'`).toHaveLength(
+        1,
+      );
+      expect(
+        yield* sql`SELECT status FROM exodus_observation_deliveries WHERE delivery_id = ${revoked.deliveryId}`,
+      ).toMatchObject([{ status: "denied_auth" }]);
+    }).pipe(
+      Effect.provide(
+        WorkflowEngine.layer(definitions).pipe(
+          Layer.provide(Layer.mock(WorkflowAgents)({})),
+          Layer.provideMerge(services),
+          Layer.provide(NodeCrypto.layer),
+        ),
+      ),
+    );
+  },
 );
 
 it.effect(

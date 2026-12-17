@@ -11,9 +11,11 @@ export const RoomInviteRosterToolName = "exodus_room_invite_recipients";
 export const RoomReplyToInviterToolName = "exodus_room_reply_to_inviter";
 export const StartWorkerToolName = "exodus_start_worker";
 export const ExtensionAssistantToolName = "exodus_extensions";
+export const MatterToolName = "exodus_matters";
 export const ManagedSkillFileToolName = "exodus_skill_file";
 export const ExternalMcpToolsName = "exodus_mcp_tools";
 export const ExternalMcpCallName = "exodus_mcp_call";
+export const OrganizeDocumentsToolName = "exodus_organize_documents";
 export const FileDraftToolName = "exodus_file_draft";
 export const HostsListToolName = "exodus_hosts_list";
 export const RemoteWorkspaceReadToolName = "exodus_remote_workspace_read";
@@ -304,7 +306,7 @@ export function resolveToolExposureTier(
   if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
   }
-  if (toolName === ExtensionAssistantToolName) {
+  if (toolName === ExtensionAssistantToolName || toolName === MatterToolName) {
     return session.kind === "bot_main" && session.allowedToolIds !== undefined
       ? "deferred"
       : "forbidden";
@@ -320,6 +322,10 @@ export function resolveToolExposureTier(
       ? "deferred"
       : "forbidden";
   }
+  if (toolName === OrganizeDocumentsToolName)
+    return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
   if (toolName === FileDraftToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) &&
       session.projectId !== null &&

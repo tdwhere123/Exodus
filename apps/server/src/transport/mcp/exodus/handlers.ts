@@ -1,3 +1,5 @@
+import { organizeDocuments } from "../../../work/document/documentOrganization.ts";
+import { sharedMatters } from "../../../work/matter/sharedMatters.ts";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   CreateBotsToolName,
@@ -50,6 +52,8 @@ import {
   readRoomInvitationRoster,
 } from "../../../conversation/room/admission/roomInvitation.ts";
 import {
+  OrganizeDocumentsToolName,
+  MatterToolName,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
@@ -404,6 +408,62 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     runHistoryTool(HistoryContextToolName, (service, principal) =>
       service.context(principal, input),
     ),
+  ),
+  [MatterToolName]: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const denied = new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Use a current Main share with no conflicting pending suggestion.",
+      });
+      const credential = yield* requireExecutionCredential(MatterToolName, denied);
+      const auth = yield* SourceAuthorization;
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const caller = yield* readToolExecutionCaller(auth, credential, MatterToolName);
+            if (caller?.kind !== "bot_main") return yield* denied;
+            const result = yield* sharedMatters(caller.botId, input);
+            if (!result) return yield* denied;
+            return result;
+          }),
+        )
+        .pipe(
+          Effect.mapError((error) =>
+            isMcpFailure(error) ? error : failWrite("Shared matter unavailable."),
+          ),
+        );
+    }),
+  ),
+  [OrganizeDocumentsToolName]: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const denied = new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Only your own managed daily documents can be organized.",
+      });
+      const credential = yield* requireExecutionCredential(OrganizeDocumentsToolName, denied);
+      const auth = yield* SourceAuthorization;
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const caller = yield* readToolExecutionCaller(
+              auth,
+              credential,
+              OrganizeDocumentsToolName,
+            );
+            if (!caller || caller.kind === "ephemeral_worker") return yield* denied;
+            const result = yield* organizeDocuments(caller.botId, input);
+            if (!result) return yield* denied;
+            return result;
+          }),
+        )
+        .pipe(
+          Effect.mapError((error) =>
+            isMcpFailure(error) ? error : failWrite("Could not organize documents."),
+          ),
+        );
+    }),
   ),
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, externalMcp, ...input }) =>
     Effect.gen(function* () {

@@ -56,7 +56,7 @@ const includeSecretsFlag = Flag.Boolean("include-secrets").pipe(
 );
 const passphraseStdinFlag = Flag.Boolean("passphrase-stdin").pipe(
   Flag.withDescription(
-    "Read the credential passphrase from stdin. It is not taken as a flag value.",
+    "Read the archive passphrase (encrypts the full package on create) from stdin. It is not taken as a flag value.",
   ),
   Flag.withDefault(false),
 );
@@ -120,6 +120,7 @@ const createBackupCommand = (buildMigrationHead: number) =>
           buildMigrationHead,
           includePiAgent: flags.includePiAgent,
           includeSecrets: flags.includeSecrets,
+          encryptArchive: flags.passphraseStdin,
           purpose: "export",
           ...(passphrase === undefined ? {} : { passphrase }),
         });

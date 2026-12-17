@@ -40,7 +40,7 @@
 
 [data-slot="worker-delegation-heading"] {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   min-inline-size: 0;
 }
@@ -57,7 +57,7 @@
   font: inherit;
   font-size: var(--ex-text-ui);
   font-weight: var(--ex-weight-medium);
-  line-height: 1.35;
+  line-height: 1.25rem;
   text-align: start;
 }
 
@@ -94,7 +94,6 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  max-inline-size: 48%;
 }
 
 [data-slot="worker-delegation"] [data-slot="worker-status"] {
@@ -249,18 +248,25 @@
   font-size: var(--ex-text-micro);
 }
 
+[data-slot="worker-stack-copy"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
 [data-slot="worker-stack-title"] {
   display: block;
   color: var(--ex-text);
   font-size: var(--ex-text-ui);
   font-weight: var(--ex-weight-medium);
-  line-height: 1.35;
+  line-height: 1.25rem;
 }
 
 [data-slot="worker-stack-summary"] {
   display: block;
   font-size: var(--ex-text-caption);
-  line-height: 1.35;
+  line-height: 1.25rem;
 }
 
 [data-slot="worker-stack-summary"][data-tone="info"] {
@@ -294,6 +300,48 @@
 
 [data-slot="worker-stack-panel"] > [data-slot="worker-delegation"] {
   padding-inline-start: 6px;
+}
+
+[data-slot="worker-delegation-group"],
+[data-slot="worker-stack-panel"] {
+  container: workers / inline-size;
+}
+
+@container workers (max-width: 28rem) {
+  [data-slot="worker-delegation"] {
+    display: grid;
+    grid-template-columns: 16px auto minmax(0, 1fr) fit-content(36%);
+    gap: 1px 7px;
+    padding-block: 8px;
+  }
+
+  [data-slot="worker-delegation-body"] {
+    grid-area: 1 / 2 / 2 / 4;
+  }
+
+  [data-slot="worker-delegation-trailing"] {
+    display: contents;
+  }
+
+  [data-slot="worker-delegation"] [data-slot="worker-status"] {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+
+  [data-slot="worker-delegation-elapsed"] {
+    grid-area: 2 / 3;
+    white-space: nowrap;
+  }
+
+  [data-slot="worker-quick-action"],
+  [data-slot="worker-open-caret"] {
+    grid-area: 1 / 4 / 3 / 5;
+    justify-self: end;
+  }
+
+  [data-slot="worker-quick-action"] ~ [data-slot="worker-open-caret"] {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

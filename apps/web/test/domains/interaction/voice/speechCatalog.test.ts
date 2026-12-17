@@ -194,3 +194,43 @@ describe("speech catalog", () => {
     expect(environmentNeedsSpeechSetup({ supported: false, reason: "unavailable" })).toBe(false);
   });
 });
+
+it("keeps the installed model when an earlier progress request finishes late", async () => {
+  const progress = Promise.withResolvers<{ models: EnvironmentSpeechModel[] }>();
+  const installed = speechModel({ state: "installed", active: true });
+  const controller = controllerFor(
+    commands({
+      models: () => progress.promise,
+      install: async () => ({ models: [installed] }),
+    }),
+  );
+  const install = controller.download("vox");
+  const poll = controller.refreshModels();
+  await install;
+  progress.resolve({ models: [speechModel({ state: "downloading", downloaded: 40 })] });
+  await poll;
+  expect(controller.getSnapshot().models).toEqual([installed]);
+  expect(controller.getSnapshot().download).toBeNull();
+});
+
+it("retains a confirmed install but drops stale capabilities when the host status fails", async () => {
+  const installed = speechModel({ state: "installed", active: true });
+  let online = true;
+  const controller = controllerFor(
+    commands({
+      status: async () => {
+        if (!online) throw new Error("Host unavailable");
+        return { ...readyStatus, state: "missing-model" };
+      },
+      install: async () => ({ models: [installed] }),
+    }),
+  );
+  await controller.reload();
+  online = false;
+  await controller.download("vox");
+  expect(controller.getSnapshot()).toMatchObject({
+    models: [installed],
+    status: null,
+    error: { kind: "message", text: "Host unavailable" },
+  });
+});

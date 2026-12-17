@@ -39,11 +39,20 @@ export function InboxPendingReviewCard({
             if (open) setReviewed(true);
           }}
         >
-          <PopoverTrigger data-inbox-text-action="">
+          <PopoverTrigger
+            data-inbox-text-action=""
+            aria-label={
+              isApproval
+                ? gt("View approval")
+                : isQuestion
+                  ? gt("View question")
+                  : gt("View details")
+            }
+          >
             {isApproval ? (
-              <T>View approval</T>
+              <T>Waiting for approval</T>
             ) : isQuestion ? (
-              <T>View question</T>
+              <T>Reply</T>
             ) : (
               <T>View details</T>
             )}
@@ -51,9 +60,10 @@ export function InboxPendingReviewCard({
           <PopoverPopup
             keepMounted
             data-inbox-pending-detail=""
-            side="bottom"
-            align="end"
-            sideOffset={6}
+            data-reveal-from-trigger=""
+            side="right"
+            align="start"
+            sideOffset={14}
             aria-label={row.summary}
             padding="none"
           >
@@ -68,6 +78,10 @@ export function InboxPendingReviewCard({
                 </PopoverClose>
               </header>
               <h3>{row.summary}</h3>
+              {isQuestion &&
+                row.action?.kind === "question" &&
+                row.item.detail &&
+                row.item.detail !== row.summary && <p data-inbox-context="">{row.item.detail}</p>}
               {row.action?.kind === "work" && row.action.work.goal !== row.summary && (
                 <p>{row.action.work.goal}</p>
               )}

@@ -238,6 +238,7 @@ export const TimelineWindowAroundRequest = Schema.Union([
 export type TimelineWindowAroundRequest = typeof TimelineWindowAroundRequest.Type;
 
 export const TimelineWindowItem = Schema.Struct({
+  sourceRef: Schema.optionalKey(SourceRevisionRef),
   displayOrder: NonNegativeInt,
   conversationId: ConversationId,
   bindingId: BindingId,

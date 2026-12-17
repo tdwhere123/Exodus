@@ -7,13 +7,14 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../host/branding";
 import { isExodusDebugBarEnabled } from "../observability/debug/debugGate";
 import { ConfirmDialogHost } from "../host/overlays/ConfirmDialogHost";
 import { SshPasswordPromptDialog } from "../host/overlays/SshPasswordPromptDialog";
 import { ConnectDeviceApprovalCoordinator } from "./-coordinators/ConnectDeviceApprovalCoordinator";
+import { startInteractionSession } from "./-coordinators/interactionSession";
 import { DesktopAppActivationCoordinator } from "./-coordinators/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "./-coordinators/DesktopWebLinkCoordinator";
 import { ProjectCloneToastCoordinator } from "./-coordinators/ProjectCloneToastCoordinator";
@@ -122,6 +123,8 @@ function RootRouteGate() {
 }
 
 function RootRouteBranch() {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Bind the draft store to verified session changes across sign-in and workspace routes.
+  useEffect(startInteractionSession, []);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";

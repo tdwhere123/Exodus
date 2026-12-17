@@ -84,8 +84,15 @@ export interface MarkdownExternalAnchorBridgeProps {
   }) => ReactElement<ComponentPropsWithoutRef<"a">>;
 }
 
+export const HistoryCitationOrigin = createContext<HistoryLinkTarget | undefined>(undefined);
+
 export interface MarkdownHostValue {
-  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
+  readonly onOpenHistoryLink?:
+    | ((target: HistoryLinkTarget, origin?: HistoryLinkTarget) => void)
+    | undefined;
+  readonly readHistoryPreview?:
+    | import("../../history/historyCitation").ReadHistoryPreview
+    | undefined;
   readonly theme?: "light" | "dark" | undefined;
   readonly diffThemeName?: DiffThemeName | undefined;
   readonly mathEnabled?: boolean | undefined;

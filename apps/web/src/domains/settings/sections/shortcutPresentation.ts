@@ -82,7 +82,7 @@ export const SHORTCUT_LABELS = {
 
 export const SHORTCUT_GROUPS = [
   { id: "workspace", label: msg("Workspace & navigation") },
-  { id: "conversation", label: msg("Conversations") },
+  { id: "conversation", label: msg("Conversation") },
   { id: "composer", label: msg("Writing & sending") },
   { id: "models", label: msg("Model selection") },
   { id: "tools", label: msg("Terminal & preview") },
@@ -114,4 +114,26 @@ export function shortcutLabel(command: string, resolve: MessageResolver): string
   const script = /^script\.([a-z0-9][a-z0-9-]{0,23})\.run$/.exec(command);
   if (script) return resolve(msg("Run script {name}"), { name: script[1] });
   return resolve(msg("Custom command: {command}"), { command });
+}
+
+const shortcutContexts = new Map([
+  ["!terminalFocus", msg("Outside the terminal")],
+  ["terminalFocus", msg("In the terminal")],
+  ["previewFocus", msg("In the preview")],
+  ["usagePageOpen", msg("On the usage page")],
+  ["modelPickerOpen", msg("In the model picker")],
+  ["composerFocus", msg("In the composer")],
+  ["composerFocus && turnRunning", msg("In the composer during a reply")],
+  ["composerFocus && draftThreadRoute", msg("In a new conversation draft")],
+  ["composerFocus && !draftThreadRoute", msg("In an existing conversation composer")],
+  ["!terminalFocus && !editableFocus", msg("Outside terminals and text fields")],
+  ["!terminalFocus && !previewFocus", msg("Outside terminals and previews")],
+  ["rightPanelOpen && !terminalFocus", msg("Right panel open, outside the terminal")],
+  ["modelPickerOpen && isDesktop", msg("Desktop, model picker open")],
+  ["!modelPickerOpen && isDesktop", msg("Desktop, model picker closed")],
+]);
+
+export function shortcutContext(when: string, resolve: MessageResolver): string {
+  const label = shortcutContexts.get(when);
+  return label ? resolve(label) : when;
 }

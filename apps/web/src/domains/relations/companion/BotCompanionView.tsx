@@ -1,4 +1,9 @@
-import { makeGrantBotProjectEnvelope } from "@exodus/client-runtime/access";
+import { ProjectAccessSelect } from "../bot-config/ProjectAccessSelect";
+import {
+  makeApproveProjectGrantRequestEnvelope,
+  makeGrantBotProjectEnvelope,
+  selectPendingProjectGrantRequestForMainSwitch,
+} from "@exodus/client-runtime/access";
 import {
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
@@ -75,7 +80,6 @@ export interface BotCompanionViewProps {
   readonly modelInComposer?: boolean | undefined;
   readonly defaultAutomationsExpanded?: boolean;
   readonly onManageBot?: (botId: BotId) => void;
-  readonly onSelectModel?: (botId: BotId) => void;
   readonly onSelectProject?: (botId: BotId) => void;
   readonly onBindProject?: (botId: BotId) => void;
   readonly onOpenWorker?: (workerId: string) => void;
@@ -103,7 +107,6 @@ export function BotCompanionView({
   defaultSkillsExpanded,
   defaultAutomationsExpanded = false,
   onManageBot,
-  onSelectModel,
   onSelectProject,
   onBindProject,
   onOpenWorker,
@@ -129,7 +132,12 @@ export function BotCompanionView({
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
   const [pendingToggleIds, setPendingToggleIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [access, setAccess] = useState<"read" | "work">("read");
   const [grantPromptProject, setGrantPromptProject] = useState<{
+    readonly revision: number | null;
+    readonly pending: ReturnType<typeof selectPendingProjectGrantRequestForMainSwitch>;
+    readonly botId: BotId;
+    readonly environmentId: EnvironmentId;
     readonly id: ProjectId;
     readonly name: string;
   } | null>(null);
@@ -287,12 +295,16 @@ export function BotCompanionView({
     rawBot !== undefined &&
     rawBot.lifecycle === "active";
   const projectOptions: ReadonlyArray<CompanionProjectOption> = canSwitchProjects
-    ? projects.map((project) => ({
-        id: project.id,
-        name: project.title,
-        active: mappedBot?.project?.id === project.id,
-        needsGrant: selectMainActiveProjectGrant(domain.state, botId, project.id) === null,
-      }))
+    ? projects.map((project) => {
+        const grant = selectMainActiveProjectGrant(domain.state, botId, project.id);
+        return {
+          id: project.id,
+          name: project.title,
+          active: mappedBot?.project?.id === project.id,
+          needsGrant: grant === null,
+          access: grant ? (grant.access ?? "read") : null,
+        };
+      })
     : [];
 
   const switchToProject = async (nextProjectId: ProjectId | null) => {
@@ -335,7 +347,7 @@ export function BotCompanionView({
   };
 
   const handleChooseProject = (nextProjectId: string | null) => {
-    if (!canSwitchProjects || botId === null) return;
+    if (!canSwitchProjects || botId === null || targetEnvironmentId === null) return;
     if (nextProjectId === null) {
       void switchToProject(null);
       return;
@@ -344,7 +356,20 @@ export function BotCompanionView({
     if (!targetProject) return;
     const hasGrant = selectMainActiveProjectGrant(domain.state, botId, targetProject.id) !== null;
     if (!hasGrant) {
-      setGrantPromptProject({ id: targetProject.id, name: targetProject.title });
+      setAccess("read");
+      setGrantPromptProject({
+        revision: domain.state.grants[grantKey(botId, targetProject.id)]?.revision ?? null,
+        pending: selectPendingProjectGrantRequestForMainSwitch(
+          domain.state,
+          botId,
+          targetProject.id,
+          mainConversation?.conversationId,
+        ),
+        id: targetProject.id,
+        name: targetProject.title,
+        botId,
+        environmentId: targetEnvironmentId,
+      });
       return;
     }
     void switchToProject(targetProject.id);
@@ -353,6 +378,8 @@ export function BotCompanionView({
   const handleConfirmGrantAndBind = async () => {
     if (
       grantPromptProject === null ||
+      grantPromptProject.botId !== botId ||
+      grantPromptProject.environmentId !== targetEnvironmentId ||
       targetEnvironmentId === null ||
       botId === null ||
       projectSwitching
@@ -362,16 +389,24 @@ export function BotCompanionView({
     setProjectSwitching(true);
     return withUiCleanup(
       async () => {
-        const existingGrant = domain.state.grants[grantKey(botId, grantPromptProject.id)];
+        const { pending } = grantPromptProject;
         const grantResult = await dispatchCommand(
           targetEnvironmentId,
-          makeGrantBotProjectEnvelope({
-            requestId: newExodusRequestId(),
-            expectedVersion: existingGrant?.revision ?? null,
-            botId,
-            projectId: grantPromptProject.id,
-            reason: gt("Granted from Companion Card"),
-          }),
+          pending
+            ? makeApproveProjectGrantRequestEnvelope({
+                requestId: newExodusRequestId(),
+                grantRequestId: pending.requestId,
+                expectedVersion: pending.version,
+                access,
+              })
+            : makeGrantBotProjectEnvelope({
+                access,
+                requestId: newExodusRequestId(),
+                expectedVersion: grantPromptProject.revision,
+                botId,
+                projectId: grantPromptProject.id,
+                reason: gt("Granted from Companion Card"),
+              }),
         );
         if (grantResult._tag === "Failure") {
           toastManager.add({
@@ -396,6 +431,7 @@ export function BotCompanionView({
         }
         const targetId = grantPromptProject.id;
         setGrantPromptProject(null);
+        if (pending) return;
         const switchResult = await dispatchCommand(
           targetEnvironmentId,
           makeSegmentSwitchProjectEnvelope({
@@ -479,6 +515,20 @@ export function BotCompanionView({
         status={status}
         {...(errorMessage ? { errorMessage } : {})}
         automationsSlot={automationsSlot}
+        activeAutomations={
+          automationsStatus === "ready"
+            ? automations
+                .filter((rule) => rule.enabled)
+                .slice(0, 2)
+                .map((rule) => ({
+                  id: rule.ruleId,
+                  title: rule.title,
+                  ...(onInspectAutomationRule
+                    ? { open: () => onInspectAutomationRule(rule.ruleId) }
+                    : {}),
+                }))
+            : []
+        }
         automationAttention={
           automationsStatus === "error" ||
           defaultAutomationsExpanded ||
@@ -487,7 +537,6 @@ export function BotCompanionView({
         modelInComposer={modelInComposer}
         defaultSkillsExpanded={defaultSkillsExpanded}
         {...(botId && onManageBot ? { onManageBot: () => onManageBot(botId) } : {})}
-        {...(botId && onSelectModel ? { onSelectModel: () => onSelectModel(botId) } : {})}
         {...(botId && onSelectProject ? { onSelectProject: () => onSelectProject(botId) } : {})}
         {...(botId && onBindProject ? { onBindProject: () => onBindProject(botId) } : {})}
         {...(canSwitchProjects ? { projectOptions, onChooseProject: handleChooseProject } : {})}
@@ -522,7 +571,11 @@ export function BotCompanionView({
         className={className}
       />
       <AlertDialog
-        open={grantPromptProject !== null}
+        open={
+          grantPromptProject !== null &&
+          grantPromptProject.botId === botId &&
+          grantPromptProject.environmentId === targetEnvironmentId
+        }
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !projectSwitching) setGrantPromptProject(null);
         }}
@@ -541,6 +594,12 @@ export function BotCompanionView({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <ProjectAccessSelect
+            label={gt("Project access")}
+            value={access}
+            disabled={projectSwitching}
+            onChange={setAccess}
+          />
           <AlertDialogFooter>
             <AlertDialogClose render={<Button type="button" variant="outline" />}>
               <T>Cancel</T>

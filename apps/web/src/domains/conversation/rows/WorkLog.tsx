@@ -73,13 +73,11 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
         lineProps.role === "button" && focusRingClassName,
       )}
     >
-      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+      <div
+        className={cn("flex min-w-0 flex-1 gap-1.5", wrapLabel ? "items-start" : "items-center")}
+      >
         {icon ? (
-          <span className="relative w-6 shrink-0 leading-0">
-            <span className="inline-block size-6 overflow-hidden align-[calc(0.5cap_-_0.75rem)]">
-              <span className="flex size-full items-center justify-center">{icon}</span>
-            </span>
-          </span>
+          <span className="flex size-6 shrink-0 items-center justify-center">{icon}</span>
         ) : null}
         <div
           className={cn(

@@ -282,7 +282,7 @@ export class SpeechCatalogController {
         phase: "ready",
         models: models.models,
         status,
-        error: null,
+        error: includeStatus ? null : this.snapshot.error,
       });
     } catch (error) {
       if (token !== this.loadToken) return;
@@ -310,9 +310,17 @@ export class SpeechCatalogController {
     try {
       const result = await work(commands);
       if (token !== this.actionToken) return;
-      const status = await commands.status().catch(() => this.snapshot.status);
+      let status: EnvironmentSpeechStatus | null = null;
+      let error: SpeechCatalogError | null = null;
+      try {
+        status = await commands.status();
+      } catch (cause) {
+        error = { kind: "message", text: speechFailureMessage(cause) };
+      }
       if (token !== this.actionToken) return;
-      this.publish({ phase: "ready", models: result.models, status, intent: null });
+      // A progress poll begun before the receipt cannot replace its final model list.
+      ++this.loadToken;
+      this.publish({ phase: "ready", models: result.models, status, error, intent: null });
     } catch (error) {
       if (token !== this.actionToken) return;
       this.publish({

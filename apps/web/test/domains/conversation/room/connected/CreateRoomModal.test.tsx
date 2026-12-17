@@ -142,13 +142,12 @@ function makeProjects(): ReadonlyArray<RoomProjectInput> {
 }
 
 describe("CreateRoomModal", () => {
-  it("renders active Bots, Coordinator hint, and non-scratch projects only", () => {
+  it("starts with active Bots and keeps projects in Room settings", () => {
     const html = renderWithGT(
       createElement(CreateRoomModal, {
         open: true,
         onOpenChange: vi.fn(),
         state: makeCreateStateFixture(),
-        projects: makeProjects(),
       }),
     );
 
@@ -156,7 +155,7 @@ describe("CreateRoomModal", () => {
     expect(html).toContain("Alpha Planner");
     expect(html).toContain("Beta Reviewer");
     expect(html).not.toContain("Retired Bot");
-    expect(html).toContain("Primary Workspace");
+    expect(html).not.toContain("Optional project to mount");
     expect(html).not.toContain("Hidden Internal Scratch");
     expect(html).not.toMatch(/\btitle=/);
   });

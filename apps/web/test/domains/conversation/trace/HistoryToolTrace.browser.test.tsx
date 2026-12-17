@@ -155,6 +155,36 @@ it.each([
   },
 );
 
+it("loads the original external MCP call only on demand and preserves the actual function", async () => {
+  const item = toolItem(
+    "exodus_mcp_call",
+    {
+      serverId: "codegraph",
+      tool: "explore",
+      argumentsJson: '{"query":"TraceStep","depth":3}',
+    },
+    "Found TraceStep",
+  );
+  detailReads.mockReset().mockReturnValue({ item });
+  await using screen = await render(
+    <TurnToolTraceGroup
+      environmentId={environmentId}
+      items={[{ ...item, output: undefined, outputOmitted: true }]}
+    />,
+  );
+  const summary = screen.getByRole("button");
+  await expect.element(summary).toHaveTextContent("CodeGraph · explore TraceStep");
+  await summary.click();
+  expect(detailReads).not.toHaveBeenCalled();
+  expect(screen.container.textContent).not.toContain("argumentsJson");
+  await screen.getByRole("button").nth(1).click();
+  await expect.element(screen.getByText("Found TraceStep")).toBeVisible();
+  expect(screen.container.textContent).toContain("mcp__exodus__exodus_mcp_call");
+  expect(screen.container.textContent).toContain('"depth":3');
+  expect(screen.container.textContent).not.toContain("Command launch directory");
+  expect(detailReads).toHaveBeenCalledTimes(1);
+});
+
 it("loads withheld output only after the user expands the history step", async () => {
   const item = toolItem(
     HistorySearchToolName,

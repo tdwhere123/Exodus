@@ -79,6 +79,8 @@ describe("WorkerAvatar", () => {
     expect(resolveProviderMarkId("ollama/llama3.3")).toBe("meta");
     expect(resolveProviderMarkId("ollama")).toBe("ollama");
     expect(resolveProviderMarkId("openrouter/auto")).toBe("openrouter");
+    expect(resolveProviderMarkId("opencode-go")).toBe("opencode");
+    expect(resolveProviderMarkId("opencode/kimi-k3")).toBe("kimi");
     expect(resolveProviderMarkId("xai/grok-4.6")).toBe("xai");
     expect(resolveProviderMarkId("github/copilot-chat")).toBe("github");
     expect(resolveProviderMarkId("mistral-large")).toBe("mistral");

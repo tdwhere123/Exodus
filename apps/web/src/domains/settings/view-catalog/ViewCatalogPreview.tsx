@@ -5,6 +5,7 @@ export const VIEW_PREVIEW_ORDER = [
   "git",
   "file",
   "diff",
+  "daily-files",
   "pr",
   "observation",
   "workflow",
@@ -15,7 +16,7 @@ export const VIEW_PREVIEW_ORDER = [
   "artifact",
 ] as const;
 
-// Captured from Exodus UI with the offline Gallery fixture. Never mount a view,
+// Captured offline with sample data. Never mount a view,
 // connect to a Host or load a project's contents to paint the directory.
 const screenshots = import.meta.glob<string>("./previews/*.webp", {
   eager: true,

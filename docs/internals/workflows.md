@@ -132,7 +132,7 @@ the changed file keeps its last good version (a new one stays out, and of two ne
 first by name wins), and the rest of the change is taken. A held change is tried again on every
 reload, since the runs that held it may have ended.
 
-**The API is globals, so files load one at a time.** `T3.workflow` registers with the load in
+**The API is globals, so files load one at a time.** `Exodus.workflow` registers with the load in
 progress, and the globals are the process's. A file is loaded under a new address each time,
 because Node keeps a module by its address; modules a file imports keep theirs, so they are not
 reloaded, and a workflow one of them defines registers only the first time. That is why shared

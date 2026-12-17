@@ -1,14 +1,11 @@
 import {
   makeGrantBotProjectEnvelope,
+  makeApproveProjectGrantRequestEnvelope,
   makeRevokeBotProjectEnvelope,
 } from "@exodus/client-runtime/access";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
-import {
-  findExistingAddProject,
-  inferProjectTitleFromPath,
-  type EnvironmentProject,
-} from "@exodus/client-runtime/workspace";
+import { type EnvironmentProject } from "@exodus/client-runtime/workspace";
 import type { KeybindingCommand } from "@exodus/contracts/content";
 import type { ServerConfig, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -19,7 +16,8 @@ import {
   type EnvironmentId,
 } from "@exodus/contracts/protocol/identity";
 import { pickModelSelection, withModelThinkingLevel } from "@exodus/shared/model";
-import * as DateTime from "effect/DateTime";
+import { pairingPermissions } from "@exodus/contracts/access";
+import { pairingInput, verifiedPairingCredential } from "./pairing";
 import { msg, useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
 
@@ -33,7 +31,6 @@ import {
 } from "~/environments/settings/clientSettings";
 import { shellEnvironment } from "~/environments/shell";
 import { projectEnvironment } from "~/environments/workspace/projects";
-import { newProjectId } from "~/host/identity/clientIds";
 import { ensureLocalApi } from "~/host/localApi";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -171,6 +168,7 @@ const cfgObj = (cfg: unknown) =>
   cfg && typeof cfg === "object" && !Array.isArray(cfg) ? (cfg as Record<string, unknown>) : {};
 
 interface UseSettingsActionsOptions extends StatusCallbacks {
+  readonly projectGrantRequests: DomainProjectionState["projectGrantRequests"];
   readonly resolvedEnvId: EnvironmentId | null;
   readonly hostAddress?: string | null | undefined;
   readonly serverConfig: Pick<ServerConfig, "observability"> | null | undefined;
@@ -194,8 +192,6 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const gt = useGT();
   const [s, setS] = useState({
     addProjectOpen: false,
-    projectSubmitting: false,
-    projectError: null as string | null,
     configuringProviderId: null as string | null,
     pairClientOpen: false,
     avatarUploading: false,
@@ -207,7 +203,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const toggleFavorite = useToggleEnvironmentModelFavorite(envId);
   const savePreferences = useUpdateEnvironmentModelPreferences(envId);
 
-  const createProj = useAtomCommand(projectEnvironment.create, QUIET_CMD);
+  const folderCommand = useAtomCommand(projectEnvironment.workbenchFolder, QUIET_CMD);
   const deleteProj = useAtomCommand(projectEnvironment.delete, QUIET_CMD);
   const mutateProv = useAtomCommand(serverEnvironment.mutateProviderInstance, QUIET_CMD);
   const refreshProv = useAtomCommand(serverEnvironment.refreshProviders, QUIET_CMD);
@@ -217,8 +213,8 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const upsertKb = useAtomCommand(serverEnvironment.upsertKeybinding, QUIET_CMD);
   const removeKb = useAtomCommand(serverEnvironment.removeKeybinding, QUIET_CMD);
   const createPair = useAtomCommand(authEnvironment.createPairingCredential, QUIET_CMD);
+  const revokePair = useAtomCommand(authEnvironment.revokePairingLink, QUIET_CMD);
   const openEditor = useAtomCommand(shellEnvironment.openInEditor, QUIET_CMD);
-  const cleanupStorage = useAtomCommand(serverEnvironment.runStorageCleanup, QUIET_CMD);
   const reclaimDb = useAtomCommand(serverEnvironment.reclaimDatabaseSpace, QUIET_CMD);
 
   const saveEnv = (patch: Record<string, unknown>, failMsg: string) =>
@@ -325,60 +321,34 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     if (next) mutateProvider(provider, { configPatch: { customModels: next } }, failMsg, refresh);
   };
 
-  const registerProjectFolder = async (workspaceRoot: string) => {
-    const fail = (projectError: string) => (patchS({ projectError }), o.markError(projectError));
-    const fallback = gt("Could not add project folder.");
-    if (!envId) return fail(gt("Connect to a workspace host before adding a project folder."));
-    const ex = findExistingAddProject({
-      projects: o.projects,
-      environmentId: envId,
-      path: workspaceRoot,
-    });
-    if (ex) return fail(gt("Folder is already added as {name}.", { name: ex.title }));
-    patchS({ projectSubmitting: true, projectError: null });
-    o.setSaving();
-    try {
-      const res = await createProj({
-        environmentId: envId,
-        input: {
-          projectId: newProjectId(),
-          title: inferProjectTitleFromPath(workspaceRoot),
-          workspaceRoot,
-          createWorkspaceRootIfMissing: false,
-          defaultModelSelection: null,
-        },
-      });
-      if (res._tag === "Failure") fail(errorFromCause(res.cause, fallback));
-      else {
-        patchS({ addProjectOpen: false });
-        o.markSaved();
-      }
-    } catch (err) {
-      fail(err instanceof Error ? err.message : fallback);
-    }
-    patchS({ projectSubmitting: false });
+  const registerProjectFolder = async (
+    input: import("@exodus/contracts/workspace").WorkbenchFolderCommand,
+  ) => {
+    if (!envId) return { kind: "denied" } as const;
+    const result = await folderCommand({ environmentId: envId, input });
+    if (result._tag === "Failure")
+      throw new Error(
+        gt("Could not check folder registration. Inspect the folder again before retrying."),
+      );
+    return result.value;
   };
 
   const handleCreatePairingCredential = async (
     label: string,
+    operate: boolean,
   ): Promise<({ ok: true } & IssuedPairingCredential) | { ok: false; message: string }> => {
     const fail = (message: string) => ({ ok: false as const, message });
     if (!envId) return fail(gt("Connect to a workspace host before pairing a new client."));
     if (!o.canWriteAccess)
       return fail(gt("This session lacks permission to issue pairing credentials."));
-    const res = await createPair({ environmentId: envId, input: label ? { label } : {} });
+    const input = pairingInput(label, operate);
+    const res = await createPair({ environmentId: envId, input });
     if (res._tag === "Failure")
-      return fail(errorFromCause(res.cause, gt("Could not create pairing credential.")));
-    const host = o.hostAddress?.trim();
-    return {
-      ok: true,
-      credential: res.value.credential,
-      expiresAt: new Date(DateTime.toEpochMillis(res.value.expiresAt)).toLocaleString(),
-      pairingUrl:
-        host && /^https?:\/\//i.test(host)
-          ? `${host.replace(/\/+$/u, "")}/pair#token=${encodeURIComponent(res.value.credential)}`
-          : null,
-    };
+      return fail(gt("Could not confirm issuance. Check pairing codes before retrying."));
+    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, o.hostAddress);
+    return verified
+      ? { ok: true, ...verified }
+      : fail(gt("Permissions could not be verified. Revoke the new code before retrying."));
   };
 
   const cfgProv =
@@ -392,6 +362,11 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     rawMode === "onReturn" || rawMode === "beforeCacheExpires" || rawMode === "off"
       ? rawMode
       : "default";
+  const confirmedRevocation = (
+    result: AtomCommandResult<{ readonly revoked: boolean }, unknown>,
+  ) => ({
+    ok: result._tag === "Success" && result.value.revoked,
+  });
   const deniedClientMsg = o.canWriteAccess
     ? undefined
     : gt("This session lacks permission to revoke paired clients.");
@@ -469,14 +444,9 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const projectHandlers = {
     onAddProjectFolder: () => {
       if (o.onAddProjectFolderOverride) return o.onAddProjectFolderOverride();
-      if (typeof window !== "undefined" && window.desktopBridge) {
-        return void ensureLocalApi()
-          .dialogs.pickFolder(envId ? { targetEnvironmentId: envId } : undefined)
-          .then((p) => p && void registerProjectFolder(p));
-      }
-      patchS({ addProjectOpen: true, projectError: null });
+      patchS({ addProjectOpen: true });
     },
-    onToggleProjectBotGrant: (projectId, botId, granted) => {
+    onToggleProjectBotGrant: (projectId, botId, access, pendingId) => {
       if (!envId) return;
       const ex = Object.values(o.grants).find(
         (g) => g.projectId === projectId && g.botId === botId,
@@ -487,19 +457,39 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         botId: ex?.botId ?? BotId.make(botId),
         projectId: ex?.projectId ?? ProjectId.make(projectId),
       };
-      const env = granted
-        ? makeGrantBotProjectEnvelope({
-            ...base,
-            expectedVersion: ex?.revision ?? null,
-            reason: "User granted folder access in Settings",
-          })
-        : ex
-          ? makeRevokeBotProjectEnvelope({
-              ...base,
-              expectedVersion: ex.revision,
-              reason: "User revoked folder access in Settings",
+      const pending = pendingId ? o.projectGrantRequests[pendingId] : undefined;
+      if (
+        pendingId &&
+        (!pending ||
+          !access ||
+          pending.status !== "pending" ||
+          pending.botId !== botId ||
+          pending.projectId !== projectId)
+      ) {
+        return o.markError(fallback);
+      }
+      const env =
+        pending && access
+          ? makeApproveProjectGrantRequestEnvelope({
+              requestId: base.requestId,
+              grantRequestId: pending.requestId,
+              expectedVersion: pending.version,
+              access,
             })
-          : null;
+          : access
+            ? makeGrantBotProjectEnvelope({
+                access,
+                ...base,
+                expectedVersion: ex?.revision ?? null,
+                reason: "User granted folder access in Settings",
+              })
+            : ex
+              ? makeRevokeBotProjectEnvelope({
+                  ...base,
+                  expectedVersion: ex.revision,
+                  reason: "User revoked folder access in Settings",
+                })
+              : null;
       if (!env) return o.markError(fallback);
       o.setSaving();
       void dispatchOutcome(o.dispatchCommand, envId, env, fallback).then((out) =>
@@ -636,25 +626,38 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         }
       : undefined,
     onPairNewClient: () => patchS({ pairClientOpen: true }),
+    onRevokePairingLink: (id) =>
+      confirmEnv(
+        gt("Revoke this pairing code or pending Connect request?"),
+        (environmentId) => revokePair({ environmentId, input: { id } }).then(confirmedRevocation),
+        gt("Could not confirm revocation. Check the client list."),
+        { denied: deniedClientMsg },
+      ),
     onRevokeDevice: (id) =>
       confirmEnv(
         gt("Revoke this paired client session?"),
         (environmentId) =>
-          revokeClient({ environmentId, input: { sessionId: AuthSessionId.make(id) } }),
+          revokeClient({ environmentId, input: { sessionId: AuthSessionId.make(id) } }).then(
+            confirmedRevocation,
+          ),
         gt("Could not revoke paired client."),
         { denied: deniedClientMsg },
       ),
     onRevokeOtherClients: () =>
       confirmEnv(
         gt("Revoke every paired client except this one?"),
-        (environmentId) => revokeOthers({ environmentId, input: null }),
+        (environmentId) =>
+          revokeOthers({ environmentId, input: null }).then((result) => ({
+            ok: result._tag === "Success",
+          })),
         gt("Could not revoke the other paired clients."),
         { denied: deniedClientMsg },
       ),
     onRevokeConnectDevice: (proofKeyThumbprint) =>
       confirmEnv(
         gt("Revoke this connect device?"),
-        (environmentId) => revokeConnect({ environmentId, input: { proofKeyThumbprint } }),
+        (environmentId) =>
+          revokeConnect({ environmentId, input: { proofKeyThumbprint } }).then(confirmedRevocation),
         gt("Could not revoke the connect device."),
         {
           denied: o.canWriteAccess
@@ -696,12 +699,6 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
           o.markError(errorFromCause(res.cause, gt("Could not open application logs directory."))),
       );
     },
-    onClearCache: () =>
-      storageConfirm(
-        gt("Clear old caches and expired storage artifacts on this host?"),
-        (environmentId) => cleanupStorage({ environmentId, input: {} }),
-        gt("Could not clear local cache."),
-      ),
     onReclaimDatabase: () =>
       storageConfirm(
         gt("Compact the SQLite database to reclaim unused space? The host may briefly restart."),
@@ -713,8 +710,6 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   return {
     addProjectOpen: s.addProjectOpen,
     setAddProjectOpen: (addProjectOpen: boolean) => patchS({ addProjectOpen }),
-    projectSubmitting: s.projectSubmitting,
-    projectDialogError: s.projectError,
     registerProjectFolder,
     configuringProvider: cfgProv,
     configuringIdleCompaction,

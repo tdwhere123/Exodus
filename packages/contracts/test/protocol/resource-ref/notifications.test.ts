@@ -11,6 +11,8 @@ import {
 } from "../../../src/protocol/resource-ref/notifications.ts";
 
 const canonicalSamples: Record<ResourceRefKind, unknown> = {
+  matter: { kind: "matter", matterId: "matter-1" },
+  "daily-files": { kind: "daily-files" },
   conversation: {
     kind: "conversation",
     conversationId: "conv-main-1",
@@ -123,9 +125,9 @@ describe("Exodus canonical ResourceRef and deep-link contracts", () => {
   const decodeResolution = Schema.decodeUnknownSync(ResourceRefResolution);
   const decodeResolutionExit = Schema.decodeUnknownExit(ResourceRefResolution);
 
-  it("round-trips all 18 canonical ResourceRef kinds and optional variants", () => {
-    expect(RESOURCE_REF_KINDS).toHaveLength(18);
-    expect(new Set(RESOURCE_REF_KINDS).size).toBe(18);
+  it("round-trips all 20 canonical ResourceRef kinds and optional variants", () => {
+    expect(RESOURCE_REF_KINDS).toHaveLength(20);
+    expect(new Set(RESOURCE_REF_KINDS).size).toBe(20);
 
     for (const kind of RESOURCE_REF_KINDS) {
       const sample = canonicalSamples[kind];

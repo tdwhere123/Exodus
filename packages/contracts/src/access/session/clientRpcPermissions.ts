@@ -112,6 +112,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.backupCreate]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.backupManage]: AuthEnvironmentMaintainScope,
   [WS_METHODS.backupVerify]: AuthEnvironmentMaintainScope,
   [WS_METHODS.backupRestore]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,

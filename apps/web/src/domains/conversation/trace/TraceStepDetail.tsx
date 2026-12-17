@@ -1,20 +1,22 @@
+import { useConversationClock } from "../history/useConversationClock";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { turnItemOutputText } from "@exodus/client-runtime/execution/work-log";
 import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
-import { T, useGT, useLocale, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { InlineButton } from "~/ui/primitives/button";
 
+import { formatToolArguments } from "./traceRichStepMapping";
 import { mapHistoryTrace } from "./historyTraceMapping";
 import type { HistoryTraceCitation, ToolTraceStep } from "./traceTypes";
 
-const historyToolDetail = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "conversation-history:turn-item",
+const toolDetail = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "conversation-trace:turn-item",
   tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
   staleTimeMs: 60_000,
   idleTtlMs: 60_000,
@@ -27,8 +29,12 @@ function HistoryCitations({
   readonly citations: readonly HistoryTraceCitation[];
   readonly onOpen: ToolTraceStep["onOpenHistoryLink"];
 }) {
-  const locale = useLocale();
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const { locale, hourCycle } = useConversationClock();
+  const date = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hourCycle,
+  });
   return (
     <ul data-slot="tool-trace-citations">
       {citations.map((citation) => {
@@ -72,6 +78,11 @@ export function TraceStepDetail({ step }: { readonly step: ToolTraceStep }) {
   const { historyCitations } = step;
   return (
     <>
+      {(step.call?.qualifiedName || step.durationLabel) && (
+        <p data-slot="tool-trace-detail-text">
+          {[step.call?.qualifiedName, step.durationLabel].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
       {step.kind === "command" ? (
         <p data-slot="tool-trace-detail-text">
@@ -103,28 +114,35 @@ export function TraceStepDetail({ step }: { readonly step: ToolTraceStep }) {
   );
 }
 
-export function HistoryTraceStepDetail({
+export function FetchedTraceStepDetail({
   step,
   environmentId,
   request,
 }: {
   readonly step: ToolTraceStep;
   readonly environmentId: EnvironmentId;
-  readonly request: NonNullable<ToolTraceStep["historyDetailRequest"]>;
+  readonly request: NonNullable<ToolTraceStep["detailRequest"]>;
 }) {
   const resolve = useMessages();
-  const atom = historyToolDetail({ environmentId, input: request });
+  const atom = toolDetail({ environmentId, input: request });
   const detail = useAtomValue(atom);
   const retry = useAtomRefresh(atom);
   const item = detail._tag === "Success" ? detail.value.item : null;
-  if (item?.type === "dynamic_tool") {
-    const history = mapHistoryTrace(resolveExodusMcpToolId(item.toolName), item, resolve);
+  if (item?.type === "dynamic_tool" || item?.type === "command_execution") {
+    const history =
+      item.type === "dynamic_tool"
+        ? mapHistoryTrace(resolveExodusMcpToolId(item.toolName), item, resolve)
+        : undefined;
+    const args =
+      item.type === "dynamic_tool"
+        ? (history?.detail ?? formatToolArguments(item.input))
+        : item.input;
     const output = turnItemOutputText(item);
     return (
       <TraceStepDetail
         step={{
           ...step,
-          ...(history?.detail ? { detail: history.detail } : {}),
+          ...(args ? { detail: args } : {}),
           historyCitations: history?.citations ?? undefined,
           ...(output === null ? {} : { monoOutput: output }),
         }}

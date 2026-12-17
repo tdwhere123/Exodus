@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 
 import { cn } from "~/ui/cn";
-import { Crown, UsersThree } from "~/ui/icons";
+import { ChatCircle, UsersThree } from "~/ui/icons";
 import { HoverScatterStack } from "~/ui/motion/HoverScatterStack";
 import { NeighborAvatar } from "./NeighborAvatar";
 import "./avatar.css";
@@ -103,7 +103,7 @@ export function RoomAvatarStack({
   const visibleMembers = ordered.slice(0, cappedMaxVisible);
   const overflowCount = Math.max(0, ordered.length - visibleMembers.length);
   const overlapPx = Math.max(6, Math.round(size * 0.28));
-  const crownSize = Math.max(10, Math.round(size * 0.4));
+  const markSize = Math.max(10, Math.round(size * 0.4));
 
   const renderMemberItem = (member: RoomAvatarMember, index: number, stackDepth: number) => {
     const isCoordinator = hasCoordinator && index === 0;
@@ -132,7 +132,7 @@ export function RoomAvatarStack({
         />
         {isCoordinator ? (
           <span data-slot="room-avatar-stack-coordinator-mark" aria-hidden="true">
-            <Crown size={crownSize} weight="fill" aria-hidden="true" />
+            <ChatCircle size={markSize} weight="fill" aria-hidden="true" />
           </span>
         ) : null}
       </span>

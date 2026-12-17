@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import {
   makeManageSkillPackageEnvelope,
   selectActiveBots,
@@ -77,40 +78,41 @@ export function ConnectedBotSkillsSection({
           installed={Object.values(state.managedSkills)}
           assignments={Object.values(state.skillConfigs).filter((config) => config.enabled)}
           bots={bots ?? []}
-          write={
-            writer
-              ? async (payload, expectedVersion) => {
-                  const result = await writer.dispatchCommand(
-                    writer.environmentId,
-                    makeManageSkillPackageEnvelope({
-                      requestId: randomUUID(),
-                      payload,
-                      expectedVersion,
-                    }),
-                  );
-                  if (
-                    result._tag === "Failure" ||
-                    result.value.command !== ManageSkillPackageCommand
-                  )
-                    return "unknown";
-                  const outcome = result.value.outcome;
-                  if (outcome.kind === "error")
-                    return outcome.error._tag === "version_conflict" ||
-                      outcome.error._tag === "target_invalidated"
-                      ? "stale"
-                      : "rejected";
-                  if (outcome.value) {
-                    return { skillId: outcome.value.skillId, version: outcome.value.version };
-                  }
-                  return payload.operation === "remove"
-                    ? { skillId: payload.skillId, version: null }
-                    : "unknown";
-                }
-              : undefined
-          }
+          write={managedSkillWrite(writer)}
         />
       )}
       {onManage && <BotSkillsSection bots={bots} catalogs={catalogs} onManage={onManage} />}
     </>
   );
+}
+
+export function managedSkillWrite(
+  writer: Parameters<typeof ConnectedBotSkillsSection>[0]["writer"],
+): ComponentProps<typeof ManagedSkillPackages>["write"] {
+  return writer
+    ? async (payload, expectedVersion) => {
+        const result = await writer.dispatchCommand(
+          writer.environmentId,
+          makeManageSkillPackageEnvelope({
+            requestId: randomUUID(),
+            payload,
+            expectedVersion,
+          }),
+        );
+        if (result._tag === "Failure" || result.value.command !== ManageSkillPackageCommand)
+          return "unknown";
+        const outcome = result.value.outcome;
+        if (outcome.kind === "error")
+          return outcome.error._tag === "version_conflict" ||
+            outcome.error._tag === "target_invalidated"
+            ? "stale"
+            : "rejected";
+        if (outcome.value) {
+          return { skillId: outcome.value.skillId, version: outcome.value.version };
+        }
+        return payload.operation === "remove"
+          ? { skillId: payload.skillId, version: null }
+          : "unknown";
+      }
+    : undefined;
 }

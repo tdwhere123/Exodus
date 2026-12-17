@@ -115,6 +115,13 @@ describe("workerProjection", () => {
             id: TurnItemId.make("subdir"),
             executionLocation: { host: "desk", cwd: "/worker-copy/src" },
           },
+          {
+            ...command,
+            type: "dynamic_tool",
+            id: TurnItemId.make("plugin"),
+            toolName: "fffind",
+            input: { query: "controller" },
+          },
         ],
       },
     });
@@ -123,9 +130,14 @@ describe("workerProjection", () => {
       acceptedCwd: "/admitted",
       startedIn: executionLocation,
     });
-    expect(view?.steps[0]?.executionLocation).toBeUndefined();
-    expect(view?.steps[1]?.executionLocation).toEqual({ host: "desk", cwd: "/worker-copy/src" });
-    expect(view?.steps[1]?.detail).toBeUndefined();
+    expect(view?.trace?.steps[0]?.executionLocation).toBeUndefined();
+    expect(view?.trace?.steps[1]?.executionLocation).toEqual({
+      host: "desk",
+      cwd: "/worker-copy/src",
+    });
+    expect(view?.trace?.steps[1]?.detail).toBe("pwd");
+    expect(view?.trace?.steps[2]?.label).toBe("fffind controller");
+    expect(view?.trace?.summary).toBe("Tool calls · 3");
     const unrelated = projectWorkerReadOnlyView({
       domainState,
       workItemId,

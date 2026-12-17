@@ -18,6 +18,7 @@ export const GrantBotProjectCommand = "bot.project.grant";
 export const RevokeBotProjectCommand = "bot.project.revoke";
 
 export const BotProjectGrantPayload = strictCommandStruct({
+  access: BotProjectGrant.fields.access,
   botId: BotId,
   projectId: ProjectId,
   reason: TrimmedNonEmptyString,

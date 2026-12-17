@@ -1,0 +1,96 @@
+[data-slot="storage-breakdown"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 7cqi, 60px);
+  padding-block: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="storage-total"] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 11em;
+  aspect-ratio: 1;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  text-align: center;
+  line-height: 1.5;
+  padding-inline: 1.25em;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="storage-total"] > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  mask: radial-gradient(closest-side, transparent 81%, var(--ex-text) 83%);
+}
+
+[data-slot="storage-total"] strong {
+  color: var(--ex-text);
+  font-size: var(--ex-text-title);
+  font-weight: var(--ex-weight-semibold);
+}
+
+[data-slot="storage-legend"] {
+  display: grid;
+  gap: 7px;
+}
+
+[data-slot="storage-legend"] > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6em 6.5em;
+  align-items: baseline;
+  column-gap: 8px;
+  text-align: end;
+}
+
+[data-slot="storage-legend"] dt {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="storage-legend"] dt span {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--ex-control-border);
+}
+
+[data-slot="storage-legend"] dd:first-of-type,
+[data-slot="storage-legend"] dd:nth-of-type(3) {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="storage-legend"] dd:nth-of-type(3) {
+  grid-column: 1 / -1;
+}
+
+[data-slot="storage-database"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 6px;
+}
+
+@container form-section (width < 480px) {
+  [data-slot="storage-breakdown"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  [data-slot="storage-total"] {
+    justify-self: center;
+  }
+  [data-slot="storage-legend"] > div {
+    grid-template-columns: minmax(0, 1fr) 5em 5.75em;
+  }
+}

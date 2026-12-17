@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusComposer";
 import {
   setComposerMode,
@@ -12,6 +13,12 @@ import { createInteractionTargetStore } from "~/domains/interaction/target/inter
 import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { render } from "../../../render";
 import { CONV_ROOM, ROOM_TARGET, BOT_ALPHA } from "./composer.test-fixtures";
+
+const session = {
+  environmentId: EnvironmentId.make("draft-test"),
+  localSubjectId: "owner",
+  canSend: true,
+};
 
 it("renders a middle Bot token as a natural name while retaining its routing serialization", async () => {
   const store = createInteractionTargetStore({ storage: null });
@@ -94,6 +101,7 @@ function RoomPlacementProbe() {
 
 it("preserves Room editor selection and focus across both placement trees", async () => {
   const store = defaultInteractionTargetStore;
+  store.setSession(session);
   const token = serializeBotMention({ botId: BOT_ALPHA, label: "研究员" });
   store.setExplicitTarget({ conversationId: CONV_ROOM }, "user-select");
   store.setDraftText(CONV_ROOM, `hello ${token} world`);

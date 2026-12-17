@@ -9,6 +9,7 @@ import {
   Clock,
   DeviceMobile,
   File,
+  FolderSimple,
   Eye,
   FlowArrow,
   GitBranch,
@@ -109,6 +110,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
   }),
   defineViewManifest({
     kind: "activity-feed",
+    compactSize: { width: 328, height: 250 },
     domain: "work",
     title: (_, translate) => translate(msg("Activity")),
     icon: Bell,
@@ -121,6 +123,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
   }),
   defineViewManifest({
     kind: "background-work",
+    compactSize: { width: 328, height: 250 },
     domain: "work",
     title: (_, translate) => translate(msg("Background Work")),
     icon: ListChecks,
@@ -142,6 +145,39 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     defaultEnabled: true,
     disableable: false,
     load: () => import("~/domains/work/automation/connected/AutomationResourceView"),
+  }),
+  defineViewManifest<"matter">({
+    kind: "matter",
+    domain: "work",
+    title: (_, translate) => translate(msg("Matters")),
+    icon: ListChecks,
+    containers: ["resources", "focus"],
+    identityKey: resourceRefIdentityKey,
+    persistenceKey: resourceRefIdentityKey,
+    widthHint: { preferredPx: 520, minPx: 320 },
+    singleton: false,
+    keepAlive: true,
+    defaultEnabled: true,
+    disableable: false,
+    load: () => import("~/domains/work/matter/MatterResourceView"),
+  }),
+  defineViewManifest<"daily-files">({
+    kind: "daily-files",
+    domain: "files",
+    title: (_, translate) => translate(msg("Daily files")),
+    icon: FolderSimple,
+    containers: ["resources", "activity", "focus"],
+    identityKey: resourceRefIdentityKey,
+    persistenceKey: resourceRefIdentityKey,
+    widthHint: { preferredPx: 640, minPx: 320 },
+    singleton: false,
+    keepAlive: true,
+    defaultEnabled: true,
+    disableable: true,
+    load: async () => {
+      const { DailyFilesView } = await import("~/domains/files/explorer/FilesResourceView");
+      return { default: DailyFilesView };
+    },
   }),
   defineViewManifest({
     kind: "file",

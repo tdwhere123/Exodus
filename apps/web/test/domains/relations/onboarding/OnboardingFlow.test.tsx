@@ -302,6 +302,13 @@ describe("OnboardingFlow model & envelope helpers", () => {
 });
 
 describe("OnboardingFlow rendering", () => {
+  it("offers backup recovery before selecting a model without interrupting Bot creation", () => {
+    expect(render(<OnboardingFlow onRestoreBackup={vi.fn()} />)).toContain("Restore from backup");
+    expect(render(<OnboardingFlow defaultStep="create" onRestoreBackup={vi.fn()} />)).not.toContain(
+      "Restore from backup",
+    );
+  });
+
   it("keeps archived Bot recovery separate from creating a Bot on both steps", () => {
     for (const step of ["model", "create"] as const) {
       const firstWorkspace = render(<OnboardingFlow defaultStep={step} />);

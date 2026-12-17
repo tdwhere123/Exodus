@@ -10,7 +10,7 @@ import {
   type DeviceSummary,
   type SshDeviceHostConfig,
 } from "@exodus/contracts/workspace";
-import { ThreadId } from "@exodus/contracts/protocol/identity";
+import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
@@ -2964,6 +2964,32 @@ describe("locating a device id across hosts", () => {
       deviceId: DeviceId.make(deviceId),
       platform: deviceId.startsWith("Pixel") ? "android" : "ios",
     });
+
+  it.effect("denies project launch after a session change or manual takeover", () =>
+    withTwoHosts((service) =>
+      Effect.gen(function* () {
+        const session = yield* open(service, thisMachine.id, "Pixel_10");
+        const request = {
+          ...session,
+          type: "install",
+          projectId: ProjectId.make("mobile"),
+          root: "/workspace",
+          confirmed: true,
+        } as const;
+        const stale = yield* service
+          .develop({ ...request, openedAt: "previous" }, Effect.die("must not read projects"))
+          .pipe(Effect.flip);
+        expect(stale._tag).toBe("DeviceHostUnavailableError");
+        yield* service.takeControl({
+          viewerId: "human",
+          deviceId: session.deviceId,
+          hostId: session.hostId,
+        });
+        const occupied = yield* service.develop(request, Effect.succeed([])).pipe(Effect.flip);
+        expect(occupied._tag).toBe("DeviceControlInterrupted");
+      }),
+    ),
+  );
 
   it.effect("finds a device id that exists only on another host", () =>
     withTwoHosts((service) =>

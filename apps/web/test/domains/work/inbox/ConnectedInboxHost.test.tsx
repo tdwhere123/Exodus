@@ -75,7 +75,8 @@ it("projects the same pending item into both views before the domain state chang
   });
   const pending = render({ activeSlot: "inbox", dispatch, projection: before });
   expect(pending.match(/>Approve<\/button>/g)).toHaveLength(1);
-  expect(pending).toContain(">View approval</button>");
+  expect(pending).toContain('aria-label="View approval"');
+  expect(pending).toContain(">Waiting for approval</button>");
   expect(pending).toContain('data-slot="inbox-anchor-dot"');
   const cleared = render({ activeSlot: "inbox", dispatch, projection: after });
   expect(cleared).not.toContain(">Approve</button>");

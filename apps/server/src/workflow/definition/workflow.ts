@@ -543,8 +543,8 @@ export const title = (
   }).pipe(Effect.orDie);
 };
 
-// The defaults are every workflow: a registry holds workflows of every payload and result type.
 export interface WorkflowDefinition<P = never, A = unknown> {
+  readonly plan?: import("@exodus/contracts/workflow").WorkflowPlan;
   /** Types only: what a run is started with and what it returns, for `start` and `invoke`. */
   readonly "~types"?: { readonly payload: (payload: P) => void; readonly returns: A };
   readonly name: string;

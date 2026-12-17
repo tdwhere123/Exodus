@@ -10,6 +10,14 @@
 | 事项   | getExodusEnvironmentStreams 的 matterQuery 预览、列表、打开和 matterChange 确认、编辑、状态、共享、撤销。复用命令回执，来源失效保留用户正文。已测归档接续、按 Bot 摘要、成果撤权和 RPC 权限。   | 绑定 botId 的人类视角只给批准摘要和仍可读的成果，未自动投递模型。列表提供 questions 和 outputs。Bot 自主维护、跨聊天自动接续和正式页面未验。                                           |
 | 扩展   | 原有声明式 SDK、隔离发布源、逐次选区、三种包来源的标题处理与真实本地 Pi，9 项集成通过。                                                                                                         | 未在本批复跑正式 Web、桌面打包或 SEA。外部任意代码、公网发布、真实账号、移动端及 Alaya 不在范围。                                                                                      |
 
+## 事项与伙伴跟进
+
+迁移 22 MatterReceipts 保留对话里的整理记录，23 MatterSuggestions 给每份分享加上独立标识和一条待审建议。事项默认私有。右栏按伙伴预览和确认标题、目标及下一步，分享不启动模型，不附带原始消息、文件或后续修改。
+
+仅获准的 Main 可调用 `exodus_matters` 查看自己的分享，建议补充进展或替换下一步。用户通过 `matterChange` 的 `review` 按当前版本采纳或忽略，采纳只改私人正文。替换、撤回及处理建议都会使旧标识失效。撤回阻止再次读取，无法收回先前已进入对话的内容。
+
+本地复跑使用 `node_modules/.bin/vp test run --maxWorkers 1 apps/server/test/work/matter/matters.test.ts apps/server/test/testkit/pi/piSharedMatters.integration.test.ts apps/web/test/domains/work/matter/Matter.browser.test.tsx`。真实 Pi 接本地预设模型，浏览器单独模拟 RPC。未验真实账号、跨设备推送和桌面端联调。
+
 ## 工作台增量（基线 5ab431de1）
 
 沿用 `projectEnvironment.workbenchDocuments` 和 `makeMainSendEnvelope`。普通文件持有当前正文，迁移 17 WorkbenchHistory 保存内容版本和来源，18 DocumentReplyEdits 保存 Run 前后版本。合入时核对迁移编号和发布清单。

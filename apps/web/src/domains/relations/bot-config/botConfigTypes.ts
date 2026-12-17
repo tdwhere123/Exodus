@@ -124,7 +124,7 @@ export interface BotConfigModalProps extends ModalControls {
   };
   models: readonly ConfigOption[];
   efforts: readonly ConfigOption[];
-  projects: readonly (ConfigOption & { pathHint: string; granted: boolean })[];
+  projects: readonly (ConfigOption & { pathHint: string; access: "read" | "work" | null })[];
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
   readonly skillCatalogRefresh?: ReactNode;
@@ -143,7 +143,7 @@ export interface BotConfigModalProps extends ModalControls {
   onUploadAvatar?: (file: File) => void;
   onSelectModel: (id: string | null) => void;
   onSelectEffort: (id: string | null) => void;
-  onToggleProjectGrant: (projectId: string, granted: boolean) => void;
+  onToggleProjectGrant: (projectId: string, access: "read" | "work" | null) => void;
   onToggleSkill: (skillId: string, enabled: boolean) => void;
   onRevertPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onResetPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;

@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
 
-import { Crown, Warning, X } from "~/ui/icons";
+import { ChatCircle, Warning, X } from "~/ui/icons";
 
 import type { RoomMember } from "./roomTypes";
 import "./room.css";
@@ -65,7 +65,7 @@ export function RoomRecipientBar({
             data-slot="room-recipient-chip"
             aria-label={gt("Coordinator: {name}", { name: coordinator.name })}
           >
-            <Crown size={13} aria-hidden="true" />
+            <ChatCircle size={13} aria-hidden="true" />
             {coordinator.name}
           </span>
         )}

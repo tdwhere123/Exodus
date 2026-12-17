@@ -106,7 +106,14 @@ function SubscriptionDetailsRow({
 
       <div data-slot="automation-row-tags">
         <Badge variant="secondary" size="sm">
-          {sub.ownerKind}
+          {
+            {
+              user_private: t(msg("Personal (disclosure gated)")),
+              project: t(msg("Project workspace")),
+              bot_private: t(msg("Bot private")),
+              room: t(msg("Shared room")),
+            }[sub.ownerKind]
+          }
         </Badge>
 
         {sub.historyGap ? (
@@ -241,48 +248,52 @@ export function BotAutomationGroupSection({
         </span>
       }
     >
-      <div data-slot="automation-grant-row" data-testid={`bot-grant-strip-${group.botId}`}>
-        <div data-slot="automation-grant-title">
-          <span
-            aria-hidden="true"
-            data-active={group.activeContinuousGrant ? "true" : "false"}
-            data-slot="automation-grant-dot"
-          />
-          <span>
-            {group.activeContinuousGrant
-              ? t(msg("Continuous execution grant active (rev {rev})"), {
-                  rev: group.activeContinuousGrant.revision,
-                })
-              : t(msg("No active continuous execution grant"))}
-          </span>
-        </div>
-        <div data-slot="automation-inline-buttons">
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            disabled={!group.botActive || grantBusy}
-            onClick={() => handlers.onApproveContinuousGrant(group)}
-          >
-            {group.activeContinuousGrant ? <T>Renew grant</T> : <T>Approve continuous grant</T>}
-          </Button>
-          {group.activeContinuousGrant ? (
+      {(!group.rules.length ||
+        group.rules.some((rule) => rule.executorKind === "bot_worker") ||
+        group.activeContinuousGrant) && (
+        <div data-slot="automation-grant-row" data-testid={`bot-grant-strip-${group.botId}`}>
+          <div data-slot="automation-grant-title">
+            <span
+              aria-hidden="true"
+              data-active={group.activeContinuousGrant ? "true" : "false"}
+              data-slot="automation-grant-dot"
+            />
+            <span>
+              {group.activeContinuousGrant
+                ? t(msg("Continuous execution grant active (rev {rev})"), {
+                    rev: group.activeContinuousGrant.revision,
+                  })
+                : t(msg("No active continuous execution grant"))}
+            </span>
+          </div>
+          <div data-slot="automation-inline-buttons">
             <Button
               type="button"
-              variant="ghost-destructive"
+              variant="secondary"
               size="xs"
-              disabled={grantBusy}
-              onClick={() => {
-                if (group.activeContinuousGrant) {
-                  handlers.onRevokeContinuousGrant(group.activeContinuousGrant.grantId, group);
-                }
-              }}
+              disabled={!group.botActive || grantBusy}
+              onClick={() => handlers.onApproveContinuousGrant(group)}
             >
-              <T>Revoke grant</T>
+              {group.activeContinuousGrant ? <T>Renew grant</T> : <T>Approve continuous grant</T>}
             </Button>
-          ) : null}
+            {group.activeContinuousGrant ? (
+              <Button
+                type="button"
+                variant="ghost-destructive"
+                size="xs"
+                disabled={grantBusy}
+                onClick={() => {
+                  if (group.activeContinuousGrant) {
+                    handlers.onRevokeContinuousGrant(group.activeContinuousGrant.grantId, group);
+                  }
+                }}
+              >
+                <T>Revoke grant</T>
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       {group.rules.length > 0 || group.subscriptions.length > 0 ? (
         <InsetGroup>

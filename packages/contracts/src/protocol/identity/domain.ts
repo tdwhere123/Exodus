@@ -82,6 +82,7 @@ export const Bot = Schema.Union([
 export type Bot = typeof Bot.Type;
 
 export const BotProjectGrant = Schema.Struct({
+  access: Schema.optionalKey(Schema.Literals(["read", "work"])),
   botId: BotId,
   projectId: ProjectId,
   status: Schema.Literals(["active", "revoked"]),

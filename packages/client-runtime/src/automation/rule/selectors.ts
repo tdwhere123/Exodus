@@ -22,11 +22,13 @@ export function selectAutomationGrants(
         (filter?.forRuleId === undefined ||
           grant.ceiling.sourceSelectors.some(
             (selector) =>
-              selector.ownerKind !== "project" ||
               selector.subscription === undefined ||
               (selector.subscription.ruleId === rule?.ruleId &&
                 selector.subscription.subscriptionId === subscription?.subscriptionId &&
-                selector.projectId === subscription.ownerId &&
+                selector.ownerKind === subscription.ownerKind &&
+                (selector.ownerKind !== "project" || selector.projectId === subscription.ownerId) &&
+                (selector.ownerKind !== "room" || selector.roomId === subscription.ownerId) &&
+                (selector.ownerKind !== "bot_private" || selector.botId === subscription.ownerId) &&
                 selector.subscription.targetKey === subscription.targetKey &&
                 selector.subscription.filterDigest === subscription.filterDigest),
           )) &&

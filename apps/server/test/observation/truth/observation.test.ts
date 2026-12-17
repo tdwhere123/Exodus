@@ -47,6 +47,7 @@ import {
   findSharedSubscriptionsInTx,
   listDueSubscriptionsInTx,
   readCursorInTx,
+  readSubscriptionInTx,
   recordCorrelationInTx,
   recordDeliveryInTx,
   recordObservationFactInTx,
@@ -472,7 +473,7 @@ it.effect("keeps original gap bounds on empty and duplicate workflow polls", () 
       detectedAt: thirdDue,
     });
     const occurrence = { key: "seen-once", occurredAt: thirdDue, title: "Seen once", payload: {} };
-    yield* accounting.record(
+    const admission = yield* accounting.record(
       "coverage",
       trigger,
       {
@@ -512,6 +513,21 @@ it.effect("keeps original gap bounds on empty and duplicate workflow polls", () 
       coveredThroughAt: fifthDue,
       historyGap: duplicate.cursor?.historyGap ?? null,
     });
+    if (!admission) return assert.fail("Active subscription should admit a trigger");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.withTransaction(admission.checkInTx);
+    const subscription = yield* readSubscriptionInTx(id);
+    if (!subscription) return assert.fail("Missing trigger subscription");
+    yield* sql.withTransaction(
+      updateSubscriptionStatusInTx({
+        ...subscription,
+        status: "paused",
+        expectedVersion: subscription.version,
+        updatedAt: fifthDue,
+      }),
+    );
+    const denied = yield* sql.withTransaction(admission.checkInTx).pipe(Effect.result);
+    assert.equal(denied._tag, "Failure");
   }).pipe(Effect.provide(workflowAccountingLayer)),
 );
 

@@ -63,6 +63,13 @@
   --ex-document-paper: #fff;
   --ex-reading-paper: #fffef8;
   --ex-paper-edge: #d7d8bf;
+  --ex-matter-teal: #609a91;
+  --ex-matter-violet: #9e9abc;
+  --ex-matter-blue: #749bb2;
+  --ex-matter-ochre: #c58155;
+  --ex-matter-rose: #c28b93;
+  --ex-matter-moss: #89a36d;
+  --ex-matter-sun: #efc583;
   --ex-moss: #536e38;
   --ex-moss-light: #edf0df;
   --ex-moss-mid: #dfe8d6;
@@ -71,6 +78,7 @@
   --ex-celadon-secondary: #526556;
   --ex-celadon-accent: #21634e;
   --ex-celadon-selection: #f8f9ef;
+  --ex-celadon-selection-clear: rgb(from var(--ex-celadon-selection) r g b / 0);
   --ex-celadon-bubble: #ebf0e3;
   --ex-celadon-nap: #ebf3e8;
   --ex-celadon-diffuse: #f3f8ef;
@@ -132,6 +140,11 @@
   --ex-shadow-ink: #2b1f12;
 
   /* Extension directory: distinguish introductions without borrowing integration status colors. */
+  --ex-mark-git: #d86244;
+  --ex-mark-folder: #4789bc;
+  --ex-mark-jade: #36866f;
+  --ex-mark-iris: #7564ae;
+  --ex-mark-honey: #efbe64;
   --ex-extension-plugin-tint: #b0b2aa;
   --ex-extension-plugin-ink: #4d5047;
   --ex-extension-skill-tint: #a6c6aa;

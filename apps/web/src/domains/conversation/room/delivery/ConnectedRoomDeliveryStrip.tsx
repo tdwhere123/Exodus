@@ -498,6 +498,7 @@ export function ConnectedRoomDeliveryStrip({
       thinking.map(({ display }) => display.name).join(" · ") + " " + gt("Thinking") + "…",
     );
   const summary = labels.join(" · ") || gt("Replying…");
+  const singleThinking = !multiple && active.length === 1 ? thinking[0] : undefined;
   const failed =
     active.length === 1 && active[0]?.display.status === "failed" ? active[0] : undefined;
   return (
@@ -514,7 +515,13 @@ export function ConnectedRoomDeliveryStrip({
             />
           ) : null,
         )}
-      {active.length > 0 && (
+      {singleThinking ? (
+        <div data-slot="room-activity-line">
+          <ThinkingDots floating />
+          <span aria-live="polite">{summary}</span>
+          {details.get(singleThinking.display.botId)}
+        </div>
+      ) : (
         <>
           <div data-slot="room-activity-line">
             <button

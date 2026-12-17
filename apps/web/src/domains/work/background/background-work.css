@@ -336,3 +336,54 @@
     transition: none;
   }
 }
+
+[data-slot="background-work-widget"] {
+  block-size: 100%;
+  min-block-size: 0;
+  overflow: auto;
+  padding: 4px 6px;
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="background-work-widget"] :is(h3, p) {
+  padding: 3px 8px;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="background-work-widget"] button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  inline-size: 100%;
+  padding: 4px 8px;
+  text-align: start;
+  cursor: pointer;
+}
+
+[data-slot="background-work-widget"] button:is(:hover, :focus-visible) {
+  background: var(--ex-hover-fill);
+}
+
+[data-slot="background-work-widget"] button:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+
+[data-slot="background-work-widget"] button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="background-work-widget-title"] {
+  grid-column: 1 / -1;
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-slot="background-work-widget"] [data-slot="worker-status"] {
+  padding: 0;
+  background: transparent;
+}

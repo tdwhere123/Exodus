@@ -1,11 +1,13 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
   type ClientSettings,
+  type GoogleProfile,
   type ServerSettings,
   type ServerSettingsPatch,
   type WorktreeCleanupRules,
 } from "@exodus/contracts/host";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
+import type { PairingLinkItem } from "./connected/controllers/pairing";
 import type { DeskPalette } from "~/appearance/deskPalette";
 import type {
   ProviderOptionChoice,
@@ -16,6 +18,8 @@ import type {
 import type { ServerConfig } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
+import type { NavigationSlotLayout, SpaceLayout } from "~/space/spaceLayout";
+import type { SpaceStore } from "~/space/spaceStore";
 
 import type {
   CustomExodusTheme,
@@ -24,7 +28,11 @@ import type {
 } from "~/appearance/themeEngine";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import type { ExodusThemeId, TypographyScale } from "~/ui/theme";
-import { SETTINGS_NAVIGATION } from "./navigation/settingsNavigation";
+import type {
+  SettingsNavSectionId,
+  SettingsRowNavigation,
+  SettingsSectionId,
+} from "./navigation/settingsNavigation";
 import type {
   ProviderAuthActions,
   ProviderConnectionStatus,
@@ -32,7 +40,7 @@ import type {
   ProviderModelTarget,
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
-import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import type { BackupSettingsActions } from "./sections/storage/backupActions";
 import type { UsagePreferences } from "./fields/usagePreferences";
 
 export type {
@@ -43,33 +51,25 @@ export type {
   ProviderModelEntry,
   TypographyScale,
 };
-export { SETTINGS_NAVIGATION };
-
-type SettingsSectionDescriptor = (typeof SETTINGS_NAVIGATION)[number]["sections"][number];
-type SectionWithRows = Extract<SettingsSectionDescriptor, { rows: readonly unknown[] }>;
-export type SettingsRowId = SectionWithRows["rows"][number]["id"];
-export type SettingsSectionId = SettingsSectionDescriptor["id"];
-export type SettingsRowNavigation = {
-  readonly section: SettingsSectionId;
-  readonly row: SettingsRowId;
-};
-export type SettingsNavSectionId = SettingsSectionId;
-
-export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDescriptor>(
-  ({ sections }) => sections,
-);
-export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
+export {
+  SETTINGS_SECTIONS,
+  SETTINGS_SECTION_IDS,
+  type SettingsSectionId,
+  type SettingsNavSectionId,
+  type SettingsRowId,
+  type SettingsRowNavigation,
+} from "./navigation/settingsNavigation";
+export { SETTINGS_SECTION_ICONS } from "./navigation/settingsSectionIcons";
 
 export type ModelPreferenceSlot = "textGenerationModelSelection" | "fallbackModelSelection";
 export type ReplyStylePreference = "concise" | "balanced" | "detailed";
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
-export type ActivityHeatmapMode = "daily" | "weekly";
+export type ActivityHeatmapMode = "daily" | "weekly" | "cumulative";
 export const DEFAULT_GENERAL: GeneralSettingsData = {
   sendShortcut: "enter",
   followUpBehavior: "steer",
   workLocationDisplay: DEFAULT_CLIENT_SETTINGS.workLocationDisplay,
   toolCallVisibility: "showAll",
-  promptSuggestionsEnabled: false,
   responseStreamingMode: "paragraph",
   notificationMode: "off",
   inAppNotificationsEnabled: false,
@@ -90,10 +90,10 @@ export interface GeneralSettingsData {
   readonly followUpBehavior: "steer" | "queue";
   readonly workLocationDisplay: ClientSettings["workLocationDisplay"];
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
-  readonly promptSuggestionsEnabled: boolean;
   readonly responseStreamingMode: "paragraph" | "turn";
   readonly notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   readonly inAppNotificationsEnabled: boolean;
+  readonly notificationQuietHours?: ClientSettings["notificationQuietHours"];
   readonly confirmQuit: "direct" | "hold" | "double-click";
   readonly confirmTerminalClose: boolean;
   readonly keepAwakeWhileAgentsWork: boolean;
@@ -101,6 +101,7 @@ export interface GeneralSettingsData {
 }
 
 export interface GoogleAccountState {
+  readonly linkState?: GoogleProfile["linkState"];
   readonly signedIn: boolean;
   readonly email?: string | null;
   readonly displayName?: string | null;
@@ -112,7 +113,6 @@ export interface ActivityHeatmapDay {
   readonly date: string;
   readonly level: ActivityLevel;
   readonly count: number;
-  readonly tokens?: number | null;
 }
 
 export interface ActivityHeatmapWeek {
@@ -121,7 +121,6 @@ export interface ActivityHeatmapWeek {
   readonly endDate: string;
   readonly level: ActivityLevel;
   readonly totalCount: number;
-  readonly totalTokens: number | null;
   readonly days: ReadonlyArray<ActivityHeatmapDay>;
 }
 
@@ -246,11 +245,6 @@ export interface ViewCapabilityToggle {
   readonly builtIn?: boolean;
 }
 
-export interface CatalogFilter {
-  readonly query: string;
-  readonly status: "all" | "code" | "runtime" | "activity" | "enabled";
-}
-
 export interface SpacesSettingsData {
   readonly spaces: ReadonlyArray<{
     readonly id: string;
@@ -258,9 +252,9 @@ export interface SpacesSettingsData {
     readonly isDefault: boolean;
     readonly isActive?: boolean;
     readonly viewNames?: readonly string[];
+    readonly layout?: SpaceLayout;
     readonly viewCount: number;
   }>;
-  readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
   readonly hostBundle?:
     | {
         readonly label: string;
@@ -290,7 +284,8 @@ export interface AuthorizedProjectItem {
     | ReadonlyArray<{
         readonly botId: string;
         readonly botName: string;
-        readonly granted: boolean;
+        readonly access: "read" | "work" | null;
+        readonly pending?: readonly { readonly id: string; readonly label: string }[];
       }>
     | undefined;
 }
@@ -337,6 +332,8 @@ export interface UsageBreakdownRow {
 }
 
 export interface UsageProviderQuota {
+  readonly account?: { readonly id: string; readonly name: string; readonly period: string };
+  readonly balance?: { readonly currency: "USD" | "CNY"; readonly amount: number };
   readonly id: string;
   readonly label: string;
   readonly usedPercent: number | null;
@@ -425,6 +422,16 @@ export interface UsageBudgetEditor {
 }
 
 export interface UsageSettingsData {
+  readonly botDetails?: ReadonlyMap<
+    string,
+    {
+      readonly avatar: string | null;
+      readonly name: string;
+      readonly messages?: number;
+      readonly channels: readonly UsageBreakdownRow[];
+      readonly daily?: readonly { readonly day: string; readonly tokens: number | null }[];
+    }
+  >;
   readonly preferences?: UsagePreferences | null;
   readonly windowDays: UsageWindowDays;
   readonly completeness: UsageCompletenessState;
@@ -432,23 +439,13 @@ export interface UsageSettingsData {
   readonly estimatedCostUsd: number | null;
   readonly totalRecords: number | null;
   readonly totalSessions: number | null;
-  readonly tokenParts?: {
-    readonly input: number;
-    readonly cached: number;
-    readonly cacheWrite: number;
-    readonly output: number;
-  };
+  readonly tokenParts?: Readonly<Record<"input" | "cached" | "cacheWrite" | "output", number>>;
   readonly byModel: ReadonlyArray<UsageBreakdownRow>;
   readonly byProvider: ReadonlyArray<UsageBreakdownRow>;
   readonly byBot: ReadonlyArray<UsageBreakdownRow>;
   readonly byRun: ReadonlyArray<UsageBreakdownRow>;
   readonly byAttempt: ReadonlyArray<UsageBreakdownRow>;
-  readonly trend: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly tokens: number | null;
-    readonly costUsd: number | null;
-  }>;
+  readonly trend: ReadonlyArray<Pick<UsageBreakdownRow, "id" | "label" | "tokens" | "costUsd">>;
   readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
   readonly checkingProviderQuotas?: boolean | undefined;
   readonly pricing: {
@@ -464,6 +461,9 @@ export interface UsageSettingsData {
 }
 
 export interface PairedDeviceItem {
+  readonly permissions?: readonly string[] | undefined;
+  readonly expiresAt?: string;
+  readonly connected?: boolean;
   readonly id: string;
   readonly name: string;
   readonly platform: string;
@@ -479,7 +479,7 @@ export interface SpeechSettingsPatch {
   readonly speechModelId?: string | undefined;
   readonly speechAcceleration?: "auto" | "cpu" | undefined;
   readonly speechRemoveFillerWords?: boolean | undefined;
-  readonly speechCustomWords?: ReadonlyArray<string> | undefined;
+  readonly speechCustomWords?: ClientSettings["speechCustomWords"] | undefined;
   readonly speechTranslateToEnglish?: boolean | undefined;
   readonly speechCorrectionWord?: string | undefined;
   readonly speechPostProcessingPrompt?:
@@ -500,8 +500,10 @@ export interface DevicesSettingsData {
   readonly hostAddress: string;
   readonly hostStatus: HostConnectionStatus;
   readonly serverVersion?: string | null | undefined;
-  readonly pairedDevices: ReadonlyArray<PairedDeviceItem>;
+  readonly pairedDevices: ReadonlyArray<PairedDeviceItem> | null;
+  readonly pairingLinks?: readonly PairingLinkItem[];
   readonly canPairClient?: boolean | undefined;
+  readonly canRevoke?: boolean | undefined;
   readonly requireConnectDeviceApproval?: boolean | undefined;
   readonly gitFetch?: { readonly intervalMs: number; readonly presetMs: number };
   readonly backgroundActivityProfile?: BackgroundActivityProfilePreference | undefined;
@@ -512,7 +514,7 @@ export interface DevicesSettingsData {
   readonly speechModelId?: string | undefined;
   readonly speechAcceleration?: string | undefined;
   readonly speechRemoveFillerWords?: boolean | undefined;
-  readonly speechCustomWords?: ReadonlyArray<string> | undefined;
+  readonly speechCustomWords?: ClientSettings["speechCustomWords"] | undefined;
 }
 
 type StorageMetricRow = {
@@ -615,13 +617,25 @@ export interface SettingsSurfaceProps {
   readonly onAddCustomModel?: (providerId: string, slug: string) => void;
   readonly onDeleteCustomModel?: (providerId: string, modelId: string) => void;
   readonly spaces: SpacesSettingsData;
+  readonly spaceNavigation?: {
+    readonly sections: NavigationSlotLayout["sections"];
+    readonly syncPending: boolean;
+    readonly edit: SpaceStore["editNavigation"];
+  };
   readonly onRestoreDefaultSpaces?: () => void;
   readonly onRenameSpace?: (spaceId: string, name: string) => void;
   readonly onDeleteSpace?: (spaceId: string) => void;
-  readonly onToggleViewCapability?: (capabilityId: string, enabled: boolean) => void;
+  readonly onManageViews?: (() => void) | undefined;
+  readonly onMoveSpace?: (spaceId: string, direction: -1 | 1) => void;
   readonly projects: ProjectsSettingsData;
+  readonly partnerFilesSlot?: ReactNode;
   readonly onAddProjectFolder?: () => void;
-  readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
+  readonly onToggleProjectBotGrant?: (
+    projectId: string,
+    botId: string,
+    access: "read" | "work" | null,
+    pendingId?: string,
+  ) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
   readonly onDeleteProjectFolder?: (projectId: string) => void;
   readonly onUpdateProjectPreference?:
@@ -639,6 +653,7 @@ export interface SettingsSurfaceProps {
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
+  readonly onRevokePairingLink?: (id: string) => void;
   readonly onRevokeOtherClients?: () => void;
   readonly connectDevices?: ReadonlyArray<{ readonly id: string; readonly label: string }>;
   readonly onRevokeConnectDevice?: (proofKeyThumbprint: string) => void;
@@ -661,7 +676,6 @@ export interface SettingsSurfaceProps {
   readonly onCopyDiagnostics?: () => void;
   readonly diagnosticsCopied?: boolean | undefined;
   readonly onOpenLogs?: () => void;
-  readonly onClearCache?: () => void;
   readonly onReclaimDatabase?: () => void;
   readonly onOpenLicenses?: () => void;
   readonly activeSection?: SettingsNavSectionId | undefined;
@@ -677,6 +691,7 @@ export interface SettingsSurfaceProps {
   readonly onRetry?: () => void;
   readonly className?: string;
   readonly automationsSlot?: ReactNode;
+  readonly sourceAlertsSlot?: ReactNode;
   readonly renderLocalMonitoring?: ((openHostDiagnostics: () => void) => ReactNode) | undefined;
   readonly automationsError?: string | null | undefined;
   readonly onRetryAutomations?: (() => void) | undefined;
@@ -730,9 +745,11 @@ export function buildHeatmapWeeks(
   const ordered = [...days].sort((a, b) => a.date.localeCompare(b.date));
   const first = ordered[0];
   if (!first) return [];
+  const start = new Date(first.date);
+  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
   const buckets = new Map<number, ActivityHeatmapDay[]>();
   for (const day of ordered) {
-    const idx = Math.floor((Date.parse(day.date) - Date.parse(first.date)) / 86_400_000 / 7);
+    const idx = Math.floor((Date.parse(day.date) - start.getTime()) / 86_400_000 / 7);
     buckets.set(idx, [...(buckets.get(idx) ?? []), day]);
   }
   const weeks = Array.from(buckets, ([index, entries]) => ({
@@ -741,13 +758,6 @@ export function buildHeatmapWeeks(
     startDate: entries[0]!.date,
     endDate: entries[entries.length - 1]!.date,
     totalCount: entries.reduce((sum, d) => sum + Math.max(0, d.count), 0),
-    totalTokens: entries.reduce<number | null>(
-      (sum, d) =>
-        sum !== null && typeof d.tokens === "number" && Number.isFinite(d.tokens) && d.tokens >= 0
-          ? sum + d.tokens
-          : null,
-      0,
-    ),
   }));
   const peak = weeks.reduce((max, w) => Math.max(max, w.totalCount), 0);
   return weeks.map((w) => {

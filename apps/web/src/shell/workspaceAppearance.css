@@ -137,17 +137,26 @@ body[data-exodus-shell]:has(
 }
 
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  :root[data-desk-palette="grove"] [data-ex-desktop][data-exodus-theme="grove"] {
-    background-image: linear-gradient(
+  :root[data-desk-palette="grove"] [data-ex-desktop][data-exodus-theme="grove"],
+  [data-palette-swatch="light"][data-pigment="grove"] {
+    --desk-wash: linear-gradient(
       140deg,
       var(--ex-moss-light),
       var(--ex-moss-mid) 55%,
       var(--ex-moss-shade)
     );
+  }
+  :root[data-desk-palette="grove"] [data-ex-desktop][data-exodus-theme="grove"] {
+    background-image: var(--desk-wash);
+
+    [data-slot="settings-surface"] {
+      background-image: var(--desk-wash);
+    }
 
     /* The drawer floats over the page and must keep its opaque backing. */
     :is(
       [data-ex-shell-topbar],
+      [data-slot="settings-nav-pane"],
       [data-ex-shell-body],
       [data-ex-space-workspace],
       [data-ex-nav-rail]:not([data-ex-navigation-drawer]),
@@ -179,9 +188,12 @@ body[data-exodus-shell]:has(
   }
 }
 
-/* The Bot card and reading sheet share a stock. Other dock surfaces stay independent. */
+/* Paper belongs to the sheet. Keep embedded media, previews and terminals clean. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  [data-slot="floating-details-card"]:has([data-slot="companion-identity"]) {
+  [data-slot="popover-popup"]:has([data-slot="fork-details"]) {
+    border-radius: var(--ex-radius-card);
+  }
+  [data-slot="floating-details-card"]:has([data-slot="companion-card"]) {
     position: relative;
     background: var(--ex-surface);
     border-radius: 12px;
@@ -190,7 +202,16 @@ body[data-exodus-shell]:has(
       0 2px 4px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
       0 7px 13px -6px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
   }
-  :root:not(.dark) [data-slot="floating-details-card"]:has([data-slot="companion-identity"]) {
+  :root:not(.dark) [data-slot="command-dialog-popup"][data-ex-command-palette-popup],
+  :root:not(.dark)
+    [data-slot="popover-popup"]:has(
+      [data-slot="model-preference-picker"],
+      [data-slot="fork-details"]
+    ),
+  :root:not(.dark) [data-slot="dialog-popup"][data-fork-dialog],
+  :root:not(.dark) [data-slot="floating-details-card"]:has([data-slot="companion-card"]),
+  :root:not(.dark) [data-room-create],
+  :root:not(.dark) [data-relation="relation-dialog"]:has([data-relation="bot-settings"]) {
     background: var(--ex-reading-paper);
     box-shadow:
       0 1px 0 var(--ex-paper-edge),
@@ -200,15 +221,63 @@ body[data-exodus-shell]:has(
       content: "";
       position: absolute;
       inset: 0;
+      border-radius: inherit;
       pointer-events: none;
       background: url("./paper-fiber.svg") repeat;
       mask-image: radial-gradient(ellipse at 50% 45%, transparent 28%, currentColor 90%);
     }
   }
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
-    [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    :is(
+      [data-slot="settings-main"],
+      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-connected="panel"][data-pane-id]
+    ) {
     --ex-canvas: var(--ex-reading-paper);
+  }
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
+    :is([data-connected="panel"][data-pane-id], [data-slot="settings-main"]) {
+    --ex-surface: var(--ex-reading-paper);
+    --ex-surface-subtle: color-mix(in srgb, var(--desk-tint) 4%, var(--ex-surface));
+    --ex-selected-fill: color-mix(in srgb, var(--desk-tint) 12%, var(--ex-surface));
+  }
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"]) {
+    [data-slot="settings-nav-pane"] {
+      --ex-selected-fill: var(--desk-current-contact, var(--ex-reading-paper));
+      --ex-field-bg: color-mix(in srgb, var(--ex-reading-paper) 55%, transparent);
+      --ex-field-focus-bg: var(--ex-reading-paper);
+    }
+    [data-slot="settings-main"] {
+      --ex-well-bg: color-mix(in srgb, var(--desk-tint) 6%, var(--ex-reading-paper));
+      --ex-field-bg: color-mix(in srgb, var(--desk-tint) 9%, var(--ex-reading-paper));
+    }
+  }
+  :root:not(.dark) :is([data-ex-command-palette-popup], [data-slot="model-preference-picker"]) {
+    --ex-field-bg: color-mix(in srgb, var(--desk-tint, var(--ex-moss)) 7%, var(--ex-reading-paper));
+    --ex-field-hover-bg: color-mix(
+      in srgb,
+      var(--desk-tint, var(--ex-moss)) 10%,
+      var(--ex-reading-paper)
+    );
+    --ex-selected-fill: color-mix(
+      in srgb,
+      var(--desk-tint, var(--ex-moss)) 12%,
+      var(--ex-reading-paper)
+    );
+  }
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
+    :is(
+      [data-slot="settings-main"],
+      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-connected="panel"][data-pane-id]:has(
+          [data-slot="daily-files"],
+          [data-slot="file-explorer-workspace"],
+          [data-slot="git-workbench"],
+          [data-slot="diff-surface"]
+        )
+    ) {
     isolation: isolate;
+    position: relative;
     &::after {
       content: "";
       position: absolute;
@@ -224,14 +293,31 @@ body[data-exodus-shell]:has(
       );
     }
   }
+  [data-ex-desktop] [data-connected="panel"][data-pane-id]::after {
+    opacity: 0.7;
+  }
+  [data-ex-desktop] [data-slot="settings-main"]::after {
+    z-index: -1;
+    opacity: 0.75;
+  }
+  [data-ex-desktop]
+    [data-connected="panel"][data-pane-id]:has(
+      [data-slot="file-explorer-workspace"] :is(img, video, canvas, iframe, embed)
+    )::after {
+    display: none;
+  }
 
+  [data-ex-desktop] [data-slot="settings-main"],
   [data-ex-desktop]
     [data-ex-workspace-stage]:has([data-slot="conversation-timeline"]):not(
       :has([data-ex-resources-panel])
     ),
   [data-ex-desktop]
     [data-ex-workspace-stage]:has([data-ex-resources-panel])
-    [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    :is(
+      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-connected="panel"][data-pane-id]
+    ) {
     box-shadow:
       0 1.5px 0 light-dark(var(--ex-paper-edge), var(--ex-rail)),
       0 3px 5px color-mix(in srgb, var(--ex-shadow-ink) 11%, transparent),
@@ -332,7 +418,6 @@ body[data-exodus-shell]:has(
   :is(
     [data-slot="git-workbench-header"],
     [data-slot="file-explorer-toolbar"],
-    [data-slot="terminal-utility-bar"],
     [data-slot="preview-toolbar"],
     [data-slot="pr-toolbar"],
     [data-slot="secondary-resource-header"]
@@ -397,6 +482,12 @@ body[data-exodus-shell]:has(
 
   [data-connected="tab"][data-closable] [data-connected="tab-trigger"] {
     padding-inline: 10px 24px;
+  }
+
+  [data-connected="tab-directory"] {
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+    font-weight: var(--ex-weight-regular);
   }
 
   [data-connected="tab-trigger"][aria-selected="true"],

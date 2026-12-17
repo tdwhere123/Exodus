@@ -33,8 +33,6 @@ const sampleBot: CompanionBotModel = {
   displayName: "Lin",
   statusSubtitle: "Personal coding partner",
   portraitSrc: "/avatars/lin-headshot.webp",
-  modelLabel: "Claude Sonnet",
-  effortLabel: "Medium",
   contextUsage: { usedTokens: 42_000, limitTokens: 200_000 },
   project: { id: "proj-exodus", name: "Exodus" },
   runningWorkers: [
@@ -143,7 +141,8 @@ describe("CompanionCard", () => {
   it("keeps idle configuration out of the reading surface and preserves worker actions", () => {
     const html = renderEn(
       <CompanionCard
-        bot={sampleBot}
+        bot={{ ...sampleBot, recentWork: [{ id: "worker-2", title: "Reviewed outline" }] }}
+        activeAutomations={[{ id: "rule-1", title: "Morning digest" }]}
         onManageBot={() => {}}
         onOpenWorker={() => {}}
         automationsSlot={<div>Automations · 0</div>}
@@ -152,6 +151,8 @@ describe("CompanionCard", () => {
     expect(html).toContain('data-slot="companion-identity"');
     expect(html).toContain('src="/avatars/lin-headshot.webp"');
     expect(html).toContain("Audit token contrast");
+    expect(html).toContain("Reviewed outline");
+    expect(html).toContain("Morning digest");
     expect(html).toMatch(/<button[^>]*data-slot="companion-worker-row"/u);
     expect(html).not.toContain('data-slot="companion-overflow-trigger"');
     for (const text of [
@@ -168,13 +169,13 @@ describe("CompanionCard", () => {
   it("sets the name on its own line and keeps real context and actions", () => {
     const html = renderEn(
       <CompanionCard
-        bot={{ ...sampleBot, displayName: "Lin · Reading partner", modelId: "sonnet" }}
+        bot={{ ...sampleBot, displayName: "Lin · Reading partner" }}
         onOpenPersona={() => {}}
       />,
     );
     expect(html).toContain("<strong>Lin</strong>");
     expect(html).toContain("Reading partner");
-    expect(html).toContain("Claude Sonnet");
+    expect(html).not.toContain("Default model");
     expect(html).toContain("Exodus");
     expect(html).toContain("Long-Term Agreements");
     expect(html).toContain('aria-label="Context usage 21 percent, 42,000 of 200,000 tokens"');
@@ -183,7 +184,7 @@ describe("CompanionCard", () => {
     const html = renderEn(
       <CompanionCard
         bot={{ ...sampleBot, modelIssue: true, statusSubtitle: "Model unavailable" }}
-        onSelectModel={() => {}}
+        onManageBot={() => {}}
         automationAttention
         automationsSlot={<div>Review approval</div>}
       />,
@@ -284,7 +285,7 @@ describe("Companion actions and Worker identity", () => {
       />,
     );
     expect(html).toContain('aria-label="Configure Room"');
-    expect(html).toContain(">Configure<");
+    expect(html).toContain("Lin replies by default");
     expect(html).toContain("2 members");
     expect(html).toContain("No project mounted");
     expect(html).toContain('aria-label="Coordinator"');
@@ -352,10 +353,12 @@ describe("Companion actions and Worker identity", () => {
   });
 });
 
-it("keeps project, worker and model settings access without repeating the Composer model and usage", () => {
-  const html = renderEn(<CompanionCard bot={sampleBot} modelInComposer onSelectModel={() => {}} />);
+it("keeps model configuration behind the gear without duplicating the Composer", () => {
+  const html = renderEn(<CompanionCard bot={sampleBot} modelInComposer onManageBot={() => {}} />);
   expect(html).not.toContain('data-slot="companion-model-row"');
-  expect(html).toContain('data-slot="companion-overflow-trigger"');
+  expect(html).toContain('data-slot="companion-configure-btn"');
+  expect(html).not.toContain("Default model");
+  expect(html).not.toContain('data-slot="companion-overflow-trigger"');
   expect(html).toContain('data-slot="companion-project-row"');
   expect(html).toContain("Audit token contrast");
 });

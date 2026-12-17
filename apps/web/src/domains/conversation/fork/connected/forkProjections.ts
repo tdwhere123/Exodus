@@ -154,12 +154,9 @@ export function projectForkLayerState(input: {
       ? (selectBotById(input.domainState, originConversation.botId) ?? null)
       : null;
 
-  const visibleProjects = (input.projects ?? []).filter((project) => project.isScratch !== true);
   const projectTitle =
-    fork?.projectId == null
-      ? null
-      : (visibleProjects.find((project) => project.id === fork.projectId)?.title ??
-        String(fork.projectId));
+    input.projects?.find((project) => !project.isScratch && project.id === fork?.projectId)
+      ?.title ?? null;
 
   const effectiveModel =
     fork === null ? null : selectForkEffectiveModel(input.domainState, input.forkConversationId);

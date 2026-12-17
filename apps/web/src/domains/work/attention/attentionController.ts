@@ -51,8 +51,11 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import type { InboxCardProps } from "../inbox/InboxCard";
 import type { InboxPendingItem, InboxPendingKind } from "../inbox/inboxTypes";
-import { formatActivitySourceKindLabel } from "../activity/activityAlertPreferences";
-import { observedInboxSource } from "../inbox/sources/inboxObservedModel";
+import {
+  formatActivitySourceKindLabel,
+  normalizeActivityAlertSourceId,
+} from "../activity/activityAlertPreferences";
+import { observedInboxSource, subscriptionSource } from "../inbox/sources/inboxObservedModel";
 
 export interface AttentionThread extends ThreadAttentionInput {
   readonly approvals?: ReadonlyArray<ThreadPendingApproval>;
@@ -195,7 +198,7 @@ export function projectAttention({
   domainState,
   observationState,
   threads = [],
-  workflowQuestions = [],
+  workflowQuestions,
   canAnswerWorkflowQuestions = true,
   projectNames,
   resolve = m,
@@ -213,6 +216,14 @@ export function projectAttention({
   readonly now?: number;
 }) {
   const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const today = new Date(now);
+  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
+  const recentDate = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
   const elapsed = new Intl.RelativeTimeFormat(locale, { style: "short" });
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   const bindingByThread = selectThreadBindingIndex(domainState);
@@ -223,7 +234,7 @@ export function projectAttention({
     domainState,
     observationState,
     threads,
-    workflowQuestions,
+    workflowQuestions: workflowQuestions ?? [],
     resolve,
   }).map((item): AttentionRow => {
     const thread = item.threadId === null ? undefined : threadsById.get(item.threadId);
@@ -277,12 +288,53 @@ export function projectAttention({
         minutes === 0 ? resolve(msg("Just started")) : elapsed.format(-minutes, "minute"),
     };
   });
-  const activity = activityFeedItems({ domainState, observationState, resolve });
+  const waiting = new Set(pendingItems.map(({ item }) => item.workItemId));
+  const activity = activityFeedItems({ domainState, observationState, resolve }).filter((item) => {
+    if (item.kind === "work_delivery") {
+      return !(
+        item.status === "waiting_notice" &&
+        item.target.kind === "background-work" &&
+        item.target.filter.workItemId &&
+        waiting.has(item.target.filter.workItemId)
+      );
+    }
+    if (item.kind === "observation_gap" || item.automationReportId !== undefined) return true;
+    // Transport progress stays in All activity. Failures and unknown outcomes still surface here.
+    return (
+      item.status !== "pending" &&
+      item.status !== "admitted" &&
+      item.status !== "withheld_rule_paused"
+    );
+  });
   const activityEntries: InboxCardProps["activityEntries"] = activity.map((item) => {
     const observedSource = observedInboxSource(item, domainState, observationState, projectNames);
+    const report =
+      item.automationReportId && domainState.automationReports[item.automationReportId];
+    const sourceKind =
+      item.subscriptionId && observationState.subscriptions[item.subscriptionId]?.sourceKind;
+    const alertSourceId =
+      item.kind === "work_delivery" && item.status === "result_published"
+        ? "background_work"
+        : item.kind === "observation_execution" &&
+            (report?.deliveryStatus === "delivered" ||
+              item.status === "delivered" ||
+              item.status === "failed")
+          ? "automations"
+          : item.kind === "observation_notification" && observedSource && sourceKind
+            ? normalizeActivityAlertSourceId(sourceKind)
+            : undefined;
+    const date = new Date(item.occurredAt);
+    const time =
+      date.toDateString() === today.toDateString()
+        ? clock
+        : date.getFullYear() === today.getFullYear()
+          ? recentDate
+          : timestamp;
     return {
       id: item.id,
-      summary: item.title,
+      occurredAt: item.occurredAt,
+      ...(alertSourceId ? { alertSourceId } : {}),
+      summary: report?.deliveryStatus === "delivered" ? report.title : item.title,
       ...(observedSource ? { observedSource } : {}),
       ...(item.inboxObservationTarget
         ? { inboxObservationTarget: item.inboxObservationTarget }
@@ -301,7 +353,8 @@ export function projectAttention({
                 resolve,
               ),
       ),
-      timestampLabel: timestamp.format(new Date(item.occurredAt)),
+      timestampLabel: time.format(date),
+      fullTimestampLabel: timestamp.format(date),
       tone:
         item.kind === "observation_gap"
           ? "gap"
@@ -320,6 +373,15 @@ export function projectAttention({
     ]),
   );
   return {
+    connectedKinds: [
+      ...new Set(
+        Object.values(observationState.subscriptions).flatMap((subscription) => {
+          const source = subscriptionSource(subscription);
+          return source ? [source.kind] : [];
+        }),
+      ),
+    ],
+    workflowReady: workflowQuestions !== undefined,
     anchor: { pendingCount: pendingItems.length, runningCount: running.length },
     card: { pendingItems, runningTasks, activityEntries },
     activityTarget,

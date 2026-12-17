@@ -1,3 +1,4 @@
+import { type DevelopmentRequest, type DevelopmentReport } from "./DeviceDevelopment.ts";
 import type { DeviceControlSnapshot } from "@exodus/contracts/workspace";
 import {
   DeviceHostId,
@@ -146,6 +147,10 @@ export class DeviceService extends Context.Service<
     readonly subscribe: Effect.Effect<PubSub.Subscription<DeviceServiceState>, never, Scope.Scope>;
     readonly configure: (
       input: DeviceConfigureInput,
+    ) => Effect.Effect<DeviceServiceState, DeviceError>;
+    readonly develop: (
+      request: DevelopmentRequest,
+      projects: Effect.Effect<DevelopmentReport["projects"], DeviceError>,
     ) => Effect.Effect<DeviceServiceState, DeviceError>;
     readonly list: Effect.Effect<DeviceServiceState, DeviceError>;
     readonly updateTool: (tool: "hub" | "agent") => Effect.Effect<DeviceServiceState, DeviceError>;
@@ -463,6 +468,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     screenshot,
     detail,
     action,
+    develop,
     sessionsForThread,
     locateDevice,
     locateSession,
@@ -658,6 +664,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       shutdown,
       detail,
       action,
+      develop,
       takeControl: Effect.fn("DeviceService.takeControl")(function* (input: {
         readonly viewerId: string;
         readonly deviceId: DeviceId;

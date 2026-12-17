@@ -148,6 +148,9 @@ export function KeepAliveTerminalSurface({
       themeObserver.observe(document.documentElement, themeAttributes);
       const shell = mount.closest("[data-exodus-shell]");
       if (shell) themeObserver.observe(shell, themeAttributes);
+      // A new split may initialize in parking, before it inherits the pane's palette.
+      const portal = mount.closest("[data-ex-keepalive-portal]");
+      if (portal) themeObserver.observe(portal, { attributeFilter: ["data-ex-view-lifecycle"] });
       cleanups.push(() => themeObserver.disconnect());
       const fitTimer = window.setTimeout(() => {
         const wasAtBottom = surface.isAtBottom();

@@ -839,6 +839,27 @@ describe("spaceStore", () => {
     expect(savedResources ? resourcePanes(savedResources)[0]?.views : []).toHaveLength(1);
   });
 
+  it("persists space order without activating a moved space or changing its layout", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const second = store.createSpace({ name: "Reading", mode: "current" });
+    const third = store.createSpace({ name: "Writing", mode: "blank" });
+    const before = store.getSnapshot();
+    expect(store.moveSpace(second.id, -1)).toBe(true);
+    expect(store.moveSpace(second.id, -1)).toBe(false);
+    expect(store.moveSpace("missing", 1)).toBe(false);
+    expect(store.getSnapshot().activeSpaceId).toBe(before.activeSpaceId);
+    expect(store.getSnapshot().effectiveLayout).toEqual(before.effectiveLayout);
+    store.flushPersistence();
+    using reopened = createDisposableStore({ storage });
+    expect(reopened.getSnapshot().spaces.map(({ id }) => id)).toEqual([
+      second.id,
+      DEFAULT_SPACE_ID,
+      third.id,
+    ]);
+    expect(reopened.getSnapshot().activeSpaceId).toBe(before.activeSpaceId);
+  });
+
   it("emits zero network/RPC calls on space switch and persists disabled view flags", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);

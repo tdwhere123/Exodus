@@ -1,4 +1,12 @@
 export {
+  DeviceEasAccount,
+  DeviceEasAccountError,
+  DeviceEasAccountInput,
+  DeviceSimlockIdentity,
+  DeviceSimlockIdentityError,
+  DeviceSimlockIdentityInput,
+} from "./device/accounts.ts";
+export {
   DeviceActionInput,
   DeviceActionUnavailableError,
   DeviceAppearance,
@@ -9,9 +17,6 @@ export {
   DeviceControlInterrupted,
   DeviceDetail,
   DeviceDetailInput,
-  DeviceEasAccount,
-  DeviceEasAccountError,
-  DeviceEasAccountInput,
   DeviceError,
   DeviceForegroundApp,
   DeviceHostAmbiguousError,
@@ -35,9 +40,6 @@ export {
   DeviceSession,
   DeviceSettings,
   DeviceShutdownInput,
-  DeviceSimlockIdentity,
-  DeviceSimlockIdentityError,
-  DeviceSimlockIdentityInput,
   DeviceSummary,
   DeviceTextSize,
   DeviceToolCloseInput,

@@ -1,5 +1,6 @@
 import type { ConversationId, EnvironmentId, RoomId } from "@exodus/contracts/protocol/identity";
 
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import type { TimelineAnchorTarget } from "../timeline/timelineRowGrouping";
 
 /** View-free bridge shared by the history consumers, timeline, and navigation entry points. */
@@ -12,6 +13,7 @@ interface PendingHistoryJump {
   readonly conversationId: ConversationId;
   readonly anchor: TimelineAnchorTarget;
   readonly intent?: "search-result" | "source-link";
+  readonly returnTo?: HistoryLinkTarget;
 }
 
 let pendingJump: PendingHistoryJump | null = null;

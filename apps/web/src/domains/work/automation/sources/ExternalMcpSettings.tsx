@@ -22,6 +22,8 @@ import { Checkbox } from "~/ui/primitives/checkbox";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { EditorSelectRow } from "./automationEditorControls";
 import { ExternalMcpForm } from "./ExternalMcpForm";
+import { ExternalMcpSetup } from "./ExternalMcpSetup";
+import { useProjects } from "~/environments/entities";
 
 const listServers = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "external-mcp-list",
@@ -36,6 +38,7 @@ type Bot = { readonly botId: BotId; readonly name: string };
 type Edit = (
   server: ExternalMcpServer | undefined,
   change: ExternalMcpChange["change"],
+  requestId?: RequestId,
 ) => Promise<boolean>;
 const statuses = {
   unchecked: msg("Saved · not checked"),
@@ -53,22 +56,35 @@ export interface ExternalMcpInventory {
     readonly endpoint: string;
     readonly state: ExternalMcpServer["state"];
     readonly status: string;
+    readonly botIds: readonly BotId[];
     readonly toolCount: number | null;
+    readonly tools: readonly string[];
+    readonly version: number;
+    readonly assign: (botId: BotId, tools: readonly string[]) => Promise<boolean>;
   }[];
   readonly error: string | null;
   readonly busy: boolean;
   readonly refresh: () => void;
 }
 
+type ServiceSelection = {
+  readonly preset?: Pick<ExternalMcpServer, "name" | "endpoint"> | undefined;
+  readonly serviceId?: string | undefined;
+};
 export function ExternalMcpHost({
+  preset,
+  serviceId,
   environmentId,
   title,
   renderInventory,
-}: {
+}: ServiceSelection & {
   readonly environmentId: EnvironmentId;
   readonly title?: ReactNode;
   readonly renderInventory?: (inventory: ExternalMcpInventory) => ReactNode;
 }) {
+  const projects = useProjects().filter(
+    (project) => project.environmentId === environmentId && !project.isScratch,
+  );
   const t = useMessages();
   const read = useAtomCommand(listServers, { reportFailure: false });
   const write = useAtomCommand(changeServer, { reportFailure: false });
@@ -132,6 +148,11 @@ export function ExternalMcpHost({
     const now = Date.now();
     const next = Math.min(
       ...servers.flatMap((server) =>
+        (server.pendingCalls ?? [])
+          .map((call) => Date.parse(call.expiresAt))
+          .filter((expiry) => expiry > now),
+      ),
+      ...servers.flatMap((server) =>
         server.validUntil && Date.parse(server.validUntil) > now
           ? [Date.parse(server.validUntil)]
           : [],
@@ -144,7 +165,23 @@ export function ExternalMcpHost({
   const refreshInventory = useStableCallback(() => void sync());
   if (renderInventory) {
     return renderInventory({
-      services: servers.map(({ serverId, name, endpoint, state, tools }) => ({
+      services: servers.map(({ serverId, version, name, endpoint, state, tools, grants }) => ({
+        version,
+        tools,
+        assign: (botId, selected) =>
+          sync({
+            requestId: RequestId.make(randomUUID()),
+            serverId,
+            expectedVersion: version,
+            change: {
+              kind: "grant",
+              botId,
+              tools: selected,
+              delegatedWorkers: false,
+              automation: false,
+            },
+          }),
+        botIds: grants.filter((g) => g.tools.length > 0).map((g) => g.botId),
         serverId,
         name,
         endpoint,
@@ -159,15 +196,26 @@ export function ExternalMcpHost({
   }
   return (
     <ExternalMcpManagement
+      setup={
+        !preset && !serviceId ? (
+          <ExternalMcpSetup
+            projects={projects}
+            disabled={busy}
+            configure={(draft) => sync({ ...draft, requestId: RequestId.make(randomUUID()) })}
+          />
+        ) : undefined
+      }
+      preset={preset}
+      serviceId={serviceId}
       environmentId={environmentId}
       title={title}
       servers={servers}
       error={error}
       busy={busy}
       refresh={() => void sync()}
-      edit={(server, change) =>
+      edit={(server, change, requestId) =>
         sync({
-          requestId: RequestId.make(randomUUID()),
+          requestId: requestId ?? RequestId.make(randomUUID()),
           serverId: server?.serverId ?? randomUUID(),
           expectedVersion: server?.version ?? 0,
           change,
@@ -193,6 +241,9 @@ function ExternalMcpManagement({
 }
 
 export function ExternalMcpSection({
+  setup,
+  preset,
+  serviceId,
   title,
   servers,
   bots,
@@ -201,7 +252,8 @@ export function ExternalMcpSection({
   busy,
   refresh,
   edit,
-}: {
+}: ServiceSelection & {
+  readonly setup?: ReactNode;
   readonly title?: ReactNode;
   readonly servers: readonly ExternalMcpServer[];
   readonly bots: readonly Bot[];
@@ -212,6 +264,12 @@ export function ExternalMcpSection({
   readonly edit: Edit;
 }) {
   const [adding, setAdding] = useState(false);
+  const visible = servers.filter((server) =>
+    preset
+      ? new URL(server.endpoint).href === new URL(preset.endpoint).href
+      : !serviceId || server.serverId === serviceId,
+  );
+  const canAdd = !serviceId && (!preset || (!visible.length && !error));
   return (
     <FormSection
       title={title ?? <T>External MCP services</T>}
@@ -226,15 +284,17 @@ export function ExternalMcpSection({
           <Button type="button" size="sm" variant="ghost-muted" disabled={busy} onClick={refresh}>
             <T>Refresh</T>
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={busy || adding}
-            onClick={() => setAdding(true)}
-          >
-            <T>Add service</T>
-          </Button>
+          {canAdd && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy || adding}
+              onClick={() => setAdding(true)}
+            >
+              {preset ? <T>Configure connection</T> : <T>Add service</T>}
+            </Button>
+          )}
         </div>
       }
     >
@@ -244,14 +304,16 @@ export function ExternalMcpSection({
         <p role="status">
           <T>Checking host settings…</T>
         </p>
-      ) : !servers.length && !adding ? (
+      ) : !visible.length && !adding && !preset ? (
         <p>
           <T>No MCP services configured on this host.</T>
         </p>
       ) : null}
-      <RevealDisclosure open={adding}>
+      {setup}
+      <RevealDisclosure open={adding && canAdd}>
         <ExternalMcpForm
           server={undefined}
+          preset={preset}
           sources={sources}
           disabled={busy}
           cancel={() => setAdding(false)}
@@ -262,7 +324,7 @@ export function ExternalMcpSection({
           }
         />
       </RevealDisclosure>
-      {servers.map((server) => (
+      {visible.map((server) => (
         <McpRow
           key={server.serverId}
           server={server}
@@ -293,10 +355,42 @@ function McpRow({
   const [editing, setEditing] = useState(false);
   const [botId, setBotId] = useState("");
   const bot = bots.find((b) => b.botId === botId);
-  const granted = server.grants.find((g) => g.botId === bot?.botId)?.tools ?? [];
+  const grant = server.grants.find((g) => g.botId === bot?.botId);
+  const granted = grant?.tools ?? [];
   const connected = server.state !== "disconnected";
   return (
     <div data-slot="external-mcp-service">
+      {(server.pendingCalls ?? []).map((call) => (
+        <section key={call.requestId} className="grid gap-2 py-3">
+          <strong>
+            {server.name} · {call.tool}
+          </strong>
+          <p>
+            {bots.find((b) => b.botId === call.botId)?.name ?? call.botId} ·{" "}
+            {call.caller === "automation"
+              ? t(msg("Automation"))
+              : call.caller === "delegated"
+                ? t(msg("Delegated Worker"))
+                : t(msg("Bot"))}
+          </p>
+          <pre dir="ltr" className="max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere">
+            {call.argumentsJson}
+          </pre>
+          <div className="flex gap-2">
+            {[true, false].map((approve) => (
+              <Button
+                key={String(approve)}
+                size="xs"
+                disabled={disabled}
+                variant={approve ? "default" : "secondary"}
+                onClick={() => void edit(server, { kind: "decideCall", approve }, call.requestId)}
+              >
+                {approve ? <T>Allow once</T> : <T>Decline</T>}
+              </Button>
+            ))}
+          </div>
+        </section>
+      ))}
       <FormRow
         label={server.name}
         description={
@@ -323,8 +417,16 @@ function McpRow({
               type="button"
               size="sm"
               variant="ghost-muted"
-              disabled={disabled || editing}
-              onClick={() => setEditing(true)}
+              disabled={disabled || editing || (!!server.localProjectId && connected)}
+              onClick={() =>
+                server.localProjectId
+                  ? void edit(server, {
+                      kind: "configureCodeGraph",
+                      name: server.name,
+                      projectId: server.localProjectId,
+                    })
+                  : setEditing(true)
+              }
             >
               {connected ? <T>Edit</T> : <T>Reconnect</T>}
             </Button>
@@ -383,6 +485,26 @@ function McpRow({
                   })
                 : t(msg("Select a Bot to see its tool permissions."))}
             </p>
+            {grant && granted.length > 0 && (
+              <div className="grid gap-2 py-2">
+                {(["delegatedWorkers", "automation", "askEveryTime"] as const).map((key) => (
+                  <label key={key} className="flex items-center gap-2">
+                    <Checkbox
+                      disabled={disabled}
+                      checked={grant[key] ?? key === "delegatedWorkers"}
+                      onCheckedChange={(checked) =>
+                        void edit(server, { kind: "grant", ...grant, [key]: checked })
+                      }
+                    />
+                    {key === "delegatedWorkers"
+                      ? t(msg("Delegated Workers"))
+                      : key === "automation"
+                        ? t(msg("Automations"))
+                        : t(msg("Ask before every call"))}
+                  </label>
+                ))}
+              </div>
+            )}
             <ul className="max-h-60 space-y-2 overflow-y-auto">
               {server.tools.map((tool) => (
                 <li key={tool} className="flex items-center gap-2 break-all">
@@ -393,6 +515,9 @@ function McpRow({
                       checked={granted.includes(tool)}
                       onCheckedChange={(checked) =>
                         void edit(server, {
+                          delegatedWorkers: false,
+                          automation: false,
+                          ...grant,
                           kind: "grant",
                           botId: bot.botId,
                           tools: checked

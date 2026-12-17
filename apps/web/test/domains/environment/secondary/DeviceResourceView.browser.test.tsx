@@ -21,6 +21,7 @@ const controls = vi.hoisted(() => ({
   testHost: vi.fn(),
   list: vi.fn(),
   open: vi.fn(),
+  take: vi.fn(),
   close: vi.fn(),
   shutdown: vi.fn(),
   action: vi.fn(),
@@ -42,20 +43,21 @@ vi.mock("~/rpc/atomHooks", () => ({
 }));
 vi.mock("~/environments/workspace/collaboration", () => ({
   workspaceCollaboration: {
-    takeDeviceControl: controls.open,
+    takeDeviceControl: controls.take,
     releaseDeviceControl: controls.close,
     interruptTakeover: controls.open,
     reviewDraftProposal: controls.action,
   },
   useWriterLeaseSnapshot: () => null,
   useDraftProposalSnapshot: () => null,
-  useDeviceControlSnapshot: () => null,
+  useDeviceControlSnapshot: () => ({ devices: [] }),
 }));
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
 }));
 vi.mock("~/environments/access", async (original) => ({
   ...(await original<typeof import("~/environments/access")>()),
+  authEnvironment: { accessChanges: () => "auth" },
   useEnvironmentScope: () => useSyncExternalStore(subscribe, () => controls.operation),
 }));
 vi.mock("~/environments/environments", async (original) => ({
@@ -112,9 +114,11 @@ vi.mock("~/rpc/environmentQuery", async (original) => ({
   ...(await original<typeof import("~/rpc/environmentQuery")>()),
   useEnvironmentQuery: (query: string) => ({
     data:
-      query === "access"
-        ? access
-        : { foregroundApp: { id: "example.android" }, settings: { appearance: "dark" } },
+      query === "auth"
+        ? { type: "snapshot", payload: { clientSessions: [{ sessionId: "self", current: true }] } }
+        : query === "access"
+          ? access
+          : { foregroundApp: { id: "example.android" }, settings: { appearance: "dark" } },
     error: null,
     isSuccess: true,
     isPending: false,
@@ -187,7 +191,9 @@ const publish = () => {
   for (const listener of listeners) listener();
 };
 const view = (visible = true) => (
-  <DeviceResourceView resource={resource} container="resources" visible={visible} />
+  <div style={{ height: 720, width: 420 }}>
+    <DeviceResourceView resource={resource} container="resources" visible={visible} />
+  </div>
 );
 
 function resetDeviceFixture() {
@@ -207,6 +213,13 @@ function resetDeviceFixture() {
     command.mockResolvedValue(AsyncResult.success(undefined));
   }
   controls.open.mockResolvedValue(AsyncResult.success(session));
+  controls.take.mockResolvedValue(
+    AsyncResult.success({
+      devices: [
+        { deviceId: resource.deviceId, hostId: resource.hostId, controllerId: "self", epoch: 1 },
+      ],
+    }),
+  );
   controls.stream.mockImplementation(
     (_target, frame: HTMLCanvasElement, events: DeviceStreamEvents) => ({
       ...controls.client,
@@ -226,9 +239,14 @@ it("uses host readiness, inventory and the active conversation, then opens a pro
   resetDeviceFixture();
   await using screen = await render(view(), { router: false });
   await expect.element(screen.getByText(/requires Xcode on macOS/)).toBeVisible();
-  await expect.element(screen.getByText(/Android test emulator/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Choose device" }))
+    .toHaveTextContent("Android test emulator · 15 · Workspace host");
   await screen.getByRole("button", { name: "Refresh devices" }).click();
   expect(controls.list).toHaveBeenCalledWith({ environmentId, input: {} });
+  await screen.getByRole("button", { name: "Open session" }).click();
+  expect(controls.open).not.toHaveBeenCalled();
+  controls.confirm.mockResolvedValue(true);
   await screen.getByRole("button", { name: "Open session" }).click();
   expect(controls.open).toHaveBeenCalledWith({
     environmentId,
@@ -241,6 +259,7 @@ it("uses host readiness, inventory and the active conversation, then opens a pro
     sessions: [session],
   };
   await act(publish);
+  await screen.getByRole("button", { name: "Device details" }).click();
   await expect.element(screen.getByText("example.android")).toBeVisible();
   await screen.getByRole("button", { name: "Use light appearance" }).click();
   expect(controls.action).toHaveBeenCalledWith({
@@ -265,6 +284,7 @@ it("dispatches frames and input, reconnects, and separates view closure, session
   await using screen = await render(view(), { router: false });
   const panel = screen.getByRole("group", { name: "Live device screen" });
   await expect.element(panel).toBeVisible();
+  expect(panel.element().getBoundingClientRect().height).toBeGreaterThan(550);
   const canvas = screen.container.querySelector("canvas");
   expect(canvas?.getContext("2d")?.getImageData(0, 0, 1, 1).data[3]).toBe(255);
   expect(controls.stream).toHaveBeenCalledWith(
@@ -277,6 +297,13 @@ it("dispatches frames and input, reconnects, and separates view closure, session
     expect.any(Object),
     expect.any(Function),
   );
+  expect(controls.stream.mock.calls[0]?.[0].videoOnly).toBe(true);
+  await panel.click();
+  expect(controls.client.sendTouch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Start manual control" }).click();
+  await expect.element(screen.getByRole("button", { name: "Home" })).toBeVisible();
+  controls.client.start.mockClear();
+  controls.client.stop.mockClear();
   await panel.click();
   await userEvent.keyboard("a");
   const rect = panel.element().getBoundingClientRect();
@@ -309,7 +336,7 @@ it("dispatches frames and input, reconnects, and separates view closure, session
   expect(controls.client.pressButton).toHaveBeenCalledWith("home");
   await screen.getByRole("button", { name: "Reconnect screen" }).click();
   expect(controls.client.stop).toHaveBeenCalledTimes(1);
-  expect(controls.client.start).toHaveBeenCalledTimes(2);
+  expect(controls.client.start).toHaveBeenCalledTimes(1);
   await screen.getByRole("button", { name: "Close view" }).click();
   expect(closeView).toHaveBeenCalledWith("resources", expect.any(String));
   await screen.rerender(view(false));
@@ -318,7 +345,9 @@ it("dispatches frames and input, reconnects, and separates view closure, session
   expect(controls.shutdown).not.toHaveBeenCalled();
 
   await screen.rerender(view());
+  controls.confirm.mockResolvedValueOnce(true);
   await screen.getByRole("button", { name: "Close session" }).click();
+  await screen.getByRole("button", { name: "Device details" }).click();
   expect(controls.close).toHaveBeenCalledWith({
     environmentId,
     input: { threadId, hostId: resource.hostId, deviceId: resource.deviceId, shutdown: false },
@@ -346,6 +375,9 @@ it("surfaces denied commands, drops input on operate revocation, and stops media
   };
   controls.close.mockResolvedValue(AsyncResult.fail(new Error("Device operation denied")));
   await using screen = await render(view(), { router: false });
+  await screen.getByRole("button", { name: "Start manual control" }).click();
+  controls.client.stop.mockClear();
+  controls.confirm.mockResolvedValueOnce(true);
   await screen.getByRole("button", { name: "Close session" }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Device operation denied");
   controls.operation = false;
@@ -452,4 +484,59 @@ it("opens a discovered device in Space only when the optional view is enabled", 
   ).toEqual(resource);
   expect(onOpenView).toHaveBeenCalledOnce();
   expect(controls.open).not.toHaveBeenCalled();
+});
+
+it("keeps project installation behind confirmation and binds it to the projected Android session", async () => {
+  resetDeviceFixture();
+  state = {
+    ...inventory,
+    devices: [{ ...inventory.devices[0]!, booted: true }],
+    sessions: [session],
+  };
+  controls.list.mockResolvedValueOnce(
+    AsyncResult.success({
+      ...state,
+      development: {
+        sdk: "/sdk",
+        adb: true,
+        manager: true,
+        emulator: true,
+        buildTools: true,
+        kvm: false,
+        acceleration: false,
+        ios: null,
+        images: [],
+        projects: [{ id: "mobile", title: "Mobile", root: "/workspace" }],
+      },
+    }),
+  );
+  await using screen = await render(view(), { router: false });
+  await screen.getByRole("button", { name: "Development environment" }).click();
+  await screen.getByRole("button", { name: "Check development environment" }).click();
+  expect(controls.list).toHaveBeenCalledWith({
+    environmentId,
+    input: { development: { type: "probe", hostId: resource.hostId } },
+  });
+  await screen.getByRole("combobox", { name: "Mobile project" }).selectOptions("mobile");
+  const install = screen.getByRole("button", { name: "Install and run" });
+  await install.click();
+  expect(controls.list).toHaveBeenCalledOnce();
+  controls.confirm.mockResolvedValueOnce(true);
+  await install.click();
+  expect(controls.list).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      development: {
+        type: "install",
+        hostId: resource.hostId,
+        deviceId: resource.deviceId,
+        threadId,
+        openedAt: session.openedAt,
+        projectId: "mobile",
+        root: "/workspace",
+        confirmed: true,
+      },
+    },
+  });
+  await expect.element(screen.getByText("Android confirmed app launch.")).toBeVisible();
 });

@@ -12,7 +12,7 @@ import { AppearanceSection } from "~/domains/settings/AppearanceSection";
 import { buildUpstreamProviderAuthItems } from "~/domains/settings/providers/providerAuthModel";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
-import { BundledCapabilities, ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { BundledCapabilities } from "~/domains/settings/view-catalog/BundledCapabilities";
 import { ConnectedBotSkillsSection } from "~/domains/settings/connected/ConnectedBotSkillsSection";
 import {
   ProjectsSettingsSection,
@@ -50,7 +50,7 @@ describe("Settings rich interactive sections", () => {
         />,
       );
       const headings = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((heading) => heading[1]);
-      expect(headings).toEqual(["Defaults", "Pi runtime", "Model providers"]);
+      expect(headings).toEqual(["Model providers", "Model preferences", "Pi runtime"]);
       expect(html).toContain("Pi startup did not complete");
     },
   );
@@ -161,7 +161,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Claude Opus 4.6");
     expect(html).toContain("200K");
     expect(html).toContain("5 levels · Fast mode");
-    expect(html).toContain("Set default");
+    expect(html).toContain("Use Claude Opus 4.6 for titles and Git text");
     expect(html).toContain("Add custom model");
     expect(html).toContain('aria-label="Remove Claude Sonnet 4.6 from favorites"');
     expect(html).not.toContain('data-variant="outline"');
@@ -173,9 +173,7 @@ describe("Settings rich interactive sections", () => {
       version: "0.1.3",
       apps: [{ id: "terminal", description: "Local terminal", access: ["files", "processes"] }],
     } as const;
-    const views = renderEn(
-      <SpacesSettingsSection spaces={{ spaces: [], viewCapabilities: [], hostBundle: bundle }} />,
-    );
+    const views = renderEn(<SpacesSettingsSection spaces={{ spaces: [], hostBundle: bundle }} />);
     expect(views).not.toContain("Capabilities and access");
     expect(views).not.toContain("External MCP services");
     const html = renderEn(<BundledCapabilities bundle={bundle} />);
@@ -253,103 +251,6 @@ describe("Settings rich interactive sections", () => {
     );
     expect(unknown).toContain("Availability unknown");
     expect(unknown).not.toContain("Available to 0");
-  });
-
-  it("groups workspace views by task with availability filters and optional version labels", () => {
-    const html = renderEn(
-      <ViewPluginCatalog
-        capabilities={[
-          {
-            id: "git",
-            name: "Git workbench",
-            description: "Inspect diffs and isolated workspace copies.",
-            enabled: true,
-            category: "engineering",
-            icon: "git",
-            builtIn: true,
-          },
-          {
-            id: "browser",
-            name: "Browser preview",
-            description: "Preview local web servers beside conversations.",
-            enabled: false,
-            category: "preview",
-            icon: "browser",
-            builtIn: false,
-            versionLabel: "v1.2",
-          },
-        ]}
-        onToggleViewCapability={() => {}}
-      />,
-    );
-
-    expect(html).toContain('aria-label="Filter workspace views"');
-    expect(html).toContain('data-slot="view-store-grid"');
-    expect(html).toContain('data-slot="view-store-card"');
-    expect(html).toContain("Git workbench");
-    expect(html).toContain("Browser preview");
-    expect(html).not.toContain("Built-in");
-    expect(html).toContain('aria-label="Add Browser preview"');
-    expect(html).toContain('aria-label="Git workbench added. Manage view"');
-    expect(html).toContain('data-view-preview="git"');
-    expect(html).toContain("Adding a view does not change Bot permissions.");
-    expect(html).not.toContain('opacity="0.2"');
-  });
-
-  it("omits non-disableable core views, offers global add buttons for Workflow and Device, and renders explicit coming-soon plugins", () => {
-    const html = renderEn(
-      <ViewPluginCatalog
-        capabilities={[
-          {
-            id: "contacts",
-            name: "Contacts",
-            enabled: true,
-            disableable: false,
-          },
-          {
-            id: "git",
-            name: "Git Workbench",
-            enabled: true,
-            disableable: true,
-            category: "source-control",
-            icon: "git",
-          },
-          {
-            id: "workflow",
-            name: "Workflows",
-            enabled: false,
-            disableable: true,
-            icon: "workflow",
-          },
-          {
-            id: "device",
-            name: "Mobile Devices",
-            enabled: false,
-            disableable: true,
-            icon: "device",
-          },
-          {
-            id: "planned-preview",
-            name: "Planned Lab",
-            enabled: false,
-            disableable: true,
-            comingSoon: true,
-          },
-        ]}
-        onToggleViewCapability={() => {}}
-      />,
-    );
-
-    expect(html).not.toContain("Contacts");
-    expect(html).toContain("Git Workbench");
-    expect(html).toContain("Coming soon");
-    expect(html).toContain("Workflows");
-    expect(html).toContain("Mobile Devices");
-    expect(html).toContain("In development");
-    expect(html).toContain('data-coming-soon=""');
-    expect(html).toContain('aria-label="Add Workflows"');
-    expect(html).toContain('aria-label="Add Mobile Devices"');
-    expect(html).not.toContain('aria-label="Add Planned Lab"');
   });
 
   it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {

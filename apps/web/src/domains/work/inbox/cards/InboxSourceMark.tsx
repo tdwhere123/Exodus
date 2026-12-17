@@ -7,6 +7,7 @@ import {
   CalendarBlank,
   Envelope,
   GitPullRequest,
+  GithubLogo,
   WarningCircle,
   ChatCircleDots,
   LinuxLogo,
@@ -52,10 +53,12 @@ function EnvironmentSign({
 export function InboxSourceMark({
   kind,
   googleCalendar = false,
+  githubFeed = false,
   hostPlatform,
   responsibleBot,
 }: {
   readonly googleCalendar?: boolean;
+  readonly githubFeed?: boolean;
   readonly kind: InboxObservedKind | "approval" | "question" | "archive";
   readonly hostPlatform?: InboxHostPlatform | null | undefined;
   readonly responsibleBot?: InboxBotSource | undefined;
@@ -102,7 +105,11 @@ export function InboxSourceMark({
       ) : kind === "pull-request" ? (
         <GitPullRequest size={15} aria-hidden />
       ) : kind === "rss" ? (
-        <RssSimple size={14} aria-hidden />
+        githubFeed ? (
+          <GithubLogo size={16} weight="fill" aria-hidden />
+        ) : (
+          <RssSimple size={14} aria-hidden />
+        )
       ) : kind === "environment" ? (
         <EnvironmentSign platform={hostPlatform} />
       ) : kind === "bot" ? (

@@ -54,39 +54,6 @@ it("toggles the active Space's desktop navigation from the titlebar", async () =
   }
 });
 
-it("recovers both hidden groups by keyboard while the rail stays collapsed", async () => {
-  const store = createSpaceStore({ storage: null });
-  try {
-    store.toggleNavigationExpanded();
-    await using screen = await render(<ExodusShell store={store} />);
-    await screen.getByTestId("space-switcher-trigger").click();
-    const customize = page.getByRole("menuitem", { name: "Customize navigation" });
-    await customize.click();
-    await page.getByRole("menuitem", { name: "Move Rooms up" }).click();
-    for (const name of ["Rooms", "Neighbors"])
-      await page.getByRole("menuitemcheckbox", { name }).click();
-    expect(
-      store.getSnapshot().effectiveLayout.navigation.sections?.map((s) => [s.id, s.visible]),
-    ).toEqual([
-      ["rooms", false],
-      ["neighbors", false],
-    ]);
-    await userEvent.keyboard("{Escape}");
-    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(customize).toBeVisible();
-    await userEvent.keyboard("{End}{ArrowUp}{Enter}{ArrowDown} ");
-    await expect
-      .element(page.getByRole("menuitemcheckbox", { name: "Rooms" }))
-      .toHaveAttribute("aria-checked", "true");
-    await page.getByRole("menuitem", { name: "Restore default navigation" }).click();
-    expect(store.getSnapshot().effectiveLayout.navigation.sections).toBeUndefined();
-    expect(store.getSnapshot().effectiveLayout.navigation.expanded).toBe(false);
-  } finally {
-    store.dispose();
-  }
-});
-
 it("offers the temporary attention view only when no dock controls occupy the top bar", async () => {
   const store = createSpaceStore({ storage: null });
   registerExodusViewManifests(store);
@@ -401,5 +368,124 @@ it.each([
     stopPlatform();
     if (original) Object.defineProperty(navigator, "windowControlsOverlay", original);
     else Reflect.deleteProperty(navigator, "windowControlsOverlay");
+  }
+});
+
+it("saves the visible layer and manages saved spaces from the narrow switcher", async () => {
+  await page.viewport(420, 680);
+  const store = createSpaceStore({ storage: null });
+  registerExodusViewManifests(store);
+  try {
+    const original = store.getSnapshot().activeSpace.saved;
+    store.openResourceInTemporaryLayer({ kind: "attention" });
+    const visible = store.getSnapshot().effectiveLayout;
+    expect(visible).not.toEqual(original);
+    await using screen = await render(
+      <ExodusShell store={store}>
+        <main />
+      </ExodusShell>,
+    );
+    const trigger = screen.getByTestId("space-switcher-trigger");
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Save as new space" }).click();
+    const saved = store.getSnapshot().activeSpace;
+    expect(saved.saved).toEqual(visible);
+    await trigger.click();
+    await page.getByTestId("space-option-default").click();
+    expect(store.getSnapshot().activeSpace.saved).toEqual(original);
+    await trigger.click();
+    await page.getByTestId("temp-layer-back").click();
+    expect(store.getSnapshot().effectiveLayout).toEqual(original);
+    await trigger.click();
+    await page.getByTestId("space-option-" + saved.id).click();
+    expect(store.getSnapshot().effectiveLayout).toEqual(visible);
+    await trigger.click();
+    const more = page.getByRole("menuitem", { name: "More actions for Space 2" });
+    (more.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}{Escape}");
+    await expect.element(more).toHaveFocus();
+    await more.click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    const field = page.getByRole("textbox", { name: "Space name" });
+    await expect.element(field).toHaveFocus();
+    await field.fill("Reading");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByTestId("space-option-" + saved.id)).toHaveFocus();
+    await page.getByRole("menuitem", { name: "More actions for Reading" }).click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
+    expect(store.getSnapshot().spaces).toHaveLength(3);
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "More actions for Reading", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    expect(store.getSnapshot().spaces).toHaveLength(3);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(trigger).toHaveFocus();
+    expect(store.getSnapshot().spaces).toHaveLength(3);
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "More actions for Reading", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Space" }).click();
+    expect(store.getSnapshot().spaces).toHaveLength(2);
+    await expect.element(trigger).toHaveFocus();
+  } finally {
+    store.dispose();
+  }
+});
+
+it("interrupts space waves and keeps layout changes, reduced motion and API failures immediate", async () => {
+  const store = createSpaceStore({ storage: null });
+  const other = store.createSpace({ name: "Reading", mode: "blank", activate: false });
+  const root = document.documentElement;
+  const reduced = root.getAttribute("data-ex-reduced-motion");
+  try {
+    await using screen = await render(
+      <ExodusShell store={store}>
+        <main />
+      </ExodusShell>,
+    );
+    const wave = screen.container.querySelector<HTMLElement>("[data-ex-space-wave]")!;
+    const animate = vi.spyOn(wave, "animate");
+    store.toggleNavigationExpanded();
+    store.switchSpace("default");
+    await new Promise(requestAnimationFrame);
+    expect(animate).not.toHaveBeenCalled();
+    store.switchSpace(other.id);
+    await new Promise(requestAnimationFrame);
+    const first = wave.getAnimations()[0]!;
+    first.pause();
+    first.currentTime = 95;
+    expect(parseFloat(getComputedStyle(wave).getPropertyValue("--ex-wave-radius"))).toBeGreaterThan(
+      0,
+    );
+    expect(getComputedStyle(wave).pointerEvents).toBe("none");
+    store.switchSpace("default");
+    await new Promise(requestAnimationFrame);
+    expect(first.playState).toBe("idle");
+    expect(animate).toHaveBeenCalledTimes(2);
+    root.setAttribute("data-ex-reduced-motion", "true");
+    await expect
+      .element(screen.getByTestId("exodus-shell"))
+      .toHaveAttribute("data-ex-reduced-motion", "true");
+    store.switchSpace(other.id);
+    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("Reading");
+    expect(animate).toHaveBeenCalledTimes(2);
+    root.removeAttribute("data-ex-reduced-motion");
+    await expect
+      .element(screen.getByTestId("exodus-shell"))
+      .not.toHaveAttribute("data-ex-reduced-motion");
+    animate.mockImplementationOnce(() => {
+      throw new Error("animation unavailable");
+    });
+    store.switchSpace("default");
+    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("Default");
+    Object.defineProperty(wave, "animate", { value: undefined, configurable: true });
+    store.switchSpace(other.id);
+    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("Reading");
+    expect(wave.getAnimations()).toHaveLength(0);
+    animate.mockRestore();
+  } finally {
+    if (reduced === null) root.removeAttribute("data-ex-reduced-motion");
+    else root.setAttribute("data-ex-reduced-motion", reduced);
+    store.dispose();
   }
 });

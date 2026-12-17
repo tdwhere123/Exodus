@@ -18,10 +18,12 @@ import {
 } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import { FloatingComposerOverlay } from "~/domains/interaction/composer/ExodusComposer";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
+import {
+  useActiveInteractionTarget,
+  useInteractionOwner,
+} from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
-import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
@@ -30,6 +32,7 @@ import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { ActivityColumnContext, createActivityColumn } from "~/space/layout/activityColumn";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/environments/entities";
+import { useWorkspaceAvatarUrl } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   useExodusDispatchCommand,
@@ -47,7 +50,10 @@ import {
 import { ExodusShell } from "./ExodusShell";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
 import { WorkspaceSettingsOverlay } from "./workspace/WorkspaceSettingsOverlay";
-import { useWorkspaceSurfaceNavigation } from "./workspace/useWorkspaceSurfaceNavigation";
+import {
+  DEFAULT_SETTINGS_SECTION,
+  useWorkspaceSurfaceNavigation,
+} from "./workspace/useWorkspaceSurfaceNavigation";
 import {
   WorkspaceBotBatchResultCard,
   WorkspaceContactActions,
@@ -77,7 +83,6 @@ import {
 
 export { resolveDefaultBotConversationId };
 
-const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "profile";
 const isTimelineBotBatchResultCard = Schema.is(TimelineBotBatchResultCard);
 const workspaceLoading = (
   <div className="flex items-center justify-center p-4">
@@ -101,10 +106,7 @@ export function registerDefaultL1RichCards(
   if (registry.getL1Card("fork_cut_point") === undefined) {
     registry.registerL1Card(createForkAnchorL1Registration());
   }
-  if (registry.getL1Card("automation_report") === undefined) {
-    registerAutomationReportL1Card(registry);
-  }
-  return registry;
+  return registerAutomationReportL1Card(registry);
 }
 
 export function registerDefaultExodusWorkspaceResources(
@@ -122,6 +124,7 @@ registerDefaultExodusWorkspaceResources();
 function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }) {
   useDesktopWindowSession(spaceId);
   const environmentId = usePrimaryEnvironmentId();
+  const avatarUrl = useWorkspaceAvatarUrl(environmentId);
   const domainProjection = useExodusDomainProjection(environmentId);
   const observationProjection = useExodusObservationProjection(environmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
@@ -134,7 +137,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const { effectiveLayout, revision } = space;
 
   const { theme, setTheme } = useTheme();
-  const projects = useProjects();
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
   const [onboardingDismissal, setOnboardingDismissal] = useState<
@@ -151,7 +154,8 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const [automationModalState, setAutomationModalState] = useState<
     ComponentProps<typeof WorkspaceSecondaryModals>["automationModal"]
   >({ open: false, botId: null });
-  const autoSelectedEnvKeyRef = useRef<string | null>(null);
+  const targetOwner = useInteractionOwner(environmentId);
+  const autoSelectedOwnerRef = useRef<string | null>(null);
 
   const currentEnvironmentKey = environmentId ?? "__none__";
   const onboardingRequired =
@@ -168,13 +172,13 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       : // Let users read/restore the current archives, not bypass subsequent archive cycles.
         archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
   const showOnboarding = onboardingRequired && !onboardingDismissed;
-  const { settingsRoute, settingsSection, setSettingsSection, capabilitySurface } =
+  const { openViews, settingsRoute, settingsSection, setSettingsSection, shellSurfaceProps } =
     useWorkspaceSurfaceNavigation(environmentId, showOnboarding);
 
   useCommandPaletteShortcut({
     open: commandPaletteOpen,
     onOpenChange: setCommandPaletteOpen,
-    enabled: !showOnboarding && !capabilitySurface.capabilitiesOpen,
+    enabled: !showOnboarding && !shellSurfaceProps.capabilitiesOpen,
   });
   useWorkspaceSettingsShortcut(() => {
     if (showOnboarding) return;
@@ -198,14 +202,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     },
   });
 
-  const registeredProjects = projects.filter(
-    (project) => project.environmentId === environmentId && !project.isScratch,
-  );
+  const registeredProjects = projects.filter((project) => !project.isScratch);
   const boundProjectId = resolveWorkspaceProjectId(domainState, activeConversation);
-  const projectId = projects.some(
-    (project) =>
-      project.environmentId === environmentId && project.id === boundProjectId && project.isScratch,
-  )
+  const projectId = projects.some((project) => project.id === boundProjectId && project.isScratch)
     ? null
     : boundProjectId;
   const openResource = (resource: ResourceRef, persist = false) => {
@@ -309,28 +308,22 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       ? { botId: activeConversation.botId, handle }
       : undefined;
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per environment when ready with no active target
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per verified subject when ready with no active target
   useEffect(() => {
     if (domainProjection.status !== "ready" || showOnboarding) return;
-    if (autoSelectedEnvKeyRef.current === currentEnvironmentKey) return;
+    if (targetOwner === null || autoSelectedOwnerRef.current === targetOwner) return;
     if (activeTarget !== null || defaultInteractionTargetStore.getActiveTarget() !== null) {
-      autoSelectedEnvKeyRef.current = currentEnvironmentKey;
+      autoSelectedOwnerRef.current = targetOwner;
       return;
     }
     const defaultConversationId = resolveDefaultBotConversationId(domainProjection.state);
     if (defaultConversationId === null) return;
-    autoSelectedEnvKeyRef.current = currentEnvironmentKey;
+    autoSelectedOwnerRef.current = targetOwner;
     defaultInteractionTargetStore.setExplicitTarget(
       { conversationId: defaultConversationId },
       "command",
     );
-  }, [
-    activeTarget,
-    currentEnvironmentKey,
-    domainProjection.state,
-    domainProjection.status,
-    showOnboarding,
-  ]);
+  }, [activeTarget, targetOwner, domainProjection.state, domainProjection.status, showOnboarding]);
 
   return (
     <WorkspaceContactActions
@@ -373,11 +366,10 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         theme={theme}
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         activeConversationId={activeConversationId}
-        onboardingMode={showOnboarding}
-        {...capabilitySurface}
-        onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
+        {...shellSurfaceProps}
+        avatarUrl={avatarUrl}
         addableViews={addableViews}
-        freeformDocking={freeformDocking}
+        freeformDocking={{ ...freeformDocking, onManageViews: openViews }}
         topBarTrailingSlot={
           <WorkspaceRightDock
             inboxInNavigation={inboxInNavigation}
@@ -406,7 +398,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             shortcutEnabled={false}
             optionalViews={optionalViews}
             onBeforeNavigate={() => setSettingsSection(null)}
-            onSelectConversation={revealWorkspaceConversation}
+            onSelectConversation={(conversationId) => revealWorkspaceConversation(conversationId)}
             onCreateBot={() => setCreationDialog("bot")}
             onCreateRoom={() => setCreationDialog("room")}
             onOpenView={(resource) => openResource(resource)}
@@ -416,9 +408,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
           />
         }
-        settingsOpen={settingsSection !== null}
         renderSettingsOverlay={() => (
           <WorkspaceSettingsOverlay
+            onManageViews={openViews}
             environmentId={environmentId}
             onManageSkills={(botId) => setBotConfigModal({ botId, initialSection: "skills" })}
             activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
@@ -436,6 +428,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             environmentId={environmentId}
             showWordmark={false}
             onOpenProviderSettings={() => setSettingsSection("models")}
+            onRestoreBackup={() =>
+              setSettingsSection({ section: "backup", row: "restore-archive" })
+            }
             {...(archivedBots.length === 0
               ? {}
               : {

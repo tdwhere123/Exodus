@@ -158,7 +158,7 @@ export function ForkFailureContinuationDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup data-slot="fork-failure-dialog" showCloseButton={false}>
+      <DialogPopup data-fork-dialog="failure" showCloseButton={false}>
         {open ? (
           <ForkFailureContinuationDialogContent
             {...contentProps}

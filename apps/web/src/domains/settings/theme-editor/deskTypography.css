@@ -1,15 +1,8 @@
 [data-desk-font] {
   min-inline-size: 0;
-  padding: 2px 16px;
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-card);
-  background: color-mix(in srgb, var(--ex-surface) 45%, transparent);
   [data-font-family] {
     inline-size: max(154px, 12em);
     max-inline-size: 100%;
-  }
-  & + & {
-    margin-block-start: 8px;
   }
 }
 [data-font-preview] {
@@ -19,6 +12,7 @@
   overflow-wrap: anywhere;
 }
 [data-font-preview="message"] {
+  background: var(--ex-surface-subtle);
   strong {
     font-weight: var(--ex-weight-semibold);
   }
@@ -33,8 +27,9 @@
     line-height: var(--ex-leading-reading);
   }
 }
-[data-reading-options] {
-  summary {
+[data-reading-options],
+[data-slot="desk-code-options"] {
+  > summary {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -45,7 +40,7 @@
       color: var(--ex-text);
     }
   }
-  &:not([open]) summary svg {
+  &:not([open]) > summary svg {
     transform: rotate(-90deg);
   }
 }
@@ -98,10 +93,5 @@
     span:nth-child(2) {
       color: var(--ex-diff-add-fg);
     }
-  }
-}
-@container form-section (width < 540px) {
-  [data-desk-font] {
-    padding-inline: 10px;
   }
 }

@@ -1,50 +1,33 @@
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import {
-  ArrowClockwise,
-  ArrowSquareOut,
-  Bell,
-  SlidersHorizontal,
-  WarningCircle,
-  X,
-} from "~/ui/icons";
+import { ArrowClockwise, ArrowSquareOut, Bell, WarningCircle, X } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
+import { AlertIntensityPopover } from "./ActivityAlertSettings";
 import {
   DEFAULT_ACTIVITY_ALERT_PREFERENCES,
   filterActivityFeedEntries,
-  resolveActivityAlertIntensity,
   type ActivityFeedCategory,
   type ActivityHistoryGapNotice,
   type ActivityInProgressItem,
   type ActivitySourceAlertIntensity,
   type ActivitySourceAlertPreferences,
   type ActivityStreamEntry,
-  type ProjectedActivityFeed,
 } from "./activityProjection";
+import { ActivityFeedWidget } from "./ActivityFeedWidget";
+import type { ActivityFeedPresentation } from "./activityTypes";
 import "./activity.css";
 
-export type ActivityFeedWorkspaceStatus = "loading" | "ready" | "error";
-
-export interface ActivityFeedWorkspaceProps {
-  readonly projection: ProjectedActivityFeed;
-  readonly status?: ActivityFeedWorkspaceStatus;
+export interface ActivityFeedWorkspaceProps extends ActivityFeedPresentation {
+  readonly compact?: boolean;
+  readonly onFloat?: (() => void) | undefined;
   readonly errorMessage?: string | null | undefined;
   readonly activeCategory?: ActivityFeedCategory | undefined;
   readonly defaultCategory?: ActivityFeedCategory | undefined;
@@ -56,154 +39,15 @@ export interface ActivityFeedWorkspaceProps {
     | undefined;
   readonly onResetAlertPreferences?: (() => void) | undefined;
   readonly defaultAlertPopoverOpen?: boolean | undefined;
-  readonly inspectNotice?: string | null | undefined;
-  readonly onDismissInspectNotice?: (() => void) | undefined;
-  readonly emptyDescription?: string | null | undefined;
-  readonly onInspectTarget?:
-    | ((
-        target: ResourceRef,
-        context: { readonly title: string; readonly sourceLabel: string },
-      ) => void)
-    | undefined;
   readonly onRefreshSubscription?:
     | ((subscriptionId: ObservationSubscriptionId) => void)
     | undefined;
   readonly onRefreshAll?: (() => void) | undefined;
-  readonly onRetry?: (() => void) | undefined;
   readonly visible?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
 const SKELETON_ROW_IDS = ["sk-1", "sk-2", "sk-3", "sk-4"] as const;
-
-function AlertIntensityPopover({
-  projection,
-  alertPreferences,
-  systemNotificationsEnabled,
-  onChangeAlertIntensity,
-  onResetAlertPreferences,
-  defaultOpen,
-}: {
-  readonly projection: ProjectedActivityFeed;
-  readonly alertPreferences: ActivitySourceAlertPreferences;
-  readonly systemNotificationsEnabled?: boolean | undefined;
-  readonly onChangeAlertIntensity:
-    | ((sourceId: string, intensity: ActivitySourceAlertIntensity) => void)
-    | undefined;
-  readonly onResetAlertPreferences: (() => void) | undefined;
-  readonly defaultOpen: boolean;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(defaultOpen);
-  const intensityOptions: ReadonlyArray<{
-    readonly value: ActivitySourceAlertIntensity;
-    readonly label: string;
-  }> = [
-    { value: "silent", label: gt("Silent (default)") },
-    { value: "highlight", label: gt("Highlight") },
-    {
-      value: "system_notification",
-      label:
-        systemNotificationsEnabled === true
-          ? gt("System notification")
-          : gt("System notification (off by default)"),
-    },
-  ];
-  const hasCustomIntensity = projection.alertSources.some(
-    (source) => resolveActivityAlertIntensity(alertPreferences, source.sourceId) !== "silent",
-  );
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={
-                <Button
-                  aria-label={gt("Alert preferences")}
-                  data-slot="activity-alert-trigger"
-                  size="compact"
-                  variant="secondary"
-                />
-              }
-            />
-          }
-        >
-          <SlidersHorizontal aria-hidden="true" size={14} />
-          <T>Alerts</T>
-        </TooltipTrigger>
-        <TooltipPopup>
-          <T>Configure per-source alert intensity</T>
-        </TooltipPopup>
-      </Tooltip>
-
-      <PopoverPopup align="end" side="bottom" width="lg" aria-label={gt("Source alert intensity")}>
-        <div data-slot="activity-alert-popover">
-          <div data-slot="activity-alert-popover-header">
-            <PopoverTitle>
-              <T>Source alert intensity</T>
-            </PopoverTitle>
-            {hasCustomIntensity && onResetAlertPreferences ? (
-              <Button onClick={onResetAlertPreferences} size="compact" variant="ghost-muted">
-                <T>Reset to silent</T>
-              </Button>
-            ) : null}
-          </div>
-          <p data-slot="activity-alert-popover-description">
-            {systemNotificationsEnabled === false ? (
-              <T>
-                Every source defaults to silent. Selecting System notification enables desktop
-                notifications in Settings.
-              </T>
-            ) : (
-              <T>
-                Every source defaults to silent. System notifications stay off unless enabled per
-                source.
-              </T>
-            )}
-          </p>
-          <div data-slot="activity-alert-source-list">
-            {projection.alertSources.map((source) => {
-              const value = resolveActivityAlertIntensity(alertPreferences, source.sourceId);
-              return (
-                <div data-slot="activity-alert-source-row" key={source.sourceId}>
-                  <span data-slot="activity-alert-source-label">{source.label}</span>
-                  <div data-slot="activity-alert-source-control">
-                    <Select<ActivitySourceAlertIntensity>
-                      disabled={!onChangeAlertIntensity}
-                      items={[...intensityOptions]}
-                      onValueChange={(nextValue) => {
-                        if (nextValue !== null) {
-                          onChangeAlertIntensity?.(source.sourceId, nextValue);
-                        }
-                      }}
-                      value={value}
-                    >
-                      <SelectTrigger
-                        aria-label={gt("Alert intensity for {source}", { source: source.label })}
-                        size="compact"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectPopup align="end" alignItemWithTrigger={false}>
-                        {intensityOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </PopoverPopup>
-    </Popover>
-  );
-}
 
 function InProgressSection({
   items,
@@ -457,6 +301,8 @@ function ActivityStreamRow({
 }
 
 export function ActivityFeedWorkspace({
+  compact,
+  onFloat,
   projection,
   status = "ready",
   errorMessage,
@@ -503,6 +349,23 @@ export function ActivityFeedWorkspace({
     projection.historyGaps.length > 0;
   const hasVisibleItems = showInProgress || showHistoryGaps || filteredEntries.length > 0;
 
+  if (compact) {
+    return (
+      <ActivityFeedWidget
+        projection={projection}
+        filteredEntries={filteredEntries}
+        showInProgress={showInProgress}
+        showHistoryGaps={showHistoryGaps}
+        status={status}
+        inspectNotice={inspectNotice}
+        onDismissInspectNotice={onDismissInspectNotice}
+        emptyDescription={emptyDescription}
+        onInspectTarget={onInspectTarget}
+        onRetry={onRetry}
+      />
+    );
+  }
+
   return (
     <TooltipProvider delay={180}>
       <section
@@ -526,6 +389,25 @@ export function ActivityFeedWorkspace({
               ) : null}
             </div>
             <div data-slot="activity-feed-header-actions">
+              {onFloat ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        aria-label={gt("Show as widget")}
+                        onClick={onFloat}
+                        size="icon-xs"
+                        variant="ghost-muted"
+                      />
+                    }
+                  >
+                    <ArrowSquareOut aria-hidden="true" size={14} />
+                  </TooltipTrigger>
+                  <TooltipPopup>
+                    <T>Show as widget</T>
+                  </TooltipPopup>
+                </Tooltip>
+              ) : null}
               {onRefreshAll ? (
                 <Tooltip>
                   <TooltipTrigger
@@ -551,7 +433,7 @@ export function ActivityFeedWorkspace({
                 defaultOpen={defaultAlertPopoverOpen}
                 onChangeAlertIntensity={onChangeAlertIntensity}
                 onResetAlertPreferences={onResetAlertPreferences}
-                projection={projection}
+                sources={projection.alertSources}
               />
             </div>
           </div>

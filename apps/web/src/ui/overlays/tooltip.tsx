@@ -140,28 +140,40 @@ function TooltipPopup({
   align?: TooltipPrimitive.Positioner.Props["align"];
   side?: TooltipPrimitive.Positioner.Props["side"];
   sideOffset?: TooltipPrimitive.Positioner.Props["sideOffset"];
-  variant?: "default" | "glass" | "code";
+  variant?: "default" | "glass" | "code" | "inverse" | "unframed";
   anchor?: TooltipPrimitive.Positioner.Props["anchor"];
 }) {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPositioner align={align} anchor={anchor} side={side} sideOffset={sideOffset}>
         <TooltipPrimitive.Popup
-          className={cn(
-            "relative flex rounded-(--ex-radius-control) border border-(--ex-border) text-(color:--ex-text) text-xs shadow-(--ex-shadow-subtle) data-instant:duration-0",
-            variant === "glass" ? "shadow-(--ex-shadow-floating)" : "bg-(--ex-surface)",
-            variant === "code"
-              ? "max-w-96 wrap-anywhere text-left font-mono text-xs leading-relaxed"
-              : "max-w-80 wrap-anywhere whitespace-normal leading-snug",
-            className,
-          )}
+          className={
+            variant === "unframed"
+              ? className
+              : cn(
+                  "relative flex rounded-(--ex-radius-control) border border-(--ex-border) text-(color:--ex-text) text-xs shadow-(--ex-shadow-subtle) data-instant:duration-0",
+                  variant === "glass"
+                    ? "shadow-(--ex-shadow-floating)"
+                    : variant === "inverse"
+                      ? "rounded-(--ex-radius-card) border-transparent bg-(--ex-text) text-(color:--ex-canvas) shadow-(--ex-shadow-floating)"
+                      : "bg-(--ex-surface)",
+                  variant === "code"
+                    ? "max-w-96 wrap-anywhere text-left font-mono text-xs leading-relaxed"
+                    : "max-w-80 wrap-anywhere whitespace-normal leading-snug",
+                  className,
+                )
+          }
           data-slot="tooltip-popup"
           data-variant={variant}
           {...props}
         >
-          <div className="min-w-0 px-2 py-1" data-slot="tooltip-viewport">
-            {children}
-          </div>
+          {variant === "unframed" ? (
+            children
+          ) : (
+            <div className="min-w-0 px-2 py-1" data-slot="tooltip-viewport">
+              {children}
+            </div>
+          )}
         </TooltipPrimitive.Popup>
       </TooltipPositioner>
     </TooltipPrimitive.Portal>

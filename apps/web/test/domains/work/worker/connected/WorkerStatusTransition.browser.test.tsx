@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { WorkerDelegationStack } from "~/domains/work/worker/WorkerDelegationStack";
 import { WorkerDelegationSurface } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWorkerLayerView";
 import { render } from "../../../../render";
@@ -13,6 +14,54 @@ import {
   makeWorkerBaseDomainState,
   makeWorkerItem,
 } from "./workerTestFixtures";
+
+it("centers image marks and keeps pending actions in the lane when the pane narrows", async () => {
+  const worker = {
+    title: "Check the reading list",
+    modelLabel: "gemini-2.5-pro",
+    dispatchedByName: "Mira",
+    responsibleBotName: "Mira",
+    elapsedLabel: "12s",
+    onOpenWorker: vi.fn(),
+  };
+  const onQuickAction = vi.fn();
+  await using screen = await render(
+    <div data-exodus-shell="" style={{ width: 640 }}>
+      <WorkerDelegationStack
+        defaultExpanded
+        workers={[
+          { ...worker, id: "running", status: "running" },
+          {
+            ...worker,
+            id: "approval",
+            status: "waiting_approval",
+            quickActionLabel: "View request",
+            onQuickAction,
+          },
+        ]}
+      />
+    </div>,
+    { router: false },
+  );
+  const row = screen.container.querySelector('[data-slot="worker-delegation"]')!;
+  const bounds = (slot: string) =>
+    row.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
+  const center = (slot: string) => {
+    const rect = bounds(slot);
+    return rect.y + rect.height / 2;
+  };
+  expect(Math.abs(center("provider-mark") - center("worker-open"))).toBeLessThan(1);
+  screen.container.querySelector<HTMLElement>("[data-exodus-shell]")!.style.width = "300px";
+  expect(bounds("worker-status").top).toBeGreaterThanOrEqual(bounds("worker-open").bottom);
+  expect(bounds("worker-quick-action").right).toBeLessThanOrEqual(
+    row.getBoundingClientRect().right,
+  );
+  expect(bounds("worker-delegation-elapsed").right).toBeLessThanOrEqual(
+    bounds("worker-quick-action").left,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "View request" }));
+  expect(onQuickAction).toHaveBeenCalledOnce();
+});
 
 it("shows one neutral unconfirmed notice, then replaces it with confirmed status", async () => {
   const workItemId = WorkItemId.make("work-status-transition");

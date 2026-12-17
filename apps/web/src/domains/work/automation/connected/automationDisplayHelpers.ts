@@ -77,6 +77,8 @@ export function formatSourceKindLabel(sourceKind: string, resolve: MessageResolv
       return resolve(msg("Workspace files"));
     case "external.news":
       return resolve(msg("News"));
+    case "external.calendar":
+      return resolve(msg("Calendar"));
     case "external.mail":
       return resolve(msg("Email"));
     default:
@@ -244,10 +246,23 @@ export function resolveContinuousGrantState(
   if (rule.responsibleBotId === null) {
     return { status: "not_applicable", grant: null, matchingActiveGrants: [] };
   }
+  const action = rule.pendingProposal?.proposedAction ?? rule.action;
+  const target = action.reportTargetConversationId ?? rule.reportTargetConversationId;
   const activeGrants = selectAutomationGrants(observationState, {
     forRuleId: rule.ruleId,
     botId: rule.responsibleBotId,
-  }).filter((candidate) => candidate.projectId === rule.targetProjectId);
+  }).filter(
+    (candidate) =>
+      candidate.projectId === rule.targetProjectId &&
+      (!target || candidate.ceiling.allowedReportConversationIds?.includes(target)) &&
+      candidate.ceiling.allowedActions.some((allowed) =>
+        allowed.executorKind === "deterministic_workflow"
+          ? action.executorKind === "deterministic_workflow" &&
+            allowed.workflowName === rule.workflowName &&
+            allowed.workflowVersion === action.workflowVersion
+          : action.executorKind === "bot_worker",
+      ),
+  );
 
   const bound = rule.grantId ? observationState.automationGrants[rule.grantId] : undefined;
   if (bound) {

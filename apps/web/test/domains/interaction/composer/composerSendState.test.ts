@@ -4,7 +4,12 @@ import type {
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
-import { MessageId, ReceiptId, RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  MessageId,
+  ReceiptId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
 import { RoomMessage } from "@exodus/contracts/conversation";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
@@ -634,4 +639,47 @@ describe("composerSendState receipt classification & draft persistence", () => {
     expect(reloaded.getComposerSendState(scope)?.phase).toBe("accepted_running");
     expect(reloaded.getDraft(CONV_MAIN)?.text).toBe("A newer draft");
   });
+});
+
+it("quarantines in-flight sends through disconnect and requires explicit recovery by the same owner", async () => {
+  const storage = makeMemoryStorage();
+  const store = createInteractionTargetStore({ storage, session: "unknown" });
+  const environmentId = EnvironmentId.make("local");
+  const owner = { environmentId, localSubjectId: "owner", canSend: true };
+  const scope = getComposerSendScope(environmentId, CONV_MAIN);
+  const response = Promise.withResolvers<{ kind: "accepted_running"; accepted: true }>();
+  const dispatchEnvelope = vi.fn((_envelope: CommandEnvelope) => response.promise);
+  const input = {
+    environmentId,
+    store,
+    target: MAIN_TARGET,
+    queueState: createDefaultQueueState(MAIN_TARGET),
+    requestId: REQ_1,
+    dispatchEnvelope,
+  };
+  expect(await executeComposerSend(input)).toEqual({ status: "blocked" });
+  store.setSession(owner);
+  store.setDraftText(CONV_MAIN, "original");
+  const original = store.getDraft(CONV_MAIN);
+  const pending = executeComposerSend(input);
+  store.setSession("unknown");
+  expect(retryComposerSend(store, scope, dispatchEnvelope)).toBeNull();
+  store.setSession({ ...owner, localSubjectId: "other" });
+  store.setDraftText(CONV_MAIN, "other");
+  expect(await executeComposerSend({ ...input, submittedDraft: original })).toEqual({
+    status: "blocked",
+  });
+  expect(store.getComposerSendState(scope)).toBeUndefined();
+  response.resolve({ kind: "accepted_running", accepted: true });
+  await pending;
+  expect(store.getDraft(CONV_MAIN)?.text).toBe("other");
+  store.setSession({ ...owner, canSend: false });
+  expect(retryComposerSend(store, scope, dispatchEnvelope)).toBeNull();
+  store.setSession(owner);
+  expect(store.getDraft(CONV_MAIN)?.text).toBe("original");
+  expect(store.getComposerSendState(scope)?.phase).toBe("unknown");
+  expect(dispatchEnvelope).toHaveBeenCalledTimes(1);
+  await retryComposerSend(store, scope, dispatchEnvelope);
+  expect(dispatchEnvelope).toHaveBeenCalledTimes(2);
+  expect(dispatchEnvelope.mock.calls[1]).toEqual(dispatchEnvelope.mock.calls[0]);
 });

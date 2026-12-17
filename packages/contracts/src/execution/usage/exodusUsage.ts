@@ -30,6 +30,7 @@ export const AttributedTokenTotals = Schema.Struct({
 export type AttributedTokenTotals = typeof AttributedTokenTotals.Type;
 
 export const AttributedUsageEntry = Schema.Struct({
+  day: Schema.optionalKey(UsageDay),
   botId: BotId,
   runId: RunId,
   attemptId: Schema.NullOr(WorkAttemptId),
@@ -63,6 +64,7 @@ export const AttributedUsageBucket = Schema.Struct({
 export type AttributedUsageBucket = typeof AttributedUsageBucket.Type;
 
 const AttributionCalendarWindow = Schema.Struct({
+  activitySinceDay: Schema.optionalKey(UsageDay),
   sinceDay: UsageDay,
   untilDay: UsageDay,
   timeZone: Schema.NonEmptyString,
@@ -78,7 +80,13 @@ export const AttributedUsageQueryRequest = Schema.Struct({
 export type AttributedUsageQueryRequest = typeof AttributedUsageQueryRequest.Type;
 
 export const AttributedUsageQueryResponse = Schema.Struct({
+  sentByDay: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ day: UsageDay, count: NonNegativeInt })),
+  ),
   window: Schema.optionalKey(AttributionCalendarWindow),
+  mainMessageCounts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ botId: BotId, count: NonNegativeInt })),
+  ),
   entries: Schema.Array(AttributedUsageEntry),
   buckets: Schema.Array(AttributedUsageBucket),
   rollup: AttributedUsageCounts,

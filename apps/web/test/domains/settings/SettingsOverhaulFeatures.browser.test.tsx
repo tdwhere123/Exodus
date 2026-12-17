@@ -8,15 +8,18 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../render";
 import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
+import { KeyboardShortcutsSection } from "~/domains/settings/fields/KeyboardShortcutsSection";
+import { GeneralSettingsSection } from "~/domains/settings/GeneralSettingsSection";
+import { DEFAULT_GENERAL } from "~/domains/settings/settingsTypes";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
-import { BundledCapabilities, ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { BundledCapabilities } from "~/domains/settings/view-catalog/BundledCapabilities";
 import { ManagedSkillPackages } from "~/domains/settings/sections/skills/ManagedSkillPackages";
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
+import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
 import {
-  DiagnosticsSettingsSection,
-  DevicesSettingsSection,
-} from "~/domains/settings/WorkspaceSections";
-import { LocalGoogleSignInDialog } from "~/domains/settings/connected/SettingsActionDialogs";
+  LocalGoogleSignInDialog,
+  PairNewClientDialog,
+} from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -29,6 +32,36 @@ function localized(ui: ReactNode) {
 }
 
 describe("Settings overhaul interactive browser flows", () => {
+  it("requests system notification permission only on demand and reflects a refusal", async () => {
+    const requestPermission = vi.fn(async () => "denied");
+    vi.stubGlobal("Notification", { permission: "default", requestPermission });
+    try {
+      await using screen = await render(
+        localized(
+          <GeneralSettingsSection
+            devices={{
+              hostName: "Local",
+              hostAddress: "localhost",
+              hostStatus: "online",
+              pairedDevices: [],
+              speechEnabled: false,
+            }}
+            general={{ ...DEFAULT_GENERAL, notificationMode: "notifications" }}
+            onChangeGeneral={() => {}}
+          />,
+        ),
+      );
+      expect(requestPermission).not.toHaveBeenCalled();
+      await screen.getByRole("button", { name: "Allow notifications" }).click();
+      expect(requestPermission).toHaveBeenCalledTimes(1);
+      await expect
+        .element(screen.getByText("Allow notifications in your browser or device settings."))
+        .toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   const instanceId = ProviderInstanceId.make("pi");
   it("confirms the selected SKILL.md and never treats receipt-only success as readback", async () => {
     const item = {
@@ -306,6 +339,26 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(onOpenLogs).toHaveBeenCalledTimes(1);
   });
 
+  it("previews read-only pairing and requires explicit operation access without leaking failed credentials", async () => {
+    const issue = vi.fn(async () => {
+      throw new Error("private-token");
+    });
+    await using _screen = await render(
+      localized(
+        <PairNewClientDialog open canOperate onOpenChange={() => {}} onIssueCredential={issue} />,
+      ),
+    );
+    const dialogText = () => page.getByRole("dialog").element().textContent;
+    await expect.poll(dialogText).toContain("orchestration:read");
+    expect(dialogText()).not.toContain("orchestration:operate");
+    await page.getByRole("switch").click();
+    await expect.poll(dialogText).toContain("orchestration:operate");
+    await page.getByRole("button", { name: "Generate code" }).click();
+    expect(issue).toHaveBeenCalledWith("", true);
+    await expect.poll(dialogText).toContain("Could not confirm issuance");
+    expect(dialogText()).not.toContain("private-token");
+  });
+
   it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {
     const onSubmitOAuth = vi.fn(async () => ({ ok: true }));
     const onOpenChange = vi.fn();
@@ -404,133 +457,12 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(screen.container.querySelector('[role="switch"],button')).toBeNull();
   });
 
-  it("shows a matching static view preview and waits for the global availability readback", async () => {
-    const onToggle = vi.fn();
-    const catalog = (enabled: boolean) =>
-      localized(
-        <ViewPluginCatalog
-          capabilities={[
-            { id: "git", name: "Git Workbench", enabled, builtIn: true },
-            { id: "terminal", name: "Terminal", enabled: true },
-          ]}
-          onToggleViewCapability={onToggle}
-        />,
-      );
-    await using screen = await render(catalog(false));
-    const search = screen.getByRole("searchbox", { name: "Search views" });
-    await search.fill("GIT branches");
-    await expect.element(screen.getByRole("heading", { name: "Terminal" })).not.toBeInTheDocument();
-    await screen.getByRole("heading", { name: "Git Workbench" }).click();
-    expect(onToggle).not.toHaveBeenCalled();
-    const add = screen.getByRole("button", { name: "Add Git Workbench" });
-    await add.click();
-    expect(onToggle).toHaveBeenCalledExactlyOnceWith("git", true);
-    await expect.element(add).toBeVisible();
-    await screen.rerender(catalog(true));
-    const manage = screen.getByRole("button", { name: /^Git Workbench added/ });
-    await expect.element(manage).toBeVisible();
-    await manage.click();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(manage).toHaveFocus();
-    await expect.element(manage).toHaveAttribute("aria-expanded", "false");
-    await expect.element(search).toHaveValue("GIT branches");
-    await search.fill("MCP");
-    await expect.element(screen.getByText("No matching views")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: /External MCP services/ }))
-      .not.toBeInTheDocument();
-    expect(onToggle).toHaveBeenCalledTimes(1);
-  });
-
-  it("filters the static cards by work family without closing or changing any view", async () => {
-    const capabilities = ["file", "diff", "git", "pr", "issue", "workflow", "terminal"].map(
-      (id) => ({ id, name: id, enabled: id !== "workflow" }),
-    );
-    const onToggle = vi.fn();
-    await using screen = await render(
-      localized(
-        <ViewPluginCatalog capabilities={capabilities} onToggleViewCapability={onToggle} />,
-      ),
-    );
-    await expect.element(screen.getByRole("heading", { name: "git" })).toBeVisible();
-    await screen.getByRole("tab", { name: "Run & preview" }).click();
-    await expect.element(screen.getByRole("heading", { name: "terminal" })).toBeVisible();
-    await expect.element(screen.getByRole("heading", { name: "git" })).not.toBeInTheDocument();
-    await screen.getByRole("tab", { name: "Activity" }).click();
-    await expect.element(screen.getByRole("button", { name: "Add workflow" })).toBeVisible();
-    await expect.element(screen.getByRole("heading", { name: "terminal" })).not.toBeInTheDocument();
-    expect(onToggle).not.toHaveBeenCalled();
-  });
-
-  it("retains the readback state under Added and shows Coming soon items", async () => {
-    const onToggle = vi.fn();
-    await using screen = await render(
-      localized(
-        <ViewPluginCatalog
-          capabilities={[
-            {
-              id: "git",
-              name: "Git Workbench",
-              enabled: true,
-              category: "source-control",
-              icon: "git",
-            },
-            {
-              id: "workflow",
-              name: "Workflows",
-              enabled: false,
-              comingSoon: true,
-              icon: "workflow",
-            },
-            {
-              id: "device",
-              name: "Mobile Devices",
-              enabled: false,
-              comingSoon: true,
-              icon: "device",
-            },
-          ]}
-          onToggleViewCapability={onToggle}
-        />,
-      ),
-    );
-
-    await screen.getByRole("tab", { name: "Added", exact: true }).click();
-    const manage = screen.getByRole("button", { name: /^Git Workbench added/ });
-    await manage.click();
-    await screen.getByRole("button", { name: "Remove from global views" }).click();
-    expect(onToggle).not.toHaveBeenCalled();
-    await screen.getByRole("button", { name: "Remove view", exact: true }).click();
-    expect(onToggle).toHaveBeenCalledExactlyOnceWith("git", false);
-    // No optimistic removal while the source still reports Added.
-    await expect.element(manage).toBeVisible();
-    await expect.element(screen.getByText("Coming soon")).toBeVisible();
-    await expect.element(screen.getByText("Workflows")).toBeVisible();
-    await expect.element(screen.getByText("Mobile Devices")).toBeVisible();
-  });
-
   it("saves a shortcut edit and restores the custom rule", async () => {
     const onUpsertKeybinding = vi.fn();
     const onRestoreKeybinding = vi.fn();
     const section = (custom = false) =>
       localized(
-        <DevicesSettingsSection
-          devices={{
-            hostName: "Dev Host",
-            hostAddress: "127.0.0.1:3773",
-            hostStatus: "online",
-            serverVersion: "1.4.0",
-            pairedDevices: [],
-            canPairClient: true,
-            speechEnabled: false,
-            speechLanguage: "en",
-            voiceMicrophone: "",
-            voiceShortcutMode: "hold",
-            speechModelId: "parakeet-unified",
-            speechAcceleration: "auto",
-            speechRemoveFillerWords: false,
-            speechCustomWords: [],
-          }}
+        <KeyboardShortcutsSection
           keybindings={[
             {
               id: custom ? "custom-terminal" : "default-terminal",
@@ -545,16 +477,8 @@ describe("Settings overhaul interactive browser flows", () => {
       );
     await using screen = await render(section());
     const shortcut = screen.getByRole("textbox", { name: "Shortcut for Show or hide terminal" });
-    const details = screen.container.querySelector<HTMLDetailsElement>(
-      '[data-slot="settings-shortcut-details"]',
-    )!;
-    expect(details.open).toBe(false);
     await expect.element(shortcut).toBeVisible();
-    await screen.getByText("Command details", { exact: true }).click();
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain("terminal.toggle");
-    await screen.getByText("Command details", { exact: true }).click();
-    expect(details.open).toBe(false);
+    await expect.element(screen.getByText("terminal.toggle", { exact: true })).toBeVisible();
     await shortcut.fill("mod+k");
     await screen.getByRole("button", { name: "Save" }).click();
     expect(onUpsertKeybinding).toHaveBeenCalledWith({

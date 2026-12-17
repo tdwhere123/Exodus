@@ -29,15 +29,50 @@
   }
 }
 
-/* The rail tint groups the tree; retain edge geometry and high-contrast boundaries. */
+/* Wide navigation sits on the sheet. Narrow drawers retain their opaque backing. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   [data-exodus-shell] [data-connected="panel"][data-pane-id] {
-    [data-slot="file-explorer-sidebar"] {
+    --workbench-rail: color-mix(in srgb, var(--ex-rail) 45%, var(--ex-canvas));
+
+    :is(
+      [data-slot="file-explorer-sidebar"],
+      [data-slot="diff-nav-rail"],
+      [data-slot="git-changes-sidebar"]
+    ) {
       border-inline-end-color: transparent;
     }
 
-    [data-slot="file-explorer-sidebar-header"] {
+    :is(
+      [data-slot="file-explorer-sidebar-header"],
+      [data-slot="diff-nav-rail-header"],
+      [data-slot="diff-file-header"],
+      [data-slot="git-narrow-back-bar"],
+      [data-slot="git-branch-bar"]
+    ) {
       border-block-end-color: transparent;
+    }
+
+    :is(
+      [data-slot="diff-nav-rail"],
+      [data-slot="git-changes-sidebar"],
+      [data-slot="file-explorer-sidebar"],
+      [data-slot="daily-sidebar"]
+    ) {
+      background: var(--workbench-rail);
+      margin: 4px 0 10px 10px;
+      border-radius: var(--ex-radius-control);
+    }
+
+    @container file-explorer (width < 480px) {
+      [data-slot="file-explorer-sidebar"] {
+        margin: 0;
+      }
+    }
+
+    @container daily (width < 560px) {
+      [data-slot="daily-sidebar"] {
+        margin: 0;
+      }
     }
   }
 }
@@ -72,10 +107,6 @@
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   [data-exodus-shell] [data-ex-resources-panel] [data-connected="panel"][data-pane-id] {
     --ex-panel-strip-bg: var(--ex-canvas);
-
-    [data-slot="file-explorer-sidebar"] {
-      background: color-mix(in srgb, var(--ex-rail) 72%, var(--ex-canvas));
-    }
   }
 
   [data-exodus-shell]

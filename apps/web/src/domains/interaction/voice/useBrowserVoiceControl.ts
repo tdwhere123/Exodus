@@ -112,7 +112,7 @@ export function useBrowserVoiceControl(input: {
   const correctionWord = useClientSettings((settings) => settings.speechCorrectionWord);
   const route = useSpeechRoute();
   const { snapshot: speechCatalog, controller: speechController } = useSpeechCatalog(
-    input.environmentId,
+    route.engine.kind === "environment" ? input.environmentId : null,
   );
   const canManageSpeech = useEnvironmentScope(input.environmentId, AuthSettingsWriteScope);
   const environmentLabel = useEnvironment(input.environmentId)?.label;
@@ -206,6 +206,11 @@ export function useBrowserVoiceControl(input: {
     if (controllerRef.current) return controllerRef.current;
 
     const engine = readEngine();
+    if (
+      engine.kind === "off" ||
+      (engine.kind === "cloud" && engine.provider === "openrouter" && !engine.model)
+    )
+      return null;
     if (engine.kind !== "apple" && !prepared) return null;
     const capture = {
       hasAudioConsent: () => consentRef.current,
@@ -234,7 +239,9 @@ export function useBrowserVoiceControl(input: {
               ...(engine.kind === "cloud"
                 ? {
                     cloudProvider: engine.provider,
-                    ...(engine.provider === "openrouter" ? { cloudModel: engine.model } : {}),
+                    ...(engine.provider === "openrouter" && engine.model
+                      ? { cloudModel: engine.model }
+                      : {}),
                   }
                 : {}),
               onText: () => {},
@@ -338,14 +345,21 @@ export function useBrowserVoiceControl(input: {
     };
   }
 
-  if (!canRecord) {
+  const off = route.engine.kind === "off";
+  const missingModel =
+    route.engine.kind === "cloud" && route.engine.provider === "openrouter" && !route.engine.model;
+  if (off || missingModel || !canRecord) {
     return {
       stopForRun,
       control: {
         status: "unavailable",
-        unavailableTooltip: audioSupported
-          ? gt("Connect an environment to use voice input")
-          : gt("Voice input is unavailable in this browser"),
+        unavailableTooltip: off
+          ? gt("Transcription is off")
+          : missingModel
+            ? gt("Choose an OpenRouter model")
+            : audioSupported
+              ? gt("Connect an environment to use voice input")
+              : gt("Voice input is unavailable in this browser"),
         onStart: () => {},
         onStop: () => {},
         onCancel: () => {},
@@ -366,7 +380,10 @@ export function useBrowserVoiceControl(input: {
     void controller.start();
   };
 
-  const handleStop = () => controllerRef.current?.stop();
+  const handleStop = () => {
+    if (controllerRef.current?.currentState.phase === "preparing") return handleCancel();
+    return controllerRef.current?.stop();
+  };
 
   const handleCancel = () => {
     consentRef.current = false;

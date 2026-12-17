@@ -1,4 +1,3 @@
-import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -25,13 +24,11 @@ import {
 import { readInlineSelectionSource } from "./InlineSelectionRoot";
 import "./inline-selection.css";
 
-interface PositionedOffer {
-  readonly spaceId: string;
+interface PositionedOffer extends NonNullable<ReturnType<typeof selectionTarget>> {
   readonly offer: InlineSelectionOffer;
   readonly left: number;
   readonly top: number;
   readonly keyboardInvoker?: HTMLElement;
-  readonly conversationId: ConversationId;
 }
 
 function breadcrumbPath(section: HTMLElement) {
@@ -225,7 +222,11 @@ export function InlineSelectionHost({
   const target = viewConversationId ?? explicit?.conversationId;
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState<PositionedOffer | null>(null);
-  const resolvable = positioned !== null && offerIsResolvable(positioned.offer, layout);
+  const session = useSyncExternalStore(store.subscribe, store.getSession, store.getSession);
+  const resolvable =
+    positioned !== null &&
+    positioned.session === session &&
+    offerIsResolvable(positioned.offer, layout);
   const keyboardInvoker = positioned?.keyboardInvoker;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- point keyboard users at the first real action
   useLayoutEffect(() => {

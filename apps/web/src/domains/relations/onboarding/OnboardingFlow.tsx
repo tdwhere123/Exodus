@@ -467,6 +467,7 @@ export function OnboardingFlow({
   onStepChange,
   onOpenProviderSettings,
   onViewArchivedBots,
+  onRestoreBackup,
   onRefreshProviders,
   onRetry,
   onCreateBot,
@@ -744,6 +745,11 @@ export function OnboardingFlow({
             </div>
           </form>
         )}
+        {currentStep === "model" && onRestoreBackup ? (
+          <Button type="button" size="sm" variant="ghost-muted" onClick={onRestoreBackup}>
+            <T>Restore from backup</T>
+          </Button>
+        ) : null}
         {onViewArchivedBots ? (
           <Button
             type="button"

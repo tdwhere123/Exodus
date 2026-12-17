@@ -2,6 +2,7 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { Icon } from "~/ui/icons";
 
 export interface ConnectedPanelTab {
+  readonly directory?: string | undefined;
   readonly id: string;
   readonly title: string;
   readonly icon: Icon;

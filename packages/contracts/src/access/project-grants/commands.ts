@@ -20,6 +20,7 @@ export const ProjectGrantRequestUserCommands = [
 ] as const;
 
 export const ApproveProjectGrantRequestPayload = strictCommandStruct({
+  access: BotProjectGrant.fields.access,
   requestId: ProjectGrantRequestId,
   expectedVersion: EntityVersion,
 });

@@ -332,6 +332,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.contentConvert]: "content",
   [WS_METHODS.contentProbeConverters]: "content",
   [WS_METHODS.backupCreate]: "backup",
+  [WS_METHODS.backupManage]: "backup",
   [WS_METHODS.backupVerify]: "backup",
   [WS_METHODS.backupRestore]: "backup",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;

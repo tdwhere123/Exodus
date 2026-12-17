@@ -1,14 +1,17 @@
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useLocale } from "gt-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-import { CaretLeft, Tray, X } from "~/ui/icons";
+import { CaretDown, PushPin, Tray, X } from "~/ui/icons";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
 import type { AttentionProjection, AttentionRow } from "../attention/attentionController";
 import { InboxPanel, type InboxCardStatus } from "./InboxCard";
 import { InboxHistoryGap } from "./InboxHistoryGap";
 import { InboxSubscriptionHint } from "./sources/InboxSubscriptionHint";
+import { InboxNotificationArchiveArea, usePrivateSummaries } from "./InboxNotificationArchiveArea";
+import { InboxViews, availableSources, includesSource, type InboxView } from "./sources/InboxViews";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import type { InboxActivityEntry } from "./inboxTypes";
 import "./navigationInbox.css";
 
@@ -17,14 +20,34 @@ interface NavigationInboxProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly projection: AttentionProjection;
   readonly status: InboxCardStatus;
-  readonly notificationArchive?: ReactNode | undefined;
+  readonly archive: ComponentProps<typeof InboxNotificationArchiveArea> | undefined;
+  readonly timeline: readonly InboxActivityEntry[];
   readonly renderPendingCard: (row: AttentionRow) => ReactNode;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
+  readonly onPinWork?: (() => boolean) | undefined;
   readonly onOpenActivityEntry: (entry: InboxActivityEntry) => boolean | Promise<boolean>;
 }
 
 export function NavigationInbox({ open, onOpenChange, ...content }: NavigationInboxProps) {
   const gt = useGT();
+  const [chosen, choose] = useState<InboxView>("cards");
+  const list = useRef<HTMLElement>(null);
+  const available = availableSources([
+    ...content.projection.connectedKinds,
+    ...(content.archive?.notifications.map((n) => n.source.kind) ?? []),
+  ]);
+  const canArchive = content.archive?.environmentId != null;
+  const view =
+    chosen === "timeline" ||
+    chosen === "cards" ||
+    (chosen === "archive" ? canArchive : available.some((k) => k === chosen))
+      ? chosen
+      : "cards";
+  if (chosen !== "cards" && (!open || view !== chosen)) choose("cards");
+  function select(next: InboxView) {
+    choose(next);
+    list.current?.scrollTo({ top: 0 });
+  }
   const toggle = useRef<HTMLButtonElement>(null);
   const count = content.status === "ready" ? content.projection.anchor.pendingCount : 0;
   const label = count > 0 ? gt("Inbox, {count} waiting for you", { count }) : gt("Inbox");
@@ -58,7 +81,7 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
           aria-label={open ? gt("Close inbox") : label}
           onClick={() => onOpenChange(!open)}
         >
-          {open ? <CaretLeft size={14} aria-hidden /> : <Tray size={15} aria-hidden />}
+          <Tray size={open ? 18 : 15} aria-hidden />
           {!open && count > 0 && <sup aria-hidden="true">{count}</sup>}
         </button>
         {open && (
@@ -66,10 +89,23 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
             <T>Inbox</T>
           </h2>
         )}
+        {open && count > 0 && (
+          <button
+            type="button"
+            data-inbox-count=""
+            aria-label={label}
+            onClick={() => select("cards")}
+          >
+            {count}
+          </button>
+        )}
+        {open && content.status === "ready" && (
+          <InboxViews view={view} available={available} canArchive={canArchive} select={select} />
+        )}
       </header>
       {open && (
-        <section data-slot="navigation-inbox-list" aria-label={gt("Inbox")}>
-          <InboxContents {...content} />
+        <section ref={list} data-slot="navigation-inbox-list" aria-label={gt("Inbox")}>
+          <InboxContents key={content.archive?.generation} {...content} view={view} />
         </section>
       )}
     </div>
@@ -81,14 +117,21 @@ function InboxContents({
   status,
   renderPendingCard,
   onOpenResource,
+  onPinWork,
   onOpenActivityEntry,
-  notificationArchive,
-}: Omit<NavigationInboxProps, "open" | "onOpenChange">) {
+  archive,
+  timeline,
+  view,
+}: Omit<NavigationInboxProps, "open" | "onOpenChange"> & { readonly view: InboxView }) {
   const locale = useLocale();
+  const gt = useGT();
+  const [pinFailed, setPinFailed] = useState(false);
   const { pendingItems, runningTasks, activityEntries } = projection.card;
   if (status !== "ready")
     return <InboxPanel {...projection.card} status={status} tab="needs-you" />;
 
+  const notices = archive?.notifications.filter((n) => includesSource(view, n.source.kind)) ?? [];
+  const cards = view === "cards";
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
   const days = new Map<string, AttentionRow[]>();
@@ -100,64 +143,96 @@ function InboxContents({
   }
   return (
     <>
-      {Array.from(days, ([day, rows]) => (
-        <section key={day}>
-          <h3>
-            {day}
-            <span>
-              <T>Needs you</T> · {rows.length}
-            </span>
-          </h3>
-          <ul>
-            {rows.map((row) => (
-              <li key={row.id} data-inbox-review-row="">
-                {renderPendingCard({
-                  ...row,
-                  timestampLabel: time.format(new Date(row.item.occurredAt)),
-                })}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {runningTasks.length > 0 && (
-        <section>
-          <h3>
-            <T>Running</T>
-          </h3>
-          <ul>
-            {runningTasks.map((task) => (
-              <InboxEntry
-                key={task.id}
-                item={{ ...task, summary: task.title, timestampLabel: task.elapsedLabel }}
-                onOpen={() => onOpenResource(projection.runningTargets.get(task.id))}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
-      {notificationArchive}
-      {activityEntries.length > 0 && (
-        <section>
-          <h3>
-            <T>Activity</T>
-          </h3>
-          <ul>
-            {activityEntries.map((entry) => (
-              <InboxEntry key={entry.id} item={entry} onOpen={() => onOpenActivityEntry(entry)} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {!notificationArchive &&
-        !pendingItems.length &&
-        !runningTasks.length &&
-        !activityEntries.length && (
-          <>
-            <InboxPanel {...projection.card} status={status} tab="needs-you" />
-            <InboxSubscriptionHint />
-          </>
+      <div hidden={!cards} data-inbox-pending-list="">
+        {Array.from(days, ([day, rows]) => (
+          <section key={day}>
+            <h3>
+              {day}
+              <span>
+                <T>Needs you</T> · {rows.length}
+              </span>
+            </h3>
+            <ul>
+              {rows.map((row) => (
+                <li key={row.id} data-inbox-review-row="">
+                  {renderPendingCard({
+                    ...row,
+                    timestampLabel: time.format(new Date(row.item.occurredAt)),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <div key={view} data-inbox-page={view}>
+        {cards && runningTasks.length > 0 && (
+          <section>
+            <h3>
+              <T>Running</T>
+              {onPinWork && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt("Pin background work")}
+                  onClick={() => setPinFailed(!onPinWork())}
+                >
+                  <PushPin size={13} aria-hidden />
+                </Button>
+              )}
+            </h3>
+            {pinFailed && (
+              <p role="status">
+                <T>Close a floating view and try again.</T>
+              </p>
+            )}
+            <ul>
+              {runningTasks.map((task) => (
+                <InboxEntry
+                  key={task.id}
+                  item={{ ...task, summary: task.title, timestampLabel: task.elapsedLabel }}
+                  onOpen={() => onOpenResource(projection.runningTargets.get(task.id))}
+                />
+              ))}
+            </ul>
+          </section>
         )}
+        {archive && (view === "archive" || notices.length > 0) && (
+          <InboxNotificationArchiveArea
+            {...archive}
+            notifications={notices}
+            navigation={view === "archive" ? "archive" : "cards"}
+          />
+        )}
+        {view === "timeline" && <InboxTimeline entries={timeline} onOpen={onOpenActivityEntry} />}
+        {!cards && view !== "archive" && view !== "timeline" && !notices.length && (
+          <p data-inbox-empty="">
+            <T>No notifications yet.</T>
+          </p>
+        )}
+        {cards && activityEntries.length > 0 && (
+          <section>
+            <h3>
+              <T>Activity</T>
+            </h3>
+            <ul>
+              {activityEntries.map((entry) => (
+                <InboxEntry key={entry.id} item={entry} onOpen={() => onOpenActivityEntry(entry)} />
+              ))}
+            </ul>
+          </section>
+        )}
+        {cards &&
+          !notices.length &&
+          !pendingItems.length &&
+          !runningTasks.length &&
+          !activityEntries.length && (
+            <>
+              <InboxPanel {...projection.card} status={status} tab="needs-you" />
+              <InboxSubscriptionHint />
+            </>
+          )}
+      </div>
       <Button
         size="compact"
         variant="ghost-muted"
@@ -169,11 +244,83 @@ function InboxContents({
   );
 }
 
+function InboxTimeline({
+  entries,
+  onOpen,
+}: {
+  readonly entries: readonly InboxActivityEntry[];
+  readonly onOpen: NavigationInboxProps["onOpenActivityEntry"];
+}) {
+  const summaries = usePrivateSummaries();
+  const gt = useGT();
+  const [limit, setLimit] = useState(6);
+  const groups: InboxActivityEntry[][] = [];
+  for (const entry of entries) {
+    const source = entry.observedSource;
+    const previous = groups.at(-1);
+    const first = previous?.[0];
+    const item = source ? { ...entry, summary: summaries[source.kind] ?? entry.summary } : entry;
+    if (
+      previous &&
+      first?.occurredAt &&
+      entry.occurredAt &&
+      source &&
+      source.scope === first.observedSource?.scope &&
+      source.kind === first.observedSource.kind &&
+      new Date(first.occurredAt).toDateString() === new Date(entry.occurredAt).toDateString() &&
+      Math.abs(Date.parse(first.occurredAt) - Date.parse(entry.occurredAt)) < 10 * 60_000
+    ) {
+      previous.push(item);
+    } else groups.push([item]);
+    if (groups.length > limit) break;
+  }
+  function message(entry: InboxActivityEntry) {
+    return <InboxEntry key={entry.id} item={entry} compact onOpen={() => onOpen(entry)} />;
+  }
+  return (
+    <section data-inbox-timeline="">
+      {!groups.length && (
+        <p data-inbox-empty="">
+          <T>No notifications yet.</T>
+        </p>
+      )}
+      <ul>
+        {groups.slice(0, limit).map((group) => {
+          const first = group[0]!;
+          if (group.length === 1) return message(first);
+          return (
+            <li key={first.id}>
+              <Collapsible>
+                <CollapsibleTrigger data-inbox-batch="">
+                  <time>{first.timestampLabel}</time>
+                  <span>{first.sourceLabel}</span>
+                  <span>{group.length}</span>
+                  <CaretDown size={12} aria-hidden />
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <ul>{group.map(message)}</ul>
+                </CollapsiblePanel>
+              </Collapsible>
+            </li>
+          );
+        })}
+      </ul>
+      {groups.length > limit && (
+        <Button variant="ghost-muted" size="compact" onClick={() => setLimit(limit + 12)}>
+          {gt("Earlier")}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function InboxEntry({
   item,
   onOpen,
+  compact = false,
 }: {
   readonly item: InboxActivityEntry;
+  readonly compact?: boolean;
   readonly onOpen: (() => boolean | Promise<boolean> | void) | undefined;
 }) {
   const gt = useGT();
@@ -215,10 +362,11 @@ function InboxEntry({
           data-slot="navigation-inbox-message"
           aria-label={`${sourceLabel} · ${item.summary}`}
         >
-          {source}
+          {compact ? <time>{item.timestampLabel}</time> : source}
           <span>{item.summary}</span>
         </PopoverTrigger>
         <PopoverPopup
+          data-reveal-from-trigger=""
           anchor={row}
           side="right"
           align="start"

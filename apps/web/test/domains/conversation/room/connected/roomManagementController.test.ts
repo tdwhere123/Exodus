@@ -199,9 +199,7 @@ describe("roomManagementController", () => {
     const visible = filterVisibleRoomProjects(projects);
     expect(visible.map((p) => p.id)).toEqual([PROJECT_ID]);
 
-    const candidates = projectRoomCreateCandidates(state, projects);
-    expect(candidates.projectOptions.map((p) => p.id)).toEqual([PROJECT_ID]);
-    expect(candidates.activeBots.map((b) => b.botId)).toEqual([
+    expect(projectRoomCreateCandidates(state).map((b) => b.botId)).toEqual([
       ALPHA_BOT_ID,
       BETA_BOT_ID,
       GAMMA_BOT_ID,
@@ -313,6 +311,7 @@ describe("roomManagementController", () => {
       expect(grantEnvelopes).toHaveLength(1);
       expect(grantEnvelopes[0]?.command).toBe("bot.project.grant");
       expect(grantEnvelopes[0]?.expectedVersion).toBeNull();
+      expect(grantEnvelopes[0]?.payload.access).toBe("read");
     }
 
     const grantedState = makeFixtureState({ grantedBotIds: [ALPHA_BOT_ID, BETA_BOT_ID] });

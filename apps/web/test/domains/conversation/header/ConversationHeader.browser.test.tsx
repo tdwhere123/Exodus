@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PopoverCreateHandle } from "~/ui/overlays/popover";
 import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
+import { CompanionCard } from "~/domains/relations/companion/CompanionCard";
 import {
   CompactionId,
   RestartSummaryConfirmationCardL1,
@@ -873,7 +874,7 @@ it.each([
   expect(receipt.element().textContent).not.toMatch(/[0-9]/);
 });
 
-it("opens the companion below the Main identity and restores keyboard focus on Escape", async () => {
+it("opens recent work under one Main portrait and restores focus on Escape", async () => {
   const handle = PopoverCreateHandle();
   const domain = makeDomainState(null);
   function Main() {
@@ -885,7 +886,7 @@ it("opens the companion below the Main identity and restores keyboard focus on E
           projects={[]}
           domainState={domain}
           companionHandle={handle}
-          companionStatus="Idle"
+          companionStatus={<></>}
           companionOpen={open}
         />
         <RightDockCardHost
@@ -896,7 +897,21 @@ it("opens the companion below the Main identity and restores keyboard focus on E
           mode="popover"
           activeSlot={open ? "companion" : null}
           onOpenChange={setOpen}
-          companionContent={<button type="button">Configure</button>}
+          companionContent={
+            <CompanionCard
+              bot={{
+                id: BOT_ID,
+                displayName: "Lin",
+                contextUsage: null,
+                project: null,
+                skills: [],
+                persona: null,
+                runningWorkers: [],
+                recentWork: [{ id: "book", title: "Updated reading list" }],
+              }}
+              onOpenWorker={() => {}}
+            />
+          }
           inboxContent={null}
         />
       </>
@@ -904,13 +919,24 @@ it("opens the companion below the Main identity and restores keyboard focus on E
   }
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
-      <Main />
+      <div data-timeline-source-status="ready">
+        <Main />
+      </div>
     </GTProvider>,
   );
   const trigger = screen.getByRole("button", { name: "Lin", exact: true });
+  const before = screen.getByRole("banner").element().getBoundingClientRect().bottom;
   await trigger.click();
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByText("Updated reading list")).toBeVisible();
+  expect(
+    dialog.element().querySelector('[data-slot="portrait-stage"]')?.getBoundingClientRect().width,
+  ).toBe(0);
+  expect(screen.getByRole("banner").element().getBoundingClientRect().bottom).toBeCloseTo(
+    before,
+    1,
+  );
   await expect
     .poll(() => {
       const t = trigger.element().getBoundingClientRect();

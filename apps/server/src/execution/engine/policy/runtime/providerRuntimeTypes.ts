@@ -113,8 +113,6 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   readonly execution?: ProtectedProviderExecution;
   readonly maintenanceOperationId?: string;
-  /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns where supported. */
-  readonly promptSuggestions?: Effect.Effect<boolean>;
   readonly onCommandOutput?: LiveCommandOutputSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;

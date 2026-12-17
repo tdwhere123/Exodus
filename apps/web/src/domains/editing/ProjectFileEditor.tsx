@@ -31,7 +31,7 @@ import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { CodeEditorHost } from "./codeEditorHost";
 import { FormatConversionButton, FormatConversionDialog } from "./FormatConversionDialog";
 
-export { FormatConversionButton, FormatConversionDialog };
+export { CodeEditorHost, FormatConversionButton, FormatConversionDialog };
 
 import {
   buildUnifiedConflictPatch,
@@ -732,7 +732,7 @@ function ConflictDiff({
 
 const loadMarkdownEditor = () => import("./markdownWysiwyg");
 
-function MarkdownWysiwygHost(props: {
+export function MarkdownWysiwygHost(props: {
   readonly contents: string;
   readonly readOnly: boolean;
   readonly label: string;

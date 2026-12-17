@@ -21,10 +21,6 @@
   }
 }
 
-[data-slot="room-composer-activity"]:has([data-slot="room-activity-line"]) + [data-idle-target] {
-  display: none;
-}
-
 [data-slot="room-composer-activity"] {
   max-block-size: min(24vh, 12rem);
   overflow: auto;

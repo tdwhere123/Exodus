@@ -37,3 +37,12 @@ it.effect(
       }
     }),
 );
+
+it.effect("accepts license metadata without injecting it into the runtime header", () =>
+  Effect.gen(function* () {
+    const licensed = document.replace("description:", "license: See LICENSE.txt\ndescription:");
+    const parsed = yield* parseSkillDocument(licensed);
+    expect(parsed.markdown).not.toContain("license:");
+    assert.notEqual(parsed.digest, (yield* parseSkillDocument(document)).digest);
+  }),
+);

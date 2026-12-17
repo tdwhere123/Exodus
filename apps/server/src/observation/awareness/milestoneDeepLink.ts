@@ -737,6 +737,8 @@ const make = Effect.gen(function* () {
       case "contacts":
       case "attention":
       case "activity-feed":
+      case "matter":
+      case "daily-files":
       case "terminal":
       case "preview":
       case "pr":

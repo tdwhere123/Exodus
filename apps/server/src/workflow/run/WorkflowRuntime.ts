@@ -1,3 +1,5 @@
+import { definitionProblems } from "../definition/registry.ts";
+import { compileWorkflowPlan } from "../definition/plan.ts";
 // Workflows in the running server: every file in one folder defines some, and the folder can
 // change while the server runs. A file that loads replaces what it defined before; one that does
 // not keeps its last good version running. With no enabled definitions and no unfinished runs the
@@ -52,7 +54,8 @@ const HELD_RETRY = "15 seconds";
 const LIST_RETRY = "30 seconds";
 // A leading dot is how a file is kept out: a draft being checked, an editor's swap file.
 // One name in the folder, never a path: the name is also the key a save and a removal go by.
-const DEFINITION_FILE = /^[A-Za-z0-9_][\w.-]*\.(ts|mts|js|mjs)$/;
+const DEFINITION_FILE =
+  /^(?:[A-Za-z0-9_][\w.-]*\.(?:ts|mts|js|mjs)|[\p{L}][\p{L}\p{N}_-]{0,47}\.\d+\.flow\.json)$/u;
 const NAMING =
   "Name the file with letters, digits, dashes, underscores and dots, ending in .ts: for example release.ts.";
 
@@ -92,7 +95,7 @@ const isDefinition = (value: unknown): value is WorkflowDefinition =>
   Array.isArray((value as WorkflowDefinition).resumeAfter);
 
 // The API is handed to a file as globals, which the whole process shares, so files load one at
-// a time. A load that was given up on still runs, so `T3.workflow` registers with the load whose
+// a time. A load that was given up on still runs, so `Exodus.workflow` registers with the load whose
 // code calls it, and with none once that load is over.
 const loading = Semaphore.makeUnsafe(1);
 // A file whose top-level code never settles would otherwise hold every later load. Real time,
@@ -129,12 +132,12 @@ const within = <A>(work: Promise<A>, ms: number): Promise<A | undefined> => {
 
 const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyArray<unknown>> => {
   const api = await import("../definition/api.ts");
-  const { Duration, Effect: effect, Option: option, Schedule, Schema: schema, ...t3 } = api;
+  const { Duration, Effect: effect, Option: option, Schedule, Schema: schema, ...exodus } = api;
   const workflow = ((...input: Parameters<typeof api.workflow>) => {
     const current = evaluating.getStore();
     if (current === undefined || !current.open) {
       throw new Error(
-        "T3.workflow was called after its file finished loading. Call it at the top of the file.",
+        "Exodus.workflow was called after its file finished loading. Call it at the top of the file.",
       );
     }
     const definition = api.workflow(...input);
@@ -142,7 +145,7 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
     return definition;
   }) as typeof api.workflow;
   Object.assign(globalThis, {
-    T3: { ...t3, workflow },
+    Exodus: { ...exodus, workflow },
     Effect: effect,
     Schema: schema,
     Option: option,
@@ -175,14 +178,14 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
           : undefined;
   if (listed === undefined) {
     throw new Error(
-      "The default export is not a workflow or a list of them. Call T3.workflow(…), or export what it returned.",
+      "The default export is not a workflow or a list of them. Call Exodus.workflow(…), or export what it returned.",
     );
   }
   return [...new Set([...evaluation.registered, ...listed])];
 };
 
 /**
- * The workflows a file defines: every `T3.workflow(…)` it calls, and any list it exports.
+ * The workflows a file defines: every `Exodus.workflow(…)` it calls, and any list it exports.
  * `load` tells one loading of a file from the next: Node keeps a module by its address, so the
  * same address would give back the file as it was the first time.
  */
@@ -214,7 +217,7 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
   if (!definitions.every(isDefinition)) {
     return yield* new WorkflowDefinitionsLoadError({
       module,
-      cause: "Something it exports is not a workflow. Export only what `T3.workflow` returned.",
+      cause: "Something it exports is not a workflow. Export only what `Exodus.workflow` returned.",
     });
   }
   for (const definition of definitions) {
@@ -239,57 +242,6 @@ const loadProblem = (
   const at = stack.split(name).find((rest) => /^(\?\d+)?:\d+/.test(rest));
   const line = at === undefined ? undefined : Number(/^(?:\?\d+)?:(\d+)/.exec(at)?.[1]);
   return { message: text(cause), file, ...(line === undefined ? {} : { line }) };
-};
-
-/**
- * What is wrong between files that each loaded, given the runs that have not ended, with the
- * files that could each be the cause.
- */
-const definitionProblems = (
-  files: ReadonlyArray<{
-    readonly name: string;
-    readonly definitions: ReadonlyArray<WorkflowDefinition>;
-  }>,
-  unfinished: ReadonlyArray<{ readonly workflow: string; readonly version: number }>,
-  before: ReadonlyMap<string, ReadonlyArray<WorkflowDefinition>> = new Map(),
-): ReadonlyArray<{
-  readonly problem: WorkflowDefinitionProblem;
-  readonly files: ReadonlyArray<string>;
-  readonly clash: boolean;
-}> => {
-  const where = new Map<string, Array<string>>();
-  for (const file of files) {
-    for (const definition of file.definitions) {
-      where.set(engineTag(definition), [...(where.get(engineTag(definition)) ?? []), file.name]);
-    }
-  }
-  const waiting = new Map<string, number>();
-  for (const run of unfinished) {
-    const tag = engineTag({ name: run.workflow, version: run.version });
-    if (!where.has(tag)) waiting.set(tag, (waiting.get(tag) ?? 0) + 1);
-  }
-  return [
-    ...[...where]
-      .filter(([, names]) => names.length > 1)
-      .map(([tag, names]) => ({
-        problem: {
-          message: `${tag} is defined twice, in ${[...new Set(names)].join(" and ")}. A workflow's name and version name one body.`,
-        },
-        files: [...new Set(names)],
-        clash: true,
-      })),
-    ...[...waiting].map(([tag, runs]) => ({
-      problem: {
-        message: `${tag} is no longer defined, and ${runs} of its runs ${runs === 1 ? "has" : "have"} not ended. Keep that version until they end, or cancel them first.`,
-      },
-      files: [...before]
-        .filter(([, definitions]) =>
-          definitions.some((definition) => engineTag(definition) === tag),
-        )
-        .map(([name]) => name),
-      clash: false,
-    })),
-  ];
 };
 
 /**
@@ -429,6 +381,17 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
   );
   /** The workflows the file at `from` defines, or what is wrong with it as the file `name`. */
   const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
+    if (name.endsWith(".flow.json")) {
+      const parsed = yield* fileSystem.readFileString(from).pipe(
+        Effect.flatMap((source) =>
+          Effect.try({ try: () => compileWorkflowPlan(source, name), catch: text }),
+        ),
+        Effect.result,
+      );
+      return parsed._tag === "Success"
+        ? ({ definitions: [parsed.success] as ReadonlyArray<WorkflowDefinition> } as const)
+        : ({ problem: { message: text(parsed.failure), file: name } } as const);
+    }
     const definitions = yield* loadDefinitions(from, ++loads).pipe(
       Effect.provideContext(services),
       Effect.result,
@@ -459,7 +422,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
     // A leading dot keeps a file out on purpose; any other code file left out is a surprise.
     const wasMisnamed = misnamed;
     misnamed = listed.value
-      .filter((entry) => /^[^.].*\.(ts|mts|js|mjs)$/.test(entry) && !DEFINITION_FILE.test(entry))
+      .filter(
+        (entry) =>
+          /^[^.].*\.(ts|mts|js|mjs|flow\.json)$/.test(entry) && !DEFINITION_FILE.test(entry),
+      )
       .map((entry) => ({ message: `It is not loaded. ${NAMING}`, file: entry }));
     const renamed =
       misnamed.map((problem) => problem.file).join("/") !==
@@ -708,6 +674,11 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
     const no = refused(name);
     if (no !== undefined) return refusal([no]);
     const file = path.join(directory, name);
+    if (
+      name.endsWith(".flow.json") &&
+      (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => true)))
+    )
+      return refusal([{ message: "Save changes as a new workflow version." }]);
     // Beside the real file, so what it imports resolves the same way. The dot keeps it out.
     const draft = path.join(directory, `.${name}.check-${loads + 1}${path.extname(name)}`);
     const checked = yield* fileSystem.writeFileString(draft, source).pipe(
@@ -724,7 +695,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
     const definitions = checked.definitions;
     const problems = yield* wouldBreak((files) => files.set(name, definitions));
     if (problems.length > 0) return refusal(problems);
-    const written = yield* fileSystem.writeFileString(file, source).pipe(Effect.result);
+    const written = yield* fileSystem
+      .writeFileString(file, source, name.endsWith(".flow.json") ? { flag: "wx" } : {})
+      .pipe(Effect.result);
     if (written._tag === "Failure") {
       return refusal([{ message: `Could not write ${file}: ${text(written.failure)}` }]);
     }
@@ -732,6 +705,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
   });
 
   const remove = Effect.fn("WorkflowRuntime.remove")(function* (name: string) {
+    if (name.endsWith(".flow.json"))
+      return refusal([{ message: "Registered workflow plans are immutable." }]);
     const no = single ? alone : refused(name);
     if (no !== undefined) return refusal([no]);
     const problems = yield* wouldBreak((files) => files.delete(name));

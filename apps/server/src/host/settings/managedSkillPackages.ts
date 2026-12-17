@@ -84,6 +84,8 @@ export const readManagedSkillPackages = Effect.fn("ManagedSkills.list")(function
 });
 
 const headerSchema = Schema.Struct({
+  // Agent Skills license metadata is retained in the source, never injected into Pi.
+  license: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), Schema.isMaxLength(64)),
   description: Schema.String.check(Schema.isPattern(/^[^\r\n]+$/u), Schema.isMaxLength(512)),
   version: Schema.optionalKey(

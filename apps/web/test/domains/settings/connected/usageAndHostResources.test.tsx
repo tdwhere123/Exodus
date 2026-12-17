@@ -12,7 +12,7 @@ import {
   ThreadId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { AttributedUsageQueryResponse } from "@exodus/contracts/execution";
+import { UsageDay, type AttributedUsageQueryResponse } from "@exodus/contracts/execution";
 import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
 import {
   admissionSettingsFromDraft,
@@ -31,7 +31,10 @@ import {
   providerQuotaScope,
   type UsageAttributionState,
 } from "~/domains/settings/connected/usageProjection";
-import { resolveUsageTotalsAndCompleteness } from "~/domains/settings/connected/personaProfileAdapter";
+import {
+  mapProfileFromProjection,
+  resolveUsageTotalsAndCompleteness,
+} from "~/domains/settings/connected/personaProfileAdapter";
 import {
   mapHostResourcePanel,
   shouldMountHostResourceLive,
@@ -101,6 +104,52 @@ function attribution(entries: AttributedUsageQueryResponse["entries"]): UsageAtt
 const names = new Map([[botId, "Ada"]]);
 
 describe("usage attribution projection", () => {
+  it("includes delegated work once per Bot day and uses only human messages for activity", () => {
+    const day = UsageDay.make("2026-01-01");
+    const state = attribution([
+      entry({ day }),
+      entry({ day, runId: RunId.make("worker"), bindingKind: "ephemeral_worker", attemptId }),
+      entry({
+        day: UsageDay.make("2026-01-03"),
+        runId: RunId.make("unknown"),
+        usageStatus: "unavailable",
+        tokens: null,
+      }),
+    ]);
+    const response = {
+      ...state.response!,
+      window: {
+        sinceDay: day,
+        untilDay: UsageDay.make("2026-01-07"),
+        timeZone: "Asia/Taipei",
+        activitySinceDay: UsageDay.make("2025-01-08"),
+      },
+      sentByDay: [{ day, count: 4 }],
+    };
+    const usage = mapUsageFromSummary({
+      windowDays: 7,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+      usageSummary: null,
+      attribution: { ...state, response },
+    });
+    expect(usage.botDetails?.get(botId)?.daily?.map((d) => d.tokens)).toEqual([
+      20,
+      0,
+      null,
+      0,
+      0,
+      0,
+      0,
+    ]);
+    const { profile } = mapProfileFromProjection({
+      activity: response,
+      now: new Date("2025-12-31T16:01:00Z"),
+    });
+    expect(profile.activityDays).toHaveLength(365);
+    expect(profile.activityDays.slice(-7).map((d) => d.count)).toEqual([4, 0, 0, 0, 0, 0, 0]);
+    expect(profile.stats.currentStreakDays).toBe(1);
+  });
+
   it("renders a Bot name and keeps unknown cost off zero", () => {
     const usage = mapUsageFromSummary({
       windowDays: 30,
@@ -110,6 +159,7 @@ describe("usage attribution projection", () => {
       botNames: names,
     });
     expect(usage.botAttributionAvailable).toBe(true);
+    expect(usage.botDetails?.get(botId)?.channels).toMatchObject([{ id: "bot_main", tokens: 10 }]);
     expect(usage.byBot[0]).toMatchObject({
       label: "Ada",
       tokens: 10,
@@ -259,11 +309,31 @@ describe("usage attribution projection", () => {
       "zero-cap",
     ]);
     expect(measured.providerQuotas[0]).toMatchObject({
-      label: "pi · minimax · 5h",
+      label: "MiniMax (Global) · 5h",
       modelIds: ["minimax/M3"],
       usedPercent: 100,
     });
     expect(measured.providerQuotas.every((q) => q.checkedAt === checkedAt)).toBe(true);
+    const money = mapUsageFromSummary({
+      ...base,
+      quotaProbe: {
+        status: "ready",
+        rows: [
+          {
+            instanceId,
+            providerId: "other",
+            limits: { checkedAt, windows: [], balances: [{ amount: 1234.56, currency: "USD" }] },
+          },
+        ],
+      },
+    });
+    expect(money.providerQuotas[1]).toMatchObject({
+      balance: { amount: 1234.56, currency: "USD" },
+      usedPercent: null,
+      status: "measured",
+    });
+    expect(buildUsageExportJson(money)).not.toContain("1234.56");
+    expect(buildUsageExportCsv(money)).not.toContain("1234.56");
     expect(mapUsageFromSummary(base).providerQuotas[0]?.status).toBe("not-queried");
     const pending = mapUsageFromSummary({ ...base, quotaProbe: { status: "checking" } });
     expect(pending.checkingProviderQuotas).toBe(true);

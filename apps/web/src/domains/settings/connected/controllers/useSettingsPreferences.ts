@@ -1,4 +1,5 @@
 import * as Duration from "effect/Duration";
+import { typographyPreferences } from "~/appearance/deskTypography";
 import { decodePalettePreferences, paletteControls } from "~/appearance/deskPalette";
 import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -115,9 +116,10 @@ const openAuthUrl = async (url: string) => {
 };
 
 const toAccountState = (p: GoogleProfile | null): GoogleAccountState | null =>
-  p?.signedIn
+  p
     ? {
-        signedIn: true,
+        signedIn: p.signedIn,
+        linkState: p.linkState,
         ...(p.email !== undefined ? { email: p.email } : {}),
         ...(p.displayName !== undefined ? { displayName: p.displayName } : {}),
         ...(p.photoUrl !== undefined ? { photoUrl: p.photoUrl } : {}),
@@ -131,15 +133,12 @@ const GEN_CLIENT = [
   "workLocationDisplay",
   "toolCallVisibility",
   "notificationMode",
+  "notificationQuietHours",
   "inAppNotificationsEnabled",
   "confirmQuit",
   "confirmTerminalClose",
 ] as const;
-const GEN_SERVER = [
-  "responseStreamingMode",
-  "promptSuggestionsEnabled",
-  "keepAwakeWhileAgentsWork",
-] as const;
+const GEN_SERVER = ["responseStreamingMode", "keepAwakeWhileAgentsWork"] as const;
 const APP_CLIENT = [
   "chatWidth",
   "timestampFormat",
@@ -157,6 +156,7 @@ const APP_CLIENT = [
   "diffIgnoreWhitespace",
 ] as const;
 const SPEECH_CLIENT = [
+  "speechCustomWords",
   "speechLanguage",
   "voiceShortcutMode",
   "speechRemoveFillerWords",
@@ -352,12 +352,14 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     (
       apply: () => void,
       confirmed: (saved: ReturnType<typeof loadPersistedExodusThemeState>) => boolean,
+      reading?: ClientSettingsPatch,
     ) => {
       ++preferenceWrite.current;
       try {
         apply();
         if (confirmed(loadPersistedExodusThemeState())) {
-          o.markSaved();
+          if (reading) updateClientPref(reading);
+          else o.markSaved();
           return;
         }
       } catch {
@@ -369,8 +371,12 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
   );
 
   const startHostGoogleOAuth = async (input?: { readonly clientId?: string }) => {
-    if (o.localGoogleAuth?.startSignIn)
-      return (await o.localGoogleAuth.startSignIn(input)) ?? { ok: true };
+    if (o.localGoogleAuth?.startSignIn) {
+      const result = await o.localGoogleAuth.startSignIn(input);
+      return result?.ok === false
+        ? { ok: false, error: gt("Could not start Google sign-in.") }
+        : { ok: true };
+    }
     const scope = googleScope.current;
     if (googleAccessError || !o.resolvedEnvId || !scope || scope.signal.aborted)
       return {
@@ -397,7 +403,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       if (res._tag === "Failure")
         return {
           ok: false,
-          error: errorFromCause(res.cause, gt("Could not start Google sign-in.")),
+          error: gt("Could not start Google sign-in."),
         };
       if (popup) {
         if (!popup.openAuthorization(res.value.authUrl))
@@ -420,9 +426,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
 
   const acct =
     o.localGoogleAuth !== undefined ? o.localGoogleAuth.account : toAccountState(g.profile);
-  const googleAccount: GoogleAccountState = acct?.signedIn
-    ? { ...acct, source: "local" }
-    : { signedIn: false };
+  const googleAccount: GoogleAccountState = acct ?? { signedIn: false };
 
   const failGoogle = (error?: string, reason?: "cancelled" | "unavailable" | "error") =>
     setFb(
@@ -443,7 +447,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     if (o.localGoogleAuth?.startSignIn) {
       setFb({ phase: "waiting", notice: null });
       void Promise.resolve(o.localGoogleAuth.startSignIn()).then(
-        (out) => out && out.ok === false && failGoogle(out.error, out.reason),
+        (out) => out && out.ok === false && failGoogle(undefined, out.reason),
         () => failGoogle(),
       );
       return;
@@ -482,7 +486,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         phase: "idle",
         notice: null,
         waiting: false,
-        profile: c.profile ? { ...c.profile, signedIn: false } : null,
+        profile: c.profile ? { ...c.profile, signedIn: false, linkState: "unlinked" } : null,
       }));
       o.markSaved();
     });
@@ -562,7 +566,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         | "label",
       onEffortDisplayChange: (d: "dots" | "label") =>
         updateClientPref({ effortDisplay: d === "dots" ? "bars" : "label" }),
-      deskPalette: paletteControls(o.themeState.palettes, (palette) => {
+      deskPalette: paletteControls(o.themeState.palettes, (palette, typography) => {
         const expected = decodePalettePreferences(JSON.stringify(palette));
         saveAppearance(
           () => applyPalettePreferences(palette),
@@ -571,6 +575,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
             saved.activeCustomThemeId === null &&
             JSON.stringify(decodePalettePreferences(JSON.stringify(saved.palettes))) ===
               JSON.stringify(expected),
+          typography ? typographyPreferences(typography) : undefined,
         );
       }),
       onChangeTheme: (id: ExodusThemeId) =>
@@ -620,8 +625,6 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
             ? [{ kind: "device", deviceId: patch.voiceMicrophone, label: patch.voiceMicrophone }]
             : [{ kind: "default" }];
         }
-        if (patch.speechCustomWords !== undefined)
-          cp.speechCustomWords = patch.speechCustomWords.map((term) => ({ term, aliases: [] }));
         applyPref(
           cp,
           pickDefined(patch, ["speechModelId", "speechAcceleration"]),

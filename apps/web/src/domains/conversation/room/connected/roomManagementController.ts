@@ -37,6 +37,7 @@ import type {
   RoomProjectedState,
   RoomProjectGrantBlocker,
   RoomProjectInput,
+  RoomProjectOption,
   RoomRemoveMemberPlan,
   RoomRenamePlan,
   RoomSetProjectPlan,
@@ -324,6 +325,23 @@ export function buildChangeRoomCoordinatorPlan(
   };
 }
 
+export function roomProjectAccessBlocker(
+  state: DomainProjectionState,
+  room: DomainRoom,
+  project: Pick<RoomProjectOption, "id" | "title">,
+) {
+  return buildRoomProjectGrantBlocker(state, {
+    roomId: room.roomId,
+    conversationId: room.conversationId,
+    projectId: project.id,
+    projectTitle: project.title,
+    memberRecords: selectActiveRoomMembers(state, room.roomId).map(({ botId }) => ({
+      botId,
+      bot: selectBotById(state, botId),
+    })),
+  });
+}
+
 export function buildSetRoomProjectPlan(
   state: DomainProjectionState,
   room: DomainRoom,
@@ -368,17 +386,7 @@ export function buildSetRoomProjectPlan(
     };
   }
 
-  const memberRecords = selectActiveRoomMembers(state, room.roomId).map((member) => ({
-    botId: member.botId,
-    bot: selectBotById(state, member.botId),
-  }));
-  const grantBlocker = buildRoomProjectGrantBlocker(state, {
-    roomId: room.roomId,
-    conversationId: room.conversationId,
-    projectId: project.id,
-    projectTitle: project.title,
-    memberRecords,
-  });
+  const grantBlocker = roomProjectAccessBlocker(state, room, project);
   if (grantBlocker) {
     return grantBlocker;
   }
@@ -418,6 +426,7 @@ export function buildGrantMemberProjectEnvelopes(
         expectedVersion: existingGrant?.revision ?? null,
         botId: member.botId,
         projectId: input.blocker.projectId,
+        access: "read",
         reason: input.reason ?? `Room mount for ${input.blocker.projectTitle}`,
       }),
     );

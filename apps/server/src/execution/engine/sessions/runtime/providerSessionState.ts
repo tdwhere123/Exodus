@@ -63,14 +63,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const agentScope = yield* AgentScope;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-  // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
-  // Unreadable settings keep it off.
-  const promptSuggestionsEnabled = Option.isNone(serverSettings)
-    ? Effect.succeed(false)
-    : serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => settings.promptSuggestionsEnabled),
-        Effect.orElseSucceed(() => false),
-      );
   const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(function* (
     threadId: ThreadId,
   ) {
@@ -206,7 +198,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     agentScope,
     hasAgentListener: yield* captureAgentListener,
     installationGate,
-    promptSuggestionsEnabled,
     agentAccessSettings,
     readLinkedEnvironments,
     layerScope,

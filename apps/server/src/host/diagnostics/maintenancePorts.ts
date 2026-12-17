@@ -7,6 +7,11 @@ import {
   type DatabaseStorageStatus,
   type ServerSettingsError,
   type StorageCleanupReport,
+  type BackupCreateRequest,
+  type BackupCreateResult,
+  type BackupManageRequest,
+  type BackupManageResult,
+  type BackupError,
 } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -222,6 +227,12 @@ export const ServerRestart = Context.Reference<Effect.Effect<void> | null>(
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
+    readonly createBackup: (
+      input: BackupCreateRequest,
+    ) => Effect.Effect<BackupCreateResult, BackupError>;
+    readonly manageBackup: (
+      input: BackupManageRequest,
+    ) => Effect.Effect<BackupManageResult, BackupError>;
     readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;

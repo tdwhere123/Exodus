@@ -5,6 +5,7 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
 } from "@exodus/contracts/access";
 import { MessageId, ThreadId, Revision, RequestId } from "@exodus/contracts/protocol/identity";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
@@ -33,11 +34,23 @@ import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as WorkspaceFileSystem from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import { documentFiles } from "./documentFiles.testkit.ts";
 import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
+import { organizeDocuments } from "../../../src/work/document/documentOrganization.ts";
+import { personalDocumentTitle } from "../../../src/access/disclosure/personalDocument.ts";
 import { insertBot } from "../../access/session/Authorization.testkit.ts";
 
 const owner = BotId.make("77d22955-b13b-4e84-874c-c0213904254d");
 const peer = BotId.make("53889f1e-100a-4898-ac15-819eafe3ec13");
 const at = "2026-12-01T00:00:00.000Z";
+const fileManager = verifyHumanOperatePrincipal({
+  sessionId: "user",
+  subject: "user",
+  scopes: [
+    AuthFilesystemReadScope,
+    AuthFilesystemWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthOrchestrationReadScope,
+  ],
+});
 const draft = { action: "create", botId: owner, name: "draft.md", contents: "first" } as const;
 
 const runtime = (launches: LaunchEditorInput[] = [], projectRoot?: string) =>
@@ -206,6 +219,15 @@ it.effect("requires current project access for a custom destination and its Bot 
       `;
       const saved = yield* workbenchDocuments({ ...draft, projectId });
       if (saved.kind !== "saved") return yield* Effect.die(saved);
+      expect(
+        yield* workbenchDocuments(
+          { action: "trash", documentId: saved.document.documentId },
+          fileManager,
+        ),
+      ).toEqual({ kind: "denied" });
+      expect(
+        yield* organizeDocuments(owner, { documentId: saved.document.documentId, folder: "Mine" }),
+      ).toBeNull();
       expect(yield* fs.readFileString(path.join(projectRoot, draft.name))).toBe("first");
       expect(yield* fs.exists(root)).toBe(false);
       yield* sql`
@@ -478,5 +500,81 @@ it.effect(
         }),
       ).toMatchObject({ kind: "revised", conflicts: [1, 2] });
       expect(yield* fs.readFileString(file)).toBe("one\r\nmine\r\nthree");
+    }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "preserves shared references through organization and restore, and binds deletion to the trashed file",
+  () =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* setup();
+      const human = fileManager;
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
+      yield* workbenchDocuments({ action: "share", documentId, botId: peer });
+      const organize = { documentId, folder: "Ideas" };
+      expect(yield* organizeDocuments(peer, organize)).toBeNull();
+      expect(yield* organizeDocuments(owner, organize)).toMatchObject([organize]);
+      const read = { action: "read", documentId, botId: peer } as const;
+      expect(yield* workbenchDocuments(read)).toMatchObject({ kind: "read", document: organize });
+      const trash = { action: "trash", documentId } as const;
+      expect(yield* workbenchDocuments(trash)).toEqual({ kind: "denied" });
+      const move = Effect.fn("test.trash")(function* () {
+        expect(yield* workbenchDocuments(trash, human)).toEqual({ kind: "ok" });
+        const result = yield* workbenchDocuments({ action: "list", includeTrash: true }, human);
+        if (result.kind !== "list" || !result.documents[0]?.trashToken)
+          return yield* Effect.die(result);
+        return result.documents[0].trashToken;
+      });
+      const trashToken = yield* move();
+      expect(yield* personalDocumentTitle(documentId, owner)).toBeUndefined();
+      expect(yield* workbenchDocuments(read)).toEqual({ kind: "missing" });
+      expect(
+        yield* workbenchDocuments({ action: "restore", documentId, trashToken }, human),
+      ).toEqual({ kind: "ok" });
+      expect(yield* workbenchDocuments(read)).toMatchObject({ kind: "read", document: organize });
+      const purge = { action: "purge", documentId, trashToken, confirmed: true } as const;
+      const current = { ...purge, trashToken: yield* move() };
+      expect(yield* workbenchDocuments(purge, human)).toEqual({ kind: "conflict" });
+      expect(yield* workbenchDocuments(current)).toEqual({ kind: "denied" });
+      yield* fs.writeFileString(file, "changed");
+      expect(yield* workbenchDocuments(current, human)).toEqual({ kind: "conflict" });
+      expect(yield* fs.readFileString(file)).toBe("changed");
+      yield* workbenchDocuments(
+        { action: "restore", documentId, trashToken: current.trashToken },
+        human,
+      );
+      expect(yield* workbenchDocuments({ ...purge, trashToken: yield* move() }, human)).toEqual({
+        kind: "ok",
+      });
+      expect(yield* fs.exists(file)).toBe(false);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT * FROM exodus_workbench_versions WHERE document_id=${documentId}`,
+      ).toHaveLength(0);
+    }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "reports live file bytes and retains missing receipts as unknown in human inventory",
+  () =>
+    Effect.gen(function* () {
+      const { file, fs } = yield* setup();
+      yield* workbenchDocuments(draft);
+      const inventory = { action: "list", includeTrash: true } as const;
+      yield* fs.writeFileString(file, "湖畔");
+      expect(yield* workbenchDocuments(inventory, fileManager)).toMatchObject({
+        kind: "list",
+        documents: [{ byteSize: 6 }],
+      });
+      yield* fs.remove(file);
+      expect(yield* workbenchDocuments(inventory, fileManager)).toMatchObject({
+        kind: "list",
+        documents: [{ byteSize: null }],
+      });
+      expect(yield* workbenchDocuments({ ...inventory, botId: owner }, fileManager)).toEqual({
+        kind: "denied",
+      });
     }).pipe(Effect.provide(runtime())),
 );

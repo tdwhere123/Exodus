@@ -157,6 +157,7 @@ export function ConnectedExodusCommandPalette({
     return {
       botId: bot.botId,
       name: bot.name,
+      avatar: bot.avatar,
       conversationId,
       isMain: bot.isMain,
       lifecycle: bot.lifecycle,

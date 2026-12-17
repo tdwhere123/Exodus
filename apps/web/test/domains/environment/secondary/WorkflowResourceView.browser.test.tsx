@@ -1,4 +1,11 @@
-import { RegistryContext } from "@effect/atom-react";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { usePrimaryEnvironmentId, useEnvironment } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentScope } from "~/environments/access";
+import { serverEnvironment } from "~/environments/server";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -15,13 +22,15 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
-import WorkflowResourceView from "~/domains/environment/secondary/WorkflowResourceView";
+import WorkflowResourceView, {
+  WorkflowWorkbench,
+} from "~/domains/environment/secondary/WorkflowResourceView";
 import { WORKFLOW_WORKBENCH_RUN_ID } from "~/space/viewRegistry";
 import { act, render } from "../../../render";
 
-const calls = vi.hoisted(() => ({
+const calls = {
   answer: vi.fn(),
   resume: vi.fn(),
   cancel: vi.fn(),
@@ -29,61 +38,64 @@ const calls = vi.hoisted(() => ({
   remove: vi.fn(),
   start: vi.fn(),
   updateSettings: vi.fn(),
-  enabled: true,
   canConfigure: true,
   watchClosed: vi.fn(),
   countsClosed: vi.fn(),
-  connection: "connected",
   writable: true,
-}));
-vi.mock("~/environments/environments", () => ({
-  usePrimaryEnvironmentId: () => environmentId,
-  useEnvironment: () => ({
-    connection: { phase: calls.connection },
-    serverConfig: { settings: { workflowsEnabled: calls.enabled } },
-  }),
-}));
-vi.mock("~/environments/access", () => ({
-  useEnvironmentScope: (_environmentId: string, scope: string) =>
-    scope === AuthSettingsWriteScope
-      ? calls.canConfigure
-      : (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
-        calls.writable,
-}));
-vi.mock("~/rpc/atomHooks", () => ({
-  useAtomCommand: (send: unknown) => send,
-}));
-vi.mock("~/environments/server", () => ({
-  serverEnvironment: {
-    workflowsLive: () => live,
-    workflowCounts: () => counts,
-    workflowRun: ({ input }: { input: { runId: string } }) => detailQuery(input.runId),
-    workflowDefinition: () => definitions,
-    answerWorkflowQuestion: calls.answer,
-    resumeWorkflowRun: calls.resume,
-    cancelWorkflowRun: calls.cancel,
-    saveWorkflowDefinition: calls.save,
-    deleteWorkflowDefinition: calls.remove,
-    startWorkflow: calls.start,
-    updateSettings: calls.updateSettings,
-  },
-}));
-vi.mock("~/environments/entities", () => ({
-  useProjects: () => [],
-}));
-vi.mock("~/environments/exodus", async () => {
-  const { emptyDomainProjectionState } = await import("@exodus/client-runtime/protocol/projection");
-  return {
-    useExodusDomainProjection: () => ({
-      status: "ready" as const,
-      state: emptyDomainProjectionState,
-      error: null,
-    }),
-  };
+};
+vi.mock(import("~/environments/environments"), { spy: true });
+vi.mock(import("~/environments/exodus"), { spy: true });
+vi.mock(import("~/rpc/atomHooks"), { spy: true });
+vi.mock(import("~/environments/entities"), { spy: true });
+vi.mock(import("~/environments/access"), { spy: true });
+vi.mock(import("~/environments/server"), { spy: true });
+
+vi.mocked(useEnvironment).mockImplementation(
+  () => useAtomValue(host) as ReturnType<typeof useEnvironment>,
+);
+vi.mocked(useEnvironmentScope).mockImplementation((_environmentId, scope) =>
+  scope === AuthSettingsWriteScope
+    ? calls.canConfigure
+    : (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
+      calls.writable,
+);
+vi.mocked(useProjects).mockReturnValue([]);
+vi.mocked(useExodusDomainProjection).mockReturnValue({
+  status: "ready",
+  state: emptyDomainProjectionState,
+  error: null,
+});
+Object.assign(serverEnvironment, {
+  workflowsLive: () => live,
+  workflowCounts: () => counts,
+  workflowRun: ({ input }: { input: { runId: string } }) => detailQuery(input.runId),
+  workflowDefinition: () => definitions,
+});
+const commands = new Map<unknown, typeof calls.answer>([
+  [serverEnvironment.answerWorkflowQuestion, calls.answer],
+  [serverEnvironment.resumeWorkflowRun, calls.resume],
+  [serverEnvironment.cancelWorkflowRun, calls.cancel],
+  [serverEnvironment.saveWorkflowDefinition, calls.save],
+  [serverEnvironment.deleteWorkflowDefinition, calls.remove],
+  [serverEnvironment.startWorkflow, calls.start],
+  [serverEnvironment.updateSettings, calls.updateSettings],
+]);
+vi.mocked(useAtomCommand).mockImplementation((command) => {
+  const send = commands.get(command);
+  if (!send) throw new Error("Unexpected workflow command");
+  return send;
 });
 
 initializeGT({ defaultLocale: "en", locales: ["en"] });
 const environmentId = EnvironmentId.make("workflow-browser");
+vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+function workflowHost(enabled: boolean | undefined, phase = "connected") {
+  return {
+    connection: { phase },
+    serverConfig: enabled === undefined ? null : { settings: { workflowsEnabled: enabled } },
+  };
+}
+const host = Atom.make(workflowHost(true)).pipe(Atom.keepAlive);
 const timestamp = "2026-11-25T03:00:00.000Z";
 const baseRun: WorkflowRun = {
   runId: "releases-1",
@@ -134,7 +146,7 @@ const hostDefinitions: WorkflowDefinitionFiles = {
   revision: 1,
   problem: null,
 };
-const definitions = Atom.make(AsyncResult.success(hostDefinitions));
+const definitions = Atom.make(AsyncResult.success(hostDefinitions)).pipe(Atom.keepAlive);
 
 function workbench(registry: AtomRegistry.AtomRegistry, visible = true) {
   return (
@@ -187,8 +199,6 @@ function workflowFixture() {
   const registry = AtomRegistry.make();
   vi.clearAllMocks();
   calls.writable = true;
-  calls.connection = "connected";
-  calls.enabled = true;
   calls.canConfigure = true;
   calls.updateSettings.mockResolvedValue(AsyncResult.success({ workflowsEnabled: true }));
   calls.answer.mockResolvedValue(AsyncResult.success(undefined));
@@ -200,11 +210,134 @@ function workflowFixture() {
   return { registry, [Symbol.dispose]: () => registry.dispose() };
 }
 
+it("opens the pinned canvas, filters recent runs by version and never substitutes a different version", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  publish(registry, baseRun);
+  const plan = {
+    name: "release",
+    version: 1,
+    botId: null,
+    nodes: [
+      { id: "Build", kind: "read", parameter: "title", inputs: [] },
+      {
+        id: "Save",
+        kind: "output",
+        parameter: "artifact",
+        inputs: [{ from: "Build", when: "always" }],
+      },
+    ],
+  };
+  const newer = {
+    name: "release.2.flow.json",
+    workflows: ["release@2"],
+    source: JSON.stringify({ ...plan, version: 2 }),
+    problems: [],
+  };
+  registry.set(
+    definitions,
+    AsyncResult.success({
+      ...hostDefinitions,
+      files: [
+        newer,
+        {
+          name: "release.1.flow.json",
+          workflows: ["release@1"],
+          source: JSON.stringify(plan),
+          problems: [],
+        },
+      ],
+    }),
+  );
+  registry.set(
+    snapshot,
+    AsyncResult.success({
+      runs: [{ ...baseRun, runId: "other", title: "Other release", version: 2 }, baseRun],
+      workflows: [{ name: "release", version: 2, triggers: [] }],
+      questions: [],
+    }),
+  );
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <WorkflowWorkbench
+          environmentId={environmentId}
+          initialRunId={null}
+          initialWorkflowTag="release@1"
+        />
+      </GTProvider>
+    </RegistryContext.Provider>,
+  );
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  await expect.element(screen.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Workflow", exact: true }))
+    .toHaveValue("release@1");
+  await screen.getByRole("button", { name: "View recent runs" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /Release build/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByText(/Other release/)).not.toBeInTheDocument();
+  await screen.getByRole("searchbox").fill("other");
+  await expect.element(screen.getByText("No matching recent runs.")).toBeVisible();
+  await screen.getByRole("searchbox").fill("release");
+  await expect.element(screen.getByRole("heading", { name: "Release build" })).toBeVisible();
+  await act(() =>
+    registry.set(definitions, AsyncResult.success({ ...hostDefinitions, files: [newer] })),
+  );
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  await expect
+    .element(screen.getByText("This workflow version is no longer registered."))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Start workflow" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "All workflows" }).click();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Workflow", exact: true }))
+    .toHaveValue("release@2");
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(calls.save).not.toHaveBeenCalled();
+});
+
+it("switches between recent runs without starting or changing either run", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  const older = {
+    ...baseRun,
+    runId: "older",
+    title: "Earlier release",
+    status: "completed" as const,
+    endedAt: timestamp,
+  };
+  publish(registry, older);
+  publish(registry, baseRun);
+  registry.set(
+    snapshot,
+    AsyncResult.success({
+      runs: [baseRun, older],
+      workflows: [{ name: baseRun.workflow, version: 1, triggers: [] }],
+      questions: [],
+    }),
+  );
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
+  for (const run of [older, baseRun]) {
+    const row = screen.getByRole("button", { name: new RegExp(run.title) });
+    await row.click();
+    await expect.element(row).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByRole("heading", { name: run.title })).toBeVisible();
+  }
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(calls.cancel).not.toHaveBeenCalled();
+});
+
 it("reads run changes and requires server evidence for answer, resume, and cancellation", async () => {
   using fixture = workflowFixture();
   const { registry } = fixture;
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("1 active")).toBeVisible();
   await expect.element(screen.getByText("Build", { exact: true })).toBeVisible();
 
@@ -244,6 +377,7 @@ it("releases UI subscriptions when closed and reopens onto the server's current 
   const { registry } = fixture;
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("Build", { exact: true })).toBeVisible();
   const watchesBeforeClose = calls.watchClosed.mock.calls.length;
   const countsBeforeClose = calls.countsClosed.mock.calls.length;
@@ -263,6 +397,7 @@ it("releases UI subscriptions when closed and reopens onto the server's current 
     }),
   );
   await screen.rerender(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("Build published")).toBeVisible();
 });
 
@@ -272,6 +407,7 @@ it("surfaces access errors and never offers a write on a read-only connection", 
   calls.writable = false;
   publish(registry, { ...baseRun, status: "waiting" });
   await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled();
 
   await act(() =>
@@ -289,8 +425,10 @@ it("reads the no-definitions state and confirms exact host definition edits and 
   const { registry } = fixture;
   registry.set(snapshot, AsyncResult.success({ runs: [], workflows: [], questions: [] }));
   await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("No workflow definitions are registered.")).toBeVisible();
   await screen.getByRole("tab", { name: "Definitions" }).click();
+  await screen.getByText("Advanced · Source code").click();
   await screen
     .getByRole("textbox", { name: "Workflow source for release.ts" })
     .fill("// updated workflow");
@@ -312,7 +450,7 @@ it("reads the no-definitions state and confirms exact host definition edits and 
   });
 });
 
-it("creates a definition in an empty folder and starts the named workflow", async () => {
+it("opens an editable canvas in an empty folder and saves the connected steps without starting", async () => {
   using fixture = workflowFixture();
   const { registry } = fixture;
   await using screen = await render(workbench(registry));
@@ -323,11 +461,55 @@ it("creates a definition in an empty folder and starts the named workflow", asyn
       AsyncResult.success({ ...hostDefinitions, files: [], problems: [], problem: null }),
     ),
   );
+  await expect.element(screen.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
   await expect
-    .element(
-      screen.getByText("This folder has no workflow files. Create one to enable a definition."),
-    )
-    .toBeVisible();
+    .element(screen.getByRole("button", { name: "Start workflow" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("textbox", { name: "Workflow name" }).fill("review");
+  await screen.getByRole("combobox", { name: "Insert step" }).selectOptions("wait");
+  await expect.element(screen.getByRole("button", { name: /wait1/ })).toBeVisible();
+  expect(calls.save).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Save version" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save version" }).click();
+  expect(calls.save).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      name: "review.1.flow.json",
+      source: JSON.stringify(
+        {
+          name: "review",
+          version: 1,
+          botId: null,
+          nodes: [
+            { id: "review", kind: "decision", parameter: "Continue to the next step?", inputs: [] },
+            {
+              id: "wait1",
+              kind: "wait",
+              parameter: "60",
+              inputs: [{ from: "review", when: "yes" }],
+            },
+            {
+              id: "result",
+              kind: "output",
+              parameter: "",
+              inputs: [{ from: "wait1", when: "always" }],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    },
+  });
+  expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("keeps host script creation available under advanced options", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  registry.set(definitions, AsyncResult.success({ ...hostDefinitions, files: [] }));
+  await using screen = await render(workbench(registry));
+  await screen.getByText("Advanced · Create from source").click();
   await screen.getByRole("button", { name: "Create definition" }).click();
   expect(calls.save).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -337,7 +519,7 @@ it("creates a definition in an empty folder and starts the named workflow", asyn
   );
 
   await act(() => registry.set(definitions, AsyncResult.success(hostDefinitions)));
-  await screen.getByRole("combobox", { name: "Workflow" }).fill("release@1");
+  await screen.getByRole("combobox", { name: "Workflow" }).selectOptions("release@1");
   await screen.getByRole("button", { name: "Start workflow" }).click();
   expect(calls.start).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -353,10 +535,54 @@ it("creates a definition in an empty folder and starts the named workflow", asyn
   await expect.element(screen.getByText("Started run-started.")).toBeVisible();
 });
 
+it("keeps recorded runs read-only until the connected host confirms workflows are enabled", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  publish(registry, { ...baseRun, status: "waiting" });
+  registry.set(host, workflowHost(undefined));
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
+  const deploy = screen.getByRole("button", { name: "Deploy", exact: true });
+  await expect.element(screen.getByText("Deploy this build?")).toBeVisible();
+  await expect.element(deploy).toBeDisabled();
+  await act(() => registry.set(host, workflowHost(true, "disconnected")));
+  await expect.element(screen.getByText("Waiting for the environment connection…")).toBeVisible();
+  await expect.element(deploy).toBeDisabled();
+  expect(calls.answer).not.toHaveBeenCalled();
+});
+
+it("waits for host settings before opening definitions and preserves a draft across reconnect", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  registry.set(host, workflowHost(undefined));
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  const source = screen.getByRole("textbox", { name: "Workflow source for release.ts" });
+  await expect.element(source).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Loading…")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Enable workflows on this host" }))
+    .not.toBeInTheDocument();
+  await act(() => registry.set(host, workflowHost(true)));
+  await screen.getByText("Advanced · Source code").click();
+  await source.fill("// local draft");
+  const editor = source.element();
+  const start = screen.getByRole("button", { name: "Start workflow" }).element();
+  await act(() => registry.set(host, workflowHost(true, "disconnected")));
+  await expect.element(editor).not.toBeVisible();
+  await act(() => registry.set(host, workflowHost(undefined)));
+  await expect.element(start).not.toBeVisible();
+  await expect.element(start).toBeDisabled();
+  await act(() => registry.set(host, workflowHost(true)));
+  await expect.element(source).toHaveValue("// local draft");
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(calls.save).not.toHaveBeenCalled();
+});
+
 it("requires explicit confirmation and host settings permission to enable the runtime", async () => {
   using fixture = workflowFixture();
   const { registry } = fixture;
-  calls.enabled = false;
+  registry.set(host, workflowHost(false));
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Definitions" }).click();
   await expect
@@ -375,7 +601,7 @@ it("requires explicit confirmation and host settings permission to enable the ru
 it("shows the host settings blocker without offering a write to a read-only client", async () => {
   using fixture = workflowFixture();
   const { registry } = fixture;
-  calls.enabled = false;
+  registry.set(host, workflowHost(false));
   calls.canConfigure = false;
   await using screen = await render(workbench(registry));
   await expect
@@ -385,4 +611,85 @@ it("shows the host settings blocker without offering a write to a read-only clie
     .element(screen.getByRole("button", { name: "Enable workflows on this host" }))
     .not.toBeInTheDocument();
   expect(calls.updateSettings).not.toHaveBeenCalled();
+});
+
+it("previews structured suggestions without execution and saves only on confirmation", async () => {
+  using fixture = workflowFixture();
+  publish(fixture.registry, baseRun);
+  await using screen = await render(workbench(fixture.registry));
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  await screen.getByRole("button", { name: "New workflow" }).click();
+  await screen.getByText("Review a Bot suggestion").click();
+  const proposal = screen.getByRole("textbox", { name: "Proposed workflow JSON" });
+  await proposal.fill('{"source":"Exodus.workflow()"}');
+  await screen.getByRole("button", { name: "Preview changes" }).click();
+  await expect.element(screen.getByText("Invalid workflow suggestion")).toBeVisible();
+  const plan = {
+    name: "review",
+    version: 4,
+    botId: null,
+    nodes: [
+      { id: "notes", kind: "read", parameter: "title", inputs: [] },
+      { id: "draft", kind: "output", parameter: "", inputs: [{ from: "notes", when: "always" }] },
+    ],
+  };
+  await proposal.fill(JSON.stringify(plan));
+  await screen.getByRole("button", { name: "Preview changes" }).click();
+  await screen.getByText("Test step", { exact: true }).first().click();
+  await screen.getByRole("textbox", { name: "Test input" }).fill('{"title":"preview"}');
+  await screen.getByRole("button", { name: "Test step" }).click();
+  await expect.element(screen.getByText('"preview"', { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Save version" }).click();
+  expect(calls.save).not.toHaveBeenCalled();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save version" }).click();
+  expect(calls.save).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { name: "review.4.flow.json", source: JSON.stringify(plan, null, 2) },
+  });
+  expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("inspects a recorded step on the canvas and dismisses it without resetting zoom or starting work", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  publish(registry, baseRun);
+  const previous = registry.get(detail(baseRun.runId));
+  if (previous._tag !== "Success") throw new Error("Expected run details");
+  registry.set(
+    detail(baseRun.runId),
+    AsyncResult.success({
+      ...previous.value,
+      planInput: { title: "input title" },
+      plan: {
+        name: "release",
+        version: 1,
+        botId: null,
+        nodes: [
+          { id: "Build", kind: "read", parameter: "title", inputs: [] },
+          {
+            id: "Save",
+            kind: "output",
+            parameter: "",
+            inputs: [{ from: "Build", when: "always" }],
+          },
+        ],
+      },
+      steps: previous.value.steps.map((step) => ({ ...step, result: "recorded result" })),
+    }),
+  );
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
+  await screen.getByRole("button", { name: "Reset zoom" }).click();
+  await screen.getByRole("button", { name: "Zoom in" }).click();
+  await screen.getByRole("button", { name: "Locate current step" }).click();
+  await expect.element(screen.getByText("Input", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Zoom in" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByText("Input", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("125%")).toBeVisible();
+  await screen.getByRole("button", { name: /Read field.*Build/ }).click();
+  await expect.element(screen.getByText('"recorded result"', { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Fit workflow" }).click();
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(calls.save).not.toHaveBeenCalled();
 });

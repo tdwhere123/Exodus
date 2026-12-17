@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString, type ConversationId } from "@exodus/contracts/protocol/identity";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef, ConversationResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -201,22 +201,27 @@ type SelectionSpace = Pick<SpaceStoreSnapshot, "activeSpaceId" | "viewConversati
 
 export function selectionTarget(
   space: SelectionSpace,
-  store: Pick<InteractionTargetStore, "getActiveTarget">,
+  store: Pick<InteractionTargetStore, "getActiveTarget" | "getSession">,
 ) {
+  const session = store.getSession();
+  if (typeof session === "string") return null;
   const conversationId = space.viewConversationId ?? store.getActiveTarget()?.conversationId;
-  return conversationId === undefined ? null : { spaceId: space.activeSpaceId, conversationId };
+  return conversationId === undefined
+    ? null
+    : { spaceId: space.activeSpaceId, conversationId, session };
 }
 
 /** A quote belongs to the Space and conversation in which the user made it. */
 export function applyInlineSelection(
-  store: Pick<InteractionTargetStore, "getActiveTarget" | "setDraftSelection">,
+  store: Pick<InteractionTargetStore, "getActiveTarget" | "setDraftSelection" | "getSession">,
   selection: SelectionReference,
   space: SelectionSpace,
-  captured: { spaceId: string; conversationId: ConversationId },
+  captured: NonNullable<ReturnType<typeof selectionTarget>>,
 ): boolean {
   const current = selectionTarget(space, store);
   if (
     !current ||
+    captured.session !== current.session ||
     captured.spaceId !== current.spaceId ||
     captured.conversationId !== current.conversationId
   )

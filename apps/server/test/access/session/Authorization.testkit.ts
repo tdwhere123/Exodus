@@ -272,6 +272,7 @@ const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope:
 export const grantProject = Effect.fn("AuthorizationFixture.grantProject")(function* (
   requestId: string,
   input: {
+    readonly access?: "read" | "work";
     readonly botId?: BotId;
     readonly projectId?: ProjectId;
     readonly expectedVersion?: number | null;
@@ -284,6 +285,7 @@ export const grantProject = Effect.fn("AuthorizationFixture.grantProject")(funct
     payload: {
       botId: input.botId ?? botId,
       projectId: input.projectId ?? projectA,
+      ...(input.access ? { access: input.access } : {}),
       reason: "User granted project access",
     },
   });

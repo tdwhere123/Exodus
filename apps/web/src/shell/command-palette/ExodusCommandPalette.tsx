@@ -3,15 +3,14 @@ import { isMacPlatform } from "@exodus/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { createElement, useEffect, useState } from "react";
 
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { SETTINGS_SECTION_ICONS } from "~/domains/settings/settingsTypes";
 import { describeResourceKind } from "~/space/viewRegistry";
 import { cn } from "~/ui/cn";
 import {
   ArrowDown,
   ArrowUp,
   Bell,
-  Cpu,
-  DeviceMobile,
-  FolderSimple,
   Gear,
   House,
   type Icon,
@@ -21,9 +20,7 @@ import {
   Palette,
   Plus,
   Robot,
-  UserCircle,
   UsersThree,
-  Wrench,
 } from "~/ui/icons";
 import {
   Command,
@@ -120,18 +117,16 @@ const ENTRY_ICONS: Readonly<
   automation: Lightning,
   subscription: Bell,
   settings: Gear,
-  profile: UserCircle,
-  appearance: Palette,
+  ...SETTINGS_SECTION_ICONS,
   "switch-theme": Palette,
-  models: Cpu,
-  projects: FolderSimple,
-  devices: DeviceMobile,
-  diagnostics: Wrench,
   "new-space": Plus,
   view: Layout,
 };
 
 function renderEntryIcon(entry: CommandPaletteEntry) {
+  if (entry.action.kind === "select-bot") {
+    return <NeighborAvatar avatar={entry.avatar ?? null} name={entry.title} size={22} decorative />;
+  }
   const iconComponent = entry.resourceKind
     ? describeResourceKind(entry.resourceKind).icon
     : entry.iconKind && entry.iconKind in ENTRY_ICONS

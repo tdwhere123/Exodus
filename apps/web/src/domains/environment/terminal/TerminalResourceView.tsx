@@ -1,11 +1,12 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState } from "react";
 import {
   KeepAliveTerminalSurface,
   type TerminalSurfaceConnection,
@@ -13,7 +14,6 @@ import {
 import {
   attachUserShellTerminal,
   createTerminalSurfaceConnection,
-  formatShellLabel,
   resolveTerminalWorkspaceTarget,
   useAttachedTerminalStatus,
   type TerminalWorkspaceResolution,
@@ -26,6 +26,11 @@ import { useActiveInteractionTarget } from "~/domains/interaction/target/useInte
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
+import { createViewRef } from "~/space/spaceLayout";
+import { applyDockCommandToLayout } from "~/space/dock/dockCommands";
+import { SpaceStoreContext } from "~/space/spaceStore";
+import { primaryServerKeybindingsAtom } from "~/environments/server";
+import { resolveShortcutCommand } from "~/shortcuts/keybindings";
 import { useProjects, useQuietThreadShells } from "~/environments/entities";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -41,11 +46,21 @@ import {
   terminalThreadActivity,
 } from "./terminalTakeover";
 import type { TerminalSurface, TerminalTheme } from "./terminalSurface";
-import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
+import { ArrowClockwise, TerminalWindow, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuSeparator } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
+import { useClientSettings } from "~/environments/settings/clientSettings";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/ui/overlays/alert-dialog";
 import "./terminal-view.css";
 
 export type TerminalWorkspaceStatus = "connecting" | "live" | "exited" | "unavailable" | "error";
@@ -57,7 +72,7 @@ export interface ConnectedTerminalWorkspaceProps {
   readonly visible: boolean;
   readonly status: TerminalWorkspaceStatus;
   readonly label?: string;
-  readonly shellLabel?: string | null;
+  readonly keybindings?: ResolvedKeybindingsConfig;
   readonly exitCode?: number | null;
   readonly exitSignal?: number | null;
   readonly errorMessage?: string | null;
@@ -74,7 +89,7 @@ export interface ConnectedTerminalWorkspaceProps {
   readonly onClear?: () => void;
   readonly onRestart?: () => void;
   readonly onTerminate?: () => void;
-  readonly takeover?: ReactNode;
+  readonly onInterrupt?: () => void;
   readonly readOnly?: boolean;
   readonly className?: string;
 }
@@ -83,26 +98,11 @@ function statusFromSession(
   sessionStatus: TerminalSessionState["status"] | undefined,
   hasError: string | null,
 ): TerminalWorkspaceStatus {
-  if (hasError && sessionStatus === "error") return "error";
-  if (sessionStatus === "running") return "live";
   if (sessionStatus === "exited" || sessionStatus === "closed") return "exited";
+  if (hasError) return "error";
+  if (sessionStatus === "running") return "live";
   if (sessionStatus === "error") return "error";
   return "connecting";
-}
-
-function TerminalStatusText(props: { readonly status: TerminalWorkspaceStatus }) {
-  switch (props.status) {
-    case "live":
-      return <T>Live</T>;
-    case "connecting":
-      return <T>Connecting</T>;
-    case "exited":
-      return <T>Exited</T>;
-    case "unavailable":
-      return <T>Unavailable</T>;
-    case "error":
-      return <T>Error</T>;
-  }
 }
 
 function TerminalUnavailableNotice(props: {
@@ -147,200 +147,179 @@ function TerminalUnavailableNotice(props: {
 export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProps) {
   const gt = useGT();
   const displayLabel = props.label ?? getTerminalLabel(props.resource.terminalId);
-  const canClear =
-    Boolean(props.onClear) && (props.status === "live" || props.status === "connecting");
+  const confirmClose = useClientSettings((settings) => settings.confirmTerminalClose);
+  const [confirming, setConfirming] = useState(false);
+  const store = useContext(SpaceStoreContext);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    revision: number;
+    canSplit: boolean;
+  } | null>(null);
+  const { identityKey } = createViewRef(props.resource);
+  const split = (edge: "right" | "bottom", revision?: number) =>
+    store.applyDockCommand({ kind: "split-terminal", identityKey, edge }, revision);
+  const canClear = props.onClear && (props.status === "live" || props.status === "connecting");
   const canTerminate =
-    Boolean(props.onTerminate) && props.status !== "unavailable" && props.status !== "exited";
-  const showRestart =
-    Boolean(props.onRestart) && (props.status === "exited" || props.status === "error");
-
+    props.onTerminate && props.status !== "unavailable" && props.status !== "exited";
+  const canRestart = props.onRestart && (props.status === "exited" || props.status === "error");
+  const canInterrupt = props.status === "live" && props.onInterrupt;
+  const hasActions = canClear || canInterrupt || canTerminate || canRestart;
+  function openMenu(x: number, y: number) {
+    const { effectiveLayout, revision } = store.getSnapshot();
+    const canSplit =
+      applyDockCommandToLayout(
+        effectiveLayout,
+        {
+          kind: "split-terminal",
+          identityKey,
+          edge: "right",
+        },
+        store.registry,
+      ) !== null;
+    if (canSplit || hasActions) setMenu({ x, y, revision, canSplit });
+  }
+  if (menu && !props.visible) setMenu(null);
+  if (confirming && (!props.visible || !canTerminate)) setConfirming(false);
   return (
-    <TooltipProvider delay={180}>
-      <section
-        aria-label={gt("Terminal workspace: {label}", { label: displayLabel })}
-        data-slot="terminal-resource-view"
-        data-status={props.status}
-        data-visible={props.visible ? "true" : "false"}
-        className={props.className}
-      >
-        <header data-slot="terminal-utility-bar">
-          <div data-slot="terminal-identity">
-            <TerminalWindow data-slot="terminal-title-icon" size={14} aria-hidden="true" />
-            <span data-slot="terminal-title-text">{displayLabel}</span>
-            {props.shellLabel && <span data-slot="terminal-shell-label">{props.shellLabel}</span>}
-            <span data-slot="terminal-status-pill" role="status">
-              <span data-slot="terminal-status-dot" data-status={props.status} aria-hidden="true" />
-              <TerminalStatusText status={props.status} />
-            </span>
-          </div>
-
-          <div data-slot="terminal-actions">
-            {showRestart && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      onClick={props.onRestart}
-                      aria-label={gt("Restart")}
-                    />
-                  }
-                >
-                  <ArrowClockwise />
-                  <span data-slot="terminal-action-label">
-                    <T>Restart</T>
-                  </span>
-                </TooltipTrigger>
-                <TooltipPopup>
-                  <T>Start a fresh shell in this workspace</T>
-                </TooltipPopup>
-              </Tooltip>
+    <section
+      aria-label={gt("Terminal workspace: {label}", { label: displayLabel })}
+      data-slot="terminal-resource-view"
+      data-status={props.status}
+      data-visible={props.visible ? "true" : "false"}
+      className={props.className}
+      onKeyDownCapture={(event) => {
+        if (!props.visible || event.nativeEvent.isComposing || menu) return;
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          event.stopPropagation();
+          const bounds = event.currentTarget.getBoundingClientRect();
+          openMenu(bounds.left + 16, bounds.top + 16);
+          return;
+        }
+        if (!props.keybindings) return;
+        const command = resolveShortcutCommand(event.nativeEvent, props.keybindings, {
+          context: { terminalFocus: true, terminalOpen: true },
+        });
+        if (command !== "terminal.split" && command !== "terminal.splitVertical") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) split(command === "terminal.split" ? "right" : "bottom");
+      }}
+      onContextMenu={(event) => {
+        if (!props.visible || event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openMenu(event.clientX, event.clientY);
+      }}
+    >
+      {menu && props.visible && (
+        <Menu
+          open
+          onOpenChange={(open) => {
+            if (!open) setMenu(null);
+          }}
+        >
+          <MenuPopup
+            anchor={{ getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) }}
+            align="start"
+            width="content"
+          >
+            {menu.canSplit && (
+              <>
+                <MenuItem onClick={() => split("right", menu.revision)}>
+                  {gt("Split right")}
+                </MenuItem>
+                <MenuItem onClick={() => split("bottom", menu.revision)}>
+                  {gt("Split down")}
+                </MenuItem>
+              </>
             )}
-
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="xs"
-                    disabled={!canClear}
-                    onClick={props.onClear}
-                    aria-label={gt("Clear")}
-                  />
-                }
+            {menu.canSplit && hasActions && <MenuSeparator />}
+            {canClear && <MenuItem onClick={props.onClear}>{gt("Clear")}</MenuItem>}
+            {canRestart && <MenuItem onClick={props.onRestart}>{gt("Restart")}</MenuItem>}
+            {canInterrupt && (
+              <MenuItem onClick={props.onInterrupt}>
+                <T>Interrupt terminal process</T>
+              </MenuItem>
+            )}
+            {canTerminate && (
+              <MenuItem
+                variant="destructive"
+                onClick={() => (confirmClose ? setConfirming(true) : props.onTerminate?.())}
               >
-                <Trash />
-                <span data-slot="terminal-action-label">
-                  <T>Clear</T>
-                </span>
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>Clear terminal output buffer</T>
-              </TooltipPopup>
-            </Tooltip>
+                {gt("Terminate session")}
+              </MenuItem>
+            )}
+          </MenuPopup>
+        </Menu>
+      )}
 
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-destructive"
-                    size="xs"
-                    disabled={!canTerminate}
-                    onClick={props.onTerminate}
-                    aria-label={gt("Terminate session")}
-                  />
-                }
+      {confirming && canTerminate && props.visible ? (
+        <AlertDialog open onOpenChange={setConfirming}>
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                <T>Terminate session</T>
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                <T>
+                  Terminating <Var>{displayLabel}</Var> will stop any running processes.
+                </T>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="outline" />}>
+                <T>Cancel</T>
+              </AlertDialogClose>
+              <AlertDialogClose
+                render={<Button variant="destructive" onClick={props.onTerminate} />}
               >
-                <Square />
-                <span data-slot="terminal-action-label">
-                  <T>Terminate session</T>
-                </span>
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>End the shell process</T>
-              </TooltipPopup>
-            </Tooltip>
+                <T>Terminate session</T>
+              </AlertDialogClose>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      ) : null}
+      <div data-slot="terminal-stage">
+        {props.status === "unavailable" ? (
+          <TerminalUnavailableNotice
+            reason={props.unavailableReason ?? "disconnected"}
+            {...(props.onRestart ? { onRetry: props.onRestart } : {})}
+          />
+        ) : props.connect === null && props.status === "error" ? (
+          <div data-slot="terminal-centered-state">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <WarningCircle />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <T>Terminal error</T>
+                </EmptyTitle>
+                <EmptyDescription>
+                  {props.errorMessage ?? gt("Unable to start terminal session.")}
+                </EmptyDescription>
+              </EmptyHeader>
+              {props.onRestart && (
+                <Button variant="secondary" size="sm" onClick={props.onRestart}>
+                  <ArrowClockwise />
+                  <T>Restart</T>
+                </Button>
+              )}
+            </Empty>
           </div>
-        </header>
-
-        {props.takeover ?? null}
-
-        <div data-slot="terminal-stage">
-          {props.status === "unavailable" ? (
-            <TerminalUnavailableNotice
-              reason={props.unavailableReason ?? "disconnected"}
-              {...(props.onRestart ? { onRetry: props.onRestart } : {})}
-            />
-          ) : props.connect === null && props.status === "error" ? (
-            <div data-slot="terminal-centered-state">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <WarningCircle />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Terminal error</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {props.errorMessage ?? gt("Unable to start terminal session.")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {props.onRestart && (
-                  <Button variant="secondary" size="sm" onClick={props.onRestart}>
-                    <ArrowClockwise />
-                    <T>Restart</T>
-                  </Button>
-                )}
-              </Empty>
-            </div>
-          ) : props.connect === null && props.status === "exited" ? (
-            <div data-slot="terminal-centered-state" role="status">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <TerminalWindow />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Session exited.</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {props.exitCode !== null && props.exitCode !== undefined ? (
-                      <T>
-                        Session exited with code <Var>{props.exitCode}</Var>.
-                      </T>
-                    ) : props.exitSignal !== null && props.exitSignal !== undefined ? (
-                      <T>
-                        Session terminated by signal <Var>{props.exitSignal}</Var>.
-                      </T>
-                    ) : (
-                      <T>This terminal session has ended.</T>
-                    )}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {props.onRestart && (
-                  <Button variant="secondary" size="sm" onClick={props.onRestart}>
-                    <ArrowClockwise />
-                    <T>Restart</T>
-                  </Button>
-                )}
-              </Empty>
-            </div>
-          ) : props.connect === null ? (
-            <div data-slot="terminal-centered-state">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Spinner size="md" />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Connecting terminal</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    <T>Opening shell…</T>
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            </div>
-          ) : (
-            <div data-slot="terminal-surface-host">
-              <KeepAliveTerminalSurface
-                resource={props.resource}
-                visible={props.visible}
-                readOnly={Boolean(props.readOnly) || props.status === "exited"}
-                fontFamily={props.fontFamily}
-                fontSize={props.fontSize}
-                getTheme={props.getTheme ?? resolveTerminalThemeFromTokens}
-                connect={props.connect}
-              />
-            </div>
-          )}
-
-          {props.status === "exited" && props.connect !== null && (
-            <div data-slot="terminal-state-banner" role="status">
-              <div data-slot="terminal-state-banner-copy">
-                <TerminalWindow size={14} aria-hidden="true" />
-                <span>
+        ) : props.connect === null && props.status === "exited" ? (
+          <div data-slot="terminal-centered-state" role="status">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <TerminalWindow />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <T>Session exited.</T>
+                </EmptyTitle>
+                <EmptyDescription>
                   {props.exitCode !== null && props.exitCode !== undefined ? (
                     <T>
                       Session exited with code <Var>{props.exitCode}</Var>.
@@ -350,36 +329,91 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                       Session terminated by signal <Var>{props.exitSignal}</Var>.
                     </T>
                   ) : (
-                    <T>Session exited.</T>
+                    <T>This terminal session has ended.</T>
                   )}
-                </span>
-              </div>
+                </EmptyDescription>
+              </EmptyHeader>
               {props.onRestart && (
-                <Button variant="secondary" size="xs" onClick={props.onRestart}>
+                <Button variant="secondary" size="sm" onClick={props.onRestart}>
                   <ArrowClockwise />
                   <T>Restart</T>
                 </Button>
               )}
-            </div>
-          )}
+            </Empty>
+          </div>
+        ) : props.connect === null ? (
+          <div data-slot="terminal-centered-state">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Spinner size="md" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <T>Connecting terminal</T>
+                </EmptyTitle>
+                <EmptyDescription>
+                  <T>Opening shell…</T>
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </div>
+        ) : (
+          <div data-slot="terminal-surface-host">
+            <KeepAliveTerminalSurface
+              resource={props.resource}
+              visible={props.visible}
+              readOnly={Boolean(props.readOnly) || props.status === "exited"}
+              fontFamily={props.fontFamily}
+              fontSize={props.fontSize}
+              getTheme={props.getTheme ?? resolveTerminalThemeFromTokens}
+              connect={props.connect}
+            />
+          </div>
+        )}
 
-          {props.status === "error" && props.connect !== null && (
-            <div data-slot="terminal-state-banner" data-tone="error" role="alert">
-              <div data-slot="terminal-state-banner-copy">
-                <WarningCircle size={14} aria-hidden="true" />
-                <span>{props.errorMessage ?? gt("Terminal session failed.")}</span>
-              </div>
-              {props.onRestart && (
-                <Button variant="secondary" size="xs" onClick={props.onRestart}>
-                  <ArrowClockwise />
-                  <T>Restart</T>
-                </Button>
-              )}
+        {props.status === "exited" && props.connect !== null && (
+          <div data-slot="terminal-state-banner" role="status">
+            <div data-slot="terminal-state-banner-copy">
+              <TerminalWindow size={14} aria-hidden="true" />
+              <span>
+                {props.exitCode !== null && props.exitCode !== undefined ? (
+                  <T>
+                    Session exited with code <Var>{props.exitCode}</Var>.
+                  </T>
+                ) : props.exitSignal !== null && props.exitSignal !== undefined ? (
+                  <T>
+                    Session terminated by signal <Var>{props.exitSignal}</Var>.
+                  </T>
+                ) : (
+                  <T>Session exited.</T>
+                )}
+              </span>
             </div>
-          )}
-        </div>
-      </section>
-    </TooltipProvider>
+            {props.onRestart && (
+              <Button variant="secondary" size="xs" onClick={props.onRestart}>
+                <ArrowClockwise />
+                <T>Restart</T>
+              </Button>
+            )}
+          </div>
+        )}
+
+        {props.status === "error" && props.connect !== null && (
+          <div data-slot="terminal-state-banner" data-tone="error" role="alert">
+            <div data-slot="terminal-state-banner-copy">
+              <WarningCircle size={14} aria-hidden="true" />
+              <span>{props.errorMessage ?? gt("Terminal session failed.")}</span>
+            </div>
+            {props.onRestart && (
+              <Button variant="secondary" size="xs" onClick={props.onRestart}>
+                <ArrowClockwise />
+                <T>Restart</T>
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -443,6 +477,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const quietThreadShells = useQuietThreadShells();
   const projects = useProjects();
   const fonts = useTerminalFontPreferences();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, {
@@ -527,9 +562,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const sessionState = resolution.knownSession?.state ?? null;
   const effectiveSessionStatus = currentAttached?.status ?? sessionState?.status;
   const effectiveError = commandError ?? currentAttached?.error ?? sessionState?.error ?? null;
-  const effectiveStatus: TerminalWorkspaceStatus = effectiveError
-    ? "error"
-    : statusFromSession(effectiveSessionStatus, effectiveError);
+  const effectiveStatus = statusFromSession(effectiveSessionStatus, effectiveError);
   const effectiveLabel =
     currentAttached?.label && currentAttached.label.trim().length > 0
       ? currentAttached.label
@@ -601,9 +634,10 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     <ConnectedTerminalWorkspace
       resource={props.resource}
       visible={props.visible}
+      key={JSON.stringify([environmentId, resolution.threadId, resolution.terminalId])}
       status={effectiveStatus}
       label={effectiveLabel}
-      shellLabel={formatShellLabel(effectiveCwd, null)}
+      keybindings={keybindings}
       exitCode={exitCode}
       exitSignal={exitSignal}
       errorMessage={effectiveError}
@@ -613,20 +647,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       onClear={handleClear}
       {...(effectiveCwd ? { onRestart: handleRestart } : {})}
       onTerminate={handleTerminate}
-      {...(interruptOffer.kind === "process"
-        ? {
-            takeover: (
-              <div data-slot="terminal-process-interrupt" role="status">
-                <span>
-                  <T>This interrupts the current terminal process. It does not pause the Bot.</T>
-                </span>
-                <Button variant="secondary" size="xs" onClick={interruptTerminal}>
-                  <T>Interrupt terminal process</T>
-                </Button>
-              </div>
-            ),
-          }
-        : {})}
+      {...(interruptOffer.kind === "process" ? { onInterrupt: interruptTerminal } : {})}
     />
   );
 }

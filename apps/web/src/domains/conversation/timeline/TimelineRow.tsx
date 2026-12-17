@@ -1,4 +1,5 @@
 import { MessageActionTarget } from "../history/SelectedMessageActions";
+import { MatterMessage } from "~/domains/work/matter/MatterTimeline";
 import { FolderSimple } from "~/ui/icons";
 import type {
   ForkAnchorL1,
@@ -33,6 +34,7 @@ import { InlineButton } from "~/ui/primitives/button";
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
 import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
+import { HistoryCitationOrigin } from "../markdown/pipeline/markdownHostContext";
 import { ensureDefaultTimelineL1Cards } from "../rich-content/registerTimelineL1Cards";
 import {
   RichComponentBoundary,
@@ -234,6 +236,14 @@ function Message({
           />
         ) : null}
       </article>
+      {row.sourceRef && !streaming && rawText.trim() && (
+        <MatterMessage
+          key={row.sourceRef.sourceId + ":" + row.sourceRef.revision}
+          source={row.sourceRef}
+          text={rawText}
+          selected={selected}
+        />
+      )}
       {selected && (
         <div
           data-slot="selected-message-tools"
@@ -331,7 +341,15 @@ function MessageText({
         getText: () => text,
       })}
     >
-      {children}
+      <HistoryCitationOrigin
+        value={
+          messageLocation
+            ? { conversationId, ...messageLocation }
+            : { conversationId, messageId: trimmed }
+        }
+      >
+        {children}
+      </HistoryCitationOrigin>
     </InlineSelectionRoot>
   );
 }
@@ -605,6 +623,13 @@ export function TimelineRow({
               />
             )}
           </article>
+          {message.publicationStatus === "committed" && message.bodyText?.trim() && (
+            <MatterMessage
+              key={message.sourceId + ":" + message.revision}
+              source={{ sourceId: message.sourceId, revision: message.revision }}
+              text={message.bodyText}
+            />
+          )}
         </>
       );
     }

@@ -49,6 +49,8 @@ import {
   StartWorkerPayload,
   WorkTargetEnvironmentId,
   WorkWorkspaceStrategy,
+  MatterSuggestion,
+  MatterText,
 } from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -73,6 +75,8 @@ import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments
 import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
 import {
   ExodusToolCategoryTag,
+  OrganizeDocumentsToolName,
+  MatterToolName,
   ExodusToolExposureHintsTag,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
@@ -450,7 +454,71 @@ const HistoryContextTool = Tool.make(HistoryContextToolName, {
     enabledForExecution(HistoryContextToolName, { allowWorker: false }),
   );
 
+const MatterTool = Tool.make(MatterToolName, {
+  description:
+    "List matters explicitly shared with you with all fields null. Pass snapshotId alone to read the approved text. Include progress to propose an addition or next to suggest a replacement. Only one suggestion per share until human review. Never changes the matter text.",
+  parameters: Schema.Struct({
+    snapshotId: Schema.NullOr(Schema.NonEmptyString),
+    ...MatterSuggestion.fields,
+  }),
+  success: Schema.Array(
+    Schema.Struct({
+      snapshotId: Schema.String,
+      title: Schema.String,
+      text: Schema.NullOr(MatterText),
+      pending: Schema.Boolean,
+    }),
+  ),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+    SqlClient.SqlClient,
+  ],
+})
+  .annotate(Tool.Title, "Review shared matters")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
+  .annotate(McpSchema.EnabledWhen, enabledForExecution(MatterToolName, { allowWorker: false }));
+
+const OrganizeDocumentsTool = Tool.make(OrganizeDocumentsToolName, {
+  description:
+    "List your own daily documents with both arguments null. Set a document's logical folder by ID, or clear it with folder null. Never changes paths, contents or sharing.",
+  parameters: Schema.Struct({
+    documentId: Schema.NullOr(Schema.NonEmptyString),
+    folder: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  success: Schema.Array(
+    Schema.Struct({
+      documentId: Schema.String,
+      title: Schema.String,
+      folder: Schema.NullOr(Schema.String),
+    }),
+  ),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+    SqlClient.SqlClient,
+  ],
+})
+  .annotate(Tool.Title, "Organize daily files")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "project_orchestration")
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(OrganizeDocumentsToolName, { allowWorker: false }),
+  );
+
 export const ExodusToolkit = Toolkit.make(
+  MatterTool,
+  OrganizeDocumentsTool,
   UpdateSelfAgreementTool,
   UpdateSelfHabitsTool,
   CreateBotsTool,

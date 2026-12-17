@@ -34,11 +34,13 @@ export function useOpenWorkspaceHistory() {
     environmentId,
     current,
     intent,
+    returnTo,
   }: {
     readonly target: HistoryLinkTarget;
     readonly domainState: DomainProjectionState | undefined;
     readonly environmentId: EnvironmentId | null;
     readonly intent?: "source-link";
+    readonly returnTo?: HistoryLinkTarget | undefined;
     readonly current?: {
       readonly conversationId: ConversationId;
       readonly openAnchor: TimelineSlotControls["openAnchor"];
@@ -57,11 +59,13 @@ export function useOpenWorkspaceHistory() {
             conversationId: plan.conversationId,
             anchor: plan.anchor,
             ...(intent ? { intent } : {}),
+            ...(returnTo ? { returnTo } : {}),
           }
         : null;
     enqueuePendingHistoryJump(jump);
     if (inCurrentConversation) {
-      if (plan.kind === "anchor") current.openAnchor(plan.anchor, { revealLoaded: true });
+      if (plan.kind === "anchor")
+        current.openAnchor(plan.anchor, { revealLoaded: true, ...(returnTo ? { returnTo } : {}) });
     } else {
       focusWorkspaceConversation(plan.conversationId);
     }
@@ -102,7 +106,12 @@ export function usePendingWorkspaceHistoryJump({
       const revealLoaded =
         jump.intent === "source-link" ||
         (jump.intent === "search-result" && "bindingId" in jump.anchor);
-      openAnchor(jump.anchor, revealLoaded ? { revealLoaded: true } : undefined);
+      openAnchor(
+        jump.anchor,
+        revealLoaded
+          ? { revealLoaded: true, ...(jump.returnTo ? { returnTo: jump.returnTo } : {}) }
+          : undefined,
+      );
     }
   }, [visible, canOpenAnchor, jump, items]);
 }

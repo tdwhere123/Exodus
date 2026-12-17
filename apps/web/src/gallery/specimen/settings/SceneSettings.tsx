@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type {
-  SettingsSurfaceProps,
-  ViewCapabilityCategory,
-  ViewCapabilityIconId,
-} from "~/domains/settings/settingsTypes";
+import type { SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
 import { GlobalAutomationsList } from "~/domains/work/automation/GlobalAutomationsList";
 import { countResourceViews } from "~/space/spaceLayout";
 import {
@@ -21,110 +16,11 @@ import { Input } from "~/ui/primitives/input";
 import { Button } from "~/ui/primitives/button";
 
 import { type SpecimenContext } from "../specimenData";
-import { type Bilingual, pick } from "../i18n/localizedCopy";
+import { pick } from "../i18n/localizedCopy";
 
 import { STORAGE } from "./settingsData";
 import { usageFixture } from "./usageFixture";
 import { useSpecimenProviderAuth } from "./useSpecimenProviderAuth";
-
-interface SpecimenViewCapability {
-  readonly id: string;
-  readonly kind: ResourceRefKind;
-  readonly name: Bilingual;
-  readonly description: Bilingual;
-  readonly category: ViewCapabilityCategory;
-  readonly icon: ViewCapabilityIconId;
-  readonly versionLabel: string;
-  readonly builtIn: boolean;
-  readonly defaultEnabled: boolean;
-}
-
-const viewCapabilities: readonly SpecimenViewCapability[] = [
-  {
-    id: "git",
-    kind: "git",
-    name: { zh: "Git", en: "Git" },
-    description: {
-      zh: "查看本地变更、提交图谱与独立工作副本。",
-      en: "Inspect local changes, commit graph history, and isolated workspace copies.",
-    },
-    category: "engineering",
-    icon: "git",
-    versionLabel: "v1.4",
-    builtIn: true,
-    defaultEnabled: true,
-  },
-  {
-    id: "terminal",
-    kind: "terminal",
-    name: { zh: "终端", en: "Terminal" },
-    description: {
-      zh: "在关联项目目录中打开交互式终端会话。",
-      en: "Run interactive shell sessions inside the attached project folder.",
-    },
-    category: "engineering",
-    icon: "terminal",
-    versionLabel: "v1.2",
-    builtIn: true,
-    defaultEnabled: true,
-  },
-  {
-    id: "preview",
-    kind: "preview",
-    name: { zh: "浏览器预览", en: "Browser preview" },
-    description: {
-      zh: "在对话旁实时预览本地开发服务与网页。",
-      en: "Preview local dev servers and web pages beside active conversations.",
-    },
-    category: "preview",
-    icon: "browser",
-    versionLabel: "v1.1",
-    builtIn: true,
-    defaultEnabled: true,
-  },
-  {
-    id: "device",
-    kind: "device",
-    name: { zh: "设备", en: "Devices" },
-    description: {
-      zh: "查看并操控已连接的模拟器与移动设备。",
-      en: "Inspect and control connected simulators and mobile devices.",
-    },
-    category: "preview",
-    icon: "device",
-    versionLabel: "v1.0",
-    builtIn: false,
-    defaultEnabled: true,
-  },
-  {
-    id: "files",
-    kind: "file",
-    name: { zh: "文档与代码预览", en: "Document & Code Preview" },
-    description: {
-      zh: "在对话旁浏览项目文档、源码与 Markdown 批注。",
-      en: "Browse project documents, source files, and Markdown notes beside chat.",
-    },
-    category: "reading",
-    icon: "files",
-    versionLabel: "v1.3",
-    builtIn: true,
-    defaultEnabled: true,
-  },
-  {
-    id: "workflow",
-    kind: "workflow",
-    name: { zh: "工作流运行", en: "Workflow Runs" },
-    description: {
-      zh: "查看多步自动化运行轨迹、检查点与人工审批节点。",
-      en: "Inspect multi-step workflow runs, checkpoints, and approval gates.",
-    },
-    category: "workflow",
-    icon: "workflow",
-    versionLabel: "v0.9",
-    builtIn: false,
-    defaultEnabled: false,
-  },
-];
 
 type SettingsContext = Pick<
   SpecimenContext,
@@ -159,28 +55,18 @@ export function SceneSettings({
   const { fixtures, spaceStore, spaceSnapshot, models, locale, directory } = context;
   const { available, defaultModel } = fixtures.modelDefaults(models);
   const [titleEffort, setTitleEffort] = useState<string | null>(null);
-  function setGrant(project: string, bot: string, granted: boolean) {
+  function setGrant(project: string, bot: string, access: "read" | "work" | null) {
     const profile = directory.profiles[bot];
-    if (profile) directory.patch(bot, { grants: { ...profile.grants, [project]: granted } });
+    if (profile)
+      directory.patch(bot, { grants: { ...profile.grants, [project]: access !== null } });
   }
   function revoke(project: string) {
     for (const bot of directory.bots)
-      if (directory.profiles[bot.id]?.grants[project]) setGrant(project, bot.id, false);
+      if (directory.profiles[bot.id]?.grants[project]) setGrant(project, bot.id, null);
   }
   const { providerDirectory, providerAuth, initialExpandedProviderId, onAddCustomModel } =
     useSpecimenProviderAuth(models, locale, fixtures.providerAuthState);
-  const {
-    scale,
-    setScale,
-    reduced,
-    setReduced,
-    speech,
-    setSpeech,
-    paired,
-    setPaired,
-    cache,
-    setCache,
-  } = fixtures;
+  const { scale, setScale, reduced, setReduced, speech, setSpeech, paired, setPaired } = fixtures;
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the transient save indicator when the settings surface closes
   useEffect(() => () => clearTimeout(savedTimer.current), []);
@@ -264,21 +150,8 @@ export function SceneSettings({
             isDefault: s.isDefault,
             viewCount: countResourceViews(s.saved.resources) + s.saved.activity.extras.views.length,
           })),
-          viewCapabilities: viewCapabilities.map((view) => ({
-            id: view.id,
-            name: pick(view.name, locale),
-            description: pick(view.description, locale),
-            category: view.category,
-            icon: view.icon,
-            versionLabel: view.versionLabel,
-            builtIn: view.builtIn,
-            enabled: spaceSnapshot.viewAvailabilityOverrides[view.kind] ?? view.defaultEnabled,
-          })),
         }}
-        onToggleViewCapability={(id, enabled) => {
-          const capability = viewCapabilities.find((view) => view.id === id);
-          if (capability) spaceStore.setViewKindEnabled(capability.kind, enabled);
-        }}
+        onMoveSpace={spaceStore.moveSpace}
         onRestoreDefaultSpaces={spaceStore.restoreDefaultSpace}
         onDeleteSpace={spaceStore.deleteSpace}
         projects={{
@@ -286,12 +159,12 @@ export function SceneSettings({
             const botGrants = directory.bots.map((bot) => ({
               botId: bot.id,
               botName: bot.displayName,
-              granted: !!directory.profiles[bot.id]?.grants[folder.id],
+              access: directory.profiles[bot.id]?.grants[folder.id] ? ("read" as const) : null,
             }));
             return {
               ...folder,
               botGrants,
-              activeGrantCount: botGrants.filter((grant) => grant.granted).length,
+              activeGrantCount: botGrants.filter((grant) => grant.access !== null).length,
             };
           }),
           worktreeDefaults: fixtures.worktreeDefaults,
@@ -343,10 +216,9 @@ export function SceneSettings({
         diagnostics={{
           sqlitePath: "workspace/statev2.sqlite",
           sqliteSizeLabel: `${STORAGE.databaseMB} MB`,
-          cacheSizeLabel: cache,
+          cacheSizeLabel: `${STORAGE.cacheMB} MB`,
           logsSizeLabel: `${STORAGE.logsMB} MB`,
         }}
-        onClearCache={() => setCache("0 MB")}
       />
       {(form === "rule" || form === "subscription") && (
         <SpecimenAutomationEditor context={context} kind={form} onClose={() => setForm(null)} />

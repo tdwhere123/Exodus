@@ -1,3 +1,4 @@
+import { ProjectAccessSelect } from "./ProjectAccessSelect";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ export function BotConfigModal({
       wide
       heading={gt("Bot settings")}
     >
-      <BotSettings key={props.bot.id} {...props} />
+      <BotSettings key={JSON.stringify([props.bot.id, props.initialSection])} {...props} />
     </RelationDialog>
   );
 }
@@ -59,9 +60,9 @@ function BotSettings(props: BotModalSettingsProps) {
     more: gt("More"),
   };
   return (
-    <>
+    <div data-relation="bot-settings">
       <nav data-relation="relation-nav" aria-label={gt("Bot settings")}>
-        {(Object.keys(sections) as Section[]).map((id) => (
+        {(Object.entries(sections) as [Section, string][]).map(([id, label]) => (
           <button
             type="button"
             key={id}
@@ -72,7 +73,7 @@ function BotSettings(props: BotModalSettingsProps) {
               setSection(id);
             }}
           >
-            {sections[id]}
+            {label}
           </button>
         ))}
       </nav>
@@ -88,6 +89,7 @@ function BotSettings(props: BotModalSettingsProps) {
           {section === "general" && (
             <>
               <General {...props} readOnly={isReadOnly} />
+              <BotModel {...props} readOnly={isReadOnly} />
               {props.voiceSettings && (
                 <BotVoiceSettings
                   key={JSON.stringify(props.voiceSettings.profile)}
@@ -108,7 +110,7 @@ function BotSettings(props: BotModalSettingsProps) {
                       <span data-relation="bot-grants">
                         {props.projects.length ? (
                           <>
-                            {props.projects.filter((p) => p.granted).length} /{" "}
+                            {props.projects.filter((p) => p.access !== null).length} /{" "}
                             {props.projects.length}
                           </>
                         ) : (
@@ -117,16 +119,6 @@ function BotSettings(props: BotModalSettingsProps) {
                         <span aria-hidden="true">›</span>
                       </span>
                     }
-                  />
-                  <FormRow
-                    label={<T>History inspection</T>}
-                    description={
-                      <T>
-                        This Bot has read-only access to history from its own conversations, Forks,
-                        and active Rooms. Workers do not inherit this access.
-                      </T>
-                    }
-                    control={<T>Enabled by default</T>}
                   />
                 </InsetGroup>
               </div>
@@ -142,13 +134,19 @@ function BotSettings(props: BotModalSettingsProps) {
               {props.projects.length ? (
                 <InsetGroup>
                   {props.projects.map((p) => (
-                    <ToggleRow
+                    <FormRow
                       key={p.id}
-                      name={p.name}
+                      label={p.name}
                       description={p.pathHint}
-                      checked={p.granted}
-                      disabled={isReadOnly}
-                      onChange={(granted) => props.onToggleProjectGrant(p.id, granted)}
+                      control={
+                        <ProjectAccessSelect
+                          label={p.name}
+                          value={p.access}
+                          disabled={isReadOnly}
+                          onChange={(access) => props.onToggleProjectGrant(p.id, access)}
+                          onRemove={() => props.onToggleProjectGrant(p.id, null)}
+                        />
+                      }
                     />
                   ))}
                 </InsetGroup>
@@ -206,27 +204,80 @@ function BotSettings(props: BotModalSettingsProps) {
               )}
             </>
           )}
-          {section === "more" && <LifecycleSection {...props} />}
+          {section === "more" && (
+            <>
+              <InsetGroup>
+                {" "}
+                <FormRow
+                  label={<T>History inspection</T>}
+                  description={
+                    <T>
+                      This Bot has read-only access to history from its own conversations, Forks,
+                      and active Rooms. Workers do not inherit this access.
+                    </T>
+                  }
+                  control={<T>Enabled by default</T>}
+                />
+              </InsetGroup>
+              <LifecycleSection {...props} />
+            </>
+          )}
         </motion.div>
       </AnimatePresence>
       <AutosaveStatus
         status={props.saveStatus ?? "idle"}
         {...(props.saveError && { errorMessage: props.saveError })}
       />
-    </>
+    </div>
+  );
+}
+
+function BotModel({
+  bot,
+  models,
+  efforts,
+  readOnly,
+  onSelectModel,
+  onSelectEffort,
+}: BotModalSettingsProps & { readonly readOnly: boolean }) {
+  const gt = useGT();
+  return (
+    <div data-relation="bot-model-group">
+      <div data-relation="config-model">
+        <OptionPicker
+          label={gt("Default model")}
+          options={models}
+          value={bot.modelId}
+          disabled={readOnly}
+          onChange={onSelectModel}
+          emptyLabel={gt("No default model")}
+        />
+        {efforts.length > 0 || bot.effortId !== null ? (
+          <OptionPicker
+            label={gt("Reasoning effort")}
+            options={efforts}
+            value={bot.effortId}
+            disabled={readOnly}
+            onChange={onSelectEffort}
+            emptyLabel={gt("Model default")}
+          />
+        ) : null}
+      </div>
+      {!bot.modelReady && (
+        <span data-relation="relation-readiness">
+          <T>Model not ready</T>
+        </span>
+      )}
+    </div>
   );
 }
 
 function General({
   bot,
-  models,
-  efforts,
   readOnly,
   onNameChange,
   onPickAvatar,
   onUploadAvatar,
-  onSelectModel,
-  onSelectEffort,
 }: BotModalSettingsProps & { readonly readOnly: boolean }) {
   const gt = useGT();
   const nameId = useId();
@@ -291,31 +342,6 @@ function General({
           onUpload={onUploadAvatar}
         />
       )}
-      <div data-relation="bot-model-group">
-        <div data-relation="config-model">
-          <OptionPicker
-            label={gt("Default model")}
-            options={models}
-            value={bot.modelId}
-            disabled={readOnly}
-            onChange={onSelectModel}
-            emptyLabel={gt("No default model")}
-          />
-          {efforts.length > 0 || bot.effortId !== null ? (
-            <OptionPicker
-              label={gt("Reasoning effort")}
-              options={efforts}
-              value={bot.effortId}
-              disabled={readOnly}
-              onChange={onSelectEffort}
-              emptyLabel={gt("Model default")}
-            />
-          ) : null}
-        </div>
-        <span data-relation="relation-readiness">
-          {bot.modelReady ? <T>Ready</T> : <T>Model not ready</T>}
-        </span>
-      </div>
     </div>
   );
 }

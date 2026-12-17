@@ -1,8 +1,13 @@
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { enqueuePendingHistoryJump } from "~/domains/conversation/history/historyNavigation";
+import {
+  readHistoryPreview,
+  type ReadHistoryPreview,
+} from "~/domains/conversation/history/historyCitation";
 import type { ConnectedConversationTimelineProps } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { timelineItemKey, timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
 import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
@@ -43,7 +48,11 @@ const mainReply = {
 };
 const forkLatest = async () => timelineWindow([target, ...later], { conversationId: forkId });
 const mainLatest = async () => timelineWindow([mainReply], { conversationId: mainId });
-const windowAround = vi.fn(async () => timelineWindow([target], { conversationId: forkId }));
+const windowAround = vi.fn(async ({ conversationId }: { conversationId: string }) =>
+  conversationId === mainId ? mainLatest() : timelineWindow([target], { conversationId: forkId }),
+);
+const readPreview: ReadHistoryPreview = (link, signal) =>
+  readHistoryPreview(makeWorkspaceDomainState(), windowAround, link, signal);
 const dispatch = vi.fn();
 
 vi.mock(import("~/environments/environments"), async (original) => ({
@@ -101,6 +110,7 @@ vi.mock(import("~/domains/conversation/timeline/ConversationTimelineView"), asyn
           dispatch={dispatch}
           requestId={() => "request"}
           onOpenHistoryLink={props.onOpenHistoryLink}
+          readHistoryPreview={props.visible ? readPreview : undefined}
           renderHeader={props.renderHeader}
         />
       );
@@ -153,7 +163,7 @@ function inViewport(row: Element | null | undefined) {
   );
 }
 
-it("clicking Main's Markdown citation reveals the exact offscreen turn in an already-open Fork", async () => {
+it("previews a citation in Main, opens the offscreen Fork turn on request and returns to the reply", async () => {
   const previous = defaultInteractionTargetStore.getActiveTarget();
   clearRetainedTimelineWindows();
   enqueuePendingHistoryJump(null);
@@ -172,17 +182,29 @@ it("clicking Main's Markdown citation reveals the exact offscreen turn in an alr
     expect(inViewport(row(target.textPreview))).toBe(false);
     expect(windowAround).not.toHaveBeenCalled();
     await screen.getByRole("button", { name: "Read Main" }).click();
-    await screen.getByRole("button", { name: "the original decision" }).click();
-    expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(forkId);
-    await expect.poll(() => windowAround.mock.calls.length).toBe(1);
+    const citation = screen.getByRole("button", { name: "the original decision" });
+    await userEvent.hover(citation);
+    await expect
+      .poll(
+        () =>
+          document.querySelector('[data-slot="markdown-history-passage"][data-original]')
+            ?.textContent,
+      )
+      .toContain(target.textPreview);
+    expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(mainId);
     expect(windowAround).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         conversationId: forkId,
         bindingId: target.bindingId,
         turnItemId: target.turnItemId,
+        beforeCount: 1,
+        afterCount: 1,
       }),
       expect.any(AbortSignal),
     );
+    await citation.click();
+    expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(forkId);
+    await expect.poll(() => windowAround.mock.calls.length).toBe(2);
     await expect
       .poll(() => {
         const anchored = screen.container.querySelector("[data-timeline-anchor]");
@@ -193,6 +215,11 @@ it("clicking Main's Markdown citation reveals the exact offscreen turn in an alr
         );
       })
       .toBe(true);
+    await screen.getByRole("button", { name: "Back to citation" }).click();
+    await expect
+      .poll(() => defaultInteractionTargetStore.getActiveTarget()?.conversationId)
+      .toBe(mainId);
+    await expect.poll(() => inViewport(row("the original decision"))).toBe(true);
     expect(dispatch).not.toHaveBeenCalled();
   } finally {
     defaultInteractionTargetStore.setExplicitTarget(previous, "user-select");

@@ -1,0 +1,51 @@
+[data-slot="activity-alert-popover"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="activity-alert-popover-header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-slot="activity-alert-popover-description"] {
+  margin: 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="activity-alert-source-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+[data-slot="activity-alert-source-row"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding-block: 2px;
+}
+
+[data-slot="activity-alert-source-label"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ex-text-ui);
+  color: var(--ex-text);
+}
+
+[data-slot="activity-alert-source-control"] {
+  flex: none;
+  min-width: 170px;
+}

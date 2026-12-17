@@ -1,3 +1,5 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { DeviceDevelopment } from "./DeviceDevelopment";
 import type { DeviceHostId, DeviceServiceState } from "@exodus/contracts/workspace";
 import { T } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -10,6 +12,7 @@ import { DeviceHostReadiness } from "./DeviceHostReadiness";
 
 export function DeviceInventory({
   state,
+  environmentId,
   store,
   primary,
   canOperate,
@@ -18,6 +21,7 @@ export function DeviceInventory({
   onRetryHost,
 }: {
   readonly state: DeviceServiceState;
+  readonly environmentId: EnvironmentId;
   readonly store: SpaceStore;
   readonly primary: boolean;
   readonly canOperate: boolean;
@@ -33,6 +37,14 @@ export function DeviceInventory({
         <div key={host.id} className="space-y-2">
           <h3>{host.label}</h3>
           <DeviceHostReadiness host={host} state={state} />
+          {canOperate && (host.kind === "local" || host.kind === "ssh") && (
+            <details>
+              <summary className="cursor-pointer">
+                <T>Development environment</T>
+              </summary>
+              <DeviceDevelopment environmentId={environmentId} host={host} />
+            </details>
+          )}
           {canOperate &&
             state.supportsHostRetry &&
             state.hostStatuses[host.id]?.status === "failed" && (

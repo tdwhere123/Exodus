@@ -23,6 +23,8 @@ export interface ObservedNotification {
   readonly activity: InboxActivityEntry;
   readonly source: InboxObservedSource;
   readonly archive?: InboxNotificationArchiveEntry;
+  readonly openActivity?: () => void;
+  readonly pinActivity?: (() => boolean) | undefined;
 }
 
 function groupNotifications(
@@ -125,7 +127,11 @@ function ArchivedMessages({
   );
 }
 
-function uniformFlip(list: HTMLUListElement, before: ReadonlyMap<Element, DOMRect>) {
+function uniformFlip(
+  list: HTMLUListElement,
+  before: ReadonlyMap<Element, DOMRect>,
+  opening: boolean,
+) {
   for (const element of list.children) {
     const old = before.get(element);
     if (!old || !(element instanceof HTMLElement) || element.hidden) continue;
@@ -144,7 +150,10 @@ function uniformFlip(list: HTMLUListElement, before: ReadonlyMap<Element, DOMRec
       continue;
     element.animate(
       [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: end }],
-      { duration: 390, easing: "cubic-bezier(.22,1,.36,1)" },
+      {
+        duration: opening ? 320 : 245,
+        easing: opening ? "cubic-bezier(.2,.78,.2,1)" : "cubic-bezier(.32,.72,0,1)",
+      },
     );
   }
 }
@@ -221,7 +230,7 @@ function NotificationDeck({
     const starts = before.current;
     before.current = null;
     if (list.current && starts?.expanded === expanded && !reduced) {
-      uniformFlip(list.current, starts.positions);
+      uniformFlip(list.current, starts.positions, expanded);
     }
   }, [expanded, reduced]);
 
@@ -270,15 +279,21 @@ function NotificationDeck({
               key={deliveryId}
               message={
                 privateSummary !== undefined
-                  ? { summary: privateSummary, timestampLabel: notice.activity.timestampLabel }
+                  ? { ...notice.activity, summary: privateSummary }
                   : notice.activity
               }
               googleCalendar={notice.source.calendarAccess === "google"}
+              githubFeed={
+                kind === "rss" &&
+                (notice.source.label === "github.blog" || notice.source.label === "github.com")
+              }
               kind={kind}
               archiveAction={notice.archive ? { entry: notice.archive, save, onSaved } : undefined}
               sourceLabel={sourceLabel}
               hostPlatform={hostPlatform}
               responsibleBot={notice.source.responsibleBot}
+              onOpenActivity={notice.openActivity}
+              onPinActivity={notice.pinActivity}
               onOpenSource={
                 kind === "bot" || hasExactObservation(notice.activity)
                   ? () => onOpen(notice.activity.id)
@@ -295,11 +310,12 @@ function NotificationDeck({
                     aria-controls={id}
                     onClick={toggleExpanded}
                   >
-                    {expanded ? (
-                      <T>Collapse group</T>
-                    ) : (
-                      gt("Expand group · {count} items", { count: visibleIds.length })
-                    )}
+                    <span className="sr-only">
+                      {expanded
+                        ? gt("Collapse group")
+                        : gt("Expand group · {count} items", { count: visibleIds.length })}
+                    </span>
+                    <span aria-hidden="true">{visibleIds.length}</span>
                     <CaretDown size={12} aria-hidden />
                   </button>
                 ) : null
@@ -328,6 +344,22 @@ function NotificationDeck({
   );
 }
 
+// An older Host can forward a credential-bearing target as the title. Keep all
+// connector summaries local, including timeline and accessible labels.
+export function usePrivateSummaries() {
+  const gt = useGT();
+  return {
+    gmail: gt("Mail update"),
+    imap: gt("Mail update"),
+    calendar: gt("Calendar update"),
+    issue: gt("Issue update"),
+    "pull-request": gt("Pull request update"),
+    rss: gt("Feed update"),
+    environment: undefined,
+    bot: undefined,
+  };
+}
+
 function OrdinaryNotifications({
   notifications,
   save,
@@ -352,18 +384,7 @@ function OrdinaryNotifications({
     bot: gt("Bot"),
     rss: gt("RSS"),
   };
-  // Even a cold or older Host may forward a credential-bearing target as the title.
-  // Connector cards use local copy, including accessibility labels and swipe actions.
-  const privateSummary = {
-    gmail: gt("Mail update"),
-    imap: gt("Mail update"),
-    calendar: gt("Calendar update"),
-    issue: gt("Issue update"),
-    "pull-request": gt("Pull request update"),
-    rss: gt("Feed update"),
-    environment: undefined,
-    bot: undefined,
-  };
+  const privateSummary = usePrivateSummaries();
   if (!notifications.length)
     return (
       <p data-inbox-archive-note="">
@@ -377,7 +398,6 @@ function OrdinaryNotifications({
     if (groups.length === 0) return null;
     return (
       <section data-inbox-category={kind} key={kind} aria-label={types[kind]}>
-        <div data-inbox-category-heading="">{types[kind]}</div>
         {groups.map(([id, group], index) => {
           const source = group[0]?.source;
           const calendar = source?.calendarAccess;
@@ -397,7 +417,11 @@ function OrdinaryNotifications({
                     .length > 1
                   ? gt("{source} · {number}", { source: source.label, number: index + 1 })
                   : source.label
-                : gt("{source} · {number}", { source: provider, number: index + 1 });
+                : groups.length === 1
+                  ? kind === "environment"
+                    ? group[0]!.activity.sourceLabel
+                    : provider
+                  : gt("{source} · {number}", { source: provider, number: index + 1 });
           return (
             <NotificationDeck
               key={id}
@@ -424,7 +448,9 @@ export function InboxNotificationArchiveArea({
   save,
   onOpen,
   hostPlatform = null,
+  navigation,
 }: {
+  readonly navigation?: "archive" | "cards";
   readonly environmentId: EnvironmentId | null;
   readonly generation: number;
   readonly notifications: readonly ObservedNotification[];
@@ -438,12 +464,13 @@ export function InboxNotificationArchiveArea({
   const onSaved = (archived: boolean) =>
     setAnnouncement(archived ? gt("Notification archived.") : gt("Notification unarchived."));
   const view = useId();
-  const showingArchive = archives && environmentId !== null;
+  const showingArchive =
+    (navigation ? navigation === "archive" : archives) && environmentId !== null;
   return (
     <section data-inbox-notifications="">
-      <header>
-        <span>{showingArchive ? <T>Archived notifications</T> : <T>Observed messages</T>}</span>
-        {environmentId !== null && (
+      {!navigation && environmentId !== null && (
+        <header>
+          <span>{showingArchive ? <T>Archived notifications</T> : <T>Observed messages</T>}</span>
           <button
             type="button"
             data-inbox-text-action=""
@@ -455,10 +482,10 @@ export function InboxNotificationArchiveArea({
             <Archive size={14} aria-hidden />
             {showingArchive ? <T>Return to inbox</T> : <T>Archived</T>}
           </button>
-        )}
-      </header>
+        </header>
+      )}
       <div id={view}>
-        {showingArchive ? (
+        {showingArchive && environmentId !== null ? (
           <ArchivedMessages
             environmentId={environmentId}
             generation={generation}

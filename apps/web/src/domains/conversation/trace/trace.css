@@ -29,15 +29,20 @@
   color: var(--ex-text-muted);
 }
 
-[data-slot="tool-trace-node"][data-status="error"] {
-  color: var(--ex-error);
-}
-
 [data-slot="tool-trace-header-label"] {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-inline-size: 0;
+}
+
+[data-slot="tool-trace-summary"],
+[data-slot="tool-trace-live-preview"],
+[data-slot="tool-trace-step-label"],
+[data-slot="tool-trace-duration"],
+[data-slot="tool-trace-error"],
+[data-slot="tool-trace-phase"] {
+  line-height: 1.25rem;
 }
 
 [data-slot="tool-trace-summary"] {
@@ -132,7 +137,7 @@
 [data-slot="tool-trace-error"] {
   flex: none;
   font-variant-numeric: tabular-nums;
-  color: var(--ex-error);
+  color: var(--ex-text-muted);
   font-weight: var(--ex-weight-medium);
 }
 
@@ -160,11 +165,18 @@
   opacity: 0.9;
 }
 
-[data-slot="tool-trace-trigger"][data-status="error"]:not([data-phase])
-  [data-slot="tool-trace-summary"],
-[data-slot="tool-trace-step"][data-status="error"]:not([data-phase])
-  [data-slot="tool-trace-step-title"] {
-  color: var(--ex-error);
+[data-slot="tool-trace-trigger"] [data-slot="tool-trace-error"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="tool-trace-trigger"] [data-slot="tool-trace-error"]::before {
+  content: "";
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-error);
 }
 
 [data-slot="tool-trace-body"] {
@@ -310,10 +322,31 @@
   color: var(--ex-text);
 }
 
-[data-slot="tool-trace-step"][data-status="error"]
-  [role="button"]:is(:hover, :focus-visible, [aria-expanded="true"])
-  [data-slot="tool-trace-step-title"] {
-  color: var(--ex-error);
+[data-slot="tool-trace-call"] {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-slot="tool-trace-service"] {
+  display: inline-block;
+  max-inline-size: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  margin-inline-end: 0.42em;
+}
+
+[data-slot="tool-trace-function"] {
+  color: var(--ex-text);
+  font-family: var(--ex-font-mono);
+  font-size: 0.94em;
+  font-weight: var(--ex-weight-medium, 500);
+}
+
+[data-slot="tool-trace-target"] {
+  color: var(--ex-text-muted);
 }
 
 [data-slot="tool-trace-inline-detail"] {

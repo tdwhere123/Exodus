@@ -1,6 +1,6 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { useState } from "react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { projectAttention } from "~/domains/work/attention/attentionController";
@@ -23,13 +23,6 @@ import "~/domains/relations/avatar/avatar.css";
 
 import { emptyObservation } from "../attention/attentionFixtures";
 import { render } from "../../../render";
-
-vi.mock("~/environments/exodus", () => ({
-  newExodusRequestId: () => "decision-from-inbox",
-}));
-vi.mock("~/domains/work/attention/useAttentionController", () => ({
-  useAttentionController: vi.fn(),
-}));
 
 function mountConversation(slot: LayoutOutletSlot, element: HTMLElement | null) {
   if (slot !== "activity" || element === null || element.childElementCount > 0) return;

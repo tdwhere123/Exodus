@@ -26,7 +26,6 @@ import { ArrowBendUpLeft, BookOpen, ChatCircleDots, IdentificationCard } from "~
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { pick } from "../specimen/i18n/localizedCopy";
-import { resolveModelBySlug } from "../specimen/composer/modelCatalog";
 import { LabConversation } from "./LabConversation";
 import { IslandDetails } from "./neighbors/IslandDetails";
 import { NeighborProfile } from "./neighbors/NeighborProfile";
@@ -291,19 +290,14 @@ function Notes({ resource, container, visible }: ViewProps<"file">) {
 
 function Companion() {
   const { openSettings } = useScene();
-  const { models } = useLabConversation();
-  const model = resolveModelBySlug(models.catalog, models.activeSlug);
   return (
     <CompanionCard
-      onSelectModel={() => openSettings("models")}
       onSelectProject={() => openSettings("projects")}
       bot={{
         id: target.botId,
         displayName: target.targetLabel,
         statusSubtitle: usePresence().label,
         portraitSrc: mira.headshot.src,
-        modelLabel: model.name,
-        effortLabel: models.effortId,
         contextUsage: null,
         project: { id: target.projectId, name: target.projectName },
         runningWorkers: [],

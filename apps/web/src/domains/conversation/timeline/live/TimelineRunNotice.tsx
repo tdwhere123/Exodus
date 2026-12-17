@@ -1,6 +1,8 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import { useGT } from "gt-react";
 
+import { GitFork } from "~/ui/icons";
+
 type Failure = Extract<TimelineWindowItem["item"], { type: "error" }>["failure"];
 
 function failureLabel(kind: Failure["class"], gt: ReturnType<typeof useGT>) {
@@ -61,6 +63,17 @@ export function TimelineRunNotice({ row }: { readonly row: TimelineWindowItem })
       return notice(failureLabel(item.failure.class, gt), item.failure.message);
     case "system_notice":
       if (item.level === "error") return notice(gt("System error"), item.message);
+      if (item.forkConclusion && item.title) {
+        return (
+          <figure data-slot="timeline-fork-conclusion">
+            <blockquote>{item.message}</blockquote>
+            <figcaption>
+              <GitFork size={14} aria-hidden="true" />
+              {gt("From branch · {title}", { title: item.title })}
+            </figcaption>
+          </figure>
+        );
+      }
       break;
   }
   return row.textPreview ? <p data-slot="conversation-timeline-notice">{row.textPreview}</p> : null;

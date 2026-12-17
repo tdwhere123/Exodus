@@ -99,6 +99,7 @@ export interface OnboardingFlowProps {
   readonly step?: OnboardingStep | undefined;
   readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onRestoreBackup?: (() => void) | undefined;
   readonly onViewArchivedBots?: (() => void) | undefined;
   readonly onRefreshProviders?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
@@ -115,6 +116,7 @@ export interface ConnectedOnboardingFlowProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onRestoreBackup?: (() => void) | undefined;
   readonly onViewArchivedBots?: (() => void) | undefined;
   readonly onCompleted?: OnboardingFlowProps["onCompleted"];
   readonly showWordmark?: boolean | undefined;

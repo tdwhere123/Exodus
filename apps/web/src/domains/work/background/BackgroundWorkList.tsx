@@ -5,7 +5,10 @@ import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import { Button } from "~/ui/primitives/button";
 
 import { WorkerStatus } from "../worker/WorkerDelegationCard";
-import type { ProjectedWorkerDelegation } from "../worker/connected/workerProjection";
+import type {
+  GroupedBackgroundWork,
+  ProjectedWorkerDelegation,
+} from "../worker/connected/workerProjection";
 import "./background-work.css";
 
 function BackgroundWorkRowCard({
@@ -161,5 +164,63 @@ export function BackgroundWorkSection({
         ))}
       </ul>
     </section>
+  );
+}
+
+export function BackgroundWorkWidget({
+  grouped,
+  status,
+  errorMessage,
+  onInspect,
+}: {
+  readonly grouped: GroupedBackgroundWork;
+  readonly status: "loading" | "error" | "ready";
+  readonly errorMessage: string | undefined;
+  readonly onInspect: (id: WorkItemId) => void;
+}) {
+  const gt = useGT();
+  const recent = grouped.completed
+    .toSorted((a, b) => b.workItem.updatedAt.localeCompare(a.workItem.updatedAt))
+    .slice(0, 3);
+  return (
+    <div data-slot="background-work-widget" aria-busy={status === "loading"}>
+      {status === "loading" && (
+        <p role="status">
+          <T>Loading background work…</T>
+        </p>
+      )}
+      {status === "error" && (
+        <p role="alert">{errorMessage ?? gt("Unable to load background work.")}</p>
+      )}
+      {status === "ready" && grouped.filteredCount === 0 && (
+        <p>
+          {grouped.totalCount === 0
+            ? gt("No background work yet")
+            : gt("No matching background work")}
+        </p>
+      )}
+      {status === "ready" &&
+        (
+          [
+            ["needs-you", gt("Needs You"), grouped.needsYou],
+            ["running", gt("Running"), grouped.running],
+            ["completed", gt("Completed"), recent],
+          ] as const
+        ).map(
+          ([key, title, items]) =>
+            items.length > 0 && (
+              <section key={key} data-section={key}>
+                <h3 data-slot="background-work-section-title">{title}</h3>
+                {items.map((item) => (
+                  <button key={item.id} type="button" onClick={() => onInspect(item.id)}>
+                    <span data-slot="background-work-widget-title">{item.row.title}</span>
+                    <span data-slot="background-work-widget-bot">{item.responsibleBotName}</span>
+                    <WorkerStatus status={item.status} />
+                  </button>
+                ))}
+              </section>
+            ),
+        )}
+    </div>
   );
 }

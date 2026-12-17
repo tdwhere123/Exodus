@@ -84,8 +84,8 @@ vi.mock("~/ui/overlays/menu", () => ({
 }));
 
 vi.mock("~/ui/overlays/popover", () => ({
-  Popover: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", { "data-mock-popover": "true" }, children),
+  Popover: ({ open, children }: { readonly open?: boolean; readonly children?: ReactNode }) =>
+    open === false ? null : createElement("div", { "data-mock-popover": "true" }, children),
   PopoverTrigger: ({
     render,
     children,
@@ -283,8 +283,8 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     expect(html).toContain("Delta Standby");
     expect(html).not.toContain("Archived Neighbor");
     expect(html).toContain("Add member");
-    expect(html).toContain("Rename Room");
-    expect(html).toContain("Mount project");
+    expect(html).toContain("Alpha Lead replies by default");
+    expect(html).toContain("Link project");
     expect(html).toContain("Change coordinator");
     expect(html).toContain("Configure Room");
     expect(html).not.toContain('data-slot="connected-room-companion-footer"');
@@ -375,8 +375,9 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
       }),
     );
 
-    expect(html).toContain("Missing access: Beta Runner");
-    expect(html).toContain("Grant access and mount");
+    expect(html).toContain("These members need access to the project.");
+    expect(html).toContain("Beta Runner");
+    expect(html).toContain("Grant read-only access");
     expect(html).toContain("Bot settings");
     expect(html).toContain("Product Repo");
     expect(html).not.toContain("Internal Scratch Project");

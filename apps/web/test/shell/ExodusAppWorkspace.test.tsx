@@ -361,12 +361,15 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         });
       expect(readAddMenu().map((view) => view.id)).not.toContain("device");
       expect(readAddMenu().map((view) => view.id)).not.toContain("workflow");
-      for (const kind of ["workflow", "device"] as const) {
-        expect(store.setViewKindEnabled(kind, true)).toBe(true);
-        expect(readPool().some((entry) => entry.kind === kind)).toBe(true);
-      }
+      expect(store.setViewKindEnabled("device", true)).toBe(true);
+      expect(readPool().some((entry) => entry.kind === "device")).toBe(true);
+      expect(store.setViewKindEnabled("workflow", true)).toBe(true);
+      expect(store.registry.isEnabled("workflow")).toBe(true);
+      expect(readPool().some((entry) => entry.kind === "workflow")).toBe(false);
       const addMenu = readAddMenu();
       expect(addMenu.map(({ groupLabel, id }) => [groupLabel, id])).toEqual([
+        ["Personal", "daily-files"],
+        ["Personal", "matter"],
         ["Project", "file"],
         ["Project", "diff"],
         ["Project", "git"],
@@ -379,7 +382,6 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         ["Follow-up work", "activity-feed"],
         ["Follow-up work", "background-work"],
         ["Follow-up work", "automation"],
-        ["Follow-up work", "workflow"],
       ]);
       addMenu.find(({ id }) => id === "preview")?.onSelect();
       addMenu.find(({ id }) => id === "git")?.onSelect();
@@ -437,11 +439,10 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       expect(unboundPool.some(({ kind }) => kind === "git")).toBe(false);
       expect(unboundPool.some(({ kind }) => kind === "workflow")).toBe(false);
       expect(store.setViewKindEnabled("workflow", true)).toBe(true);
-      expect(buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m)).toContainEqual(
-        expect.objectContaining({
-          kind: "workflow",
-          resource: { kind: "workflow", runId: "__workbench__" },
-        }),
+      const enabledPool = buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m);
+      expect(enabledPool.some(({ kind }) => kind === "workflow")).toBe(false);
+      expect(enabledPool).toContainEqual(
+        expect.objectContaining({ kind: "automation", resource: { kind: "automation" } }),
       );
 
       // Single registered project: opens Git / PR / Issue for that project. Terminal opens with no project gate.
@@ -596,6 +597,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(html).toContain('data-overlay-mode=""');
     expect(html).toContain('data-slot="onboarding-title"');
     expect(html).toContain("Connect a model");
+    expect(html).toContain("Restore from backup");
     expect(html.match(/data-slot="exodus-wordmark"/g)).toHaveLength(1);
     expect(html).not.toContain('aria-label="Workbench"');
     expect(html).not.toContain('aria-label="Companion Card"');

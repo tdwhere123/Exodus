@@ -135,16 +135,17 @@ export function buildToggleProjectGrantEnvelope(input: {
   readonly domainState: DomainProjectionState;
   readonly botId: BotId;
   readonly projectId: ProjectId;
-  readonly granted: boolean;
+  readonly access: "read" | "work" | null;
   readonly reason?: string;
   readonly requestId?: string;
 }): EnvelopeBuildResult {
   const existing = input.domainState.grants[grantKey(input.botId, input.projectId)];
   const requestId = reqId(input.requestId);
-  if (input.granted) {
+  if (input.access) {
     return {
       ok: true,
       envelope: makeGrantBotProjectEnvelope({
+        access: input.access,
         requestId,
         expectedVersion: existing?.revision ?? null,
         botId: input.botId,

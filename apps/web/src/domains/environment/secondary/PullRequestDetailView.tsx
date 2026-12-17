@@ -120,9 +120,12 @@ function PullRequestToolbar({
             variant="ghost"
             onClick={onBackToList}
             aria-label={gt("All pull requests")}
+            title={gt("All pull requests")}
           >
             <CaretLeft size={13} aria-hidden="true" />
-            <T>All PRs</T>
+            <span data-slot="sc-back-label">
+              <T>All PRs</T>
+            </span>
           </Button>
         ) : null}
         {isMerged ? (

@@ -36,7 +36,8 @@ vi.mock("~/environments/access", async (importOriginal) => {
   return { ...actual, useEnvironmentScope: () => true };
 });
 
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (original) => ({
+  ...(await original<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => async () => ({ _tag: "Success" as const, value: {} }),
 }));
 

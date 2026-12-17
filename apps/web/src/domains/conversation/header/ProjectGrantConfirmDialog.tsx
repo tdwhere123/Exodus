@@ -1,3 +1,5 @@
+import { grantKey } from "@exodus/client-runtime/protocol/projection";
+import { ProjectAccessSelect } from "~/domains/relations/bot-config/ProjectAccessSelect";
 import {
   makeApproveProjectGrantRequestEnvelope,
   makeGrantBotProjectEnvelope,
@@ -96,6 +98,7 @@ function readResumedSegmentBindingId(value: unknown): BindingId | null {
 }
 
 export async function submitProjectGrantConfirm(input: {
+  readonly access?: "read" | "work";
   readonly blocker: ProjectGrantRequiredOutcome;
   readonly domainState: DomainProjectionState;
   readonly grantReason: string;
@@ -107,16 +110,19 @@ export async function submitProjectGrantConfirm(input: {
   const grantEnvelope =
     blocker.pendingRequest !== null
       ? makeApproveProjectGrantRequestEnvelope({
+          ...(input.access ? { access: input.access } : {}),
           requestId: createRequestId(),
           grantRequestId: blocker.pendingRequest.requestId,
           expectedVersion: blocker.pendingRequest.version,
         })
       : makeGrantBotProjectEnvelope({
+          ...(input.access ? { access: input.access } : {}),
           requestId: createRequestId(),
           botId: blocker.botId,
           projectId: blocker.projectId,
           reason: grantReason,
-          expectedVersion: null,
+          expectedVersion:
+            domainState.grants[grantKey(blocker.botId, blocker.projectId)]?.revision ?? null,
         });
 
   let rawGrantResult: unknown;
@@ -196,6 +202,11 @@ export function ProjectGrantConfirmDialog({
   createRequestId,
 }: ProjectGrantConfirmDialogProps) {
   const gt = useGT();
+  const [choice, setChoice] = useState<{
+    target: ProjectGrantRequiredOutcome;
+    access: "read" | "work";
+  } | null>(null);
+  const access = choice && choice.target === blocker ? choice.access : "read";
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -208,6 +219,7 @@ export function ProjectGrantConfirmDialog({
     setSubmitting(true);
     setErrorMessage(null);
     const result = await submitProjectGrantConfirm({
+      access,
       blocker,
       domainState,
       grantReason: gt("User granted project access to switch this conversation."),
@@ -244,6 +256,16 @@ export function ProjectGrantConfirmDialog({
             </T>
           </DialogDescription>
         </DialogHeader>
+        <DialogPanel>
+          <ProjectAccessSelect
+            label={gt("Project access")}
+            value={access}
+            disabled={submitting}
+            onChange={(next) => {
+              if (blocker) setChoice({ target: blocker, access: next });
+            }}
+          />
+        </DialogPanel>
         {errorMessage !== null ? (
           <DialogPanel>
             <div data-slot="restart-dialog-error" role="alert">

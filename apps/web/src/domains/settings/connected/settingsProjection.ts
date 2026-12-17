@@ -1,8 +1,12 @@
+import { selectPendingProjectGrantRequests } from "@exodus/client-runtime/access";
+import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
 } from "@exodus/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
+import * as DateTime from "effect/DateTime";
+import type { AuthPairingLink } from "@exodus/contracts/access";
 import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
@@ -115,10 +119,10 @@ export const mapGeneralFromSettings = ({
   followUpBehavior: c?.followUpBehavior ?? DEFAULT_GENERAL.followUpBehavior,
   workLocationDisplay: c?.workLocationDisplay ?? DEFAULT_GENERAL.workLocationDisplay,
   toolCallVisibility: c?.toolCallVisibility ?? DEFAULT_GENERAL.toolCallVisibility,
-  promptSuggestionsEnabled: Boolean(s?.promptSuggestionsEnabled),
   responseStreamingMode: s?.responseStreamingMode ?? DEFAULT_GENERAL.responseStreamingMode,
   notificationMode: c?.notificationMode ?? DEFAULT_GENERAL.notificationMode,
   inAppNotificationsEnabled: Boolean(c?.inAppNotificationsEnabled),
+  notificationQuietHours: c?.notificationQuietHours ?? null,
   confirmQuit: c?.confirmQuit ?? DEFAULT_GENERAL.confirmQuit,
   confirmTerminalClose: c?.confirmTerminalClose ?? DEFAULT_GENERAL.confirmTerminalClose,
   keepAwakeWhileAgentsWork: s?.keepAwakeWhileAgentsWork ?? DEFAULT_GENERAL.keepAwakeWhileAgentsWork,
@@ -258,7 +262,7 @@ export function mapModelsFromProviders(input: {
 function mapConfigurableWorkspaceViews(
   registry: ViewRegistry,
   translate: MessageResolver = m,
-): Array<ViewCapabilityToggle & { readonly disableable: true }> {
+): Array<ViewCapabilityToggle & { readonly id: ResourceRefKind; readonly disableable: true }> {
   return registry.list().flatMap((manifest) => {
     if (!manifest.disableable) return [];
     const spec = VIEW_CATALOG_SPECS[manifest.kind];
@@ -300,6 +304,7 @@ export function mapSpacesFromStore(
       ),
     ],
     viewCount: countSpaceViews(s.saved),
+    layout: s.saved,
   }));
   const metadataByKind: Record<
     string,
@@ -330,7 +335,7 @@ export function mapSpacesFromStore(
     };
   }
   const viewCapabilities = mapConfigurableWorkspaceViews(registry, translate);
-  return { spaces: { spaces, viewCapabilities }, viewCapabilities, metadataByKind };
+  return { spaces: { spaces }, viewCapabilities, metadataByKind };
 }
 
 export function mapProjectsFromState(input: {
@@ -346,6 +351,9 @@ export function mapProjectsFromState(input: {
     (p) => p.environmentId === input.environmentId,
   );
   const grants = Object.values(input.domainProjection?.grants ?? {});
+  const pending = input.domainProjection
+    ? selectPendingProjectGrantRequests(input.domainProjection)
+    : [];
   const bots = Object.values(input.domainProjection?.bots ?? {})
     .filter((b) => b.lifecycle === "active")
     .sort((l, r) => (l.isMain !== r.isMain ? (l.isMain ? -1 : 1) : l.name.localeCompare(r.name)));
@@ -355,8 +363,10 @@ export function mapProjectsFromState(input: {
   const folders: AuthorizedProjectItem[] = hostProjects
     .filter((p) => p.isScratch !== true)
     .map((p) => {
-      const granted = new Set(
-        grants.filter((g) => g.projectId === p.id && g.status === "active").map((g) => g.botId),
+      const granted = new Map(
+        grants
+          .filter((g) => g.projectId === p.id && g.status === "active")
+          .map((g) => [g.botId, g.access ?? "read"] as const),
       );
       const n = granted.size;
       const scopeLabel =
@@ -368,7 +378,20 @@ export function mapProjectsFromState(input: {
       const botGrants = bots.map((b) => ({
         botId: b.botId,
         botName: b.name,
-        granted: granted.has(b.botId),
+        access: granted.get(b.botId) ?? null,
+        pending: pending
+          .filter((r) => r.projectId === p.id && r.botId === b.botId)
+          .map((r) => {
+            const work = r.workItemId ? input.domainProjection?.workItems[r.workItemId] : null;
+            const action =
+              r.targetKind === "worker_dispatch"
+                ? translate(msg("Approve and resume Worker"))
+                : translate(msg("Approve and switch project"));
+            return {
+              id: r.requestId,
+              label: work ? `${action} · ${work.title ?? work.goal}` : action,
+            };
+          }),
       }));
       const stored = server?.projectSettingsOverrides[p.id];
       const preferences: ProjectPreferences | undefined =
@@ -412,7 +435,9 @@ export function mapDevicesFromHost(input: {
   readonly hostStatus?: HostConnectionStatus | undefined;
   readonly serverVersion?: string | null | undefined;
   readonly canPairClient?: boolean | undefined;
+  readonly canRevoke?: boolean | undefined;
   readonly pairedDevices?: ReadonlyArray<PairedDeviceItem> | null | undefined;
+  readonly pairingLinks?: readonly AuthPairingLink[] | undefined;
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly serverSettings?: ServerSettings | null | undefined;
   readonly translate?: MessageResolver | undefined;
@@ -426,7 +451,17 @@ export function mapDevicesFromHost(input: {
     hostStatus: input.hostStatus ?? "offline",
     ...(input.serverVersion !== undefined ? { serverVersion: input.serverVersion } : {}),
     ...(input.canPairClient !== undefined ? { canPairClient: input.canPairClient } : {}),
-    pairedDevices: input.pairedDevices ?? [],
+    canRevoke: input.canRevoke,
+    pairedDevices: input.pairedDevices ?? null,
+    pairingLinks: (input.pairingLinks ?? []).map(
+      ({ id, label, permissions, expiresAt, connectDeviceRequest }) => ({
+        id,
+        label: connectDeviceRequest?.verificationCode ?? label,
+        permissions,
+        expiresAt: new Date(DateTime.toEpochMillis(expiresAt)).toLocaleString(),
+        connectRequest: connectDeviceRequest !== undefined,
+      }),
+    ),
     ...(s && bg
       ? {
           requireConnectDeviceApproval: Boolean(s.requireConnectDeviceApproval),
@@ -452,7 +487,7 @@ export function mapDevicesFromHost(input: {
             "",
           voiceShortcutMode: c.voiceShortcutMode ?? "auto",
           speechRemoveFillerWords: c.speechRemoveFillerWords ?? true,
-          speechCustomWords: (c.speechCustomWords ?? []).map((e) => e.term),
+          speechCustomWords: c.speechCustomWords ?? [],
         }
       : {}),
   };

@@ -1,5 +1,6 @@
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
-import { WorkflowRequestError } from "@exodus/contracts/workflow";
+import { WorkflowRequestError, type WorkflowRunDetail } from "@exodus/contracts/workflow";
 import * as Effect from "effect/Effect";
 import type { RpcGroup } from "effect/rpc";
 
@@ -55,7 +56,13 @@ const executionHostHandlers = Effect.fn("ws.handlers.executionHosts")(function* 
   );
 });
 
-// The service's messages are built from its own attributes, so they are safe to send.
+// Source parameters and input require the same read scope as the definition.
+const visibleRun = (session: EnvironmentAuth.AuthenticatedSession) => (detail: WorkflowRunDetail) =>
+  session.scopes.includes(AuthFilesystemReadScope)
+    ? detail
+    : { run: detail.run, steps: detail.steps, references: detail.references };
+
+// The service’s messages are built from its own attributes and are safe to send.
 const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
   new WorkflowRequestError({ message: error.message });
 
@@ -97,7 +104,9 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.workflowsSubscribe]: (_input) => workflows.watch,
     [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,
     [WS_METHODS.workflowsGet]: (input) =>
-      workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
+      workflows
+        .get(input.runId)
+        .pipe(Effect.map(visibleRun(deps.currentSession)), Effect.mapError(toWorkflowRequestError)),
     [WS_METHODS.workflowsAnswer]: (input) =>
       workflows
         .answer(input.runId, input.name, {

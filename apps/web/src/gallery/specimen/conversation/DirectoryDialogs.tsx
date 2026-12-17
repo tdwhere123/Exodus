@@ -165,7 +165,7 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
       projects={fixtures.projects.map((p) => ({
         ...p,
         pathHint: p.path,
-        granted: !!profile.grants[p.id],
+        access: profile.grants[p.id] ? ("read" as const) : null,
       }))}
       globalSkills={{
         state: "ready",
@@ -207,8 +207,8 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
         if (profile.modelId !== modelId) patch({ modelId, effortId: null });
       }}
       onSelectEffort={(effortId) => patch({ effortId })}
-      onToggleProjectGrant={(key, granted) =>
-        patch({ grants: { ...profile.grants, [key]: granted } })
+      onToggleProjectGrant={(key, access) =>
+        patch({ grants: { ...profile.grants, [key]: access !== null } })
       }
       onToggleSkill={(key, enabled) => patch({ skills: { ...profile.skills, [key]: enabled } })}
       onRevertPersona={(kind, revision) => d.revise(id, kind, revision, false)}

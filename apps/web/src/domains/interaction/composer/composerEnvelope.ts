@@ -225,7 +225,16 @@ function prepareSendPayload(
     selection !== null && extracted.plainText.trim().length === 0 && attachments.length === 0
       ? selection.excerpt.trim() || selection.label
       : extracted.plainText;
-  return { attachments, mergedContext, text };
+  // Page metadata is quoted only after recipient and mention resolution.
+  const references =
+    input.attachments?.flatMap(({ previewLabel }, index) =>
+      previewLabel ? [`[Preview attachment ${index + 1}: ${JSON.stringify(previewLabel)}]`] : [],
+    ) ?? [];
+  return {
+    attachments,
+    mergedContext,
+    text: references.length ? [text, ...references].filter(Boolean).join("\n") : text,
+  };
 }
 
 export function buildComposerSendEnvelope(

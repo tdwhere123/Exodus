@@ -128,6 +128,9 @@ function FileTreeRowItem({
       <button
         type="button"
         role="treeitem"
+        aria-level={depth + 1}
+        aria-description={node.path}
+        aria-label={node.name}
         aria-expanded={expanded}
         data-slot="file-explorer-directory-row"
         data-ignored={node.ignored ? "true" : undefined}
@@ -149,10 +152,18 @@ function FileTreeRowItem({
     );
   }
 
+  const letters = Array.from(node.name);
+  const suffix =
+    letters.length > 12
+      ? letters.splice(-Math.min(10, Math.floor(letters.length / 2))).join("")
+      : "";
   return (
     <button
       type="button"
       role="treeitem"
+      aria-level={depth + 1}
+      aria-description={node.path}
+      aria-label={node.name}
       aria-selected={isSelected}
       aria-current={isSelected ? "true" : undefined}
       data-slot="file-explorer-file-row"
@@ -177,8 +188,9 @@ function FileTreeRowItem({
       }}
     >
       <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
-      <span data-slot="file-explorer-tree-label">
-        {middleTruncateAttachmentName(node.name, 34)}
+      <span data-slot="file-explorer-tree-label" data-file-name="">
+        <span>{letters.join("")}</span>
+        {suffix && <span>{suffix}</span>}
       </span>
       {leased ? <span data-slot="file-writer-badge" aria-hidden="true" /> : null}
     </button>
@@ -199,6 +211,10 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
   const [narrowTree, setNarrowTree] = useState(false);
+  const [treeWidth, setTreeWidth] = useState(256);
+  const [toolsMounted, setToolsMounted] = useState(false);
+  const resizeTree = (width: number) =>
+    setTreeWidth(Math.min(320, Math.max(210, Math.round(width))));
   const bodyRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const treeToggleRef = useRef<HTMLButtonElement>(null);
@@ -478,9 +494,11 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             id={treeId}
             ref={treeRef}
             data-slot="file-explorer-sidebar"
+            style={{ "--tree-width": treeWidth + "px" } as React.CSSProperties}
             data-open={treeOpen ? "true" : "false"}
             aria-label={gt("Project file tree")}
           >
+            {props.projectName && <div data-slot="file-explorer-project">{props.projectName}</div>}
             <div data-slot="file-explorer-sidebar-header">
               <div data-slot="file-explorer-search-wrap">
                 <span data-slot="file-explorer-search-icon" aria-hidden="true">
@@ -544,7 +562,56 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                 </div>
               )}
             </div>
-            {props.sidebarExtra}
+            {props.sidebarExtra && (
+              <details
+                data-slot="file-explorer-tools"
+                onToggle={(e) => {
+                  if (e.currentTarget.open) setToolsMounted(true);
+                }}
+              >
+                <summary>
+                  <T>Project tools</T>
+                </summary>
+                {toolsMounted && props.sidebarExtra}
+              </details>
+            )}
+            {props.cwd && (
+              <Tooltip>
+                <TooltipTrigger render={<div data-slot="file-explorer-location" tabIndex={0} />}>
+                  <Folder size={14} />
+                  <bdi dir="ltr">{props.cwd}</bdi>
+                </TooltipTrigger>
+                <TooltipPopup>{props.cwd}</TooltipPopup>
+              </Tooltip>
+            )}
+            {!narrowTree && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={gt("File tree width")}
+                aria-valuemin={210}
+                aria-valuemax={320}
+                aria-valuenow={treeWidth}
+                data-slot="file-tree-resize"
+                tabIndex={0}
+                onDoubleClick={() => resizeTree(256)}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId) && treeRef.current)
+                    resizeTree(e.clientX - treeRef.current.getBoundingClientRect().left);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    resizeTree(treeWidth + (e.key === "ArrowLeft" ? -12 : 12));
+                  }
+                }}
+              />
+            )}
           </aside>
 
           <FileExplorerPreviewStage

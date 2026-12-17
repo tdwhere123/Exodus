@@ -604,6 +604,32 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["right", "horizontal"],
+    ["bottom", "vertical"],
+  ] as const)(
+    "splits a lone terminal to the %s without moving or mirroring its session",
+    (edge, orientation) => {
+      const registry = createTestRegistry();
+      const layout = layoutWithResources([TERM_VIEW]);
+      const command = getDockMoveActions(
+        TERM_VIEW,
+        { container: "resources", paneIndex: 0 },
+        layout,
+        registry,
+      ).find(({ command }) => command.kind === "split-terminal" && command.edge === edge)!.command;
+      const next = applyDockCommandToLayout(layout, command, registry, "fresh")!;
+      expect(next.resources.root).toMatchObject({ kind: "split", orientation });
+      const panes = resourcePanes(next.resources);
+      expect(panes[0]?.views).toEqual([TERM_VIEW]);
+      expect(panes[1]?.views[0]?.resource).toEqual({
+        kind: "terminal",
+        terminalId: "term-2-fresh",
+      });
+      expect(applyDockCommandToLayout(layoutWithResources([FILE_A]), command, registry)).toBeNull();
+    },
+  );
+
   it("produces accessible keyboard and context-menu move actions matching manifest constraints", () => {
     const registry = createTestRegistry();
     const singlePane = layoutWithResources([FILE_A, TERM_VIEW]);

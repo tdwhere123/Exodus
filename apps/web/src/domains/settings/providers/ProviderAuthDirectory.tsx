@@ -1,14 +1,17 @@
-import { T, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useId, useState } from "react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
-import { CaretRight } from "~/ui/icons";
+import { CaretDown, CaretRight, Plus, SlidersHorizontal } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { Button } from "~/ui/primitives/button";
 import { formatCountValue, type ProviderModelEntry } from "../settingsTypes";
-import type {
-  ProviderAuthActions,
-  UpstreamProviderAuthItem,
-  ProviderModelTarget,
+import {
+  type ProviderAuthActions,
+  type UpstreamProviderAuthItem,
+  type ProviderModelTarget,
+  providerSearch,
 } from "./providerAuthModel";
 import { ProviderInlineSetupTray } from "./ProviderInlineSetupTray";
 import {
@@ -38,13 +41,20 @@ interface ProviderAuthDirectoryProps {
   readonly initialExpandedProviderId?: string | null | undefined;
 }
 
-function ownsActiveFlow(item: UpstreamProviderAuthItem, auth: ProviderAuthActions | undefined) {
+function providerFlowPhase(item: UpstreamProviderAuthItem, auth: ProviderAuthActions | undefined) {
   const flow = auth?.activeFlow;
-  if (!flow || !["starting", "waiting", "verifying"].includes(flow.phase)) return false;
-  return (
-    flow.providerId === item.id ||
-    (flow.methodId !== null && item.methods.some((m) => m.methodId === flow.methodId))
-  );
+  if (
+    flow &&
+    (flow.providerId === item.id ||
+      (flow.methodId !== null && item.methods.some((m) => m.methodId === flow.methodId)))
+  )
+    return flow.phase;
+  return undefined;
+}
+
+function ownsActiveFlow(item: UpstreamProviderAuthItem, auth: ProviderAuthActions | undefined) {
+  const phase = providerFlowPhase(item, auth);
+  return phase === "starting" || phase === "waiting" || phase === "verifying";
 }
 
 function ProviderDirectoryRow({
@@ -76,8 +86,20 @@ function ProviderDirectoryRow({
   readonly onToggleExpand: () => void;
 }) {
   const panelId = useId();
+  const gt = useGT();
+  const [manage, setManage] = useState(false);
   const pending = ownsActiveFlow(item, auth);
   const expanded = requestedOpen || pending;
+  const ready = mode === "settings" && item.status === "connected" && item.models.length > 0;
+  const setupRequired =
+    !ready || pending || !!auth?.error || providerFlowPhase(item, auth) === "failed";
+  const showSetup = setupRequired || manage;
+  const offerConnection =
+    mode === "settings" &&
+    !expanded &&
+    auth &&
+    !auth.catalogUnavailable &&
+    item.status === "disconnected";
   const subtitle =
     item.accountLabel || (item.modelCount === 0 ? item.unavailableReason : undefined);
 
@@ -88,95 +110,141 @@ function ProviderDirectoryRow({
       data-testid={`provider-row-${item.id}`}
       data-open={expanded ? "" : undefined}
       data-connected={item.connected ? "" : undefined}
+      data-ready={ready ? "" : undefined}
+      data-offer-connection={offerConnection ? "" : undefined}
     >
-      <button
-        type="button"
-        className="group/trig grid min-h-11 w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.75 rounded-(--ex-radius-card) px-2.5 py-1.75 text-start text-(--ex-text) group-not-data-[open]/prow:hover:bg-(--ex-well-bg)"
-        data-slot="provider-row-trigger"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        disabled={pending}
-        onClick={onToggleExpand}
-      >
-        <span
-          className={`inline-flex size-5 flex-none items-center justify-center ${item.connected ? "text-(--ex-text)" : "text-(--ex-text-muted)"}`}
-          data-slot="provider-row-mark"
-          data-muted={!item.connected ? "" : undefined}
-          aria-hidden="true"
+      <div className="flex items-center">
+        <button
+          type="button"
+          className="group/trig grid min-h-11 w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.75 rounded-(--ex-radius-card) px-2.5 py-1.75 text-start text-(--ex-text) group-not-data-[open]/prow:hover:bg-(--ex-well-bg)"
+          data-slot="provider-row-trigger"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          disabled={pending}
+          onClick={() => {
+            setManage(false);
+            onToggleExpand();
+          }}
         >
-          <ProviderMark id={item.markId} size={16} />
-        </span>
-
-        <span className="flex min-w-0 flex-col gap-0.5" data-slot="provider-row-heading">
           <span
-            className="inline-flex min-w-0 items-center gap-1.5"
-            data-slot="provider-row-title-line"
+            className={`inline-flex size-5 flex-none items-center justify-center ${item.connected ? "text-(--ex-text)" : "text-(--ex-text-muted)"}`}
+            data-slot="provider-row-mark"
+            data-muted={!item.connected ? "" : undefined}
+            aria-hidden="true"
           >
-            <span
-              className="min-w-0 truncate text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text)"
-              data-slot="provider-row-title"
-            >
-              {item.id === "custom-endpoint" ? (
-                <T>Custom OpenAI-compatible endpoint</T>
-              ) : item.id === "other" ? (
-                <T>Other Pi provider</T>
-              ) : (
-                item.name
-              )}
-            </span>
-            {item.authKindLabel ? <ProviderAuthBadge label={item.authKindLabel} /> : null}
+            <ProviderMark id={item.markId} size={16} />
           </span>
-          {subtitle && !(expanded && item.connected && auth) ? (
-            <span
-              className="min-w-0 truncate text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)"
-              data-slot="provider-row-subtitle"
-            >
-              {subtitle}
-            </span>
-          ) : null}
-        </span>
 
-        <span className="inline-flex flex-none items-center gap-2" data-slot="provider-row-right">
-          {item.modelCount > 0 ? (
+          <span className="flex min-w-0 flex-col gap-0.5" data-slot="provider-row-heading">
             <span
-              className="text-(length:--ex-text-caption) whitespace-nowrap text-(--ex-text-muted) tabular-nums"
-              data-slot="provider-row-count"
+              className="inline-flex min-w-0 items-center gap-1.5"
+              data-slot="provider-row-title-line"
             >
-              <T>
-                <Var>{formatCountValue(item.modelCount)}</Var> models
-              </T>
+              <span
+                className="min-w-0 truncate text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text)"
+                data-slot="provider-row-title"
+              >
+                {item.id === "custom-endpoint" ? (
+                  <T>Custom OpenAI-compatible endpoint</T>
+                ) : item.id === "other" ? (
+                  <T>Other Pi provider</T>
+                ) : (
+                  item.name
+                )}
+              </span>
+              {!ready && item.authKindLabel ? (
+                <ProviderAuthBadge label={item.authKindLabel} />
+              ) : null}
             </span>
-          ) : null}
-          {renderProviderStatus(item.status)}
-          {!pending && (
-            <span
-              className="inline-flex h-6 items-center rounded-(--ex-radius-pill) bg-(--ex-btn-surface-bg) px-2.5 text-(length:--ex-text-micro) font-medium whitespace-nowrap text-(--ex-text) group-hover/trig:bg-(--ex-btn-surface-hover-bg)"
-              data-slot="provider-row-cue"
-            >
-              {expanded ? (
-                <T>Close</T>
-              ) : !auth || auth.catalogUnavailable ? (
-                <T>View</T>
-              ) : item.connected ? (
-                <T>Manage</T>
-              ) : (
-                <T>Connect</T>
-              )}
-            </span>
+            {subtitle && !ready && !(expanded && item.connected && auth) ? (
+              <span
+                className="min-w-0 truncate text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)"
+                data-slot="provider-row-subtitle"
+              >
+                {subtitle}
+              </span>
+            ) : null}
+          </span>
+
+          <span className="inline-flex flex-none items-center gap-2" data-slot="provider-row-right">
+            {item.modelCount > 0 && !(ready && expanded) ? (
+              <span
+                className="text-(length:--ex-text-caption) whitespace-nowrap text-(--ex-text-muted) tabular-nums"
+                data-slot="provider-row-count"
+              >
+                <T>
+                  <Var>{formatCountValue(item.modelCount)}</Var> models
+                </T>
+              </span>
+            ) : null}
+            {ready && !pending ? (
+              <>
+                {renderProviderStatus(item.status, true)}
+                {expanded ? (
+                  <CaretDown size={13} aria-hidden="true" />
+                ) : (
+                  <CaretRight size={13} aria-hidden="true" />
+                )}
+              </>
+            ) : offerConnection ? (
+              <>
+                <Plus size={15} aria-hidden="true" />
+                <span className="sr-only">
+                  <T>Connect</T>
+                </span>
+              </>
+            ) : (
+              renderProviderStatus(item.status)
+            )}
+            {!ready && !offerConnection && !pending && (
+              <span
+                className="inline-flex h-6 items-center rounded-(--ex-radius-pill) bg-(--ex-btn-surface-bg) px-2.5 text-(length:--ex-text-micro) font-medium whitespace-nowrap text-(--ex-text) group-hover/trig:bg-(--ex-btn-surface-hover-bg)"
+                data-slot="provider-row-cue"
+              >
+                {expanded ? (
+                  <T>Close</T>
+                ) : !auth || auth.catalogUnavailable ? (
+                  <T>View</T>
+                ) : item.connected ? (
+                  <T>Manage</T>
+                ) : (
+                  <T>Connect</T>
+                )}
+              </span>
+            )}
+          </span>
+        </button>
+        {expanded &&
+          !setupRequired &&
+          auth &&
+          !auth.catalogUnavailable &&
+          item.methods.length > 0 && (
+            <div className="pr-2">
+              <Tooltip>
+                <TooltipTrigger
+                  render={<Button size="icon-sm" variant="ghost-muted" />}
+                  aria-label={gt("Connection settings")}
+                  aria-expanded={showSetup}
+                  onClick={() => setManage(!manage)}
+                >
+                  <SlidersHorizontal aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipPopup>{gt("Connection settings")}</TooltipPopup>
+              </Tooltip>
+            </div>
           )}
-        </span>
-      </button>
+      </div>
 
       <RevealDisclosure open={expanded} id={panelId}>
         <div className="px-2.5 pb-2.5" data-slot="provider-row-body">
-          {auth && (!auth.catalogUnavailable || pending) ? (
+          {auth && showSetup && (!auth.catalogUnavailable || pending) ? (
             <ProviderInlineSetupTray provider={item} auth={auth} open={expanded} />
           ) : null}
           {mode === "settings" && (item.models.length > 0 || item.connected) ? (
             <div
-              className={auth ? "mt-2.5 px-1 pt-2.5 pb-0.5" : "px-1 pt-1.5 pb-0.5"}
+              className={auth && showSetup ? "mt-2.5 px-1 pt-2.5 pb-0.5" : "px-1 pt-1.5 pb-0.5"}
               data-slot="provider-directory-models"
-              data-has-tray={auth ? "" : undefined}
+              data-has-tray={auth && showSetup ? "" : undefined}
             >
               <ProviderModelsPanel
                 providerId={item.customProviderId ?? item.id}
@@ -211,19 +279,23 @@ export function ProviderAuthDirectory({
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
   const disclosure = useProviderDisclosures(q, initialExpandedProviderId, "single");
+  const matchesQuery = providerSearch(q);
 
   const projected = items.map((item) => {
-    const filteredModels = item.models.filter(
-      (e) => !q || [e.name, e.id, item.name].some((s) => s.toLowerCase().includes(q)),
-    );
-    const matches =
-      !q ||
-      [item.name, item.id, item.accountLabel ?? "", item.authKindLabel ?? ""].some((s) =>
-        s.toLowerCase().includes(q),
-      ) ||
-      filteredModels.length > 0;
-    return { item, filteredModels, matches };
+    const fields = [item.name, item.id, item.accountLabel, item.authKindLabel];
+    const providerMatch = matchesQuery(...fields);
+    const filteredModels = providerMatch
+      ? item.models
+      : item.models.filter((e) => matchesQuery(...fields, e.name, e.id));
+    return { item, filteredModels, matches: providerMatch || filteredModels.length > 0 };
   });
+  if (mode === "settings") {
+    projected.sort(
+      (a, b) =>
+        Number(b.item.connected) - Number(a.item.connected) ||
+        Number(a.item.id === "custom-endpoint") - Number(b.item.id === "custom-endpoint"),
+    );
+  }
 
   const renderRow = ({ item, filteredModels }: (typeof projected)[number]) => (
     <ProviderDirectoryRow
@@ -249,16 +321,29 @@ export function ProviderAuthDirectory({
   const matching = hasSearchFilter
     ? projected.filter((e) => e.matches || ownsActiveFlow(e.item, auth))
     : null;
-  const mainEntries = matching
-    ? []
-    : projected.filter(
-        ({ item }) => item.tier !== "more" || item.connected || ownsActiveFlow(item, auth),
-      );
-  const moreEntries = matching
-    ? []
-    : projected.filter(
-        ({ item }) => item.tier === "more" && !item.connected && !ownsActiveFlow(item, auth),
-      );
+  const hasConnections = mode === "settings" && items.some((item) => item.connected);
+  const mainEntries = [];
+  const moreEntries = [];
+  let customEndpoint;
+  for (const entry of matching ?? projected) {
+    const { item } = entry;
+    if (mode === "settings" && !matching && !hasConnections && item.id === "custom-endpoint") {
+      customEndpoint = entry;
+      continue;
+    }
+    const availableToAdd = hasConnections ? item.status === "disconnected" : item.tier === "more";
+    if (
+      !matching &&
+      availableToAdd &&
+      !item.connected &&
+      !ownsActiveFlow(item, auth) &&
+      item.id !== initialExpandedProviderId
+    ) {
+      moreEntries.push(entry);
+    } else {
+      mainEntries.push(entry);
+    }
+  }
 
   return (
     <div
@@ -276,7 +361,7 @@ export function ProviderAuthDirectory({
           <T>No matching providers or models.</T>
         </p>
       )}
-      {(matching ?? mainEntries).map(renderRow)}
+      {mainEntries.map(renderRow)}
       {moreEntries.length > 0 && (
         <div className="mt-1" data-slot="provider-directory-more">
           <button
@@ -293,11 +378,17 @@ export function ProviderAuthDirectory({
               data-slot="provider-disclosure-caret"
               data-expanded={moreOpen ? "" : undefined}
             />
-            <span>
-              <T>
-                More providers (<Var>{moreEntries.length}</Var>)
-              </T>
-            </span>
+            {hasConnections ? (
+              <span>
+                <T>Add provider</T>
+              </span>
+            ) : (
+              <span>
+                <T>
+                  More providers (<Var>{moreEntries.length}</Var>)
+                </T>
+              </span>
+            )}
           </button>
           <RevealDisclosure open={moreOpen}>
             <div className="flex flex-col gap-1 pt-1" data-slot="provider-directory-more-list">
@@ -306,6 +397,7 @@ export function ProviderAuthDirectory({
           </RevealDisclosure>
         </div>
       )}
+      {customEndpoint && renderRow(customEndpoint)}
     </div>
   );
 }

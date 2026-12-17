@@ -52,6 +52,7 @@ const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
     runId,
     ordinal: 1,
     cwd: "/workspace",
+    allowedToolIds: ["read", "write", "edit", "bash"],
     modelSelection: { instanceId, model: "local/fixture", effort: "off" },
   });
   const http = yield* makeExecutionHttp(
@@ -195,4 +196,38 @@ it.live("rejects invalid permit bodies before settling an acknowledged delivery"
     }
     expect(yield* read).toMatchObject([{ status: "prepared" }]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "checks native filesystem access on every call and denies a read-only shell reservation",
+  () =>
+    Effect.gen(function* () {
+      const { config, execution, permit } = yield* setup();
+      const deliveryId = yield* execution.armContext!("prefix", "project-access");
+      yield* postContext(config, EXECUTION_CONTEXT_PATH);
+      yield* acknowledge(config, deliveryId);
+      const check = (tool: string) =>
+        permit(undefined, JSON.stringify({ phase: "resource", action: "filesystem", tool }));
+      expect((yield* check("read")).status).toBe(200);
+      expect((yield* check("edit")).status).toBe(403);
+      expect(
+        (yield* permit(
+          undefined,
+          JSON.stringify({
+            phase: "resource",
+            action: "reserve",
+            operationId: uuidV4Unsafe(),
+            cwd: "/workspace",
+          }),
+        )).status,
+      ).toBe(403);
+      yield* grantProject("permit-upgrade", { access: "work", expectedVersion: 1 });
+      expect((yield* check("edit")).status).toBe(200);
+      expect((yield* check("write")).status).toBe(200);
+      expect((yield* check("grep")).status).toBe(403);
+      yield* grantProject("permit-downgrade", { access: "read", expectedVersion: 2 });
+      expect((yield* check("edit")).status).toBe(403);
+      yield* revokeProject("permit-revoke", { expectedVersion: 3 });
+      expect((yield* check("read")).status).toBe(403);
+    }).pipe(Effect.provide(layer)),
 );

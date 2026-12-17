@@ -1,4 +1,10 @@
-import { paletteControls, presetPreferences } from "~/appearance/deskPalette";
+import { defaultTypography, typographyPreferences } from "~/appearance/deskTypography";
+import {
+  exportPalette,
+  importPalette,
+  paletteControls,
+  presetPreferences,
+} from "~/appearance/deskPalette";
 import { describe, expect, it } from "vite-plus/test";
 
 import { EXODUS_BASE_PRESETS } from "~/appearance/themeEngine";
@@ -219,4 +225,79 @@ it("remembers independent day and night palettes, including editing and removing
   controls().onRemove(theme);
   expect(read().choices).toEqual({ light: "grove", dark: "ember" });
   expect(target.styleProps.has("--desk-light-tint")).toBe(false);
+});
+
+describe("portable desk themes", () => {
+  const theme = {
+    id: "custom-personal",
+    name: "Morning",
+    light: { tint: "#aa9988", accent: "#123456" },
+    dark: { tint: "#665544", accent: "#ccdddd" },
+    strength: 40,
+    typography: { ...defaultTypography, ui: { family: "inter", size: 14 }, wrap: false },
+  } as const;
+  it("shares only portable settings and never activates by file identity", () => {
+    const local = {
+      ...theme,
+      light: { ...theme.light, source: "private" },
+      typography: {
+        ...theme.typography,
+        code: { family: "installed:/home/private/font", size: 13 },
+      },
+      customCss: "private",
+    };
+    const json = exportPalette(local);
+    expect(json).not.toContain("private");
+    expect(json).not.toContain(local.id);
+    const copy = importPalette(json)!;
+    expect(copy.id).not.toBe(local.id);
+    expect(copy.typography?.code).toEqual({ family: "system", size: 13 });
+    expect(typographyPreferences(copy.typography!)).toMatchObject({
+      fontFamilySans: "Inter Variable",
+      fontFamilyCode: "ui-monospace",
+      wordWrap: false,
+    });
+  });
+  it("rejects unsupported or unsafe content at any depth", () => {
+    const file = JSON.parse(exportPalette(theme));
+    for (const patch of [
+      { version: 3 },
+      { id: "custom-other" },
+      { name: "/home/secret" },
+      { strength: 101 },
+      { strength: -1 },
+      { customCss: "body{}" },
+      { light: { ...theme.light, url: "file:///local" } },
+      { dark: { ...theme.dark, accent: "#000000" } },
+      { dark: { tint: "#ffffff", accent: "#808080" }, strength: 100 },
+      { typography: { ...theme.typography, ui: { family: "installed:local", size: 12 } } },
+      { typography: { ...theme.typography, code: { family: "system", size: 500 } } },
+      { typography: { ...theme.typography, reducedMotion: false } },
+    ])
+      expect(importPalette(JSON.stringify({ ...file, ...patch }))).toBeNull();
+    expect(importPalette("not JSON")).toBeNull();
+  });
+  it("restores tint strength and applies typography only on explicit theme selection", () => {
+    const storage = createMemoryStorage();
+    const target = createTargetElement();
+    const options = { root: target.element, storage };
+    const read = () => loadPersistedExodusThemeState(storage).palettes;
+    const writes: unknown[] = [];
+    const controls = () =>
+      paletteControls(read(), (prefs, reading) => {
+        applyPalettePreferences(prefs, options);
+        if (reading) writes.push(reading);
+      });
+    controls().onSave(theme);
+    controls().onModeChange?.("dark");
+    restorePersistedExodusAppearance(options);
+    expect(read().custom).toEqual([theme]);
+    expect(target.styleProps.get("--desk-dark-tint")).toContain("40%");
+    expect(target.styleProps.get("--desk-material")).toBe("0.4");
+    expect(writes).toEqual([theme.typography]);
+    controls().onPick("light", "grove");
+    expect(target.styleProps.has("--desk-material")).toBe(false);
+    controls().onPick("dark", theme.id);
+    expect(writes).toEqual([theme.typography, theme.typography]);
+  });
 });

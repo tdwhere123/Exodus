@@ -2,6 +2,7 @@ import {
   decodePalettePreferences,
   presetPreferences,
   paletteTheme,
+  pigmentTokens,
   type PalettePreferences,
 } from "./deskPalette";
 import {
@@ -353,6 +354,7 @@ function resolvedPreset(prefs: PalettePreferences) {
 function syncPalette(root: HTMLElement | null, prefs?: PalettePreferences) {
   if (!root) return;
   root.removeAttribute("data-desk-palette");
+  root.style.removeProperty("--desk-material");
   for (const scheme of ["light", "dark"])
     for (const field of ["tint", "accent"])
       root.style.removeProperty("--desk-" + scheme + "-" + field);
@@ -360,10 +362,11 @@ function syncPalette(root: HTMLElement | null, prefs?: PalettePreferences) {
   const scheme = paletteScheme(prefs);
   const id = prefs.choices[scheme];
   root.setAttribute("data-desk-palette", id);
-  const colors = prefs.custom.find((t) => t.id === id)?.[scheme];
-  if (colors) {
-    root.style.setProperty("--desk-" + scheme + "-tint", colors.tint);
-    root.style.setProperty("--desk-" + scheme + "-accent", colors.accent);
+  const theme = prefs.custom.find((t) => t.id === id);
+  for (const [key, value] of Object.entries(
+    pigmentTokens(scheme, theme?.[scheme], theme?.strength),
+  )) {
+    root.style.setProperty(key, value);
   }
 }
 

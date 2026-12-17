@@ -4,6 +4,7 @@ import { SkillId } from "@exodus/contracts/execution";
 import { EntityVersion, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ExternalMcpChange, ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
 import { GTProvider } from "gt-react";
+import { m } from "~/i18n/messages";
 import zh from "~/i18n/translations/zh.json";
 import type { ExodusThemeId } from "~/ui/theme";
 import { useContext, useState, useSyncExternalStore } from "react";
@@ -13,6 +14,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import { SettingsFocusBoundary } from "~/domains/settings/focus/SettingsFocusBoundary";
+import { SpacesSettingsSection } from "~/domains/settings/WorkspaceSections";
+import { buildWorkspaceDocking } from "~/shell/workspace/workspaceViewPool";
 import { CompactNavigation } from "~/shell/CompactNavigation";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { useWorkspaceSurfaceNavigation } from "~/shell/workspace/useWorkspaceSurfaceNavigation";
@@ -73,6 +76,52 @@ const skillCommand = vi.fn(async () => ({
     outcome: { kind: "success", value: { skillId: skill.skillId, version: skill.version } },
   },
 }));
+const documentList = vi.fn(() => ({
+  _tag: "Success",
+  value: {
+    kind: "catalog",
+    extensions: [
+      {
+        id: "book.notes",
+        installedDigest: "a".repeat(64),
+        enabled: true,
+        revision: 1,
+        botIds: [],
+        releases: [
+          {
+            title: "Notes index",
+            source: "bundled",
+            digest: "a".repeat(64),
+            provides: { name: "books.index", major: 1 },
+            navigation: true,
+            preview: true,
+            view: "lines",
+            version: "1.0.0",
+            withdrawn: false,
+          },
+        ],
+      },
+      {
+        id: "book.watch",
+        installedDigest: null,
+        enabled: false,
+        revision: 1,
+        botIds: [],
+        releases: [
+          {
+            title: "Watch titles",
+            source: "local",
+            digest: "b".repeat(64),
+            provides: { name: "books.monitor", major: 1 },
+            summary: true,
+            version: "1.0.0",
+            withdrawn: false,
+          },
+        ],
+      },
+    ],
+  },
+}));
 const mcpList = vi.fn(() => ({ _tag: "Success", value: { servers } }));
 const mcpChange = vi.fn((request: ExternalMcpChange) => {
   if (request.change.kind === "configure") {
@@ -91,6 +140,10 @@ const mcpChange = vi.fn((request: ExternalMcpChange) => {
 
 vi.mock("~/environments/environments", async (original) => ({
   ...(await original<typeof import("~/environments/environments")>()),
+  useEnvironment: () => ({
+    label: "Study",
+    connection: { phase: connected ? "connected" : "offline" },
+  }),
   useEnvironmentPresentation: () => ({
     presentation: {
       connection: { phase: connected ? "connected" : "offline" },
@@ -130,9 +183,10 @@ vi.mock("~/rpc/atomHooks", async (original) => ({
       input,
     }: {
       readonly environmentId: EnvironmentId;
-      readonly input: Partial<ExternalMcpChange>;
+      readonly input: Partial<ExternalMcpChange> & { action?: string };
     }) => {
       expect(environmentId).toBe(env);
+      if (input.action === "list") return documentList();
       return input.change ? mcpChange(input as ExternalMcpChange) : mcpList();
     },
 }));
@@ -236,8 +290,8 @@ function Workspace({
   readonly theme: ExodusThemeId;
   readonly locale: "en" | "zh";
 }) {
-  const { settingsRoute, settingsSection, setSettingsSection, capabilitySurface } =
-    useWorkspaceSurfaceNavigation(env, false);
+  const { openViews, settingsRoute, setSettingsSection, shellSurfaceProps } =
+    useWorkspaceSurfaceNavigation(env, false, store);
   return (
     <GTProvider locale={locale} translations={{ en: {}, zh }}>
       <div style={{ height: "100vh", width: "100vw" }}>
@@ -245,11 +299,14 @@ function Workspace({
           store={store}
           theme={theme}
           activeConversationId={mainId}
-          {...capabilitySurface}
-          settingsOpen={settingsSection !== null}
-          onSettingsOpenChange={(open) => setSettingsSection(open ? "profile" : null)}
+          {...shellSurfaceProps}
+          freeformDocking={{
+            ...buildWorkspaceDocking(null, store.registry, m),
+            onManageViews: openViews,
+          }}
           renderSettingsOverlay={() => (
             <SettingsFocusBoundary onClose={() => setSettingsSection(null)}>
+              <SpacesSettingsSection spaces={{ spaces: [] }} onManageViews={openViews} />
               <p data-testid="settings-route">
                 {typeof settingsRoute === "string" ? settingsRoute : settingsRoute?.section}
               </p>
@@ -285,11 +342,12 @@ function renderWorkspace({
   servers = [originalService];
   skillCommand.mockClear();
   mcpList.mockClear();
+  documentList.mockClear();
   mcpChange.mockClear();
   return render(<Workspace store={store} theme={theme} locale={locale} />, { router: false });
 }
 
-it("starts Settings on the real navigation column and hands each right-side word to its own button", async () => {
+it("aligns the profile with navigation and keeps the settings and extensions labels separate", async () => {
   await page.viewport(1120, 680);
   await using screen = await renderWorkspace({ locale: "zh" });
   const settings = screen.getByRole("button", { name: "设置", exact: true });
@@ -309,7 +367,10 @@ it("starts Settings on the real navigation column and hands each right-side word
   const trueSearch = '[data-ex-nav-rail] [data-relation="contacts-search"] button svg';
   await vi.waitFor(() => expect(screen.container.querySelector(trueSearch)).not.toBeNull());
   const searchMark = screen.container.querySelector(trueSearch)!;
-  const origin = centerX(searchMark);
+  const profile = screen.getByTestId("shell-cluster-profile").element();
+  expect(centerX(profile)).toBe(centerX(searchMark));
+  expect(profile.getBoundingClientRect().right).toBeLessThan(left.getBoundingClientRect().left);
+  const origin = centerX(leftGlyph);
   const idleExt = centerX(rightGlyph);
   const expectNames = async (which: "settings" | "capabilities" | null) => {
     const visibleLeft = which === "settings",
@@ -330,7 +391,6 @@ it("starts Settings on the real navigation column and hands each right-side word
     expect(centerX(leftGlyph)).toBe(origin);
   };
   expect(left.nextElementSibling).toBe(right);
-  expect(centerX(leftGlyph)).toBe(origin);
   expect(idleExt - origin).toBe(38);
   expect(left.getBoundingClientRect().width).toBe(34);
   expect(right.getBoundingClientRect().width).toBe(34);
@@ -406,6 +466,21 @@ it("starts Settings on the real navigation column and hands each right-side word
   await expectNames(null);
   await settings.click();
   await expect.element(screen.getByRole("dialog", { name: "工作区设置" })).toBeVisible();
+  await expect.element(screen.getByTestId("settings-route")).toHaveTextContent("account");
+});
+
+it("opens the profile from the folded rail even when the avatar is unknown", async () => {
+  await page.viewport(1120, 680);
+  await using screen = await renderWorkspace();
+  await screen.getByRole("button", { name: "Collapse navigation", exact: true }).click();
+  const profile = screen.getByRole("button", { name: "My profile", exact: true });
+  const settings = screen.getByTestId("shell-cluster-settings").element();
+  expect(profile.element().querySelector("svg")).not.toBeNull();
+  expect(profile.element().getBoundingClientRect().bottom).toBeLessThan(
+    settings.getBoundingClientRect().top,
+  );
+  await profile.click();
+  await expect.element(screen.getByTestId("settings-route")).toHaveTextContent("profile");
 });
 
 it("keeps the folded entry legible on keyboard focus and respects the app's motion preference", async () => {
@@ -483,7 +558,7 @@ it("opens discovery independently and returns to the same draft, scroll and save
   await expect.element(dialog.getByRole("button", { name: /Local Skills/ })).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /External MCP/ })).toBeVisible();
   await expect
-    .element(dialog.getByRole("button", { name: /Published plugins.*Local catalog/ }))
+    .element(dialog.getByRole("button", { name: /Document extensions.*Local catalog/ }))
     .toBeVisible();
   await expect.element(dialog.getByText("Mobile Devices", { exact: true })).not.toBeInTheDocument();
   await expect.element(dialog.getByText("Reading guide", { exact: true })).not.toBeInTheDocument();
@@ -502,6 +577,30 @@ it("opens discovery independently and returns to the same draft, scroll and save
   expect(store.getSnapshot().temporaryStack).toHaveLength(0);
 });
 
+it("filters real releases by view and automation without discovery, installation or granting", async () => {
+  await page.viewport(1080, 760);
+  await using screen = await renderWorkspace({});
+  await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+  const dialog = screen.getByRole("dialog", { name: "Extensions" });
+  const notes = dialog.getByRole("article", { name: "Notes index" });
+  const watch = dialog.getByRole("article", { name: "Watch titles" });
+  await expect.element(notes).toBeVisible();
+  await expect.element(watch).toBeVisible();
+  await dialog.getByRole("button", { name: "Views", exact: true }).click();
+  await expect.element(notes).toBeVisible();
+  await expect.element(watch).not.toBeInTheDocument();
+  const search = dialog.getByRole("searchbox");
+  await search.fill("books.index");
+  await expect.element(notes).toBeVisible();
+  await search.fill("");
+  await dialog.getByRole("button", { name: "Automations", exact: true }).click();
+  await expect.element(notes).not.toBeInTheDocument();
+  await expect.element(watch).toBeVisible();
+  expect(documentList).toHaveBeenCalledTimes(1);
+  expect(mcpList).not.toHaveBeenCalled();
+  expect(skillCommand).not.toHaveBeenCalled();
+});
+
 it("filters and previews at 420px without mutating the workspace or losing search and focus", async () => {
   await page.viewport(420, 820);
   const store = setupStore();
@@ -517,12 +616,12 @@ it("filters and previews at 420px without mutating the workspace or losing searc
   const card = dialog.getByRole("button", { name: /Local Skills/ });
   await expect.element(card).toBeVisible();
   await expect
-    .element(dialog.getByRole("button", { name: /Published plugins/ }))
+    .element(dialog.getByRole("button", { name: /Document extensions/ }))
     .not.toBeInTheDocument();
   await card.click();
   await expect.element(dialog.getByRole("heading", { name: "Local Skills" })).toHaveFocus();
   await expect
-    .element(dialog.getByText(/Installing it does not give it to a neighbor/))
+    .element(dialog.getByText(/Review the contents before assigning it to a Bot/))
     .toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).toBeVisible();
@@ -532,8 +631,8 @@ it("filters and previews at 420px without mutating the workspace or losing searc
   await dialog.getByRole("button", { name: "Plugins", exact: true }).click();
   await expect.element(dialog.getByText("No matching extensions.", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Clear search" }).click();
-  await dialog.getByRole("button", { name: /Published plugins/ }).click();
-  await expect.element(dialog.getByRole("heading", { name: "Published plugins" })).toBeVisible();
+  await dialog.getByRole("button", { name: /Document extensions/ }).click();
+  await expect.element(dialog.getByRole("heading", { name: "Document extensions" })).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /Install/ })).not.toBeInTheDocument();
   const surface = screen.getByTestId("workspace-capabilities").element();
   expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth + 1);
@@ -661,6 +760,7 @@ it("asks for neither a hidden read nor a write without Host settings access", as
   await page.viewport(1100, 880);
   await using screen = await renderWorkspace({ allowSettingsWrite: false });
   await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+  expect(documentList).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog", { name: "Extensions" });
   await dialog.getByRole("tab", { name: "Installed & connected" }).click();
   await expect
@@ -688,3 +788,53 @@ it("uses a disconnected state rather than displaying cached data from another Ho
   await expect.element(dialog.getByText("Reading guide", { exact: true })).not.toBeInTheDocument();
   expect(mcpList).not.toHaveBeenCalled();
 });
+
+it("browses official views, previews Git and uses the shared workspace switch only on confirmation", async () => {
+  await page.viewport(1040, 760);
+  const store = setupStore();
+  await using screen = await renderWorkspace({ store });
+  await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+  const dialog = screen.getByRole("dialog", { name: "Extensions" });
+  await dialog.getByRole("button", { name: "Browse all views" }).click();
+  const git = dialog.getByRole("button", { name: /Git Workbench/ });
+  await git.click();
+  await expect.element(dialog.getByRole("heading", { name: "Git Workbench" })).toHaveFocus();
+  expect(screen.container.querySelector('[data-view-preview="git"]')).not.toBeNull();
+  expect(store.registry.isEnabled("git")).toBe(true);
+  await dialog.getByRole("button", { name: "Remove from workspace" }).click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(store.registry.isEnabled("git")).toBe(true);
+  await dialog.getByRole("button", { name: "Remove from workspace" }).click();
+  await dialog.getByRole("button", { name: "Confirm removal" }).click();
+  expect(store.registry.isEnabled("git")).toBe(false);
+  await dialog.getByRole("button", { name: "Add view", exact: true }).click();
+  expect(store.registry.isEnabled("git")).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(git).toHaveFocus();
+  expect(mcpList).not.toHaveBeenCalled();
+  expect(skillCommand).not.toHaveBeenCalled();
+});
+
+it.each(["settings", "pane"])(
+  "opens Extensions directly on Views from %s without changing space",
+  async (entry) => {
+    await page.viewport(1120, 720);
+    const store = setupStore();
+    await using screen = await renderWorkspace({ store });
+    const before = store.getSnapshot();
+    if (entry === "settings") {
+      await screen.getByTestId("shell-cluster-settings").click();
+      await screen.getByRole("button", { name: "Manage views" }).click();
+    } else {
+      await screen.getByTestId("connected-tab-add").first().click();
+      await page.getByRole("menuitem", { name: "More views" }).click();
+    }
+    const dialog = screen.getByRole("dialog", { name: "Extensions" });
+    await expect.element(dialog.getByRole("button", { name: /Git Workbench/ })).toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Browse all views" }))
+      .not.toBeInTheDocument();
+    expect(store.getSnapshot().activeSpaceId).toBe(before.activeSpaceId);
+    expect(store.getSnapshot().effectiveLayout).toEqual(before.effectiveLayout);
+  },
+);

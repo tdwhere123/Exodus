@@ -20,6 +20,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 import { act, render, type Screen } from "../../../render";
 
@@ -70,22 +71,23 @@ vi.mock(import("~/environments/entities"), async (original) => ({
   useProjects: () => controls.projects,
 }));
 
-vi.mock(import("~/rpc/atomHooks"), async (original) => ({
-  ...(await original()),
-  useAtomCommand: ((command: { readonly label?: string }) => async (input: unknown) => {
-    controls.patches.push({ label: command.label, input });
-    if (command.label === "environment-data:server:update-settings") {
-      return { _tag: "Success" as const, value: {} };
-    }
-    if (command.label === "environment-data:account:get-google-profile") {
-      return {
-        _tag: "Success" as const,
-        value: { signedIn: false, configured: false, clientIdConfigured: false },
-      };
-    }
-    return { _tag: "Failure" as const };
-  }) as never,
-}));
+vi.mock(import("~/rpc/atomHooks"), { spy: true });
+vi.mocked(useAtomCommand).mockImplementation(
+  (command) =>
+    (async (input: unknown) => {
+      controls.patches.push({ label: command.label, input });
+      if (command.label === "environment-data:server:update-settings") {
+        return { _tag: "Success" as const, value: {} };
+      }
+      if (command.label === "environment-data:account:get-google-profile") {
+        return {
+          _tag: "Success" as const,
+          value: { signedIn: false, configured: false, clientIdConfigured: false },
+        };
+      }
+      return { _tag: "Failure" as const };
+    }) as never,
+);
 
 vi.mock(import("~/environments/exodus"), async (original) => {
   const actual = await original();
@@ -344,6 +346,7 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   await act(() => {
     registry.set(settings, inherited);
   });
+  await screen.getByText("Advanced development settings", { exact: true }).click();
   const policy = screen.getByRole("combobox", { name: "Cleanup policy" });
   const days = screen.getByRole("combobox", { name: "Worktree retention days" });
   await expect.element(policy).toHaveTextContent("Use storage defaults");
@@ -380,6 +383,7 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   await fixture.show(second);
   expect(screen.container.textContent).not.toContain("/worktree-host-a");
   expect(screen.container.textContent).toContain("/worktree-host-b");
+  await screen.getByText("Advanced development settings", { exact: true }).click();
   await expect.element(policy).toHaveTextContent("Off");
   await expect.element(policy).toBeDisabled();
   await expect.element(days).not.toBeInTheDocument();
@@ -497,6 +501,7 @@ it("sends only the edited Git policy and waits for the selected Host to publish 
   await act(() => {
     registry.set(settings, initial);
   });
+  await screen.getByText("Power and background work", { exact: true }).click();
   const cadence = screen.getByRole("combobox", { name: "Automatic Git fetch" });
   await expect.element(cadence).toHaveTextContent("7 sec");
   await screen.getByRole("tab", { name: "Performance", exact: true }).click();
@@ -517,6 +522,7 @@ it("sends only the edited Git policy and waits for the selected Host to publish 
   });
   await expect.element(cadence).toHaveTextContent("Use profile (15 sec)");
   await fixture.show(next);
+  await screen.getByText("Power and background work", { exact: true }).click();
   await expect.element(cadence).toHaveTextContent("7 sec");
   await expect.element(cadence).toBeDisabled();
   await expect
@@ -699,6 +705,7 @@ it("routes one project preference to the host and follows confirmed values witho
   await using fixture = await openSettings(owner, "projects");
   const { screen, registry } = fixture;
   await screen.getByRole("button", { name: String(owner), exact: true }).click();
+  await screen.getByText("Advanced development settings", { exact: true }).first().click();
   const reply = screen.getByRole("combobox", { name: "Reply display for project-owner" });
   const cleanup = screen.getByRole("combobox", { name: "Cleanup policy for project-owner" });
   await expect.element(reply).toHaveTextContent("Use host: by paragraph");
@@ -740,6 +747,7 @@ it("routes one project preference to the host and follows confirmed values witho
     .element(screen.getByRole("button", { name: "Remove folder project-viewer" }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: String(other), exact: true }).click();
+  await screen.getByText("Advanced development settings", { exact: true }).first().click();
   await expect
     .element(screen.getByRole("combobox", { name: "Reply display for project-viewer" }))
     .toBeDisabled();

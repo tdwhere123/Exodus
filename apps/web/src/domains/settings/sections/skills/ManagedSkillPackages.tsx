@@ -1,3 +1,4 @@
+import { prepareSkillDirectory } from "@exodus/client-runtime/bot";
 import type {
   BotSkillConfig,
   ManagedSkillPackage,
@@ -26,30 +27,44 @@ type Intent = Action | { readonly operation: "enable"; readonly item: ManagedSki
 
 async function writeIntent(
   intent: Intent,
-  file: File | null,
+  files: readonly File[],
   write: Write,
 ): Promise<Result | "invalid" | "unreadable"> {
   try {
     let payload: ManageSkillPackagePayload;
     if (intent.operation === "install" || intent.operation === "upgrade") {
       if (
-        !file ||
-        file.name.toLowerCase() !== "skill.md" ||
-        file.size > 32_768 ||
-        file.size === 0
-      ) {
+        !files.length ||
+        files.length > 33 ||
+        files.some((file) => file.size > 32768) ||
+        files.reduce((sum, file) => sum + file.size, 0) > 131072
+      )
+        return "invalid";
+      const root = files[0]?.webkitRelativePath?.split("/")[0];
+      if (!root && (files.length !== 1 || files[0]?.name.toLowerCase() !== "skill.md"))
+        return "invalid";
+      const selected = [];
+      for (const file of files) {
+        if (root && !file.webkitRelativePath.startsWith(root + "/")) return "invalid";
+        const path = root ? file.webkitRelativePath.slice(root.length + 1) : "SKILL.md";
+        try {
+          selected.push({
+            path,
+            contents: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()),
+          });
+        } catch {
+          return "unreadable";
+        }
+      }
+      try {
+        const prepared = prepareSkillDirectory(selected);
+        payload =
+          intent.operation === "install"
+            ? { operation: "install", ...prepared }
+            : { operation: "upgrade", skillId: intent.item.skillId, ...prepared };
+      } catch {
         return "invalid";
       }
-      let document: string;
-      try {
-        document = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-      } catch {
-        return "unreadable";
-      }
-      payload =
-        intent.operation === "install"
-          ? { operation: "install", document }
-          : { operation: "upgrade", skillId: intent.item.skillId, document };
     } else {
       payload = { operation: intent.operation, skillId: intent.item.skillId };
     }
@@ -79,7 +94,7 @@ export function ManagedSkillPackages({
   const section = useRef<HTMLElement>(null);
   const confirmation = useRef<HTMLDivElement>(null);
   const [action, setAction] = useState<Action | null>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<readonly File[]>([]);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState<Receipt | null>(null);
   if (pending) {
@@ -106,14 +121,14 @@ export function ManagedSkillPackages({
       }
     }
     setError(null);
-    setFile(null);
+    setFiles([]);
     setAction(next);
   };
   const apply = async (intent: Intent) => {
     if (!write || busy || stale) return;
     setWriting(true);
     setError(null);
-    const result = await writeIntent(intent, file, write);
+    const result = await writeIntent(intent, files, write);
     setWriting(false);
     if (typeof result !== "string") {
       setPending(result);
@@ -122,7 +137,13 @@ export function ManagedSkillPackages({
     }
     switch (result) {
       case "invalid":
-        setError(gt("Choose a UTF-8 SKILL.md file no larger than 32 KB."));
+        setError(
+          files[0]?.webkitRelativePath
+            ? gt(
+                "Choose a root SKILL.md and up to 32 UTF-8 files under scripts or references. Limit each file to 32 KB and the folder to 128 KB.",
+              )
+            : gt("Choose a UTF-8 SKILL.md file no larger than 32 KB."),
+        );
         break;
       case "unreadable":
         setError(gt("Could not read the selected Markdown file."));
@@ -149,10 +170,10 @@ export function ManagedSkillPackages({
       description={
         includeNeighborGuide
           ? gt(
-              "Install trusted Markdown only. Enable it here, then assign it to a neighbor below. Project skills take precedence.",
+              "Review the files, enable the Skill and choose a Bot below. Project skills take precedence.",
             )
           : gt(
-              "Install trusted Markdown only. Enable it here, then assign it in each neighbor’s Skills settings. Project skills take precedence.",
+              "Enable the Skill here, then select its name under Installed & connected to choose Bots.",
             )
       }
       action={
@@ -204,7 +225,11 @@ export function ManagedSkillPackages({
                         : gt("Not assigned")}
                     </span>
                     <details data-slot="skill-package-origin">
-                      <summary>{gt("Local Markdown · file digest")}</summary>
+                      <summary>
+                        {item.fileCount
+                          ? gt("Skill folder · {count} files", { count: item.fileCount })
+                          : gt("Local Markdown · file digest")}
+                      </summary>
                       <code>SHA-256 {item.digest}</code>
                     </details>
                   </>
@@ -271,23 +296,54 @@ export function ManagedSkillPackages({
             </p>
           )}
           {needsFile && (
-            <label>
-              {gt(
-                "Send one SKILL.md file to this host (32 KB max). Include name and description in the YAML header. Updates need the same name and a new version.",
+            <>
+              {" "}
+              <label>
+                {gt(
+                  "Choose SKILL.md or its folder. Review all files before sending them to this Host.",
+                )}
+                <input
+                  type="file"
+                  accept=".md,text/markdown"
+                  disabled={busy}
+                  aria-label={gt("Choose SKILL.md")}
+                  onChange={(event) => {
+                    setFiles(Array.from(event.currentTarget.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </label>
+              <label>
+                {gt("Skill folder")}
+                <input
+                  type="file"
+                  ref={(element) => {
+                    element?.setAttribute("webkitdirectory", "");
+                  }}
+                  multiple
+                  disabled={busy}
+                  aria-label={gt("Choose Skill folder")}
+                  onChange={(event) => {
+                    setFiles(Array.from(event.currentTarget.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </label>
+              {files.length > 0 && (
+                <ul className="max-h-40 overflow-y-auto wrap-anywhere">
+                  {files.map((file) => (
+                    <li key={file.webkitRelativePath || file.name}>
+                      <bdi>{file.webkitRelativePath || file.name}</bdi> · {file.size} B
+                    </li>
+                  ))}
+                </ul>
               )}
-              <input
-                type="file"
-                accept=".md,text/markdown"
-                disabled={busy}
-                aria-label={gt("Choose SKILL.md")}
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              />
-            </label>
+            </>
           )}
           <span data-slot="skill-actions">
             <Button
               size="sm"
-              disabled={busy || !!stale || (needsFile && !file)}
+              disabled={busy || !!stale || (needsFile && !files.length)}
               onClick={() => void apply(action)}
             >
               {action.operation === "install"

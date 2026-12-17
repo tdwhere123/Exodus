@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./workflowPlan": {
+      "types": "./src/workflow/plan.ts",
+      "import": "./src/workflow/plan.ts"
+    },
     "./png": {
       "types": "./src/content/media/png.ts",
       "import": "./src/content/media/png.ts"

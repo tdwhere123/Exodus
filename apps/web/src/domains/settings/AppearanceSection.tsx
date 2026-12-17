@@ -1,6 +1,6 @@
 import { DeskPalettePicker } from "./theme-editor/DeskPalettePicker";
 import { DeskTypography } from "./theme-editor/DeskTypography";
-import { defaultTypography } from "~/appearance/deskTypography";
+import { defaultTypography, fontOption, typographyPreferences } from "~/appearance/deskTypography";
 import {
   DEFAULT_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
@@ -61,6 +61,19 @@ export function AppearanceSection(
   } | null>(null);
 
   const a = p.appearance;
+  const typography = {
+    ui: {
+      family: fontOption(a.fontFamilySans, "misans"),
+      size: a.fontSizeInterface ?? defaultTypography.ui.size,
+    },
+    code: {
+      family: fontOption(a.fontFamilyCode, "jetbrains"),
+      size: a.fontSizeCode ?? defaultTypography.code.size,
+    },
+    weight: a.readingWeight ?? "regular",
+    spacing: a.readingSpacing ?? "standard",
+    wrap: a.wordWrap ?? true,
+  };
   const themes = p.customThemes ?? localThemes;
   const activeId = p.activeCustomThemeId !== undefined ? p.activeCustomThemeId : localActiveId;
   const activeTheme = themes.find((t) => t.id === activeId) ?? null;
@@ -138,18 +151,98 @@ export function AppearanceSection(
       editing: Boolean(base),
     });
 
+  const codeSettings = showCode && (
+    <>
+      {!p.deskPalette && (
+        <SettingsSliderRow
+          label={<T>Code font size</T>}
+          ariaLabel={gt("Code font size")}
+          decreaseLabel={gt("Decrease {label}", { label: gt("Code font size") })}
+          increaseLabel={gt("Increase {label}", { label: gt("Code font size") })}
+          value={a.fontSizeCode ?? DEFAULT_CODE_FONT_SIZE}
+          min={10}
+          max={18}
+          unit="px"
+          disabled={prefOff}
+          onValueChange={(fontSizeCode) => p.onChangeAppearancePreference?.({ fontSizeCode })}
+        />
+      )}
+      <SettingsSliderRow
+        label={<T>Terminal font size</T>}
+        ariaLabel={gt("Terminal font size")}
+        decreaseLabel={gt("Decrease {label}", { label: gt("Terminal font size") })}
+        increaseLabel={gt("Increase {label}", { label: gt("Terminal font size") })}
+        value={a.fontSizeTerminal ?? 12}
+        min={8}
+        max={20}
+        unit="px"
+        disabled={prefOff}
+        onValueChange={(fontSizeTerminal) => p.onChangeAppearancePreference?.({ fontSizeTerminal })}
+      />
+      {!p.deskPalette && (
+        <SettingsSwitchRow
+          label={<T>Word wrap</T>}
+          description={<T>Wrap long lines in code blocks and file previews.</T>}
+          disabled={prefOff}
+          checked={a.wordWrap ?? true}
+          onCheckedChange={(wordWrap) => p.onChangeAppearancePreference?.({ wordWrap })}
+        />
+      )}
+      <SettingsSegmentedRow
+        label={<T>Diff layout</T>}
+        ariaLabel={gt("Diff layout")}
+        disabled={prefOff}
+        items={[
+          ["stacked", <T key="stacked">Unified</T>],
+          ["split", <T key="split">Split</T>],
+        ]}
+        value={a.diffLayout ?? "stacked"}
+        onValueChange={(diffLayout) => p.onChangeAppearancePreference?.({ diffLayout })}
+      />
+      <SettingsSegmentedRow
+        label={<T>Diff color scheme</T>}
+        ariaLabel={gt("Diff color scheme")}
+        disabled={prefOff}
+        items={[
+          ["red-green", <T key="red-green">Red / Green</T>],
+          ["blue-orange", <T key="blue-orange">Blue / Orange</T>],
+        ]}
+        value={a.diffColorScheme ?? "red-green"}
+        onValueChange={(diffColorScheme) => p.onChangeAppearancePreference?.({ diffColorScheme })}
+      />
+      <SettingsSwitchRow
+        label={<T>Ignore whitespace in diffs</T>}
+        description={<T>Hide indentation-only changes when reviewing patches.</T>}
+        disabled={prefOff}
+        checked={a.diffIgnoreWhitespace ?? true}
+        onCheckedChange={(diffIgnoreWhitespace) =>
+          p.onChangeAppearancePreference?.({ diffIgnoreWhitespace })
+        }
+      />
+    </>
+  );
+
   return (
     <>
-      {p.deskPalette && <DeskPalettePicker locale={p.locale ?? "en"} {...p.deskPalette} />}
+      {p.deskPalette && (
+        <DeskPalettePicker
+          active={!activeTheme}
+          typography={typography}
+          locale={p.locale ?? "en"}
+          {...p.deskPalette}
+        />
+      )}
       {p.appearanceSlot ??
         ((!p.deskPalette || themes.length > 0) && (
           <SettingsGroup
-            title={<T>Theme</T>}
+            title={p.deskPalette ? gt("Custom theme") : <T>Theme</T>}
             action={
-              <Button size="xs" variant="secondary" onClick={() => openEditor(activeTheme)}>
-                <Palette size={13} weight="regular" aria-hidden="true" />
-                <T>Customize theme</T>
-              </Button>
+              !p.deskPalette && (
+                <Button size="xs" variant="secondary" onClick={() => openEditor(activeTheme)}>
+                  <Palette size={13} weight="regular" aria-hidden="true" />
+                  <T>Customize theme</T>
+                </Button>
+              )
             }
           >
             <FormRow
@@ -192,39 +285,10 @@ export function AppearanceSection(
         ))}
       {p.deskPalette && (
         <DeskTypography
+          codeSettings={codeSettings}
           locale={p.locale ?? "en"}
-          values={{
-            ui: {
-              family: fontOption(a.fontFamilySans, "misans"),
-              size: a.fontSizeInterface ?? defaultTypography.ui.size,
-            },
-            code: {
-              family: fontOption(a.fontFamilyCode, "jetbrains"),
-              size: a.fontSizeCode ?? defaultTypography.code.size,
-            },
-            weight: a.readingWeight ?? "regular",
-            spacing: a.readingSpacing ?? "standard",
-            wrap: a.wordWrap ?? true,
-          }}
-          update={({ ui, code, weight, spacing, wrap }) =>
-            p.onChangeAppearancePreference?.({
-              ...(ui
-                ? {
-                    fontFamilySans: fontPreference(ui.family, "system-ui"),
-                    fontSizeInterface: ui.size,
-                  }
-                : {}),
-              ...(code
-                ? {
-                    fontFamilyCode: fontPreference(code.family, "ui-monospace"),
-                    fontSizeCode: code.size,
-                  }
-                : {}),
-              readingWeight: weight,
-              readingSpacing: spacing,
-              wordWrap: wrap,
-            })
-          }
+          values={typography}
+          update={(patch) => p.onChangeAppearancePreference?.(typographyPreferences(patch))}
         />
       )}
       <SettingsGroup
@@ -283,7 +347,7 @@ export function AppearanceSection(
               ariaLabel={gt("Timestamp format")}
               disabled={prefOff}
               items={[
-                ["locale", <T key="locale">Relative</T>],
+                ["locale", <T key="locale">Language default</T>],
                 ["12-hour", <T key="12-hour">12h</T>],
                 ["24-hour", <T key="24-hour">24h</T>],
               ]}
@@ -326,80 +390,9 @@ export function AppearanceSection(
         />
       </SettingsGroup>
 
-      {showCode ? (
-        <SettingsGroup title={<T>Code & diff display</T>}>
-          {!p.deskPalette && (
-            <SettingsSliderRow
-              label={<T>Code font size</T>}
-              ariaLabel={gt("Code font size")}
-              decreaseLabel={gt("Decrease {label}", { label: gt("Code font size") })}
-              increaseLabel={gt("Increase {label}", { label: gt("Code font size") })}
-              value={a.fontSizeCode ?? DEFAULT_CODE_FONT_SIZE}
-              min={10}
-              max={18}
-              unit="px"
-              disabled={prefOff}
-              onValueChange={(fontSizeCode) => p.onChangeAppearancePreference?.({ fontSizeCode })}
-            />
-          )}
-          <SettingsSliderRow
-            label={<T>Terminal font size</T>}
-            ariaLabel={gt("Terminal font size")}
-            decreaseLabel={gt("Decrease {label}", { label: gt("Terminal font size") })}
-            increaseLabel={gt("Increase {label}", { label: gt("Terminal font size") })}
-            value={a.fontSizeTerminal ?? 12}
-            min={8}
-            max={20}
-            unit="px"
-            disabled={prefOff}
-            onValueChange={(fontSizeTerminal) =>
-              p.onChangeAppearancePreference?.({ fontSizeTerminal })
-            }
-          />
-          {!p.deskPalette && (
-            <SettingsSwitchRow
-              label={<T>Word wrap</T>}
-              description={<T>Wrap long lines in code blocks and file previews.</T>}
-              disabled={prefOff}
-              checked={a.wordWrap ?? true}
-              onCheckedChange={(wordWrap) => p.onChangeAppearancePreference?.({ wordWrap })}
-            />
-          )}
-          <SettingsSegmentedRow
-            label={<T>Diff layout</T>}
-            ariaLabel={gt("Diff layout")}
-            disabled={prefOff}
-            items={[
-              ["stacked", <T key="stacked">Unified</T>],
-              ["split", <T key="split">Split</T>],
-            ]}
-            value={a.diffLayout ?? "stacked"}
-            onValueChange={(diffLayout) => p.onChangeAppearancePreference?.({ diffLayout })}
-          />
-          <SettingsSegmentedRow
-            label={<T>Diff color scheme</T>}
-            ariaLabel={gt("Diff color scheme")}
-            disabled={prefOff}
-            items={[
-              ["red-green", <T key="red-green">Red / Green</T>],
-              ["blue-orange", <T key="blue-orange">Blue / Orange</T>],
-            ]}
-            value={a.diffColorScheme ?? "red-green"}
-            onValueChange={(diffColorScheme) =>
-              p.onChangeAppearancePreference?.({ diffColorScheme })
-            }
-          />
-          <SettingsSwitchRow
-            label={<T>Ignore whitespace in diffs</T>}
-            description={<T>Hide indentation-only changes when reviewing patches.</T>}
-            disabled={prefOff}
-            checked={a.diffIgnoreWhitespace ?? true}
-            onCheckedChange={(diffIgnoreWhitespace) =>
-              p.onChangeAppearancePreference?.({ diffIgnoreWhitespace })
-            }
-          />
-        </SettingsGroup>
-      ) : null}
+      {!p.deskPalette && codeSettings && (
+        <SettingsGroup title={<T>Code & diff display</T>}>{codeSettings}</SettingsGroup>
+      )}
 
       {editor ? (
         <ThemeEditorDrawer
@@ -416,17 +409,4 @@ export function AppearanceSection(
       ) : null}
     </>
   );
-}
-
-const interFamily = "Inter Variable";
-function fontOption(family: string | undefined, fallback: string) {
-  if (!family) return fallback;
-  if (family === interFamily) return "inter";
-  if (family === "system-ui" || family === "ui-monospace") return "system";
-  return "installed:" + family;
-}
-function fontPreference(option: string, system: string) {
-  if (option === "system") return system;
-  if (option === "inter") return interFamily;
-  return option.startsWith("installed:") ? option.slice(10) : "";
 }

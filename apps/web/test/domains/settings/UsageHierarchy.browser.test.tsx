@@ -37,6 +37,102 @@ it.each([420, 980])(
   },
 );
 
+it("pages long usage lists and starts each breakdown on its first page", async () => {
+  const rows = Array.from({ length: 9 }, (_, i) => ({
+    id: String(i),
+    label: "Model " + i,
+    tokens: 9 - i,
+    costUsd: 9 - i,
+    records: 1,
+  }));
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <UsageSettingsSection
+        usage={{
+          windowDays: 7,
+          totalTokens: 45,
+          totalRecords: 9,
+          totalSessions: 1,
+          estimatedCostUsd: 45,
+          completeness: "complete",
+          trend: [],
+          byModel: rows,
+          byProvider: rows.map((row) => ({ ...row, label: "Provider " + row.id })),
+          byBot: rows.map((row) => ({ ...row, label: "Partner " + row.id, costUsd: null })),
+          botDetails: new Map(
+            rows.map((row) => [
+              row.id,
+              {
+                name: "Partner " + row.id,
+                avatar: null,
+                daily: Array.from({ length: 7 }, (_, i) => ({
+                  day: "2026-01-0" + (i + 1),
+                  tokens: i === 5 ? row.tokens : 0,
+                })),
+                channels: [{ ...row, id: "bot_main" }],
+              },
+            ]),
+          ),
+          byRun: [],
+          byAttempt: [],
+          botAttributionAvailable: true,
+          attributionStatus: "ready",
+          providerQuotas: [],
+          pricing: { status: "unknown", source: null, knownModels: null, fetchedAt: null },
+        }}
+      />
+    </GTProvider>,
+  );
+  const table = screen.getByRole("table");
+  await expect.element(table.getByRole("cell", { name: "Model 0" })).toBeVisible();
+  expect(table.element().querySelector("td[data-usage-rank]")?.textContent).toBe("1");
+  await expect.element(table.getByText("20.0%")).toBeVisible();
+  await expect.element(table.getByRole("cell", { name: "Model 8" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Next page" }).click();
+  await expect.element(table.getByRole("cell", { name: "Model 8" })).toBeVisible();
+  expect(table.element().querySelector("td[data-usage-rank]")?.textContent).toBe("7");
+  await screen.getByRole("tab", { name: "By provider", exact: true }).click();
+  await expect.element(table.getByRole("cell", { name: "Provider 0" })).toBeVisible();
+  await expect.element(table.getByRole("cell", { name: "Provider 8" })).not.toBeInTheDocument();
+  await screen.getByRole("tab", { name: "By Bot" }).click();
+  await expect.element(screen.getByText("Direct chat 9")).toBeVisible();
+  const chart = screen.container.querySelector("[data-bot-trend]")!;
+  const heads = [...chart.querySelectorAll("[data-head]")];
+  expect(heads).toHaveLength(6);
+  const bounds = chart.getBoundingClientRect();
+  const path = chart.querySelector("path")!;
+  expect(path.getAttribute("d")).toContain(" C");
+  expect(path.getBBox().height).toBeLessThanOrEqual(bounds.height);
+  for (const head of heads) {
+    const rect = head.getBoundingClientRect();
+    expect(rect.left + rect.width / 2).toBeCloseTo(bounds.right, 0);
+    expect(rect.top + rect.height / 2).toBeCloseTo(bounds.bottom, 0);
+  }
+  const top = screen.getByRole("button", { name: "Partner 5", exact: true });
+  await userEvent.hover(top);
+  expect(chart.querySelectorAll('path[stroke="var(--ex-text-muted)"]')).toHaveLength(5);
+  await top.click();
+  expect(chart.querySelectorAll("path")).toHaveLength(1);
+  await top.click();
+  expect(chart.querySelectorAll("path")).toHaveLength(6);
+  // A fully covered endpoint can still be selected through its row.
+  await screen.getByText("Partner 0", { exact: true }).click();
+  const avatar = screen.getByRole("button", { name: "Partner 0", exact: true });
+  await expect.element(avatar).toHaveAttribute("aria-pressed", "true");
+  expect(chart.querySelectorAll("[data-head]")).toHaveLength(1);
+  screen.container.querySelector<HTMLInputElement>("[data-bot-trend] input")!.focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  const readout = screen.getByRole("status");
+  await expect.element(readout.getByText("Partner 0")).toBeVisible();
+  await expect.element(readout.getByText("9", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  expect(chart.querySelectorAll("[data-head]")).toHaveLength(6);
+  await userEvent.keyboard("{Tab}");
+  await expect.element(screen.getByText("Partner 8")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Next page" }).click();
+  await expect.element(screen.getByText("Partner 8")).toBeVisible();
+});
+
 it("shows reported remaining limits separately from zero caps, unsupported and unreported windows", async () => {
   let checks = 0;
   await using screen = await render(
@@ -62,8 +158,27 @@ it("shows reported remaining limits separately from zero caps, unsupported and u
           attributionStatus: "unavailable",
           pricing: { status: "unknown", source: null, knownModels: null, fetchedAt: null },
           providerQuotas: [
-            { id: "empty", label: "Exhausted", usedPercent: 100, status: "measured" },
-            { id: "full", label: "Unused", usedPercent: 0, status: "measured" },
+            {
+              id: "empty",
+              label: "Exhausted",
+              account: { id: "kimi", name: "Kimi", period: "5h" },
+              usedPercent: 100,
+              status: "measured",
+            },
+            {
+              id: "balance",
+              label: "DeepSeek",
+              usedPercent: null,
+              status: "measured",
+              balance: { currency: "CNY", amount: 21.04 },
+            },
+            {
+              id: "full",
+              label: "Unused",
+              account: { id: "kimi", name: "Kimi", period: "7d" },
+              usedPercent: 0,
+              status: "measured",
+            },
             { id: "cap", label: "Blocked", usedPercent: null, status: "zero-cap" },
             { id: "unknown", label: "Pending", usedPercent: null, status: "unknown" },
             { id: "unsupported", label: "Unsupported", usedPercent: null, status: "unsupported" },
@@ -86,7 +201,15 @@ it("shows reported remaining limits separately from zero caps, unsupported and u
   await expect
     .element(screen.getByText("Missing records are not zero usage", { exact: false }))
     .toBeVisible();
-  await userEvent.click(screen.getByRole("tab", { name: "Limits" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Account quotas" }));
+  await expect.element(screen.getByText("CNY 21.04")).toBeVisible();
+  expect(
+    screen
+      .getByText("Kimi")
+      .element()
+      .closest("[data-quota-account]")
+      ?.querySelectorAll('[role="meter"]'),
+  ).toHaveLength(2);
   await expect
     .element(screen.getByRole("meter", { name: "Exhausted" }))
     .toHaveAttribute("aria-valuenow", "0");

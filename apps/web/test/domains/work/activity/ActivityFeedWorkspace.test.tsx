@@ -64,7 +64,6 @@ const mocks = vi.hoisted(() => ({
   observationStatus: "ready" as "idle" | "loading" | "ready" | "error",
   observationState: null as ObservationProjectionState | null,
   observationError: null as unknown,
-  openResourceInTemporaryLayer: vi.fn(() => true),
   dispatchCommand: vi.fn(),
   runAtomCommand: vi.fn(),
   refresh: vi.fn(),
@@ -132,12 +131,6 @@ vi.mock("~/rpc/atomHooks", () => ({
 vi.mock("~/rpc/atomRegistry", () => ({
   appAtomRegistry: {
     refresh: mocks.refresh,
-  },
-}));
-
-vi.mock("~/space/spaceStore", () => ({
-  defaultSpaceStore: {
-    openResourceInTemporaryLayer: mocks.openResourceInTemporaryLayer,
   },
 }));
 
@@ -350,8 +343,6 @@ beforeEach(() => {
   mocks.observationStatus = "ready";
   mocks.observationState = sample.observationState;
   mocks.observationError = null;
-  mocks.openResourceInTemporaryLayer.mockReset();
-  mocks.openResourceInTemporaryLayer.mockReturnValue(true);
   mocks.dispatchCommand.mockReset();
   mocks.runAtomCommand.mockReset();
   mocks.refresh.mockReset();
@@ -413,7 +404,7 @@ describe("ActivityFeedWorkspace", () => {
     expect(html).toContain("Source alert intensity");
     expect(html).toContain("Silent (default)");
     expect(html).toContain("Highlight");
-    expect(html).toContain("System notification (off by default)");
+    expect(html).toContain("System notification");
 
     // Highlighted PR entry without red dots or unread counts
     expect(html).toContain('data-alert-intensity="highlight"');
@@ -462,6 +453,52 @@ describe("ActivityFeedWorkspace", () => {
 });
 
 describe("ActivityFeedResourceView", () => {
+  it("shows only scoped changes and a single gap without private details or widget controls", () => {
+    const html = renderEn(
+      <ActivityFeedResourceView
+        compact={{ expand: vi.fn() }}
+        container="resources"
+        onFloat={vi.fn()}
+        resource={{
+          kind: "activity-feed",
+          filter: { subscriptionId: ObservationSubscriptionId.make("sub-pr-gap") },
+        }}
+        visible
+      />,
+    );
+    expect(html).toContain('data-slot="activity-widget"');
+    expect(html.match(/History gap/g)).toHaveLength(1);
+    expect(html).toContain("Pull requests");
+    expect(html).toContain("Pull request update");
+    expect(html).toContain("Delivered");
+    expect(html).not.toMatch(
+      /org\/exodus|review approved|Relay cursor|background audit|work summary|Show as widget|Alert preferences/,
+    );
+    expect(mocks.runAtomCommand).not.toHaveBeenCalled();
+  });
+
+  it("keeps loading, failure and empty states distinct in the widget", () => {
+    const view = (
+      <ActivityFeedResourceView
+        compact={{ expand: vi.fn() }}
+        container="resources"
+        resource={{ kind: "activity-feed", filter: {} }}
+        visible
+      />
+    );
+    mocks.observationStatus = "loading";
+    expect(renderEn(view)).toContain('aria-busy="true"');
+    mocks.observationStatus = "error";
+    mocks.observationError = new Error("private connection details");
+    const failed = renderEn(view);
+    expect(failed).toContain("Unable to load activity");
+    expect(failed).not.toContain("private connection details");
+    mocks.observationStatus = "ready";
+    mocks.observationState = emptyObservationProjectionState;
+    mocks.domainState = emptyDomainProjectionState;
+    expect(renderEn(view)).toContain("No activity yet");
+  });
+
   it("exposes default export only and wires projections without making any model calls", () => {
     expect(typeof ActivityFeedResourceView).toBe("function");
     expect(Object.keys(ResourceViewModule)).toEqual(["default"]);
@@ -469,12 +506,14 @@ describe("ActivityFeedResourceView", () => {
     const html = renderEn(
       <ActivityFeedResourceView
         container="resources"
+        onFloat={vi.fn()}
         resource={{ kind: "activity-feed", filter: {} }}
         visible
       />,
     );
 
     expect(html).toContain('data-slot="activity-feed-view"');
+    expect(html).toContain("Show as widget");
     expect(html).toContain("Running background audit");
     expect(html).toContain("Published work summary");
     expect(html).toContain("Pull requests");

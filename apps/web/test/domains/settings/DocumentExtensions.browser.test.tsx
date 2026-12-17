@@ -5,19 +5,27 @@ import type {
 import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../render";
 import { DocumentExtensions } from "~/domains/settings/extensions/DocumentExtensions";
 import "~/index.css";
 
 const { run, scope, send } = vi.hoisted(() => ({ run: vi.fn(), scope: vi.fn(), send: vi.fn() }));
-vi.mock("~/rpc/atomHooks", () => ({ useAtomCommand: () => run }));
-vi.mock("~/environments/access", () => ({ useEnvironmentScope: scope }));
-vi.mock("~/environments/environments", () => ({
+vi.mock("~/rpc/atomHooks", async (original) => ({
+  ...(await original<typeof import("~/rpc/atomHooks")>()),
+  useAtomCommand: () => run,
+}));
+vi.mock("~/environments/access", async (original) => ({
+  ...(await original<typeof import("~/environments/access")>()),
+  useEnvironmentScope: scope,
+}));
+vi.mock("~/environments/environments", async (original) => ({
+  ...(await original<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => EnvironmentId.make("study"),
   useEnvironment: () => ({ label: "Study", connection: { phase: "connected" } }),
 }));
-vi.mock("~/environments/exodus", () => ({
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
   useExodusDispatchCommand: () => send,
   newExodusRequestId: () => "draft-document-package",
   useExodusDomainProjection: () => ({
@@ -101,6 +109,33 @@ const consumer: DocumentExtensionState = {
   ],
 };
 
+it("keeps the installed directory searchable without exposing author controls or uninstalled releases", async () => {
+  scope.mockReturnValue(true);
+  run.mockReset();
+  respond({
+    kind: "catalog",
+    extensions: [entry, consumer, { ...entry, id: "other", installedDigest: null }],
+  });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <DocumentExtensions
+        environmentId={environmentId}
+        matchesInstalled={(terms) => terms.includes("Plain headings")}
+      />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Plain headings")).toBeVisible();
+  await expect.element(screen.getByText("Task totals")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Import or create a package")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Discover from registry")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Enable", { exact: true })).not.toBeVisible();
+  await screen.getByText("Plain headings").click();
+  await expect.element(screen.getByRole("button", { name: "Enable" })).toBeVisible();
+  await expect.element(screen.getByText("Withdraw")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("View source")).not.toBeInTheDocument();
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 it("discovers a registry on request and keeps its releases separate from local publishing", async () => {
   await using screen = await mount([]);
   await expect.element(screen.getByText("No document packages yet.")).toBeVisible();
@@ -113,6 +148,7 @@ it("discovers a registry on request and keeps its releases separate from local p
     extensions: [{ ...entry, installedDigest: null, releases: [published] }],
   });
   await discover.click();
+  await screen.getByText("Plain headings", { exact: true }).click();
   await expect.element(screen.getByText(/127\.0\.0\.1:7789/)).toBeVisible();
   await expect.element(screen.getByText(/Provides tasks.collect v2/)).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
@@ -135,6 +171,7 @@ it("discovers a registry on request and keeps its releases separate from local p
 
 it("distinguishes missing, incompatible and unavailable input services", async () => {
   await using screen = await mount([consumer]);
+  await screen.getByText("Task totals", { exact: true }).click();
   await expect.element(screen.getByText(/Install a provider for tasks.collect v2/)).toBeVisible();
   const refresh = screen.getByRole("button", { name: "Refresh" });
   respond({
@@ -166,6 +203,7 @@ it("pins the chosen provider, escapes list output and clears it on switch and re
     releases: [{ ...published, title: "Other tasks", digest: otherDigest }],
   };
   await using screen = await mount([consumer, first, second]);
+  await screen.getByText("Task totals", { exact: true }).click();
   const panel = screen.getByRole("article", { name: "Task totals" });
   const select = panel.getByRole("combobox", { name: "Input provider" });
   const preview = panel.getByRole("button", { name: "Run preview" });
@@ -210,10 +248,38 @@ it("pins the chosen provider, escapes list output and clears it on switch and re
   expect(send).not.toHaveBeenCalled();
 });
 
+it("reads one bounded UTF-8 file locally and only sends it for a requested check", async () => {
+  await using screen = await mount([]);
+  await screen.getByText("Import or create a package").click();
+  const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const upload = (data: BlobPart) =>
+    userEvent.upload(input, new File([data], "package.json", { type: "application/json" }));
+  await upload("a".repeat(65537));
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Packages must fit within 64 KiB.");
+  await upload(new Uint8Array([0xff]));
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Could not read this file as UTF-8.");
+  const json = JSON.stringify({ title: "笔记" });
+  await upload(json);
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Document package JSON" }))
+    .toHaveValue(json);
+  expect(run).toHaveBeenCalledTimes(1);
+  respond(trial);
+  await screen.getByRole("button", { name: "Check package" }).click();
+  expect(run.mock.calls.at(-1)?.[0].input).toEqual({ action: "inspect", json });
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("checks exactly the edited draft and requires an explicit private installation", async () => {
   await page.viewport(360, 640);
   await using screen = await mount([]);
   await expect.element(screen.getByText("No document packages yet.")).toBeVisible();
+  await screen.getByText("Import or create a package").click();
   await screen.getByRole("button", { name: "Use example" }).click();
   const check = screen.getByRole("button", { name: "Check package" });
   const install = screen.getByRole("button", { name: "Install privately" });
@@ -239,6 +305,7 @@ it("checks exactly the edited draft and requires an explicit private installatio
     environmentId,
     input: { action: "installLocal", id: entry.id, expectedRevision: 0, digest, json },
   });
+  await screen.getByText("Plain headings", { exact: true }).click();
   await expect.element(screen.getByText("Private")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Enable" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
@@ -248,6 +315,7 @@ it("uses Host revisions for Bot access and version changes, and refreshes on unk
   const next = { ...release, digest: "b".repeat(64), version: "2.0.0" };
   const current = { ...entry, enabled: true, releases: [next, release] };
   await using screen = await mount([current]);
+  await screen.getByText("Plain headings", { exact: true }).click();
   const grant = screen.getByRole("button", { name: "Allow Ada" });
   await expect.element(grant).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Allow Ben" })).not.toBeInTheDocument();
@@ -281,6 +349,7 @@ it("uses Host revisions for Bot access and version changes, and refreshes on unk
   await expect.element(grant).not.toBeInTheDocument();
   respond({ kind: "catalog", extensions: [upgraded] });
   await screen.getByRole("button", { name: "Refresh" }).click();
+  await screen.getByText("Plain headings", { exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
 });
 
@@ -288,6 +357,7 @@ it.each(["publish", "installLocal"] as const)(
   "shows manual input before %s and only accepts it for installation",
   async (action) => {
     await using screen = await mount([]);
+    await screen.getByText("Import or create a package").click();
     await screen.getByRole("button", { name: "Use example" }).click();
     const source = screen.getByRole("textbox", { name: "Document package JSON" });
     const json = (source.element() as HTMLTextAreaElement).value.replace(
@@ -320,6 +390,7 @@ it("confirms event title access independently without granting manual input or B
   const next = { ...release, version: "2.0.0", digest: "b".repeat(64), summary: true as const };
   const current = { ...entry, enabled: true, releases: [next, release] };
   await using screen = await mount([current]);
+  await screen.getByText("Plain headings", { exact: true }).click();
   await screen.getByRole("button", { name: "Upgrade" }).click();
   await expect
     .element(screen.getByText(/This version adds event title transformations/))
@@ -347,6 +418,7 @@ it("confirms added manual input and previews only the enabled version as plain t
   const next = { ...release, version: "2.0.0", digest: "b".repeat(64), preview: true as const };
   const current = { ...entry, enabled: true, releases: [next, release] };
   await using screen = await mount([current]);
+  await screen.getByText("Plain headings", { exact: true }).click();
   const input = screen.getByRole("textbox", { name: "Manual preview input" });
   const upgrade = screen.getByRole("button", { name: "Upgrade" });
   await expect.element(screen.getByText("Manual input")).toBeVisible();
@@ -402,6 +474,7 @@ it("confirms added manual input and previews only the enabled version as plain t
 it("retires late preview results even after restoring the original input", async () => {
   const current = { ...entry, enabled: true, releases: [{ ...release, preview: true as const }] };
   await using screen = await mount([current]);
+  await screen.getByText("Plain headings", { exact: true }).click();
   const input = screen.getByRole("textbox", { name: "Manual preview input" });
   const preview = screen.getByRole("button", { name: "Run preview" });
   await input.fill("before");
@@ -429,6 +502,7 @@ it("retires late preview results even after restoring the original input", async
 
 it("discards a checked package without publishing or installing it", async () => {
   await using screen = await mount([]);
+  await screen.getByText("Import or create a package").click();
   await screen.getByRole("button", { name: "Use example" }).click();
   respond(trial);
   await screen.getByRole("button", { name: "Check package" }).click();
@@ -445,18 +519,17 @@ it("does not read or edit a Host catalog without permission", async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
-it("sends only the request and public example to the chosen Bot, without installing the reply", async () => {
+it("asks the chosen Bot to search before drafting without sending the editor or authorizing installation", async () => {
   await using screen = await mount([]);
   await expect.element(screen.getByText("No document packages yet.")).toBeVisible();
+  await screen.getByText("Import or create a package").click();
   await screen.getByRole("textbox", { name: "Document package JSON" }).fill("private-draft");
-  await screen.getByText("Ask a Bot to draft a package").click();
-  const submit = screen.getByRole("button", { name: "Send request to Main" });
+  await screen.getByText("Find or create with a Bot").click();
+  const submit = screen.getByRole("button", { name: "Send in chat" });
   await expect.element(submit).toBeDisabled();
-  await screen
-    .getByRole("textbox", { name: "What should the package do?" })
-    .fill("Keep TODO lines");
+  await screen.getByRole("textbox", { name: "What would you like to do?" }).fill("Keep TODO lines");
   await expect.element(submit).toBeDisabled();
-  await screen.getByRole("combobox", { name: "Drafting Bot" }).selectOptions("a");
+  await screen.getByText("Ada", { exact: true }).click();
   expect(send).not.toHaveBeenCalled();
   send.mockResolvedValueOnce({ _tag: "Success", value: { outcome: { kind: "success" } } });
   await submit.click();
@@ -465,15 +538,11 @@ it("sends only the request and public example to the chosen Bot, without install
   const [host, envelope] = send.mock.calls[0]!;
   expect(host).toBe(environmentId);
   expect(envelope.command).toBe("main.send");
-  expect(envelope.payload).toEqual({ botId: "a", documentDraft: true, text: expect.any(String) });
+  expect(envelope.payload).toEqual({ botId: "a", text: expect.any(String) });
   expect(envelope.payload.text).toContain("Keep TODO lines");
-  expect(envelope.payload.text).toContain("document.extract");
-  expect(envelope.payload.text).toContain("manualInput");
-  expect(envelope.payload.text).toContain("observationSummary");
-  expect(envelope.payload.text).toContain("manifest.provides");
-  expect(envelope.payload.text).toContain("jsonField");
-  expect(envelope.payload.text).toContain("countLines");
-  expect(envelope.payload.text).toContain('"tests"');
+  expect(envelope.payload.text).toContain("Search the extension catalog");
+  expect(envelope.payload.text).toContain("installation request");
+  expect(envelope.payload.text).not.toContain("document.extract");
   expect(envelope.payload.text).not.toContain("private-draft");
   await expect
     .element(screen.getByRole("textbox", { name: "Document package JSON" }))
@@ -485,18 +554,18 @@ it.each(["permission_denied", "unknown_outcome", "offline"])(
   "keeps the drafting outcome visible without resending after %s",
   async (outcome) => {
     await using screen = await mount([]);
-    const toggle = screen.getByText("Ask a Bot to draft a package");
+    const toggle = screen.getByText("Find or create with a Bot");
     await toggle.click();
-    await screen.getByRole("combobox", { name: "Drafting Bot" }).selectOptions("a");
+    await screen.getByText("Ada", { exact: true }).click();
     await screen
-      .getByRole("textbox", { name: "What should the package do?" })
+      .getByRole("textbox", { name: "What would you like to do?" })
       .fill("Remove headings");
     send.mockResolvedValueOnce(
       outcome === "offline"
         ? { _tag: "Failure", cause: new Error("offline") }
         : { _tag: "Success", value: { outcome: { kind: "error", error: { _tag: outcome } } } },
     );
-    const submit = screen.getByRole("button", { name: "Send request to Main" });
+    const submit = screen.getByRole("button", { name: "Send in chat" });
     await submit.click();
     await toggle.click();
     await toggle.click();
@@ -513,6 +582,7 @@ it.each(["permission_denied", "unknown_outcome", "offline"])(
 
 it("locks the draft during a check and drops the old Host’s result after switching", async () => {
   await using screen = await mount([]);
+  await screen.getByText("Import or create a package").click();
   await screen.getByRole("button", { name: "Use example" }).click();
   const check = Promise.withResolvers<{ _tag: "Success"; value: DocumentExtensionResponse }>();
   run.mockReturnValueOnce(check.promise);
@@ -527,9 +597,68 @@ it("locks the draft during a check and drops the old Host’s result after switc
   );
   check.resolve({ _tag: "Success", value: trial });
   await expect.element(screen.getByText("No document packages yet.")).toBeVisible();
+  await screen.getByText("Import or create a package").click();
   await expect.element(draft).toHaveValue("");
   await expect
     .element(screen.getByRole("button", { name: "Install privately" }))
     .not.toBeInTheDocument();
   expect(run.mock.calls.at(-1)?.[0]).toEqual({ environmentId: "other", input: { action: "list" } });
+});
+
+it("grants only on a local portrait drop and waits for the new Host revision", async () => {
+  await using screen = await mount([entry]);
+  await screen.getByText("Plain headings", { exact: true }).click();
+  const button = screen.getByRole("button", { name: "Allow Ada" });
+  const target = screen.container.querySelector<HTMLElement>("[data-audience-target]")!;
+  const dataTransfer = new DataTransfer();
+  const sendDrag = (element: Element, type: string) =>
+    element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  dataTransfer.setData("application/x-exodus-extension-bot", "a");
+  sendDrag(target, "drop");
+  expect(run).toHaveBeenCalledTimes(1);
+  sendDrag(button.element(), "dragstart");
+  await expect.element(screen.getByText("Drop here to allow Ada")).toBeVisible();
+  respond({ kind: "catalog", extensions: [{ ...entry, revision: 6, botIds: [BotId.make("a")] }] });
+  sendDrag(target, "dragover");
+  sendDrag(target, "drop");
+  await expect.element(screen.getByRole("button", { name: "Revoke access for Ada" })).toBeVisible();
+  expect(run.mock.calls.at(-1)?.[0].input).toEqual({
+    action: "grant",
+    id: entry.id,
+    expectedRevision: 5,
+    botId: "a",
+  });
+});
+it("keeps a chosen recipient separate from script installation, activation and grant", async () => {
+  scope.mockReturnValue(true);
+  run.mockReset();
+  const candidate = {
+    ...entry,
+    installedDigest: null,
+    releases: [{ ...release, runtime: "quickjs" as const }],
+  };
+  respond({ kind: "catalog", extensions: [candidate] });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <DocumentExtensions selectedId={entry.id} environmentId={environmentId} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Choose Ada for installation" }).click();
+  await screen.getByRole("button", { name: "Install", exact: true }).click();
+  expect(run).toHaveBeenCalledTimes(1);
+  respond({
+    kind: "catalog",
+    extensions: [{ ...candidate, installedDigest: digest, revision: 6 }],
+  });
+  await screen.getByRole("button", { name: "Allow new permissions and install" }).click();
+  await expect.element(screen.getByRole("button", { name: "Enable" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Allow Ada" })).toBeVisible();
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls[1]?.[0].input).toEqual({
+    action: "install",
+    id: entry.id,
+    digest,
+    expectedRevision: 5,
+    acceptScript: true,
+  });
 });

@@ -37,8 +37,12 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 
-import type { BackgroundWorkSection } from "~/domains/work/background/BackgroundWorkList";
+import type {
+  BackgroundWorkSection,
+  BackgroundWorkWidget,
+} from "~/domains/work/background/BackgroundWorkList";
 
+const inspectWidget = vi.fn<(id: WorkItemId) => void>();
 const capturedSections = new Map<string, ComponentProps<typeof BackgroundWorkSection>>();
 
 const hooks = vi.hoisted(() => ({ domain: vi.fn(), thread: vi.fn() }));
@@ -65,6 +69,10 @@ vi.mock("~/domains/work/background/BackgroundWorkList", async (importOriginal) =
   const actual =
     await importOriginal<typeof import("~/domains/work/background/BackgroundWorkList")>();
   return {
+    BackgroundWorkWidget: (props: ComponentProps<typeof BackgroundWorkWidget>) => {
+      inspectWidget.mockImplementation(props.onInspect);
+      return <actual.BackgroundWorkWidget {...props} />;
+    },
     BackgroundWorkSection: (props: ComponentProps<typeof actual.BackgroundWorkSection>) => {
       capturedSections.set(props.sectionKey, props);
       return actual.BackgroundWorkSection(props);
@@ -278,6 +286,49 @@ beforeEach(() => {
 });
 
 describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
+  it("keeps a direct Worker scoped and its child thread disconnected in the widget", () => {
+    const Resource = BackgroundWorkModule.default;
+    const workItemId = WorkItemId.make("work-done");
+    hooks.domain.mockReturnValue({ status: "ready", state: makeMultiWorkDomainState() });
+    hooks.thread.mockReturnValue({ data: Option.none() });
+    const expand = vi.fn();
+    const html = render(
+      <Resource
+        visible
+        container="resources"
+        resource={{ kind: "background-work", filter: { workItemId } }}
+        compact={{ expand }}
+      />,
+    );
+    expect(hooks.thread).toHaveBeenLastCalledWith("controller", null);
+    expect(html).toContain("Audit release notes");
+    expect(html).not.toContain("Index repository");
+    expect(html).not.toContain("Reconcile nightly deploy");
+    expect(html).not.toContain("Bring into conversation");
+    expect(expand).not.toHaveBeenCalled();
+  });
+
+  it("expands only the selected filtered Worker and exposes float only on the full list", () => {
+    const domainState = makeMultiWorkDomainState();
+    const expand = vi.fn();
+    const select = vi.fn();
+    const props = {
+      domainState,
+      onFloat: vi.fn(),
+      initialDispatcherFilter: "automation" as const,
+      onSelectedWorkItemChange: select,
+    };
+    expect(render(<BackgroundWorkWorkspace {...props} />)).toContain("Show as widget");
+    const html = render(<BackgroundWorkWorkspace {...props} compact={{ expand }} />);
+    expect(html).toContain("Index repository");
+    expect(html).toContain("Lin");
+    expect(html).not.toContain("Show as widget");
+    expect(html).not.toContain("Audit release notes");
+    expect(html).not.toContain("Inspect Worker");
+    inspectWidget(WorkItemId.make("work-res"));
+    expect(select).toHaveBeenCalledWith("work-res");
+    expect(expand).toHaveBeenCalledOnce();
+  });
   it("only shows the matching local child run in the background work resource", () => {
     const workItemId = WorkItemId.make("work-location");
     const runId = RunId.make("run-local");

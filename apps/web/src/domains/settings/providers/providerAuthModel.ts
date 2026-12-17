@@ -33,6 +33,15 @@ export interface ProviderModelTarget {
   readonly instanceId?: ProviderInstanceId | undefined;
 }
 
+export function providerSearch(query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/u);
+  return (...fields: (string | null | undefined)[]) => {
+    if (!terms[0]) return true;
+    const text = fields.join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
+}
+
 export const providerModelKey = ({ id, instanceId }: ProviderModelTarget) =>
   instanceId ? JSON.stringify([instanceId, id]) : id;
 
@@ -277,7 +286,7 @@ const oauth = (id: string, oauthHostHint: string) =>
   authOpt("oauth-browser", id, { oauthHostHint });
 const device = (id: string, oauthHostHint: string) =>
   authOpt("oauth-device", id, { oauthHostHint });
-const apiKey = (id: string, keyPlaceholder: string, needsProviderIdInput?: boolean) =>
+const apiKey = (id: string, keyPlaceholder?: string, needsProviderIdInput?: boolean) =>
   authOpt("api-key", id, {
     keyPlaceholder,
     ...(needsProviderIdInput ? { needsProviderIdInput: true } : {}),
@@ -290,6 +299,19 @@ const spec = (
   methods: ReadonlyArray<ProviderAuthMethodOption>,
   tier: "primary" | "more" = "primary",
 ) => ({ id, name, markId, tier, aliases, methods });
+
+const keyProvider = (
+  id: string,
+  name: string,
+  mark: ProviderMarkId,
+  tier: "primary" | "more" = "primary",
+) => spec(id, name, mark, [id], [apiKey(`api-key:${id}`)], tier);
+
+export function quotaProviderName(providerId: string) {
+  if (providerId === "openai-codex") return "Codex";
+  if (providerId === "openai") return "OpenAI";
+  return CURATED.find((provider) => provider.id === providerId)?.name ?? providerId;
+}
 
 const CURATED = [
   spec(
@@ -318,6 +340,15 @@ const CURATED = [
     [apiKey("api-key:google", "AIzaSy...")],
   ),
   spec("deepseek", "DeepSeek", "deepseek", ["deepseek"], [apiKey("api-key:deepseek", "sk-...")]),
+  keyProvider("kimi-coding", "Kimi For Coding", "kimi"),
+  keyProvider("moonshotai", "Moonshot AI (Kimi Global)", "kimi"),
+  keyProvider("moonshotai-cn", "Moonshot AI (Kimi CN)", "kimi"),
+  keyProvider("zai", "Z.AI GLM Coding (Global)", "zai"),
+  keyProvider("zai-coding-cn", "Zhipu GLM Coding (CN)", "zhipu"),
+  keyProvider("opencode", "OpenCode Zen", "opencode"),
+  keyProvider("opencode-go", "OpenCode Go", "opencode"),
+  keyProvider("minimax", "MiniMax (Global)", "minimax"),
+  keyProvider("minimax-cn", "MiniMax (CN)", "minimax"),
   spec(
     "xai",
     "xAI",
@@ -356,15 +387,12 @@ const CURATED = [
       ["groq", "Groq", "gsk_..."],
       ["mistral", "Mistral", "sk-..."],
       ["cerebras", "Cerebras", "csk-..."],
-      ["kimi-coding", "Kimi For Coding", "sk-...", "kimi"],
-      ["zai", "Z.AI", "sk-..."],
       ["together", "Together", "sk-..."],
       ["fireworks", "Fireworks", "fw_..."],
-      ["minimax", "MiniMax", "sk-..."],
     ] as const
-  ).map(([id, name, ph, mark]) =>
-    spec(id, name, (mark ?? id) as ProviderMarkId, [id], [apiKey(`api-key:${id}`, ph)], "more"),
-  ),
+  ).map(([id, name, ph]) => spec(id, name, id, [id], [apiKey(`api-key:${id}`, ph)], "more")),
+  keyProvider("nvidia", "NVIDIA", "nvidia", "more"),
+  keyProvider("huggingface", "Hugging Face", "huggingface", "more"),
   spec("other", "Other Pi provider", "pi", [], [apiKey(OTHER_KEY_ID, "sk-...", true)], "more"),
 ];
 
@@ -609,6 +637,8 @@ export function buildUpstreamProviderAuthItems(
   const more: UpstreamProviderAuthItem[] = [];
 
   for (const s of CURATED) {
+    // A custom endpoint owns its provider's credential slot and removal action.
+    if (s.aliases.length === 1 && customIds.has(s.id)) continue;
     const matched = s.methods
       .map((o) => methodMap.get(o.methodId))
       .filter((e): e is ProviderAuthMethod => Boolean(e));

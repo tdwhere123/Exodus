@@ -307,6 +307,26 @@ it("collapses parallel workers with a bounded avatar stack and counted statuses"
   expect(html).not.toContain('data-slot="worker-open"');
 });
 
+it("puts requests first and only combines dispatchers with the same Bot identity", () => {
+  const group = workers.map((worker) => ({
+    ...worker,
+    dispatcherBotId: "a",
+    dispatchedByName: "Ada",
+  }));
+  const html = render(<WorkerDelegationStack workers={group} defaultExpanded />);
+  expect(html).toContain("Ada delegated 4 workers");
+  expect(html).not.toContain('data-slot="worker-delegation-by"');
+  expect(html.indexOf("Review files")).toBeLessThan(html.indexOf(identity.title));
+  const mixed = group.map((worker, index) =>
+    index ? worker : { ...worker, dispatcherBotId: "b" },
+  );
+  expect(
+    render(<WorkerDelegationStack workers={mixed} defaultExpanded />).match(
+      /data-slot="worker-delegation-by"/g,
+    ),
+  ).toHaveLength(4);
+});
+
 it("reveals each worker when expanded and marks a settled group containing a failure", () => {
   const settled = workers.map((worker) => ({ ...worker, status: "failed" as const }));
   const html = render(<WorkerDelegationStack workers={settled} defaultExpanded />);

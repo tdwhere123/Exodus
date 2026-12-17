@@ -623,6 +623,11 @@ it.effect(
         retryHostId: DeviceHostId.make("host-1"),
       }).pipe(Effect.flip);
       assert.equal(deniedRetryHost._tag, "EnvironmentAuthorizationError");
+      const deniedDevelopment = yield* reader[WS_METHODS.deviceList]({
+        inspectOnly: true,
+        development: { type: "probe", hostId: DeviceHostId.make("local") },
+      }).pipe(Effect.flip);
+      assert.equal(deniedDevelopment._tag, "EnvironmentAuthorizationError");
       assert.deepEqual(deviceCalls, ["inspect", "list"]);
 
       const secretAnswer = {

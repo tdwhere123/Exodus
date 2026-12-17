@@ -253,6 +253,7 @@ export function resolveKeepAlivePlacements({
   effectivePresentation,
   retainedKeepAliveKeys,
   onFloatView,
+  compactViews,
 }: {
   readonly snapshot: SpaceStoreSnapshot;
   readonly anchorViewRef: ViewRef | null;
@@ -261,6 +262,7 @@ export function resolveKeepAlivePlacements({
   readonly effectivePresentation: ResourcePresentation;
   readonly retainedKeepAliveKeys: ReadonlySet<string>;
   readonly onFloatView?: ((identityKey: string) => void) | undefined;
+  readonly compactViews?: ReadonlyMap<string, NonNullable<ViewProps["compact"]>>;
 }): KeepAlivePlacement[] {
   const layout = snapshot.effectiveLayout;
   const panes = resourcePanes(layout.resources);
@@ -286,15 +288,20 @@ export function resolveKeepAlivePlacements({
     outlet: HTMLElement | null,
     container: ContainerKind,
     visible: boolean,
+    tabs?: readonly ViewRef[],
     closingDock = false,
   ) => {
     if (!viewRef || (!visible && activeByKey.get(viewRef.identityKey)?.visible)) return;
     activeByKey.set(viewRef.identityKey, {
       viewRef,
+      tabs,
       outlet: visible ? outlet : null,
       ...(closingDock && outlet ? { closingDockOutlet: outlet } : {}),
       container,
       visible,
+      ...(compactViews?.has(viewRef.identityKey)
+        ? { compact: compactViews.get(viewRef.identityKey) }
+        : {}),
       ...(!floatingKeys.has(viewRef.identityKey) && onFloatView && container !== "navigation"
         ? { onFloat: () => onFloatView(viewRef.identityKey) }
         : {}),
@@ -302,7 +309,13 @@ export function resolveKeepAlivePlacements({
   };
 
   setPlacement(layout.navigation.view, outlets.get("navigation") ?? null, "navigation", true);
-  setPlacement(activeActivityView, outlets.get("activity") ?? null, "activity", isActivityVisible);
+  setPlacement(
+    activeActivityView,
+    outlets.get("activity") ?? null,
+    "activity",
+    isActivityVisible,
+    layout.activity.extras.views,
+  );
   for (let i = 0; i < panes.length; i += 1) {
     const pane = panes[i]!;
     setPlacement(
@@ -310,6 +323,7 @@ export function resolveKeepAlivePlacements({
       outlets.get(resourceOutletSlot(i, pane.id)) ?? null,
       resourcesContainer,
       isResourcesVisible && (effectivePresentation !== "focus" || i === focusPaneIndex),
+      pane.views,
       effectivePresentation === "dock" && !isResourcesVisible,
     );
   }
@@ -319,6 +333,7 @@ export function resolveKeepAlivePlacements({
       pane.minimized ? null : (outlets.get(floatingOutletSlot(pane.paneId)) ?? null),
       "resources",
       !pane.minimized,
+      pane.viewGroup.views,
     );
   }
 
@@ -342,11 +357,13 @@ export function resolveKeepAlivePlacements({
 
 export interface KeepAlivePlacement {
   readonly viewRef: ViewRef;
+  readonly tabs?: readonly ViewRef[] | undefined;
   readonly outlet: HTMLElement | null;
   readonly closingDockOutlet?: HTMLElement;
   readonly container: ContainerKind;
   readonly visible: boolean;
   readonly onFloat?: () => void;
+  readonly compact?: ViewProps["compact"];
 }
 
 export type { SavedScrollDescriptor };
@@ -468,9 +485,11 @@ export function createKeepAliveController(): KeepAliveController {
 
 interface ViewSlotProps {
   readonly viewRef: ViewRef;
+  readonly tabs?: readonly ViewRef[] | undefined;
   readonly container: ContainerKind;
   readonly visible: boolean;
   readonly onFloat?: (() => void) | undefined;
+  readonly compact?: ViewProps["compact"];
   readonly registry: ViewRegistry;
 }
 
@@ -500,7 +519,15 @@ function ViewSlotContent({
   return <EnabledViewLoader viewRef={viewRef} registry={registry} {...placement} />;
 }
 
-function EnabledViewLoader({ viewRef, container, visible, onFloat, registry }: ViewSlotProps) {
+function EnabledViewLoader({
+  viewRef,
+  tabs,
+  container,
+  visible,
+  onFloat,
+  compact,
+  registry,
+}: ViewSlotProps) {
   const kind = viewRef.resource.kind;
   const loadRecord = useSyncExternalStore(
     registry.subscribe,
@@ -539,9 +566,11 @@ function EnabledViewLoader({ viewRef, container, visible, onFloat, registry }: V
   return (
     <LoadedComponent
       resource={viewRef.resource}
+      tabs={tabs}
       container={container}
       visible={visible}
       {...(onFloat ? { onFloat } : {})}
+      compact={compact}
     />
   );
 }
@@ -596,7 +625,9 @@ function KeepAlivePortalEntry({
   if (portalEl === null) return null;
   return createPortal(
     <ViewSlotContent
+      compact={placement.compact}
       viewRef={viewRef}
+      tabs={placement.tabs}
       container={container}
       visible={visible}
       {...(onFloat ? { onFloat } : {})}

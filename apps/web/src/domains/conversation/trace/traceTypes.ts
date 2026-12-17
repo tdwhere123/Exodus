@@ -14,9 +14,18 @@ export interface HistoryTraceCitation {
   readonly createdAt: string;
 }
 
+export interface TraceCall {
+  readonly name: string;
+  readonly service?: string | undefined;
+  readonly target?: string | undefined;
+  readonly qualifiedName?: string | undefined;
+}
+
 export interface ToolTraceStep {
+  readonly call?: TraceCall;
+  readonly durationLabel?: string;
   readonly id: string;
-  readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
+  readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate" | "tool";
   readonly label: string;
   readonly detail?: string;
   readonly executionLocation?: { readonly host: string; readonly cwd: string };
@@ -27,7 +36,7 @@ export interface ToolTraceStep {
   readonly monoOutput?: string;
   /** An empty array is a decoded result with no history entries. */
   readonly historyCitations?: readonly HistoryTraceCitation[] | undefined;
-  readonly historyDetailRequest?: OrchestrationV2GetTurnItemInput;
+  readonly detailRequest?: OrchestrationV2GetTurnItemInput;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly status?: ToolTraceStatus;
   /** Preserve distinctions the coarse visibility state intentionally groups together. */
@@ -62,22 +71,4 @@ export interface TraceActionHooks {
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenDiff?: ((target: TraceDiffTarget) => void) | undefined;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
-}
-
-export type SummaryBucket =
-  | "command"
-  | "edit"
-  | "delegate"
-  | "checkpoint"
-  | "read"
-  | "search"
-  | "todo"
-  | "tool"
-  | "thinking";
-
-export interface ProjectedStepEntry {
-  readonly item: ExecutionTraceTurnItem;
-  readonly step: ToolTraceStep;
-  readonly bucket: SummaryBucket;
-  readonly status: ToolTraceStatus;
 }

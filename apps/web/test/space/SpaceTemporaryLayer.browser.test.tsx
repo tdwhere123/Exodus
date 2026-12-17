@@ -24,7 +24,7 @@ function FileView({ resource }: ViewProps<"file">) {
   return <div data-testid={`file-scroll-${resource.path}`}>{resource.path}</div>;
 }
 
-function createDisposableSpaceStore() {
+function createDisposableSpaceStore(load = async () => ({ default: FileView })) {
   const store = createSpaceStore({
     storage: null,
     viewManifests: [
@@ -37,7 +37,7 @@ function createDisposableSpaceStore() {
         identityKey: resourceRefIdentityKey,
         persistenceKey: resourceRefIdentityKey,
         keepAlive: true,
-        load: async () => ({ default: FileView }),
+        load,
         defaultEnabled: true,
         disableable: true,
       }),
@@ -78,14 +78,14 @@ const localeLabels = [
   {
     locale: "en",
     focus: "Focus mode",
-    create: "Save current layout as new space",
+    create: "Save as new space",
     back: "Back to previous layout",
     update: "Update current space",
   },
   {
     locale: "zh",
     focus: "专注模式",
-    create: "将当前布局存为新空间",
+    create: "存为新空间",
     back: "返回上一布局",
     update: "更新当前空间",
   },
@@ -215,3 +215,37 @@ it.each(layouts.flatMap((layout) => localeLabels.map((labels) => ({ ...layout, .
     await expect.element(back).not.toBeInTheDocument();
   },
 );
+
+it("bounds softness to a lazy target view without waiting to activate its space", async () => {
+  await page.viewport(1280, 800);
+  const ready = Promise.withResolvers<{ default: typeof FileView }>();
+  using fixture = createDisposableSpaceStore(() => ready.promise);
+  const { store } = fixture;
+  const target = store.createSpace({ name: "Reading", mode: "current" });
+  store.addViewToResources({ kind: "file", projectId: "proj-1" as ProjectId, path: "notes.md" });
+  store.setResourcesCollapsed(false);
+  store.switchSpace("default");
+  await using screen = await render(<ExodusShell store={store} theme="dark" />, {
+    container: fullViewportContainer(),
+  });
+  store.switchSpace(target.id);
+  await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("Reading");
+  const wave = screen.container.querySelector("[data-ex-space-wave]")!.getAnimations()[0]!;
+  wave.pause();
+  const loadingSlot = () =>
+    screen.container.querySelector<HTMLElement>(
+      '[data-ex-empty-slot][role="status"]:not([inert] *)',
+    );
+  await expect
+    .poll(() => loadingSlot() !== null && getComputedStyle(loadingSlot()!).filter !== "none", {
+      timeout: 2000,
+    })
+    .toBe(true);
+  const slot = loadingSlot()!;
+  expect(wave.effect?.getComputedTiming().endTime).toBeLessThanOrEqual(320);
+  wave.finish();
+  await expect.poll(() => getComputedStyle(slot).filter, { timeout: 1000 }).toBe("none");
+  ready.resolve({ default: FileView });
+  await expect.element(screen.getByTestId("file-scroll-notes.md")).toBeVisible();
+  expect(slot.isConnected).toBe(false);
+});

@@ -1,3 +1,4 @@
+import { getExodusEnvironmentStreams } from "@exodus/client-runtime/protocol/projection";
 import { createEnvironmentQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -6,6 +7,7 @@ import { createEnvironmentRpcCommand, runAtomCommand } from "@exodus/client-runt
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   ExternalAccountPublic,
+  ExtensionInstallRequest,
   ObservationSourceCatalogEntry,
 } from "@exodus/contracts/observation";
 import {
@@ -18,9 +20,24 @@ import { useContext, useEffect, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 
-export const documentExtensionsCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "document-extensions",
-  tag: EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions,
+export const documentExtensionsCommand =
+  getExodusEnvironmentStreams(connectionAtomRuntime).documentExtensions;
+
+// Replayed tool calls can point to the same request. Share one authorized snapshot per session.
+type RequestLookup = Pick<ExtensionInstallRequest, "conversationId" | "runId" | "requestId"> & {
+  readonly environmentId: EnvironmentId;
+  readonly generation: number;
+};
+export const extensionRequestQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "extension-install-request",
+  execute: ({ environmentId, conversationId, runId, requestId }: RequestLookup) =>
+    Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+      documentExtensionsCommand.run(registry, {
+        environmentId,
+        input: { action: "requests", conversationId, runId, requestId },
+      }),
+    ),
+  idleTtlMs: 0,
 });
 
 const readObservationSourceCatalog = createEnvironmentRpcCommand(connectionAtomRuntime, {

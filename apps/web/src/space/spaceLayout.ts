@@ -292,6 +292,22 @@ export function createPaneNode(
   return { kind: "pane", id, views: group.views, activeKey: group.activeKey };
 }
 
+export function defaultSpaceRecord(name: string): SpaceRecord {
+  return {
+    id: DEFAULT_SPACE_ID,
+    name,
+    isDefault: true,
+    saved: createDefaultSpaceLayout(),
+  };
+}
+
+export function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
+  const used = new Set(spaces.map((space) => space.id));
+  let index = 1;
+  while (used.has(`space-${index}`)) index += 1;
+  return `space-${index}`;
+}
+
 export function createDefaultSpaceLayout(): SpaceLayout {
   return {
     version: 3,

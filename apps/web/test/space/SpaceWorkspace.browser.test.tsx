@@ -757,6 +757,14 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
 
     await userEvent.click(screen.getByTestId("generic-resource-enable"));
     await expect.element(screen.getByTestId("loaded-terminal-term-7")).toBeVisible();
+    const openLayout = store.getSnapshot().effectiveLayout;
+    store.setViewKindEnabled("terminal", false);
+    await expect.element(screen.getByTestId("generic-resource-enable")).toBeVisible();
+    await expect.element(screen.getByTestId("loaded-terminal-term-7")).not.toBeInTheDocument();
+    expect(store.getSnapshot().effectiveLayout).toEqual(openLayout);
+    store.setViewKindEnabled("terminal", true);
+    await expect.element(screen.getByTestId("loaded-terminal-term-7")).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout).toEqual(openLayout);
     expect(terminalLoadSpy).toHaveBeenCalledTimes(1);
 
     const workspaceEl = screen.container.querySelector("[data-ex-space-workspace]") as HTMLElement;
@@ -1179,16 +1187,18 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(node.scrollTop).toBe(180);
     expect(node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
 
-    const assertFlatDock = () => {
+    const dockedPaperShadow = () => {
       const panel = node.closest('[data-connected="panel"][data-pane-id]');
       if (!panel) throw new Error("Expected docked resource pane");
       const style = getComputedStyle(panel);
       expect(style.getPropertyValue("--ex-panel-strip-bg").trim()).toBe(
         style.getPropertyValue("--ex-canvas").trim(),
       );
-      expect(style.boxShadow).toBe("none");
+      // A docked sheet has a sharp paper edge before the soft contact shadow.
+      expect(style.boxShadow).toMatch(/ 0px [\d.]+px 0px 0px,/);
+      return style.boxShadow;
     };
-    assertFlatDock();
+    const originalShadow = dockedPaperShadow();
 
     expect(
       store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) }),
@@ -1197,6 +1207,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     const floated = node.closest("[data-ex-floating-pane]");
     if (!floated) throw new Error("Expected floating resource pane");
     expect(getComputedStyle(floated).boxShadow).not.toBe("none");
+    expect(getComputedStyle(floated).boxShadow).not.toBe(originalShadow);
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
 
@@ -1207,6 +1218,6 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
     expect(screen.container.querySelector("[data-ex-floating-pane]")).toBeNull();
-    assertFlatDock();
+    expect(dockedPaperShadow()).toBe(originalShadow);
   });
 });

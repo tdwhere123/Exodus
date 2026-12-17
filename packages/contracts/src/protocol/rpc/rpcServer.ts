@@ -106,6 +106,8 @@ import {
   BackupRestoreRequest,
   BackupRestoreResult,
   BackupVerifyRequest,
+  BackupManageRequest,
+  BackupManageResult,
   BackupVerifyResult,
 } from "../../host/backup.ts";
 import { WS_METHODS } from "../command/rpcMethods.ts";
@@ -478,6 +480,11 @@ const WsBackupCreateRpc = Rpc.make(WS_METHODS.backupCreate, {
   error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
 });
 
+const WsBackupManageRpc = Rpc.make(WS_METHODS.backupManage, {
+  payload: BackupManageRequest,
+  success: BackupManageResult,
+  error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
+});
 const WsBackupVerifyRpc = Rpc.make(WS_METHODS.backupVerify, {
   payload: BackupVerifyRequest,
   success: BackupVerifyResult,
@@ -538,5 +545,6 @@ export const serverRpcs = [
   WsContentProbeConvertersRpc,
   WsBackupCreateRpc,
   WsBackupVerifyRpc,
+  WsBackupManageRpc,
   WsBackupRestoreRpc,
 ] as const;

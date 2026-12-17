@@ -6,6 +6,7 @@ import {
   BindingId,
   ConversationId,
   WorkAttemptId,
+  MessageId,
 } from "@exodus/contracts/protocol/identity";
 import { UsageDay, type TurnTokenUsage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
@@ -34,6 +35,7 @@ import {
   createWorkItemWithInitialAttemptInTx,
 } from "../../../src/work/item/workStore.ts";
 import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
+import { publishMainUserMessage } from "../../../src/source/reader/mainMessageSources.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
 const pi = ProviderInstanceId.make("pi");
@@ -539,6 +541,48 @@ function emptyKnown(): UsageAttribution.AttributedTokenTotals {
   };
 }
 
+it.effect("counts committed user messages by local date without requiring a billed run", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedFork();
+    for (const [id, target, createdAt] of [
+      ["outside", threadId, "2026-11-19T15:59:59.999Z"],
+      ["first", threadId, "2026-11-19T16:00:00.000Z"],
+      ["second", threadId, now],
+      ["fork", forkThreadId, now],
+      ["removed", threadId, now],
+    ] as const) {
+      yield* publishMainUserMessage({
+        botId,
+        threadId: target,
+        messageId: MessageId.make(id),
+        createdAt,
+        projectId: null,
+        text: "private message",
+      });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_source_refs SET deleted_at = ${now} WHERE native_id = 'removed'`;
+    const day = UsageDay.make("2026-11-20");
+    const window = { sinceDay: day, untilDay: day, timeZone: "Asia/Shanghai" };
+    const result = yield* query({ window });
+    expect(result.entries).toEqual([]);
+    expect(result.mainMessageCounts).toEqual([{ botId, count: 2 }]);
+    expect(result.sentByDay).toEqual([{ day, count: 3 }]);
+    const activitySinceDay = UsageDay.make("2025-11-21");
+    const extended = yield* query({ window: { ...window, activitySinceDay } });
+    expect(extended.sentByDay).toEqual(
+      expect.arrayContaining([
+        { day: "2026-11-19", count: 1 },
+        { day, count: 3 },
+      ]),
+    );
+    expect(extended.mainMessageCounts).toEqual(result.mainMessageCounts);
+    expect((yield* query({ window, botId: otherBotId })).mainMessageCounts).toEqual([]);
+    expect((yield* query({ window, providerInstanceId: pi })).mainMessageCounts).toBeUndefined();
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("filters attributed runs by local calendar date and retains unknown usage", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
@@ -584,6 +628,7 @@ it.effect("filters attributed runs by local calendar date and retains unknown us
     };
     const result = yield* query({ window });
     expect(result.entries.map(({ runId }) => runId)).toEqual([first, unknown]);
+    expect(result.entries.map((entry) => entry.day)).toEqual([window.sinceDay, window.sinceDay]);
     expect(result.rollup).toMatchObject({
       knownTotals: { inputTokens: 17, outputTokens: 5 },
       knownRunCount: 1,

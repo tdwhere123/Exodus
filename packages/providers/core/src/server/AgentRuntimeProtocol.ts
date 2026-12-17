@@ -213,7 +213,6 @@ export interface AgentRuntimeOpenSessionInput {
   readonly projectId?: ProjectId | null | undefined;
   readonly executionIdentity?: ExecutionRunIdentity | undefined;
   readonly maintenanceOperationId?: string | undefined;
-  readonly promptSuggestions?: Effect.Effect<boolean> | undefined;
   readonly allowedSkills?:
     | ReadonlyArray<{ readonly name: string; readonly path: string }>
     | undefined;

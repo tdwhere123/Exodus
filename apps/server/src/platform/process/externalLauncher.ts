@@ -213,7 +213,7 @@ function resolvePowerShellPath(env: NodeJS.ProcessEnv = {}): string {
   return `${resolveWindowsRoot(env)}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 }
 
-function resolveWslPowerShellPath(): string {
+export function resolveWslPowerShellPath(): string {
   return "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 }
 

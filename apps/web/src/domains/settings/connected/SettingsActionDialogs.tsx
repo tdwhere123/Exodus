@@ -1,15 +1,10 @@
-import {
-  findExistingAddProject,
-  resolveAddProjectPath,
-  type EnvironmentProject,
-} from "@exodus/client-runtime/workspace";
+import { pairingPermissions } from "@exodus/contracts/access";
 import { GoogleSignInInput, type ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { ensureLocalApi } from "~/host/localApi";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy, GoogleLogo } from "~/ui/icons";
 import {
@@ -26,6 +21,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { SettingsSelectRow, SettingsSwitchRow } from "../fields/SettingsFields";
+import { pairingInput } from "./controllers/pairing";
 
 function Modal(p: {
   open: boolean;
@@ -86,94 +82,6 @@ function Modal(p: {
         {p.onSubmit ? <form onSubmit={p.onSubmit}>{body}</form> : body}
       </DialogPopup>
     </Dialog>
-  );
-}
-
-export function AddProjectFolderDialog(p: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly existingProjects: ReadonlyArray<EnvironmentProject>;
-  readonly environmentId: EnvironmentId | null;
-  readonly submitting: boolean;
-  readonly error: string | null;
-  readonly onSubmit: (workspaceRoot: string) => void;
-}) {
-  const gt = useGT();
-  const [rawPath, setRawPath] = useState("");
-  const [dlgErr, setDlgErr] = useState<string | null>(null);
-  const canBrowse = typeof window !== "undefined" && Boolean(window.desktopBridge);
-
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!p.environmentId)
-      return setDlgErr(gt("Connect to a workspace host before adding a project folder."));
-    const resolved = resolveAddProjectPath({
-      rawPath,
-      platform: typeof navigator !== "undefined" ? navigator.platform : "linux",
-    });
-    if (!resolved.ok) return setDlgErr(resolved.error);
-    const dup = findExistingAddProject({
-      projects: p.existingProjects,
-      environmentId: p.environmentId,
-      path: resolved.path,
-    });
-    if (dup) return setDlgErr(gt("Folder is already added as {name}.", { name: dup.title }));
-    setDlgErr(null);
-    p.onSubmit(resolved.path);
-  };
-
-  return (
-    <Modal
-      open={p.open}
-      onOpenChange={(next) => {
-        if (!next) {
-          setRawPath("");
-          setDlgErr(null);
-        }
-        p.onOpenChange(next);
-      }}
-      title={<T>Add project folder</T>}
-      description={<T>Enter an absolute local directory path on the active host.</T>}
-      onSubmit={onSubmit}
-      submitLabel={<T>Add folder</T>}
-      submitDisabled={p.submitting || !p.environmentId}
-      feedback={dlgErr ?? p.error}
-    >
-      <div className="flex items-center gap-2">
-        <Input
-          value={rawPath}
-          onChange={(e) => {
-            setRawPath(e.target.value);
-            setDlgErr(null);
-          }}
-          placeholder={gt("/path/to/project")}
-          aria-label={gt("Project folder path")}
-          disabled={p.submitting}
-        />
-        {canBrowse ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={p.submitting}
-            onClick={() =>
-              void ensureLocalApi()
-                .dialogs.pickFolder(
-                  p.environmentId ? { targetEnvironmentId: p.environmentId } : undefined,
-                )
-                .then((dir) => {
-                  if (dir) {
-                    setRawPath(dir);
-                    setDlgErr(null);
-                  }
-                })
-            }
-          >
-            <T>Browse</T>
-          </Button>
-        ) : null}
-      </div>
-    </Modal>
   );
 }
 
@@ -261,10 +169,12 @@ export interface IssuedPairingCredential {
 }
 
 export function PairNewClientDialog(p: {
+  readonly canOperate: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onIssueCredential: (
     label: string,
+    operate: boolean,
   ) => Promise<
     | ({ readonly ok: true } & IssuedPairingCredential)
     | { readonly ok: false; readonly message: string }
@@ -276,6 +186,7 @@ export function PairNewClientDialog(p: {
     busy: false,
     error: null as string | null,
     issued: null as IssuedPairingCredential | null,
+    operate: false,
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const CopyIcon = isCopied ? Check : Copy;
@@ -283,41 +194,66 @@ export function PairNewClientDialog(p: {
   return (
     <Modal
       open={p.open}
-      onOpenChange={(next) => {
-        if (!next) setS({ label: "", busy: false, error: null, issued: null });
-        p.onOpenChange(next);
-      }}
+      onOpenChange={p.onOpenChange}
       title={<T>Pair new client</T>}
       description={
-        <T>Generate a one-time pairing credential to connect another browser or device.</T>
+        <T>
+          Anyone with this code can redeem it once without further approval. Connect device keys are
+          approved separately. Pairing grants no project access and creates no execution node.
+        </T>
       }
       {...(s.issued
         ? { doneVariant: "default" as const }
         : {
             submitLabel: <T>Generate code</T>,
-            submitDisabled: s.busy,
+            submitDisabled: s.busy || (s.operate && !p.canOperate),
             feedback: s.error,
             onSubmit: (e: FormEvent) => {
               e.preventDefault();
+              if (s.busy || (s.operate && !p.canOperate)) return;
               setS((c) => ({ ...c, busy: true, error: null }));
-              void p.onIssueCredential(s.label.trim()).then((out) =>
-                setS((c) => ({
-                  ...c,
-                  busy: false,
-                  ...(out.ok ? { issued: out } : { error: out.message }),
-                })),
+              void p.onIssueCredential(s.label.trim(), s.operate).then(
+                (out) =>
+                  setS((c) => ({
+                    ...c,
+                    busy: false,
+                    ...(out.ok ? { issued: out } : { error: out.message }),
+                  })),
+                () =>
+                  setS((c) => ({
+                    ...c,
+                    busy: false,
+                    error: gt("Could not confirm issuance. Check pairing codes before retrying."),
+                  })),
               );
             },
           })}
     >
+      <div className="text-xs wrap-anywhere">
+        <T>Permissions</T> · {pairingPermissions(pairingInput(s.label, s.operate)).join(" · ")}
+      </div>
       {!s.issued ? (
-        <Input
-          value={s.label}
-          onValueChange={(label) => setS((c) => ({ ...c, label }))}
-          placeholder={gt("Device label (optional, e.g. Work iPad)")}
-          aria-label={gt("Device label")}
-          disabled={s.busy}
-        />
+        <>
+          <SettingsSwitchRow
+            label={<T>Allow orchestration operations</T>}
+            description={
+              <T>
+                Read-only by default. Operations include sending messages, starting runs and
+                managing conversations.
+              </T>
+            }
+            checked={s.operate}
+            disabled={s.busy || !p.canOperate}
+            onCheckedChange={(operate) => setS((c) => ({ ...c, operate }))}
+          />
+          <Input
+            value={s.label}
+            onValueChange={(label) => setS((c) => ({ ...c, label }))}
+            placeholder={gt("Device label (optional, e.g. Work iPad)")}
+            aria-label={gt("Device label")}
+            disabled={s.busy}
+          />
+        </>
       ) : (
         <>
           <div className="rounded-(--ex-radius-card) bg-(--ex-well-bg) p-3">
@@ -391,10 +327,10 @@ export function LocalGoogleSignInDialog(p: {
         ...(res && !res.ok ? { feedback: res.error ?? gt("Could not start Google sign-in.") } : {}),
       });
       if (!res || res.ok) p.onOpenChange(false);
-    } catch (err) {
+    } catch {
       patch({
         busy: false,
-        feedback: err instanceof Error ? err.message : gt("Could not start Google sign-in."),
+        feedback: gt("Could not start Google sign-in."),
       });
     }
   };

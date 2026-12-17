@@ -1,3 +1,5 @@
+import { WorkflowPlanEditor, readPlan } from "./WorkflowPlanEditor";
+import { WorkflowGraph } from "./WorkflowGraph";
 import { selectActiveBots } from "@exodus/client-runtime/bot";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import { ProjectId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -6,7 +8,7 @@ import type {
   WorkflowDefinitionFile,
   WorkflowDefinitionProblem,
 } from "@exodus/contracts/workflow";
-import { T, Var, useGT, useMessages } from "gt-react";
+import { T, msg, Var, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
@@ -23,8 +25,8 @@ import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchContro
 import { WorkflowConfirmation } from "./WorkflowConfirmation";
 
 const DEFINITION_FILE_NAME = /^[A-Za-z0-9_][\w.-]*\.(?:ts|mts|js|mjs)$/u;
-const STARTER_DEFINITION = `T3.workflow("draft", { version: 1, payload: Schema.Struct({}) }, () =>
-  T3.step("note", { returns: Schema.Void }, Effect.void),
+const STARTER_DEFINITION = `Exodus.workflow("draft", { version: 1, payload: Schema.Struct({}) }, () =>
+  Exodus.step("note", { returns: Schema.Void }, Effect.void),
 )
 `;
 
@@ -67,11 +69,17 @@ function DefinitionProblems({
 }
 
 export function WorkflowDefinitions({
+  workflowTag,
+  onChangeWorkflow,
+  onInspect,
   environmentId,
   connected,
 }: {
   readonly environmentId: EnvironmentId;
   readonly connected: boolean;
+  readonly workflowTag: string | null;
+  readonly onChangeWorkflow: (tag: string | null) => void;
+  readonly onInspect: (id: string | null) => void;
 }) {
   const resolve = useMessages();
   const query = useEnvironmentQuery(
@@ -85,91 +93,190 @@ export function WorkflowDefinitions({
   });
   const mutation = useWorkbenchMutation(query.refresh);
   const [selected, setSelected] = useState<string | null>(null);
+  const [draft, setDraft] = useState<"new" | "edit" | null>(null);
   const [receipt, setReceipt] = useState<WorkflowDefinitionChangeResult | null>(null);
 
   if (!query.isSuccess || query.data === null) return <WorkbenchQueryFeedback query={query} />;
   const definitions = query.data;
-  const file = definitions.files.find(({ name }) => name === selected) ?? definitions.files[0];
+  const file = workflowTag
+    ? definitions.files.find((entry) => entry.workflows.includes(workflowTag))
+    : (definitions.files.find(({ name }) => name === selected) ?? definitions.files[0]);
   const writable = connected && canWrite && !query.isPending && !mutation.pending;
+  const plan = file?.name.endsWith(".flow.json") ? readPlan(file.source) : null;
+  const creating = !file && !definitions.single && canWrite;
+  const editing = draft !== null || creating;
+  if (workflowTag && !file) {
+    return (
+      <div role="status">
+        <T>This workflow version is no longer registered.</T>
+        {definitions.problem && <p role="alert">{definitions.problem}</p>}
+        <DefinitionProblems problems={definitions.problems} />
+      </div>
+    );
+  }
 
   return (
-    <section className="space-y-3">
-      <h2 className="font-semibold">
-        <T>Host workflow definitions</T>
-      </h2>
-      <p className="text-sm wrap-anywhere text-(color:--ex-text-muted)">{definitions.directory}</p>
-      {definitions.problem && <p role="alert">{definitions.problem}</p>}
-      <DefinitionProblems problems={definitions.problems} />
-      {!file ? (
-        definitions.single ? (
-          <p>
-            <T>No workflow definition files.</T>
-          </p>
-        ) : (
-          <CreateDefinitionForm
-            disabled={!writable}
-            onCreate={(name, source) =>
-              mutation.run(async () => {
-                setReceipt(null);
-                const result = await save({ environmentId, input: { name, source } });
-                if (result._tag === "Success") {
-                  setReceipt(result.value);
-                  setSelected(name);
-                }
-                return result;
-              })
-            }
-          />
-        )
-      ) : (
-        <>
-          <div className="flex flex-wrap gap-2">
-            {definitions.files.map(({ name }) => (
+    <section className="space-y-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        {!definitions.single && !creating && (
+          <>
+            <Button
+              disabled={!writable}
+              size="compact"
+              variant="secondary"
+              onClick={() => setDraft(draft ? null : "new")}
+            >
+              {draft ? <T>Close editor</T> : <T>New workflow</T>}
+            </Button>
+            {plan && !draft && (
               <Button
-                key={name}
+                disabled={!writable}
                 size="compact"
-                variant={file.name === name ? "secondary" : "ghost-muted"}
-                aria-pressed={file.name === name}
-                disabled={mutation.pending}
-                onClick={() => {
-                  setSelected(name);
-                  setReceipt(null);
-                }}
+                variant="ghost-muted"
+                onClick={() => setDraft("edit")}
               >
-                {name}
+                <T>Edit as new version</T>
               </Button>
-            ))}
-          </div>
-          <DefinitionEditor
-            key={file.name}
-            file={file}
-            readOnly={!canWrite}
-            writable={writable}
-            canDelete={!definitions.single}
-            onSave={(source) =>
-              mutation.run(async () => {
-                setReceipt(null);
-                const result = await save({ environmentId, input: { name: file.name, source } });
-                if (result._tag === "Success") setReceipt(result.value);
-                return result;
-              })
-            }
-            onDelete={() =>
-              void mutation.run(async () => {
-                setReceipt(null);
-                const result = await remove({ environmentId, input: { name: file.name } });
-                if (result._tag === "Success") setReceipt(result.value);
-                return result;
-              })
-            }
-          />
+            )}
+          </>
+        )}
+        {file && !draft && (workflowTag || file.workflows.length === 1) && (
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            onClick={() => {
+              onChangeWorkflow(workflowTag ?? file.workflows[0] ?? null);
+              onInspect(null);
+            }}
+          >
+            <T>View recent runs</T>
+          </Button>
+        )}
+      </div>
+      {editing && (
+        <WorkflowPlanEditor
+          key={draft === "edit" ? file?.name : "new"}
+          environmentId={environmentId}
+          initial={draft === "edit" ? plan : null}
+          disabled={!writable}
+          onSave={(name, source) =>
+            void mutation.run(async () => {
+              setReceipt(null);
+              const result = await save({ environmentId, input: { name, source } });
+              if (result._tag === "Success") {
+                setReceipt(result.value);
+                if (result.value.changed && !result.value.problems.length) {
+                  const saved = readPlan(source);
+                  if (saved) onChangeWorkflow(`${saved.name}@${saved.version}`);
+                  setSelected(name);
+                  setDraft(null);
+                }
+              }
+              return result;
+            })
+          }
+        />
+      )}
+      {!draft && (
+        <>
+          {definitions.problem && <p role="alert">{definitions.problem}</p>}
+          <DefinitionProblems problems={definitions.problems} />
+          {!file ? (
+            !creating ? (
+              <p>
+                <T>No workflow definition files.</T>
+              </p>
+            ) : (
+              <details>
+                <summary>
+                  <T>Advanced · Create from source</T>
+                </summary>
+                <CreateDefinitionForm
+                  disabled={!writable}
+                  onCreate={(name, source) =>
+                    mutation.run(async () => {
+                      setReceipt(null);
+                      const result = await save({ environmentId, input: { name, source } });
+                      if (result._tag === "Success") {
+                        setReceipt(result.value);
+                        setSelected(name);
+                        setDraft(null);
+                      }
+                      return result;
+                    })
+                  }
+                />
+              </details>
+            )
+          ) : (
+            <>
+              {!workflowTag && (
+                <select
+                  className="w-full truncate text-xs"
+                  aria-label={resolve(msg("Host workflow definitions"))}
+                  value={file.name}
+                  disabled={mutation.pending}
+                  onChange={(event) => {
+                    setSelected(event.target.value);
+                    setReceipt(null);
+                  }}
+                >
+                  {definitions.files.map((entry) => (
+                    <option key={entry.name} value={entry.name}>
+                      {entry.workflows.join(", ") || entry.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <DefinitionProblems problems={file.problems} />
+              {plan ? (
+                <WorkflowGraph key={file.name} nodes={plan.nodes} />
+              ) : (
+                <details key={file.name}>
+                  <summary>
+                    <T>Advanced · Source code</T>
+                  </summary>
+                  <DefinitionEditor
+                    key={file.name}
+                    file={file}
+                    readOnly={!canWrite}
+                    writable={writable}
+                    canDelete={!definitions.single}
+                    onSave={(source) =>
+                      mutation.run(async () => {
+                        setReceipt(null);
+                        const result = await save({
+                          environmentId,
+                          input: { name: file.name, source },
+                        });
+                        if (result._tag === "Success") setReceipt(result.value);
+                        return result;
+                      })
+                    }
+                    onDelete={() =>
+                      void mutation.run(async () => {
+                        setReceipt(null);
+                        const result = await remove({ environmentId, input: { name: file.name } });
+                        if (result._tag === "Success") setReceipt(result.value);
+                        return result;
+                      })
+                    }
+                  />
+                </details>
+              )}
+            </>
+          )}
+          {!!file?.workflows.length && (
+            <WorkflowStartForm
+              onInspect={onInspect}
+              key={workflowTag ?? file?.name}
+              environmentId={environmentId}
+              names={workflowTag ? [workflowTag] : (file?.workflows ?? [])}
+              disabled={!connected || mutation.pending}
+            />
+          )}
         </>
       )}
-      <WorkflowStartForm
-        environmentId={environmentId}
-        names={definitions.files.flatMap((entry) => entry.workflows)}
-        disabled={!connected || mutation.pending}
-      />
       {mutation.pending && (
         <p role="status">
           <T>Waiting for the server…</T>
@@ -295,6 +402,7 @@ function CreateDefinitionForm({
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (disabled) return;
         if (!DEFINITION_FILE_NAME.test(name)) {
           setError(gt("Use a file name like draft.ts."));
           return;
@@ -303,9 +411,6 @@ function CreateDefinitionForm({
         void onCreate(name, source);
       }}
     >
-      <p>
-        <T>This folder has no workflow files. Create one to enable a definition.</T>
-      </p>
       <Input
         value={name}
         onChange={(event) => setName(event.currentTarget.value)}
@@ -326,12 +431,14 @@ function CreateDefinitionForm({
 }
 
 function WorkflowStartForm({
+  onInspect,
   environmentId,
   names,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly names: readonly string[];
+  readonly onInspect: (id: string) => void;
   readonly disabled: boolean;
 }) {
   const gt = useGT();
@@ -343,27 +450,51 @@ function WorkflowStartForm({
     (project) => project.environmentId === environmentId && project.isScratch !== true,
   );
   const [workflow, setWorkflow] = useState(names[0] ?? "");
+  const [payload, setPayload] = useState("{}");
+  const [starting, setStarting] = useState(false);
+  const [started, setStarted] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<{ request: string; key: string } | null>(null);
   const [botId, setBotId] = useState<string>("");
   const [projectId, setProjectId] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
+  const startDisabled = disabled || !canStart || starting || !names.includes(workflow);
   return (
     <form
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (startDisabled) return;
+        let input;
+        try {
+          input = JSON.parse(payload);
+        } catch {
+          setNotice(gt("Invalid JSON"));
+          return;
+        }
         const selected = workflowStartName(workflow.trim());
         if (selected.workflow.length === 0) return;
         setNotice(null);
+        setStarting(true);
+        setStarted(null);
+        const request = JSON.stringify([workflow, input, botId, projectId]);
+        const pending = attempt?.request === request ? attempt : { request, key: randomUUID() };
+        setAttempt(pending);
         void start({
           environmentId,
           input: {
             workflow: selected.workflow,
-            idempotencyKey: randomUUID(),
+            input,
+            idempotencyKey: pending.key,
             responsibleBotId: botId.length > 0 ? (botId as BotId) : null,
             projectId: projectId.length > 0 ? ProjectId.make(projectId) : null,
             ...(selected.version === undefined ? {} : { version: selected.version }),
           },
         }).then((result) => {
+          setStarting(false);
+          if (result._tag === "Success") {
+            setAttempt(null);
+            setStarted(result.value.runId);
+          }
           setNotice(
             result._tag === "Success"
               ? gt("Started {run}.", { run: result.value.runId })
@@ -377,24 +508,29 @@ function WorkflowStartForm({
       <h3 className="font-medium">
         <T>Start a workflow</T>
       </h3>
-      <p className="text-sm text-(color:--ex-text-muted)">
-        <T>
-          An authorized human can start a run. Answer a waiting question with an optional reason.
-        </T>
-      </p>
-      <Input
+
+      <select
         value={workflow}
-        onChange={(event) => setWorkflow(event.currentTarget.value)}
-        list="workflow-start-names"
+        onChange={(event) => setWorkflow(event.target.value)}
         aria-label={gt("Workflow")}
-        placeholder={gt("Workflow name")}
-      />
-      <datalist id="workflow-start-names">
+      >
         {names.map((name) => (
-          <option key={name} value={name} />
+          <option key={name} value={name}>
+            {name}
+          </option>
         ))}
-      </datalist>
-      <label className="flex flex-col gap-1 text-sm">
+      </select>
+      <details>
+        <summary>
+          <T>Workflow input JSON</T>
+        </summary>
+        <Textarea
+          value={payload}
+          aria-label={gt("Workflow input JSON")}
+          onChange={(e) => setPayload(e.target.value)}
+        />
+      </details>
+      <label className="flex flex-col gap-1 text-xs">
         <T>Responsible Bot</T>
         <select
           value={botId}
@@ -409,7 +545,7 @@ function WorkflowStartForm({
           ))}
         </select>
       </label>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="flex flex-col gap-1 text-xs">
         <T>Project</T>
         <select
           value={projectId}
@@ -425,7 +561,17 @@ function WorkflowStartForm({
         </select>
       </label>
       {notice ? <p role="status">{notice}</p> : null}
-      <Button type="submit" size="sm" variant="secondary" disabled={disabled || !canStart}>
+      {started && (
+        <Button
+          type="button"
+          variant="ghost-muted"
+          size="compact"
+          onClick={() => onInspect(started)}
+        >
+          <T>Run history</T>
+        </Button>
+      )}
+      <Button type="submit" size="sm" variant="secondary" disabled={startDisabled}>
         <T>Start workflow</T>
       </Button>
     </form>

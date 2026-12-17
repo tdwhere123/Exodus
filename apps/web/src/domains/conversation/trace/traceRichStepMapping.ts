@@ -1,35 +1,20 @@
-import {
-  resolveWorkEntryToolPresentation,
-  toolCallLines,
-  turnItemDetailRevision,
-  turnItemNeedsDetailFetch,
-  turnItemOutputText,
-} from "@exodus/client-runtime/execution/work-log";
+import { toolCallLines, turnItemOutputText } from "@exodus/client-runtime/execution/work-log";
 import {
   resolveExodusMcpToolDefinition,
   resolveExodusMcpToolId,
 } from "@exodus/shared/exodusMcpToolPresentation";
-import {
-  classifyToolActivity,
-  collectToolFilePaths,
-  searchToolLabelParts,
-} from "@exodus/shared/toolActivity";
-import {
-  dynamicToolTitle,
-  formatReadToolLabel,
-  formatSearchToolLabel,
-} from "@exodus/shared/toolActivityCopy";
+import { classifyToolActivity, collectToolFilePaths } from "@exodus/shared/toolActivity";
 import { msg } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "~/domains/conversation/markdown/syntax/filePathDisplay";
 import type { MessageResolver } from "~/i18n/messages";
 
-import type { ToolTraceStatus, ToolTraceStep } from "./ConversationToolTrace";
 import { mapHistoryTrace } from "./historyTraceMapping";
 import type {
+  ToolTraceStatus,
+  ToolTraceStep,
   ExecutionTraceTurnItem,
-  ProjectedStepEntry,
-  SummaryBucket,
+  TraceCall,
   TraceActionHooks,
 } from "./traceTypes";
 
@@ -39,133 +24,73 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function resolveDynamicToolKind(item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>): {
-  readonly kind: ToolTraceStep["kind"];
-  readonly bucket: SummaryBucket;
-} {
-  const inputRecord = asRecord(item.input);
-  const activity = classifyToolActivity({
-    itemType: "dynamic_tool_call",
-    title: item.title ?? undefined,
-    data: {
-      ...(item.toolName ? { toolName: item.toolName } : {}),
-      ...inputRecord,
-    },
+export function callHeading(call: TraceCall) {
+  const name = call.service ? call.service + " · " + call.name : call.name;
+  return { call, label: call.target ? name + " " + call.target : name };
+}
+
+function parseArguments(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  try {
+    return asRecord(JSON.parse(value));
+  } catch {
+    // Partial streamed calls can end mid-argument.
+    return undefined;
+  }
+}
+
+function text(value: unknown) {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function dynamicCall(
+  item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
+  options: TraceActionHooks,
+  resolve: MessageResolver,
+) {
+  const raw = item.toolName?.trim();
+  const qualified = raw?.match(/^mcp__(.+?)__(.+)$/i);
+  let name = qualified?.[2] ?? raw;
+  const server = qualified?.[1];
+  let service = server === "exodus" ? undefined : (item.toolSource?.name ?? server);
+  let args = asRecord(item.input);
+  if (name === "exodus_mcp_call" && (!server || server === "exodus")) {
+    const tool = text(args?.tool);
+    const serverId = text(args?.serverId);
+    if (tool && serverId) {
+      name = tool;
+      service = serverId;
+      args = parseArguments(args?.argumentsJson);
+    }
+  }
+
+  const query = text(args?.query) ?? text(args?.pattern) ?? text(args?.glob);
+  const paths = item.viewedImagePath ? [item.viewedImagePath] : collectToolFilePaths(args);
+  const path = paths[0];
+  const target =
+    query ??
+    (path
+      ? formatWorkspaceRelativePath(path, options.workspaceRoot) +
+        (paths.length > 1 ? " +" + (paths.length - 1) : "")
+      : (text(args?.target) ?? text(args?.repo) ?? text(args?.symbol)));
+  return callHeading({
+    name: name || item.title?.trim() || resolve(msg("Tool activity")),
+    service:
+      service?.toLowerCase() === "github"
+        ? "GitHub"
+        : service?.toLowerCase() === "codegraph"
+          ? "CodeGraph"
+          : service,
+    qualifiedName: raw !== name ? raw : undefined,
+    target,
   });
-  const mcpDefinition = resolveExodusMcpToolDefinition(item.toolName, item.input);
-  const kind: ToolTraceStep["kind"] =
-    item.viewedImagePath !== undefined || activity === "read"
-      ? "read"
-      : activity === "file_change"
-        ? "edit"
-        : activity === "search"
-          ? "search"
-          : mcpDefinition?.summaryAction === "delegate"
-            ? "delegate"
-            : "command";
-  const bucket: SummaryBucket =
-    kind === "read" || kind === "edit" || kind === "search" || kind === "delegate" ? kind : "tool";
-  return { kind, bucket };
 }
 
-function resolveProviderToolLabel(
-  item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
-  status: ToolTraceStatus,
-  resolve: MessageResolver,
-): string | undefined {
-  return resolveWorkEntryToolPresentation(
-    {
-      label: item.title ?? item.toolName ?? "",
-      ...(item.title ? { toolTitle: item.title } : {}),
-      toolData: { toolName: item.toolName, input: item.input, output: item.output },
-      toolLifecycleStatus:
-        status === "running"
-          ? "inProgress"
-          : status === "error"
-            ? item.status === "cancelled" || item.status === "interrupted"
-              ? "stopped"
-              : "failed"
-            : "completed",
-      structuredPayload: item,
-    },
-    undefined,
-    resolve,
-  )?.displayName;
-}
-
-function resolveReadLabel(
-  path: string,
-  additionalPaths: number,
-  status: ToolTraceStatus,
-  resolve: MessageResolver,
-): string {
-  return status === "running"
-    ? resolve(msg("Reading {path}", { path }))
-    : status === "error"
-      ? resolve(msg("Failed to read {path}", { path }))
-      : formatReadToolLabel(path, additionalPaths, resolve);
-}
-
-function resolveDynamicToolLabel(
-  item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
-  kind: ToolTraceStep["kind"],
-  status: ToolTraceStatus,
-  resolve: MessageResolver,
-): string {
-  if (kind === "search") {
-    if (status === "running") {
-      const { query } = searchToolLabelParts({ rawInput: item.input });
-      return query ? resolve(msg("Searching {query}", { query })) : resolve(msg("Searching"));
-    }
-    const searchLabel = formatSearchToolLabel({ rawInput: item.input }, resolve);
-    if (searchLabel) return searchLabel;
-  }
-
-  const described = dynamicToolTitle(item.toolName, item.input, item.title, resolve);
-  if (described) return described;
-
-  const toolName = item.toolName?.trim() || item.title?.trim();
-  if (status === "running") {
-    return toolName
-      ? resolve(msg("Running {tool}", { tool: toolName }))
-      : resolve(msg("Running tool"));
-  }
-  if (status === "error") {
-    if (item.status === "cancelled") {
-      return toolName
-        ? resolve(msg("Cancelled {tool}", { tool: toolName }))
-        : resolve(msg("Cancelled tool"));
-    }
-    if (item.status === "interrupted") {
-      return toolName
-        ? resolve(msg("Stopped {tool}", { tool: toolName }))
-        : resolve(msg("Stopped tool"));
-    }
-    return toolName
-      ? resolve(msg("Failed {tool}", { tool: toolName }))
-      : resolve(msg("Tool call failed"));
-  }
-  return toolName ? resolve(msg("Ran {tool}", { tool: toolName })) : resolve(msg("Ran tool"));
-}
-
-function formatRemainingToolArgs(input: unknown, coveredReadPath: string | undefined) {
+export function formatToolArguments(input: unknown) {
   const lines = toolCallLines({ args: input });
-  if (!lines.args) return lines.argsText ?? undefined;
-
-  // Remove only the scalar path already represented by the heading. Other inputs,
-  // including alternate paths and nested path lists, remain in the receipt.
-  const raw = coveredReadPath ? asRecord(input) : undefined;
-  return lines.args
-    .filter(([key]) => {
-      const value = raw?.[key];
-      return (
-        typeof value !== "string" ||
-        value.trim() !== coveredReadPath ||
-        collectToolFilePaths({ [key]: value }).length === 0
-      );
-    })
-    .map(([key, value]) => `${key}: ${value}`)
-    .join("\n");
+  return (
+    lines.args?.map(([key, value]) => `${key}: ${value}`).join("\n") ?? lines.argsText ?? undefined
+  );
 }
 
 export function mapDynamicToolStep(
@@ -173,57 +98,37 @@ export function mapDynamicToolStep(
   status: ToolTraceStatus,
   options: TraceActionHooks,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const history = mapHistoryTrace(resolveExodusMcpToolId(item.toolName), item, resolve);
-  const { kind, bucket } = history
-    ? { kind: history.kind, bucket: history.kind }
-    : resolveDynamicToolKind(item);
-  const providerLabel = resolveProviderToolLabel(item, status, resolve);
-  const readPaths =
-    providerLabel === undefined && kind === "read"
-      ? item.viewedImagePath
-        ? [item.viewedImagePath]
-        : collectToolFilePaths(item.input)
-      : [];
-  const firstReadPath = readPaths[0];
-  const label =
-    providerLabel ??
-    (firstReadPath
-      ? resolveReadLabel(
-          formatWorkspaceRelativePath(firstReadPath, options.workspaceRoot),
-          readPaths.length - 1,
-          status,
-          resolve,
-        )
-      : resolveDynamicToolLabel(item, kind, status, resolve));
-  const detail = history ? history.detail : formatRemainingToolArgs(item.input, firstReadPath);
-  const monoOutput = turnItemOutputText(item) ?? undefined;
-
+  const heading = dynamicCall(item, options, resolve);
+  const activity = classifyToolActivity({
+    itemType: "dynamic_tool_call",
+    data: { toolName: item.toolName },
+  });
+  const kind =
+    history?.kind ??
+    (item.viewedImagePath || activity === "read"
+      ? "read"
+      : activity === "file_change"
+        ? "edit"
+        : activity === "search"
+          ? "search"
+          : resolveExodusMcpToolDefinition(item.toolName, item.input)?.summaryAction === "delegate"
+            ? "delegate"
+            : "tool");
+  const detail = history ? history.detail : formatToolArguments(item.input);
+  const monoOutput = turnItemOutputText(item);
   return {
-    item,
-    bucket,
+    id: item.id,
+    kind,
+    ...heading,
+    ...(detail ? { detail } : {}),
+    ...(monoOutput !== null ? { monoOutput } : {}),
+    ...(history && options.onOpenHistoryLink
+      ? { onOpenHistoryLink: options.onOpenHistoryLink }
+      : {}),
+    ...(history?.citations != null ? { historyCitations: history.citations } : {}),
     status,
-    step: {
-      id: item.id,
-      kind,
-      label,
-      ...(detail ? { detail } : {}),
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      ...(history && status !== "running" && turnItemNeedsDetailFetch(item)
-        ? {
-            historyDetailRequest: {
-              threadId: item.threadId,
-              itemId: item.id,
-              revision: turnItemDetailRevision(item),
-            },
-          }
-        : {}),
-      ...(history && options.onOpenHistoryLink
-        ? { onOpenHistoryLink: options.onOpenHistoryLink }
-        : {}),
-      ...(history?.citations != null ? { historyCitations: history.citations } : {}),
-      status,
-    },
   };
 }
 
@@ -231,7 +136,7 @@ export function mapSubagentStep(
   item: Extract<ExecutionTraceTurnItem, { type: "subagent" }>,
   status: ToolTraceStatus,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const title = item.title?.trim();
   let label: string;
   if (status === "running") {
@@ -260,17 +165,12 @@ export function mapSubagentStep(
   const monoOutput = item.result?.trim() ? item.result.trim() : undefined;
 
   return {
-    item,
-    bucket: "delegate",
+    id: item.id,
+    kind: "delegate",
+    label,
+    ...(detail ? { detail } : {}),
+    ...(monoOutput !== undefined ? { monoOutput } : {}),
     status,
-    step: {
-      id: item.id,
-      kind: "delegate",
-      label,
-      ...(detail ? { detail } : {}),
-      ...(monoOutput !== undefined ? { monoOutput } : {}),
-      status,
-    },
   };
 }
 
@@ -279,7 +179,7 @@ export function mapCheckpointStep(
   status: ToolTraceStatus,
   options: TraceActionHooks,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const fileCount = item.filesTotal?.count ?? item.files.length;
   const additions =
     item.filesTotal?.additions ?? item.files.reduce((sum, file) => sum + file.additions, 0);
@@ -340,17 +240,12 @@ export function mapCheckpointStep(
         : undefined;
 
   return {
-    item,
-    bucket: "checkpoint",
+    id: item.id,
+    kind: "edit",
+    label,
+    ...(detail ? { detail } : {}),
+    ...(action ? { actionLabel: action.actionLabel, onAction: action.onAction } : {}),
     status,
-    step: {
-      id: item.id,
-      kind: "edit",
-      label,
-      ...(detail ? { detail } : {}),
-      ...(action ? { actionLabel: action.actionLabel, onAction: action.onAction } : {}),
-      status,
-    },
   };
 }
 
@@ -358,7 +253,7 @@ export function mapTodoListStep(
   item: Extract<ExecutionTraceTurnItem, { type: "todo_list" }>,
   status: ToolTraceStatus,
   resolve: MessageResolver,
-): ProjectedStepEntry {
+): ToolTraceStep {
   const total = item.steps.length;
   const doneCount = item.steps.filter((step) => step.status === "completed").length;
   const label =
@@ -384,10 +279,5 @@ export function mapTodoListStep(
   }
   const detail = lines.length > 0 ? lines.join("\n") : undefined;
 
-  return {
-    item,
-    bucket: "todo",
-    status,
-    step: { id: item.id, kind: "thinking", label, ...(detail ? { detail } : {}), status },
-  };
+  return { id: item.id, kind: "thinking", label, ...(detail ? { detail } : {}), status };
 }

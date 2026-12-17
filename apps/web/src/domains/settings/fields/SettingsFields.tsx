@@ -1,9 +1,10 @@
+import { useGT } from "gt-react";
 import { useId, type ComponentProps, type ReactNode } from "react";
 
 import { FormRow, type FormRowLayout } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Minus, Plus } from "~/ui/icons";
+import { CaretLeft, CaretRight, Minus, Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -16,6 +17,55 @@ import {
 import { Switch } from "~/ui/primitives/switch";
 import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import type { SettingsRowId } from "../settingsTypes";
+
+export function settingsPage(total: number, page: number, size: number) {
+  const last = Math.max(0, Math.ceil(total / size) - 1);
+  const current = Math.min(page, last);
+  const start = current * size;
+  return { current, last, start, end: Math.min(start + size, total), total };
+}
+
+export function SettingsPager({
+  range: { current, last, start, end, total },
+  onChange,
+}: {
+  readonly range: ReturnType<typeof settingsPage>;
+  readonly onChange: (index: number) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex items-center gap-1">
+      <span
+        aria-live="polite"
+        className="whitespace-nowrap text-(length:--ex-text-caption) text-(--ex-text-muted) tabular-nums"
+      >
+        {last > 0 ? `${start + 1}–${end} / ${total}` : total}
+      </span>
+      {last > 0 && (
+        <>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt("Previous page")}
+            disabled={!current}
+            onClick={() => onChange(current - 1)}
+          >
+            <CaretLeft aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt("Next page")}
+            disabled={current === last}
+            onClick={() => onChange(current + 1)}
+          >
+            <CaretRight aria-hidden="true" />
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface SettingsSelectOption<T extends string = string> {
   readonly value: T;

@@ -62,10 +62,12 @@ export function useTimelineNavigation({
   const onOpenHistoryLink: NonNullable<TimelineSlotProps["onOpenHistoryLink"]> = (
     target,
     openAnchor,
+    origin,
   ) =>
     openHistory({
       target,
       intent: "source-link",
+      returnTo: origin,
       domainState,
       environmentId,
       current: { conversationId, openAnchor },

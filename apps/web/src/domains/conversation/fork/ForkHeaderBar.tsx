@@ -1,7 +1,14 @@
 import { T, Var, useGT } from "gt-react";
 import type { ReactNode, Ref } from "react";
 
-import { ArrowBendUpLeft, ArrowUDownLeft, CaretDown, GitFork } from "~/ui/icons";
+import {
+  ArrowBendUpLeft,
+  ArrowUDownLeft,
+  CaretDown,
+  ChatCircle,
+  Folder,
+  GitFork,
+} from "~/ui/icons";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
@@ -98,22 +105,36 @@ export function ForkHeaderBar({
                 <span>{title}</span>
                 <CaretDown size={12} aria-hidden="true" />
               </PopoverTrigger>
-              <PopoverPopup side="bottom" align="start" width="md" padding="compact">
+              <PopoverPopup side="bottom" sideOffset={8} padding="none">
                 <div data-slot="fork-details">
-                  <PopoverTitle>{title}</PopoverTitle>
-                  <div>
-                    {gt("Origin conversation")} · {sourceLabel}
-                  </div>
-                  {botName && botName !== sourceLabel && <div>{botName}</div>}
-                  {projectName && (
-                    <div>
-                      {gt("Project")} · {projectName}
+                  <PopoverTitle>
+                    <span data-slot="fork-details-title">{title}</span>
+                  </PopoverTitle>
+                  <dl>
+                    <dt>
+                      {botAvatar ?? <ChatCircle size={16} aria-hidden="true" />}
+                      {gt("Origin conversation")}
+                    </dt>
+                    <dd>
+                      {sourceLabel}
+                      {botName && botName !== sourceLabel && <small>{botName}</small>}
+                    </dd>
+                    {projectName && (
+                      <>
+                        <dt>
+                          <Folder size={16} aria-hidden="true" />
+                          {gt("Project")}
+                        </dt>
+                        <dd>{projectName}</dd>
+                      </>
+                    )}
+                  </dl>
+                  {(modeBadge || statusBadge) && (
+                    <div data-slot="fork-details-meta">
+                      {modeBadge}
+                      {statusBadge}
                     </div>
                   )}
-                  <div data-slot="fork-details-meta">
-                    {modeBadge}
-                    {statusBadge}
-                  </div>
                   {modelControlSlot}
                 </div>
               </PopoverPopup>

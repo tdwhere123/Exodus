@@ -162,7 +162,7 @@ describe("RoomAvatarStack", () => {
     { id: "bot-ada", name: "Ada", avatar: "ada" },
   ];
 
-  it("places the Coordinator in the primary front slot with a filled Crown mark and caps overflow", () => {
+  it("places the Coordinator in the primary front slot with a speech bubble and caps overflow", () => {
     const html = renderEn(
       <RoomAvatarStack members={members} coordinatorId="bot-ren" size={26} surface="rail" />,
     );

@@ -29,8 +29,6 @@ import type {
   DomainRoomDelivery,
   RoomActiveRunWarning,
   RoomCompanionMember,
-  RoomCreateCandidateBot,
-  RoomCreateCandidates,
   RoomMemberProjection,
   RoomMemberStopTarget,
   RoomMemberThreadInput,
@@ -279,22 +277,10 @@ export function buildRoomProjectGrantBlocker(
   };
 }
 
-export function projectRoomCreateCandidates(
-  state: DomainProjectionState,
-  projects: ReadonlyArray<RoomProjectInput>,
-): RoomCreateCandidates {
-  const activeBots: Array<RoomCreateCandidateBot> = selectActiveBots(state)
-    .map((bot) => ({
-      botId: bot.botId,
-      name: bot.name,
-      avatar: bot.avatar,
-      lifecycle: bot.lifecycle,
-    }))
+export function projectRoomCreateCandidates(state: DomainProjectionState) {
+  return selectActiveBots(state)
+    .map(({ botId, name, avatar }) => ({ botId, name, avatar }))
     .sort((left, right) => left.name.localeCompare(right.name));
-  return {
-    activeBots,
-    projectOptions: filterVisibleRoomProjects(projects),
-  };
 }
 
 export function projectRoomManagementState(

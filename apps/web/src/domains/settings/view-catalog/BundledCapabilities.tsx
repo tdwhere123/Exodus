@@ -9,10 +9,7 @@ import { Input } from "~/ui/primitives/input";
 import type { SpacesSettingsData } from "../settingsTypes";
 import "./viewPluginCatalog.css";
 
-export function matchesCatalogTerms(
-  terms: readonly string[],
-  values: readonly (string | undefined)[],
-) {
+function matchesCatalogTerms(terms: readonly string[], values: readonly (string | undefined)[]) {
   const text = values.join(" ").toLowerCase();
   return terms.every((term) => text.includes(term));
 }

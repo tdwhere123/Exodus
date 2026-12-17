@@ -1,4 +1,17 @@
-import { selectAutomationGrants } from "@exodus/client-runtime/automation";
+import {
+  Activity,
+  lazy,
+  Suspense,
+  useContext,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { useViewAvailability } from "~/space/layout/useViewAvailability";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
+import { resolveContinuousGrantState } from "./automationDisplayHelpers";
+import { buildWorkflowGrantPlan } from "./grantAndSubscriptionCommands";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
@@ -12,13 +25,12 @@ import type {
   SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useContext, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ViewProps } from "~/space/viewRegistry";
 import { Plus, Warning, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
 import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import {
   AutomationSettingsContext,
   GlobalAutomationSections,
@@ -93,7 +105,8 @@ async function dispatchAutomationPlan(
   }
 }
 
-export function ConnectedGlobalAutomations({
+function AutomationRules({
+  openWorkflow,
   highlightedRuleId = null,
   defaultResponsibleBotId = null,
   status,
@@ -106,7 +119,7 @@ export function ConnectedGlobalAutomations({
   container,
   hidden,
   className,
-}: ConnectedGlobalAutomationsProps) {
+}: ConnectedGlobalAutomationsProps & { openWorkflow?: (tag: string) => void }) {
   const t = useMessages();
   const embeddedInSettings = useContext(AutomationSettingsContext);
   const monitoring = embeddedInSettings === "observation";
@@ -119,11 +132,13 @@ export function ConnectedGlobalAutomations({
 
   const resolvedStatus = status ?? runtime.liveStatus;
   const resolvedError = errorMessage ?? runtime.liveErrorMessage;
+  const [search, setSearch] = useState("");
   const grouped = selectGlobalAutomationsGroupedByBot(
     runtime.domainState,
     runtime.observationState,
     {
       resolve: t,
+      search,
     },
   );
 
@@ -184,6 +199,17 @@ export function ConnectedGlobalAutomations({
   }
 
   const handlers: AutomationSectionHandlers = {
+    onGrantWorkflow: (item) =>
+      runPlan(
+        item.ruleId,
+        buildWorkflowGrantPlan(
+          runtime.domainState,
+          runtime.observationState,
+          item.rule,
+          makeAutomationRequestId(),
+        ),
+      ),
+    openWorkflow,
     pendingKeys,
     highlightedRuleId,
     activeBots: grouped.activeBots,
@@ -325,10 +351,10 @@ export function ConnectedGlobalAutomations({
   function handleDirectoryApprove(_approvalId: string, ruleId: string) {
     const rule = runtime.observationState.rules[ruleId];
     if (!rule || rule.responsibleBotId === null) return;
-    const activeGrant = selectAutomationGrants(runtime.observationState, {
-      forRuleId: rule.ruleId,
-      botId: rule.responsibleBotId,
-    }).find((candidate) => candidate.projectId === rule.targetProjectId);
+    const [activeGrant] = resolveContinuousGrantState(
+      runtime.observationState,
+      rule,
+    ).matchingActiveGrants;
     if (!activeGrant) {
       setCommandError(
         t(msg("Approve a continuous execution grant for this Bot before approving its rule.")),
@@ -403,6 +429,9 @@ export function ConnectedGlobalAutomations({
             ? undefined
             : {
                 title: <T>Automations & subscriptions</T>,
+                subtitle: (
+                  <T>Pausing a rule stops future triggers. Cancel an active run in Run history.</T>
+                ),
                 actions: (
                   <>
                     <Button
@@ -429,7 +458,38 @@ export function ConnectedGlobalAutomations({
         }
         banners={banners}
       >
-        {monitoring ? (
+        {!monitoring && (search || grouped.allRuleSummaries.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-40 flex-1">
+              <Input
+                type="search"
+                size="compact"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+                placeholder={t(msg("Search rules, workflows and Bots"))}
+                aria-label={t(msg("Search rules, workflows and Bots"))}
+              />
+            </div>
+            {!embeddedInSettings && (
+              <SegmentedControl
+                ariaLabel={t(msg("Automations"))}
+                variant="text"
+                optimistic={false}
+                value={viewTab}
+                onValueChange={setViewTab}
+                items={[
+                  { id: "grouped", label: <T>By responsible Bot</T> },
+                  { id: "directory", label: <T>Directory</T> },
+                ]}
+              />
+            )}
+          </div>
+        )}
+        {!monitoring && search.trim() && !hasAnyItems ? (
+          <p role="status">
+            <T>No matching automations.</T>
+          </p>
+        ) : monitoring ? (
           <ObservationSubscriptions
             subscriptions={[
               ...grouped.unassignedGroup.standaloneSubscriptions,
@@ -468,58 +528,34 @@ export function ConnectedGlobalAutomations({
               />
             </details>
           </div>
-        ) : (
-          <Tabs
-            value={viewTab}
-            onValueChange={(next) => {
-              if (next === "grouped" || next === "directory") setViewTab(next);
-            }}
-          >
-            <TabsList variant="pill">
-              <TabsTab value="grouped">
-                <T>By responsible Bot</T>
-              </TabsTab>
-              <TabsTab value="directory">
-                <T>Directory</T>
-              </TabsTab>
-            </TabsList>
-
-            <TabsPanel value="grouped">
-              {hasAnyItems ? (
-                <div data-slot="automation-groups">
-                  {grouped.botGroups.map((group) => (
-                    <BotAutomationGroupSection
-                      key={group.botId}
-                      group={group}
-                      handlers={handlers}
-                    />
-                  ))}
-                  <UnassignedAutomationGroupSection
-                    group={grouped.unassignedGroup}
-                    handlers={handlers}
-                  />
-                </div>
-              ) : (
-                <GlobalAutomationSections
-                  rules={[]}
-                  onCreateRule={() => openCreateModal("rule")}
-                  onCreateSubscription={() => openCreateModal("subscription")}
-                />
-              )}
-            </TabsPanel>
-
-            <TabsPanel value="directory" keepMounted>
-              <GlobalAutomationSections
-                rules={grouped.allRuleSummaries}
-                pendingToggleIds={pendingKeys}
-                onToggleEnabled={handleDirectoryToggle}
-                onReviewApproval={handleDirectoryApprove}
-                onInspectRule={handleDirectoryInspect}
-                onCreateRule={() => openCreateModal("rule")}
-                onCreateSubscription={() => openCreateModal("subscription")}
+        ) : viewTab === "grouped" ? (
+          hasAnyItems ? (
+            <div data-slot="automation-groups">
+              {grouped.botGroups.map((group) => (
+                <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
+              ))}
+              <UnassignedAutomationGroupSection
+                group={grouped.unassignedGroup}
+                handlers={handlers}
               />
-            </TabsPanel>
-          </Tabs>
+            </div>
+          ) : (
+            <GlobalAutomationSections
+              rules={[]}
+              onCreateRule={() => openCreateModal("rule")}
+              onCreateSubscription={() => openCreateModal("subscription")}
+            />
+          )
+        ) : (
+          <GlobalAutomationSections
+            rules={grouped.allRuleSummaries}
+            pendingToggleIds={pendingKeys}
+            onToggleEnabled={handleDirectoryToggle}
+            onReviewApproval={handleDirectoryApprove}
+            onInspectRule={handleDirectoryInspect}
+            onCreateRule={() => openCreateModal("rule")}
+            onCreateSubscription={() => openCreateModal("subscription")}
+          />
         )}
       </GlobalAutomationsList>
 
@@ -540,6 +576,9 @@ export function ConnectedGlobalAutomations({
   );
 }
 
+const WorkflowWorkbench = lazy(async () => ({
+  default: (await import("~/domains/environment/secondary/WorkflowResourceView")).WorkflowWorkbench,
+}));
 export default function AutomationResourceView(props: ViewProps<"automation">) {
   return (
     <ConnectedGlobalAutomations
@@ -547,5 +586,81 @@ export default function AutomationResourceView(props: ViewProps<"automation">) {
       container={props.container}
       hidden={!props.visible}
     />
+  );
+}
+export function ConnectedGlobalAutomations(props: ConnectedGlobalAutomationsProps) {
+  const settings = useContext(AutomationSettingsContext);
+  const workflow = useViewAvailability("workflow");
+  const [panel, setPanel] = useState<"rules" | "definitions" | "runs">("rules");
+  const [workflowTag, setWorkflowTag] = useState<string | null>(null);
+  const environmentId = usePrimaryEnvironmentId();
+  const t = useMessages();
+  if (settings === "observation") return <AutomationRules {...props} />;
+  return (
+    <section
+      className={
+        settings
+          ? "flex min-w-0 flex-col gap-3 text-xs"
+          : "flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3 text-xs"
+      }
+    >
+      <SegmentedControl
+        optimistic={false}
+        variant="text"
+        ariaLabel={t(msg("Automations"))}
+        value={panel}
+        onValueChange={(next) => {
+          if (next === "rules") setWorkflowTag(null);
+          setPanel(next);
+        }}
+        items={[
+          { id: "rules", label: <T>Rules</T> },
+          { id: "definitions", label: <T>Workflows</T> },
+          { id: "runs", label: <T>Run history</T> },
+        ]}
+      />
+      <Activity mode={panel === "rules" ? "visible" : "hidden"}>
+        <div className={settings ? undefined : "min-h-0 flex-1 overflow-auto"}>
+          <AutomationRules
+            {...props}
+            openWorkflow={(tag) => {
+              setWorkflowTag(tag);
+              setPanel("definitions");
+            }}
+          />
+        </div>
+      </Activity>
+      {panel === "rules" ? null : !workflow.enabled ? (
+        <p>
+          <T>Enable Workflows in the view catalog to use this section.</T>
+          <Button size="compact" variant="secondary" onClick={workflow.enable}>
+            <T>Enable workflow view</T>
+          </Button>
+        </p>
+      ) : !environmentId ? (
+        <p>
+          <T>Connect to an environment to view workflows.</T>
+        </p>
+      ) : (
+        !props.hidden && (
+          <Suspense
+            fallback={
+              <p role="status">
+                <T>Loading…</T>
+              </p>
+            }
+          >
+            <WorkflowWorkbench
+              key={JSON.stringify([environmentId, workflowTag])}
+              panel={panel}
+              initialWorkflowTag={workflowTag}
+              showRuns={() => setPanel("runs")}
+              environmentId={environmentId}
+              initialRunId={null}
+            />
+          </Suspense>
+        )
+      )}
+    </section>
   );
 }

@@ -1,8 +1,9 @@
 import { GTProvider, initializeGT } from "gt-react";
-import { expect, it } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
+import { ProfileShareDialog } from "~/domains/settings/profile-share/ProfileShareDialog";
 import type { UserProfileData } from "~/domains/settings/settingsTypes";
 import "~/ui/tokens.css";
 
@@ -41,7 +42,7 @@ it("fits all five labels and actual values at both sides of the card-width break
   if (!strip) throw new Error("Missing personal summary");
   expect(strip.getAttribute("aria-label")).toBe("Personal summary");
   const expectedLabels = [
-    "Joined",
+    "First record",
     "Days together",
     "Current streak",
     "Conversations",
@@ -86,6 +87,182 @@ it("fits all five labels and actual values at both sides of the card-width break
     expect(labels).toEqual(expectedLabels);
     expect(strip.lastElementChild?.querySelector("dd")?.textContent).toBe("4.8M");
   }
+});
+
+it("keeps a shorter history square without inventing older days", async () => {
+  const activityDays = Array.from({ length: 90 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    count: 1,
+    level: 1 as const,
+  }));
+  await using screen = await render(layout(768, { ...profile, activityDays }));
+  const grid = screen.container.querySelector<HTMLElement>('[data-slot="heatmap-daily-grid"]')!;
+  const cell = grid.querySelector("button")!.getBoundingClientRect();
+  expect(cell.width).toBeGreaterThan(9);
+  expect(Math.abs(cell.width - cell.height)).toBeLessThan(1);
+  expect(grid.querySelectorAll("button")).toHaveLength(90);
+});
+
+it("spreads a year of daily messages over the reading lane and ranks only direct correspondents", async () => {
+  const activityDays = Array.from({ length: 365 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    count: 1,
+    level: 1 as const,
+  }));
+  const partners = Array.from(
+    { length: 7 },
+    (_, i) =>
+      [
+        String(i),
+        { name: "Partner " + i, avatar: null, channels: [], ...(i > 0 ? { messages: i } : {}) },
+      ] as const,
+  );
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div data-exodus-shell="" data-exodus-theme="ember" style={{ width: 768 }}>
+        <PersonalCenterSection
+          profile={{ ...profile, activityDays }}
+          usage={{
+            windowDays: 90,
+            completeness: "complete",
+            totalTokens: null,
+            totalRecords: null,
+            totalSessions: null,
+            estimatedCostUsd: null,
+            byModel: [],
+            byProvider: [],
+            byBot: [],
+            byRun: [],
+            byAttempt: [],
+            trend: [],
+            providerQuotas: [],
+            botAttributionAvailable: true,
+            attributionStatus: "ready",
+            botDetails: new Map(partners),
+            pricing: { status: "unknown", source: null, knownModels: null, fetchedAt: null },
+          }}
+        />
+      </div>
+    </GTProvider>,
+  );
+  const rows = screen.container.querySelectorAll('[data-slot="frequent-partners"] li');
+  expect(rows).toHaveLength(5);
+  expect(rows[0]?.textContent).toContain("Partner 6");
+  expect(rows[4]?.textContent).toContain("Partner 2");
+  const days = screen.container.querySelectorAll<HTMLButtonElement>(
+    'button[data-slot="heatmap-dot"]',
+  );
+  expect(days).toHaveLength(365);
+  expect(
+    days[364]!.getBoundingClientRect().right - days[0]!.getBoundingClientRect().left,
+  ).toBeGreaterThan(680);
+  const cell = days[30]!.getBoundingClientRect();
+  expect(Math.abs(cell.height - cell.width)).toBeLessThan(1);
+  days[31]!.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(days[32]);
+  await userEvent.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(days[39]);
+  await userEvent.hover(days[39]!);
+  await expect
+    .poll(() => document.querySelector('[data-slot="heatmap-tooltip-detail"]')?.textContent)
+    .toBe("1 message sent");
+  await screen.getByRole("button", { name: "Cumulative" }).click();
+  expect(days[39]!.getAttribute("aria-label")).toContain("40 messages sent");
+  await screen.getByRole("button", { name: "Share profile" }).click();
+  const preview = page.getByRole("dialog").getByRole("img");
+  await expect.element(preview).toHaveAccessibleName(/Messages sent 365/);
+  expect(preview.element().getAttribute("aria-label")).not.toMatch(/Riley|Partner|4\.8M/);
+  await page.getByRole("checkbox", { name: "Most frequent companion" }).click();
+  await expect.element(preview).toHaveAccessibleName(/90d.*Partner 6.*6 messages sent/);
+  await page.getByRole("checkbox", { name: "Daily activity" }).click();
+  expect(preview.element().getAttribute("aria-label")).not.toMatch(
+    /Messages sent|Active days|Current streak/,
+  );
+});
+
+it("draws only the selected companion portrait and falls back without fetching remote photos", async () => {
+  const share = (avatar: string | null) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ProfileShareDialog
+        profile={profile}
+        partner={{ name: "Mira", messages: 8, avatar }}
+        windowDays={30}
+        onClose={() => {}}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(share(null));
+  const dialog = page.getByRole("dialog");
+  const canvas = dialog.getByRole("img").element() as HTMLCanvasElement;
+  const images = () => Array.from(dialog.element().querySelectorAll("img"));
+  await images()[0]!.decode();
+  await document.fonts.ready;
+  const toggle = dialog.getByRole("checkbox", { name: "Most frequent companion" });
+  await toggle.click();
+  const initial = canvas.toDataURL();
+  await screen.rerender(share("mira"));
+  await expect.poll(() => canvas.toDataURL() !== initial).toBe(true);
+  expect(images()).toHaveLength(2);
+  await screen.rerender(share("data:image/png;base64,AA=="));
+  await expect.poll(() => images()[1]?.complete).toBe(true);
+  await expect.poll(() => canvas.toDataURL() === initial).toBe(true);
+  await screen.rerender(share("https://example.invalid/private.jpg"));
+  expect(images()).toHaveLength(1);
+  expect(canvas.toDataURL() === initial).toBe(true);
+  await screen.rerender(share("mira"));
+  await expect.poll(() => canvas.toDataURL() !== initial).toBe(true);
+  await toggle.click();
+  expect(images()).toHaveLength(1);
+  expect(canvas.getAttribute("aria-label")).not.toContain("Mira");
+});
+
+it("exports the preview as PNG, omits unknown totals and resets disclosure on close", async () => {
+  await using screen = await render(
+    layout(360, {
+      ...profile,
+      bio: "private notes",
+      stats: { ...profile.stats, totalTokens: null, conversationCount: 0 },
+    }),
+  );
+  const share = screen.getByRole("button", { name: "Share profile" });
+  await share.click();
+  const dialog = page.getByRole("dialog");
+  const preview = dialog.getByRole("img");
+  await expect.element(preview).toHaveAccessibleName(/Conversations 0/);
+  expect(dialog.getByRole("checkbox", { name: "Token usage" }).all()).toHaveLength(0);
+  await dialog.getByRole("checkbox", { name: "Display name" }).click();
+  await dialog.getByRole("textbox").fill("An afternoon");
+  await expect.element(preview).toHaveAccessibleName("An afternoon · Riley · Conversations 0");
+  const canvas = preview.element() as HTMLCanvasElement;
+  const shortHeight = canvas.height;
+  await dialog
+    .getByRole("textbox")
+    .fill("山川湖海，一年写下的每一天、每个念头，和好朋友一起慢慢读完的一本书");
+  expect(canvas.height).toBeGreaterThan(shortHeight);
+  await dialog.getByRole("textbox").fill("An afternoon");
+  expect(canvas.height).toBe(shortHeight);
+  const expected = canvas.toDataURL();
+  let download: HTMLAnchorElement | undefined;
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    download = this;
+  });
+  try {
+    await dialog.getByRole("button", { name: "Save image" }).click();
+    await expect.poll(() => download?.download).toBe("exodus.png");
+    const png = await (await fetch(download!.href)).blob();
+    expect(png.type).toBe("image/png");
+    const reader = new FileReader();
+    reader.readAsDataURL(png);
+    await expect.poll(() => reader.result === expected).toBe(true);
+  } finally {
+    click.mockRestore();
+  }
+  await userEvent.keyboard("{Escape}");
+  await share.click();
+  await expect.element(preview).toHaveAccessibleName("My days with Exodus · Conversations 0");
 });
 
 it("keeps vertical heatmap navigation in-column and leaves vertical scrolling alone in weekly view", async () => {
@@ -155,5 +332,45 @@ it("keeps vertical heatmap navigation in-column and leaves vertical scrolling al
   await userEvent.keyboard("{Home}");
   expect(document.activeElement).toBe(mark("heatmap-week-trigger", 1, 1));
   await userEvent.keyboard("{End}");
-  expect(document.activeElement).toBe(mark("heatmap-week-trigger", 30, 1));
+  expect(document.activeElement).toBe(mark("heatmap-week-trigger", 31, 1));
+});
+
+it("keeps editing and account details off the profile and distinguishes unknown activity from zero", async () => {
+  let opened = false;
+  let usageOpened = false;
+  const privateProfile = {
+    ...profile,
+    googleAccount: { signedIn: true, email: "riley@example.test" },
+    stats: { ...profile.stats, totalTokens: null, conversationCount: 0 },
+  };
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <PersonalCenterSection
+        profile={privateProfile}
+        defaultEditing
+        onUpdateProfile={() => {}}
+        onUploadAvatar={() => {}}
+        onOpenUsage={() => {
+          usageOpened = true;
+        }}
+        onOpenAccount={() => {
+          opened = true;
+        }}
+      />
+    </GTProvider>,
+  );
+  expect(
+    screen.container.querySelector("input, textarea, select, [data-slot=personal-avatar-upload]"),
+  ).toBeNull();
+  expect(screen.container.textContent).not.toContain(privateProfile.googleAccount.email);
+  expect(screen.container.textContent).toContain("Activity data unavailable");
+  expect(screen.container.textContent).not.toContain("No activity yet");
+  const values = screen.container.querySelectorAll("dd");
+  expect(values[3]?.textContent).toBe("0");
+  expect(values[4]?.textContent).toBe("—");
+  await userEvent.click(screen.getByRole("button", { name: "View usage" }));
+  expect(usageOpened).toBe(true);
+  expect(opened).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+  expect(opened).toBe(true);
 });

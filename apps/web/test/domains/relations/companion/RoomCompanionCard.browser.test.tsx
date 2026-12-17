@@ -9,6 +9,7 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 
 describe("RoomCompanionCard interactive member management", () => {
   it("invites an available bot from the + Add portaled menu and toggles coordinator via right-click", async () => {
+    const onChangeCoordinator = vi.fn();
     const onAddMember = vi.fn();
     const onSetCoordinator = vi.fn();
     const onConfigureMember = vi.fn();
@@ -30,6 +31,7 @@ describe("RoomCompanionCard interactive member management", () => {
           }}
           availableBots={[{ id: "ren", displayName: "Ren" }]}
           onAddMember={onAddMember}
+          onChangeCoordinator={onChangeCoordinator}
           onSetCoordinator={onSetCoordinator}
           onConfigureMember={onConfigureMember}
           onRemoveMember={onRemoveMember}
@@ -38,6 +40,11 @@ describe("RoomCompanionCard interactive member management", () => {
       { router: false },
     );
 
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change default responder, currently Lin" }),
+    );
+    expect(onChangeCoordinator).toHaveBeenCalledOnce();
+    expect(onSetCoordinator).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Add member" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Ren" }));
     expect(onAddMember).toHaveBeenCalledWith("ren");

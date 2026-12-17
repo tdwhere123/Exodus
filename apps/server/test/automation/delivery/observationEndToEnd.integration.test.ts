@@ -1,3 +1,6 @@
+import * as Stream from "effect/Stream";
+import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
+import { compileWorkflowPlan } from "../../../src/workflow/definition/plan.ts";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
 import { expect, it } from "@effect/vitest";
 import {
@@ -732,12 +735,12 @@ const workflowSource = (target: Main) => {
   const worker = { botId: target.botId, projectId: target.projectId, target: { kind: "worker" } };
   return `
     for (const [name, agent] of Object.entries(${JSON.stringify({ worker, unassigned: null })})) {
-      T3.workflow(name, {
-        version: 1, payload: T3.WebhookRequest, triggers: [T3.webhook("opened")],
+      Exodus.workflow(name, {
+        version: 1, payload: Exodus.WebhookRequest, triggers: [Exodus.webhook("opened")],
         ...(agent === null ? {} : { agent }),
       }, (request) => Effect.gen(function* () {
         const { threadId, project } = JSON.parse(request.body);
-        const step = yield* T3.agent.try("report", {
+        const step = yield* Exodus.agent.try("report", {
           brief: "Review the workflow observation.",
           ...(threadId === undefined ? {} : { thread: { threadId } }),
           ...(project === undefined ? {} : { project }),
@@ -745,8 +748,8 @@ const workflowSource = (target: Main) => {
         return step.outcome === "failed" ? step.reason : "reported";
       }));
     }
-    T3.workflow("hold", { version: 1, payload: Schema.Struct({}) }, () =>
-      Effect.map(T3.wait("release", { returns: Schema.String }), (value) =>
+    Exodus.workflow("hold", { version: 1, payload: Schema.Struct({}) }, () =>
+      Effect.map(Exodus.wait("release", { returns: Schema.String }), (value) =>
         Option.getOrElse(value, () => "timed out")));
   `;
 };
@@ -1223,6 +1226,80 @@ it.live(
           expect(boots).toBe(1);
           expect(pi.endpoint.requestCount).toBe(1);
         }).pipe(Effect.provide(Layer.effectContext(runtime)));
+      }),
+    ),
+);
+
+it.live(
+  "runs a reviewed structured Worker once with local Pi and refuses deterministic admission",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const target = yield* observationMain(pi);
+        const store = yield* WorkflowStore.make;
+        const definition = compileWorkflowPlan(
+          JSON.stringify({
+            name: "brief",
+            version: 5,
+            botId: target.botId,
+            nodes: [
+              { id: "summarize", kind: "worker", parameter: "Write a short summary.", inputs: [] },
+              {
+                id: "draft",
+                kind: "output",
+                parameter: "",
+                inputs: [{ from: "summarize", when: "always" }],
+              },
+            ],
+          }),
+          "brief.5.flow.json",
+        );
+        const engine = WorkflowEngine.layer(
+          [definition],
+          Layer.succeed(WorkflowStore.WorkflowStore, store),
+        ).pipe(
+          Layer.provide(WorkflowAgentThreads.layer),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(PeerLinks)({}),
+              Layer.mock(PeerMcpClient)({}),
+              Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* Workflows;
+          expect(
+            Option.getOrThrow(yield* Stream.runHead(service.watch)).workflows[0]
+              ?.automationVersions,
+          ).toEqual([]);
+          expect(pi.endpoint.requestCount).toBe(0);
+          const start = service.start(
+            "brief",
+            { note: "local artifact" },
+            { version: 5, idempotencyKey: "brief-run" },
+          );
+          const denied = yield* start.pipe(
+            Effect.provideService(AuthorizedObservationWorkflow, {
+              name: "brief",
+              version: 5,
+              key: "brief-run",
+              claimInTx: () => Effect.die("A Worker cannot claim deterministic delivery"),
+            }),
+            Effect.result,
+          );
+          expect(denied._tag).toBe("Failure");
+          expect(pi.endpoint.requestCount).toBe(0);
+          pi.endpoint.enqueue(done);
+          const { runId } = yield* start;
+          const end = yield* service
+            .waitFor(runId, (r) => r.status === "completed" || r.status === "paused")
+            .pipe(Effect.timeout("20 seconds"));
+          expect(end.result).toEqual({ draft: "Observation checked." });
+          expect((yield* start).runId).toBe(runId);
+          expect(pi.endpoint.requestCount).toBe(1);
+          expect((yield* waitForRequest(pi, 1)).rawBody).toContain("local artifact");
+        }).pipe(Effect.provide(engine));
       }),
     ),
 );

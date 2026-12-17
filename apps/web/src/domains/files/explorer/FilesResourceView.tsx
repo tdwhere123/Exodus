@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
@@ -17,7 +17,7 @@ import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { findViewLocation, resourcePanes } from "~/space/spaceLayout";
 import { replaceViewResource } from "~/space/layout/resourceTree";
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
 import { useThreadShellsForProjectRefs } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -47,6 +47,7 @@ const EMPTY_PROJECT_ATOM: Atom.Atom<EnvironmentProject | null> = Atom.make(null)
 const FALLBACK_ENVIRONMENT_ID = EnvironmentId.make("local");
 
 export default function FilesResourceView({ resource, container: _container }: ViewProps<"file">) {
+  const store = useContext(SpaceStoreContext);
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const interruptTakeover = useAtomCommand(workspaceCollaboration.interruptTakeover, {
@@ -316,7 +317,7 @@ export default function FilesResourceView({ resource, container: _container }: V
     const nextResource = { kind: "file" as const, projectId: resource.projectId, path: nextPath };
     const nextKey = resourceRefIdentityKey(nextResource);
     if (currentKey === nextKey) return;
-    const snapshot = defaultSpaceStore.getSnapshot();
+    const snapshot = store.getSnapshot();
     if (snapshot.temporaryStack.length > 0) return;
     const hasMatchInSaved = resourcePanes(snapshot.activeSpace.saved.resources).some((pane) =>
       pane.views.some((view) => view.identityKey === currentKey),
@@ -327,9 +328,7 @@ export default function FilesResourceView({ resource, container: _container }: V
     );
     if (targetAlreadyOpen) return;
     if (narrowDisclosure) followNarrowFileTreeFocus(narrowDisclosure, nextKey);
-    defaultSpaceStore.updateSavedLayout((layout) =>
-      replaceViewResource(layout, currentKey, nextResource),
-    );
+    store.updateSavedLayout((layout) => replaceViewResource(layout, currentKey, nextResource));
   };
 
   return (
@@ -404,8 +403,8 @@ export default function FilesResourceView({ resource, container: _container }: V
                 path: selectedPath || resource.path,
               };
               const anchorKey = resourceRefIdentityKey(anchor);
-              const layout = defaultSpaceStore.getSnapshot().effectiveLayout;
-              defaultSpaceStore.openViewInPane(
+              const layout = store.getSnapshot().effectiveLayout;
+              store.openViewInPane(
                 { ...anchor, path: normalized },
                 {
                   container: "resources",
@@ -453,3 +452,4 @@ export default function FilesResourceView({ resource, container: _container }: V
 }
 
 export { default as ArtifactResourceView } from "../artifact/ArtifactResourceView";
+export { default as DailyFilesView } from "../daily/DailyFilesView";

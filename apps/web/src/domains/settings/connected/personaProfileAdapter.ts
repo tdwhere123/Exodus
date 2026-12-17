@@ -1,6 +1,11 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
-import type { UsageBucket, UsageSummary } from "@exodus/contracts/execution";
+import type {
+  AttributedUsageQueryResponse,
+  UsageBucket,
+  UsageSummary,
+} from "@exodus/contracts/execution";
+import { enumerateDays } from "@exodus/shared/usageFormat";
 import type {
   AttributedUsageSummary,
   UsageCompleteness,
@@ -36,6 +41,7 @@ export interface MapProfileInput {
   readonly usageCompleteness?: UsageCompleteness | undefined;
   readonly googleAccount?: GoogleAccountState | null | undefined;
   readonly activityDays?: ReadonlyArray<ActivityHeatmapDay> | undefined;
+  readonly activity?: AttributedUsageQueryResponse | null;
   readonly defaultDisplayName?: string | undefined;
   readonly defaultHandle?: string | undefined;
   readonly defaultLanguage?: string | undefined;
@@ -227,39 +233,23 @@ export function resolveUsageTotalsAndCompleteness(input: {
   return usageRes(exp ?? "unavailable");
 }
 
-const toLevel = (t: number): ActivityLevel =>
-  t <= 0 ? 0 : t < 5_000 ? 1 : t < 25_000 ? 2 : t < 100_000 ? 3 : 4;
-
-function buildActivityDays(
-  summary: UsageSummary | null | undefined,
-  incomplete: boolean,
-): ReadonlyArray<ActivityHeatmapDay> {
-  if (!summary) return [];
-  const byDay = new Map<string, { turns: number; tokens: number; inc: boolean }>();
-  for (const b of summary.buckets) {
-    const tok = sumUsageBucketTokens(b);
-    const cur = byDay.get(b.day);
-    const inc = incomplete || (b.incompleteRecords ?? 0) > 0;
-    if (cur) {
-      cur.turns += b.records;
-      cur.tokens += tok;
-      cur.inc ||= inc;
-    } else byDay.set(b.day, { turns: b.records, tokens: tok, inc });
-  }
-  return [...byDay.entries()]
-    .sort(([l], [r]) => l.localeCompare(r))
-    .map(([date, e]) => ({
-      date,
-      count: e.turns,
-      tokens: e.inc ? null : e.tokens,
-      level: toLevel(e.tokens),
-    }));
+function buildActivityDays(activity: MapProfileInput["activity"]): readonly ActivityHeatmapDay[] {
+  if (!activity?.window || !activity.sentByDay) return [];
+  const counts = new Map(activity.sentByDay.map(({ day, count }) => [String(day), count]));
+  const { activitySinceDay, sinceDay, untilDay } = activity.window;
+  return enumerateDays(activitySinceDay ?? sinceDay, untilDay).map((date) => {
+    const count = counts.get(date) ?? 0;
+    const level: ActivityLevel =
+      count === 0 ? 0 : count <= 3 ? 1 : count <= 10 ? 2 : count <= 25 ? 3 : 4;
+    return { date, count, level };
+  });
 }
 
 function streakAndJoined(
   dp: DomainProjectionState | null | undefined,
   days: ReadonlyArray<ActivityHeatmapDay>,
   now: Date,
+  timeZone: string,
 ) {
   const ts: number[] = [];
   for (const item of dp ? [...Object.values(dp.conversations), ...Object.values(dp.bots)] : []) {
@@ -279,7 +269,13 @@ function streakAndJoined(
   if (days.length === 0) return { joinedAt, daysTogether, currentStreakDays: null };
   const active = new Set(days.filter((d) => d.count > 0).map((d) => d.date));
   let streak = 0;
-  const cur = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const cur = new Date(today + "T00:00:00Z");
   while (active.has(cur.toISOString().slice(0, 10))) {
     streak += 1;
     cur.setUTCDate(cur.getUTCDate() - 1);
@@ -303,9 +299,13 @@ export function mapProfileFromProjection(input: MapProfileInput): {
     usageSummary: input.usageSummary,
     usageCompleteness: input.usageCompleteness,
   });
-  const activityDays =
-    input.activityDays ?? buildActivityDays(input.usageSummary, usage.completeness !== "complete");
-  const stats = streakAndJoined(input.domainProjection, activityDays, input.now ?? new Date());
+  const activityDays = input.activityDays ?? buildActivityDays(input.activity);
+  const stats = streakAndJoined(
+    input.domainProjection,
+    activityDays,
+    input.now ?? new Date(),
+    input.activity?.window?.timeZone ?? "UTC",
+  );
   return {
     profile: {
       displayName: about.displayName,
@@ -322,10 +322,13 @@ export function mapProfileFromProjection(input: MapProfileInput): {
       },
       preferences: about.preferences,
       activityDays,
-      activityTotalLabel:
-        usage.totalTokens === null
-          ? null
-          : translate(msg("{count} tokens", { count: usage.totalTokens.toLocaleString() })),
+      activityTotalLabel: !activityDays.length
+        ? null
+        : translate(
+            msg("{count} messages sent", {
+              count: activityDays.reduce((total, day) => total + day.count, 0).toLocaleString(),
+            }),
+          ),
     },
     usage,
     revision: input.personaAboutMe?.revision ?? null,

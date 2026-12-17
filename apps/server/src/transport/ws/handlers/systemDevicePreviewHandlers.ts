@@ -24,7 +24,6 @@ import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
 import { SqliteMigrator } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import {
-  createBackup,
   defaultHomeDirectory,
   refuseOnlineRestore,
   verifyBackup,
@@ -388,24 +387,11 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       ...workspaceConversionHandlers(projectService),
       [WS_METHODS.backupCreate]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(
-          Effect.andThen(
-            Effect.flatMap(readBackupMigrationHead(), (buildMigrationHead) =>
-              createBackup({
-                baseDir: config.baseDir,
-                outputPath: input.outputPath,
-                homeDir: defaultHomeDirectory(),
-                buildMigrationHead,
-                purpose: "export",
-                ...(input.includePiAgent === undefined
-                  ? {}
-                  : { includePiAgent: input.includePiAgent }),
-                ...(input.includeSecrets === undefined
-                  ? {}
-                  : { includeSecrets: input.includeSecrets }),
-                ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
-              }),
-            ),
-          ),
+          Effect.andThen(storageCleanup.createBackup(input)),
+        ),
+      [WS_METHODS.backupManage]: (input) =>
+        requireConfirmedHuman(deps.currentSession).pipe(
+          Effect.andThen(storageCleanup.manageBackup(input)),
         ),
       [WS_METHODS.backupVerify]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(

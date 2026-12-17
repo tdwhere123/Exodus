@@ -205,6 +205,10 @@ export class DeviceHost extends Context.Service<
       DeviceHostAgentReady,
       DeviceHostError | DeviceHostTimeoutError | AgentDeviceStartError | NodeRuntimeUnavailableError
     >;
+    readonly developmentTools?: Effect.Effect<
+      Pick<DeviceHostReady, "nodePath" | "run">,
+      NodeRuntimeUnavailableError
+    >;
     readonly current: Effect.Effect<DeviceHostReady | null>;
     readonly stopAgent: Effect.Effect<void>;
     /** Stops helpers. Devices themselves keep running; the user owns those. */

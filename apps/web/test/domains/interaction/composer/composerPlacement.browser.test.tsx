@@ -1,4 +1,4 @@
-import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ConversationId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -15,6 +15,12 @@ import { act, render } from "../../../render";
 
 const conversationId = ConversationId.make("composer-placement-browser-test");
 const draftText = "Do not lose this draft";
+
+const session = {
+  environmentId: EnvironmentId.make("draft-test"),
+  localSubjectId: "owner",
+  canSend: true,
+};
 
 it("commits only the owning pointer and cancels an in-flight drag across spaces without replacing the editor", async () => {
   const commit = vi.fn();
@@ -91,6 +97,7 @@ function DraftProbe() {
 
 it("returns the same draft, selection and focus when its editor remounts in either placement", async () => {
   const store = defaultInteractionTargetStore;
+  store.setSession(session);
   store.setExplicitTarget({ conversationId }, "user-select");
   setComposerMode("docked");
   try {
@@ -120,6 +127,8 @@ it("returns the same draft, selection and focus when its editor remounts in eith
     store.clearDraft(conversationId);
     store.setExplicitTarget(null, "command");
     store.flushPersistence();
-    window.localStorage.removeItem(`exodus:interaction-draft:v1:${conversationId}`);
+    window.localStorage.removeItem(
+      `exodus:interaction:v2:["draft-test","owner"]:exodus:interaction-draft:v1:${conversationId}`,
+    );
   }
 });

@@ -16,6 +16,7 @@ const render = (node: React.ReactNode) =>
 it("shows only a quiet default hint, not the repeated recipient chooser", () => {
   const html = render(
     <ConnectedRoomRecipientBar
+      composing
       members={[member]}
       coordinator={member}
       selectedBotIds={[]}
@@ -23,7 +24,7 @@ it("shows only a quiet default hint, not the repeated recipient chooser", () => 
       onToggleMember={() => {}}
     />,
   );
-  expect(html).toContain("To Research · Coordinator");
+  expect(html).toContain("Research replies by default");
   expect(html).not.toContain('data-slot="room-recipient-toggle"');
 });
 it("shows resolved inline recipients once but preserves legacy removal and unavailable warnings", () => {

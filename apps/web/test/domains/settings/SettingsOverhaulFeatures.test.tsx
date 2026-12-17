@@ -1,5 +1,7 @@
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as Duration from "effect/Duration";
+import * as DateTime from "effect/DateTime";
+import { mapPairedDevicesFromAccess } from "~/domains/settings/hostBudgetControls";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
@@ -19,7 +21,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { AppearanceSection } from "~/domains/settings/AppearanceSection";
 import { GeneralSettingsSection } from "~/domains/settings/GeneralSettingsSection";
-import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
+import {
+  AccountSettingsSection,
+  PersonalCenterSection,
+} from "~/domains/settings/PersonalCenterSection";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
 import {
@@ -58,32 +63,34 @@ function renderEn(node: ReactNode): string {
 
 describe("Personal Center local Google Sign-In", () => {
   it("renders honest usage window label, avatar upload feedback/error, and LocalGoogleSignInDialog", () => {
-    const profileHtml = renderEn(
-      <PersonalCenterSection
-        profile={{
-          displayName: "Ada",
-          handle: "ada",
-          bio: "Engineer",
-          googleAccount: { signedIn: false },
-          stats: {
-            joinedAt: "2026-01-01",
-            daysTogether: 30,
-            currentStreakDays: 5,
-            conversationCount: 12,
-            totalTokens: 120_000,
-            tokensWindowLabel: "Tokens (30d)",
-          },
-          preferences: { language: "en", replyStyle: "balanced", workingHours: "09:00 - 18:00" },
-          activityDays: [],
-        }}
+    const profile = {
+      displayName: "Ada",
+      handle: "ada",
+      bio: "Engineer",
+      googleAccount: { signedIn: false },
+      stats: {
+        joinedAt: "2026-01-01",
+        daysTogether: 30,
+        currentStreakDays: 5,
+        conversationCount: 12,
+        totalTokens: 120_000,
+        tokensWindowLabel: "Tokens (30d)",
+      },
+      preferences: { language: "en", replyStyle: "balanced", workingHours: "09:00 - 18:00" },
+      activityDays: [],
+    } as const;
+    const profileHtml = renderEn(<PersonalCenterSection profile={profile} />);
+    const account = renderEn(
+      <AccountSettingsSection
+        profile={profile}
         avatarError="Image format unsupported."
         onSignInGoogle={() => {}}
       />,
     );
     expect(profileHtml).toContain("Tokens (30d)");
     expect(profileHtml).not.toContain("Total tokens");
-    expect(profileHtml).toContain("Image format unsupported.");
-    expect(profileHtml).toContain("Sign in with Google");
+    expect(account).toContain("Image format unsupported.");
+    expect(account).toContain("Sign in with Google");
   });
 });
 
@@ -158,7 +165,7 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
         speechLanguage: "zh",
         voiceShortcutMode: "toggle",
         speechRemoveFillerWords: false,
-        speechCustomWords: [{ term: "Exodus", aliases: [] }],
+        speechCustomWords: [{ term: "Exodus", aliases: ["ex odus"] }],
       },
       serverSettings: {
         ...DEFAULT_SERVER_SETTINGS,
@@ -172,7 +179,7 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
     expect(disabled.speechLanguage).toBe("zh");
     expect(disabled.voiceShortcutMode).toBe("toggle");
     expect(disabled.speechRemoveFillerWords).toBe(false);
-    expect(disabled.speechCustomWords).toEqual(["Exodus"]);
+    expect(disabled.speechCustomWords).toEqual([{ term: "Exodus", aliases: ["ex odus"] }]);
     expect(disabled.requireConnectDeviceApproval).toBe(true);
     expect(disabled.backgroundActivityProfile).toBe("battery-saver");
 
@@ -183,45 +190,96 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
     expect(enabled.speechEnabled).toBe(true);
   });
 
-  it("renders pairing action, voice dictation controls, custom words, and keyboard shortcuts", () => {
+  it("keeps unavailable access separate from empty sessions and distinguishes code and key revocation", () => {
+    const unknown = renderEn(
+      <DevicesSettingsSection
+        devices={mapDevicesFromHost({ pairedDevices: mapPairedDevicesFromAccess(null, String) })}
+      />,
+    );
+    expect(unknown).toContain("Device list unavailable");
+    expect(unknown).not.toContain("No paired clients");
+    const link = {
+      subject: "local",
+      createdAt: DateTime.makeUnsafe(0),
+      expiresAt: DateTime.makeUnsafe(60000),
+      scopes: [],
+      permissions: ["orchestration:read"],
+    } as const;
     const html = renderEn(
       <DevicesSettingsSection
-        devices={{
-          hostName: "Dev Host",
-          hostAddress: "127.0.0.1:3773",
-          hostStatus: "online",
-          serverVersion: "1.4.0",
+        devices={mapDevicesFromHost({
           pairedDevices: [],
-          canPairClient: true,
-          requireConnectDeviceApproval: true,
-          backgroundActivityProfile: "performance",
-          speechEnabled: true,
-          speechLanguage: "en",
-          voiceMicrophone: "",
-          voiceShortcutMode: "hold",
-          speechModelId: "parakeet-unified",
-          speechAcceleration: "auto",
-          speechRemoveFillerWords: true,
-          speechCustomWords: ["Exodus", "Effect"],
-        }}
+          pairingLinks: [
+            { ...link, id: "code" },
+            { ...link, id: "key", connectDeviceRequest: { verificationCode: "123456" } },
+          ],
+        })}
+        onRevokePairingLink={() => {}}
+        connectDevices={[{ id: "trusted", label: "Tablet" }]}
+        onRevokeConnectDevice={() => {}}
+      />,
+    );
+    for (const text of [
+      "No paired clients",
+      "Preauthorized pairing code",
+      "orchestration:read",
+      "Revoke code",
+      "Connect request awaiting approval",
+      "123456",
+      "Deny request",
+      "Revoke key",
+    ])
+      expect(html).toContain(text);
+  });
+
+  it("renders pairing action, voice dictation controls, custom words, and keyboard shortcuts", () => {
+    const devices = {
+      hostName: "Dev Host",
+      hostAddress: "127.0.0.1:3773",
+      hostStatus: "online",
+      serverVersion: "1.4.0",
+      pairedDevices: [],
+      canPairClient: true,
+      requireConnectDeviceApproval: true,
+      backgroundActivityProfile: "performance",
+      speechEnabled: true,
+      speechLanguage: "en",
+      voiceMicrophone: "",
+      voiceShortcutMode: "hold",
+      speechModelId: "parakeet-unified",
+      speechAcceleration: "auto",
+      speechRemoveFillerWords: true,
+      speechCustomWords: [
+        { term: "Exodus", aliases: [] },
+        { term: "Effect", aliases: [] },
+      ],
+    } as const;
+    const html = renderEn(
+      <DevicesSettingsSection
+        devices={devices}
         onPairNewClient={() => {}}
         onToggleConnectDeviceApproval={() => {}}
         onChangeBackgroundActivityProfile={() => {}}
+      />,
+    );
+    const general = renderEn(
+      <GeneralSettingsSection
+        devices={devices}
         onToggleSpeech={() => {}}
         onChangeSpeechSettings={() => {}}
       />,
     );
 
     expect(html).toContain("Pair new client");
-    expect(html).toContain("Require approval for new devices");
+    expect(html).toContain("Require approval for new Connect device keys");
     expect(html).toContain("Background activity");
-    expect(html).toContain("Voice shortcut mode");
-    expect(html).toContain("Remove filler words");
-    expect(html).toContain("Custom vocabulary");
-    expect(html).toContain("Exodus");
-    expect(html).toContain("Effect");
-    expect(html).toContain("Keyboard shortcuts");
-    expect(html).toContain("sidebar.toggle");
+    expect(general).toContain("Voice shortcut mode");
+    expect(general).toContain("Remove filler words");
+    expect(general).toContain("Custom vocabulary");
+    expect(general).toContain("Exodus");
+    expect(general).toContain("Effect");
+    expect(general).not.toContain("Keyboard shortcuts");
+    expect(general).not.toContain("sidebar.toggle");
   });
 });
 
@@ -257,7 +315,7 @@ describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Lic
       databaseStorage: {
         databaseBytes: 12 * 1024 * 1024,
         reclaimableBytes: 4 * 1024 * 1024,
-        incrementalVacuumEnabled: true,
+        incrementalVacuumEnabled: false,
         compactCommand: "exodus doctor",
         canReclaim: true,
       },
@@ -272,7 +330,7 @@ describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Lic
     expect(diagnostics.diagnosticsSummaryText).toContain("Exodus 2.1.0");
   });
 
-  it("renders Copied feedback, Reclaim space, and clickable Open-Source Licenses button and modal", () => {
+  it("keeps diagnostics and licenses separate from storage maintenance", () => {
     const html = renderEn(
       <DiagnosticsSettingsSection
         diagnostics={{
@@ -290,15 +348,13 @@ describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Lic
         diagnosticsCopied
         onCopyDiagnostics={() => {}}
         onOpenLogs={() => {}}
-        onClearCache={() => {}}
-        onReclaimDatabase={() => {}}
       />,
     );
 
     expect(html).toContain("Copied");
-    expect(html).toContain("Reclaim space");
+    expect(html).not.toContain("Reclaim space");
     expect(html).toContain("Open-Source Licenses");
-    expect(html).toContain("/data/exodus.sqlite");
+    expect(html).toContain("/var/log/exodus");
   });
 });
 
@@ -330,7 +386,7 @@ describe("Models contextWindow population and custom model deletion", () => {
       <ProvidersModelsSection models={mapModelsFromProviders({ serverSettings: null })} />,
     );
     expect(html).toContain("Pi runtime");
-    expect(html).not.toContain("Default model");
+    expect(html).not.toContain("Text generation model");
     expect(html).not.toContain("Reasoning effort");
     expect(html).not.toContain("Idle context compaction");
   });
@@ -408,7 +464,7 @@ describe("Models contextWindow population and custom model deletion", () => {
         onDeleteCustomModel={() => {}}
       />,
     );
-    expect(html).toContain("Fallback model");
+    expect(html).toContain("Project fallback model");
     expect(html).toContain("Idle context compaction");
     expect(html).toContain("Check for model catalog updates");
     expect(html).toContain(
@@ -423,13 +479,18 @@ describe("Models contextWindow population and custom model deletion", () => {
 describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections", () => {
   it("renders General conversation, notifications, and window safety settings", () => {
     const html = renderEn(
-      <GeneralSettingsSection locale="en" onLocaleChange={() => {}} onChangeGeneral={() => {}} />,
+      <GeneralSettingsSection
+        devices={mapDevicesFromHost({})}
+        locale="en"
+        onLocaleChange={() => {}}
+        onChangeGeneral={() => {}}
+      />,
     );
     expect(html).toContain("Interface language");
     expect(html).toContain("Send shortcut");
     expect(html).toContain("Follow-up behavior");
     expect(html).toContain("Tool call visibility");
-    expect(html).toContain("Prompt suggestions");
+    expect(html).not.toContain("Prompt suggestions");
     expect(html).toContain("Notification mode");
     expect(html).toContain("Keep host awake while agents work");
   });
@@ -438,6 +499,7 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     const render = (serverSettings: typeof DEFAULT_SERVER_SETTINGS | null) =>
       renderEn(
         <GeneralSettingsSection
+          devices={mapDevicesFromHost({})}
           general={mapGeneralFromSettings({ serverSettings })}
           onChangeGeneral={() => {}}
         />,
@@ -450,7 +512,7 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     expect(pending).not.toContain("Power and background work");
     const loaded = render(DEFAULT_SERVER_SETTINGS);
     expect(loaded).toContain("Reply display");
-    expect(loaded).toContain("Prompt suggestions");
+    expect(loaded).not.toContain("Prompt suggestions");
     expect(loaded).toContain("Keep host awake while agents work");
   });
 
@@ -484,7 +546,7 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     expect(html).toContain("Diff color scheme");
   });
 
-  it("renders per-Bot project grant toggles, remove folder button, and worktree defaults", () => {
+  it("renders per-Bot project grants, remove folder button, and worktree defaults", () => {
     const html = renderEn(
       <ProjectsSettingsSection
         projects={{
@@ -496,8 +558,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
               scopeLabel: "1 Bot granted",
               activeGrantCount: 1,
               botGrants: [
-                { botId: "bot-1", botName: "Ahuang", granted: true },
-                { botId: "bot-2", botName: "Lin", granted: false },
+                { botId: "bot-1", botName: "Ahuang", access: "work" },
+                { botId: "bot-2", botName: "Lin", access: null },
               ],
             },
           ],
@@ -517,6 +579,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
       />,
     );
     expect(html).toContain('aria-label="Remove folder Exodus"');
+    expect(html).toContain("Advanced development settings");
+    expect(html).toContain("External projects");
     expect(html).toContain("Git &amp; worktree defaults");
     expect(html).toContain("Worktrees directory");
     expect(html).toContain("Default session workspace");

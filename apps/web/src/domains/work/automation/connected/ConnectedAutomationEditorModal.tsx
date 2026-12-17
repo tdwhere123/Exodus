@@ -1,3 +1,8 @@
+import * as Schema from "effect/Schema";
+import { Textarea } from "~/ui/primitives/textarea";
+import { serverEnvironment } from "~/environments/server";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { useAtomValue } from "@effect/atom-react";
 import { configuredSecretSources, type SecretRequestSource } from "@exodus/client-runtime/access";
 import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
@@ -139,6 +144,9 @@ async function saveAutomation(
   }
 }
 
+const decodeParams = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
 function AutomationEditorFormBody({
   domainState,
   observationState,
@@ -177,9 +185,32 @@ function AutomationEditorFormBody({
       ? editingRule.responsibleBotId
       : (defaultResponsibleBotId ?? activeBots[0]?.id ?? null),
   );
-  const [workflowName, setWorkflowName] = useState(
-    editingRule?.workflowName ?? "deterministic_workflow",
+  const [workflow, setWorkflow] = useState<{ name: string; version: number } | null>(
+    editingRule?.workflowName && editingRule.action.workflowVersion
+      ? { name: editingRule.workflowName, version: editingRule.action.workflowVersion }
+      : null,
   );
+  const host = usePrimaryEnvironmentId();
+  const { enabled: available } = useViewAvailability("workflow");
+  const needsWorkflow =
+    mode === "rule" && executorKind === "deterministic_workflow" && !editingRule;
+  const live = useEnvironmentQuery(
+    host && available && needsWorkflow
+      ? serverEnvironment.workflowsLive({ environmentId: host, input: {} })
+      : null,
+    t,
+  );
+  const choices = live.isSuccess
+    ? (live.data?.workflows.flatMap(
+        (item) => item.automationVersions?.map((version) => ({ name: item.name, version })) ?? [],
+      ) ?? [])
+    : [];
+  const versionKey = (item: { name: string; version: number }) => item.name + "@" + item.version;
+  const selected =
+    workflow && (editingRule || choices.some((item) => versionKey(item) === versionKey(workflow)))
+      ? workflow
+      : null;
+  const [params, setParams] = useState(JSON.stringify(editingRule?.action.params ?? {}));
   const [subscriptionSelection, setSubscriptionSelection] = useState<string>(
     listener?.subscriptionId ??
       editingRule?.subscriptionId ??
@@ -238,6 +269,15 @@ function AutomationEditorFormBody({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || showReadOnlyCalDav) return;
+    let input;
+    if (mode === "rule" && executorKind === "deterministic_workflow") {
+      try {
+        input = decodeParams(params);
+      } catch {
+        setErrorMessage(t(msg("Enter a JSON object for workflow inputs.")));
+        return;
+      }
+    }
     void saveAutomation(
       {
         domainState,
@@ -249,9 +289,10 @@ function AutomationEditorFormBody({
           editingSubscription,
           title,
           executorKind,
-          responsibleBotId:
-            mode === "rule" && executorKind === "deterministic_workflow" ? null : responsibleBotId,
-          workflowName,
+          responsibleBotId,
+          params: input,
+          workflowName: selected?.name,
+          workflowVersion: selected?.version,
           reportTargetConversationId:
             reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
           subscriptionSelection,
@@ -343,14 +384,6 @@ function AutomationEditorFormBody({
                       value={executorKind}
                       onValueChange={(next) => {
                         setExecutorKind(next);
-                        setResponsibleBotId(
-                          next === "deterministic_workflow"
-                            ? null
-                            : (responsibleBotId ??
-                                defaultResponsibleBotId ??
-                                activeBots[0]?.id ??
-                                null),
-                        );
                         setErrorMessage(null);
                       }}
                       items={[
@@ -363,36 +396,64 @@ function AutomationEditorFormBody({
                 />
               ) : null}
 
-              {executorKind === "bot_worker" ? (
-                <EditorSelectRow
-                  label={<T>Responsible Bot</T>}
-                  ariaLabel={t(msg("Responsible Bot"))}
-                  value={responsibleBotId ?? SENTINEL_NONE}
-                  onValueChange={(next) => {
-                    setResponsibleBotId(next === SENTINEL_NONE ? null : (next as BotId));
-                    setErrorMessage(null);
-                  }}
-                  items={[
-                    { value: SENTINEL_NONE, label: t(msg("Select an active Bot")) },
-                    ...activeBots.map((bot) => ({ value: bot.id, label: bot.name })),
-                  ]}
-                  disabled={submitting || editingRule !== null}
-                />
-              ) : (
-                <FormRow
-                  label={<T>Workflow ID</T>}
-                  htmlFor="connected-automation-workflow"
-                  control={
-                    <Input
-                      id="connected-automation-workflow"
-                      size="sm"
-                      value={workflowName}
-                      onValueChange={setWorkflowName}
-                      placeholder={t(msg("Enter workflow name"))}
-                      disabled={submitting || editingRule !== null}
+              <EditorSelectRow
+                label={<T>Responsible Bot</T>}
+                ariaLabel={t(msg("Responsible Bot"))}
+                value={responsibleBotId ?? SENTINEL_NONE}
+                onValueChange={(next) => {
+                  setResponsibleBotId(next === SENTINEL_NONE ? null : (next as BotId));
+                  setErrorMessage(null);
+                }}
+                items={[
+                  { value: SENTINEL_NONE, label: t(msg("Select an active Bot")) },
+                  ...activeBots.map((bot) => ({ value: bot.id, label: bot.name })),
+                ]}
+                disabled={submitting || editingRule !== null}
+              />
+              {executorKind === "deterministic_workflow" && (
+                <>
+                  <p className="text-xs text-(color:--ex-text-muted)">
+                    <T>The Bot supplies access permissions. These steps run without a model.</T>
+                  </p>
+                  {editingRule && workflow ? (
+                    <p>{versionKey(workflow)}</p>
+                  ) : !available ? (
+                    <T>Enable Workflows in the view catalog to use this section.</T>
+                  ) : live.error ? (
+                    <p role="alert">{live.error}</p>
+                  ) : (
+                    <EditorSelectRow
+                      label={<T>Workflow</T>}
+                      ariaLabel={t(msg("Workflow"))}
+                      disabled={submitting || !choices.length}
+                      value={selected ? versionKey(selected) : SENTINEL_NONE}
+                      items={[
+                        {
+                          value: SENTINEL_NONE,
+                          label:
+                            live.isSuccess && !choices.length
+                              ? t(msg("No deterministic workflows are registered."))
+                              : t(msg("Choose a registered workflow version.")),
+                        },
+                        ...choices.map((item) => ({
+                          value: versionKey(item),
+                          label: versionKey(item),
+                        })),
+                      ]}
+                      onValueChange={(value) =>
+                        setWorkflow(choices.find((item) => versionKey(item) === value) ?? null)
+                      }
                     />
-                  }
-                />
+                  )}
+                  <label>
+                    <T>Workflow input JSON</T>
+                    <Textarea
+                      disabled={submitting || editingRule !== null}
+                      value={params}
+                      onChange={(e) => setParams(e.target.value)}
+                    />
+                  </label>
+                </>
               )}
 
               {!editingRule && !listener ? (
@@ -484,7 +545,12 @@ function AutomationEditorFormBody({
           {showReadOnlyCalDav ? <T>Close</T> : <T>Cancel</T>}
         </Button>
         {!showReadOnlyCalDav ? (
-          <Button type="submit" variant="default" size="sm" disabled={submitting}>
+          <Button
+            type="submit"
+            variant="default"
+            size="sm"
+            disabled={submitting || (needsWorkflow && !selected)}
+          >
             {submitting ? <Spinner size="xs" /> : null}
             {isEditing ? <T>Save changes</T> : listener ? <T>Request approval</T> : <T>Create</T>}
           </Button>

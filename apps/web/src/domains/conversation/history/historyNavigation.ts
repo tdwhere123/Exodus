@@ -28,6 +28,23 @@ type HistoryJumpPlan =
       readonly anchor: TimelineAnchorTarget;
     };
 
+export function resolveRoomCitation(domainState: DomainProjectionState, target: HistoryLinkTarget) {
+  const conversation = domainState.conversations[target.conversationId];
+  if (conversation?.kind !== "room" || (target.roomSeq === undefined && !target.messageId))
+    return null;
+  const messages = selectRoomTimelineMessages(domainState, conversation.roomId).filter(
+    (message) => message.publicationStatus === "committed",
+  );
+  const index = messages.findIndex(
+    (message) =>
+      (target.roomSeq === undefined || message.seq === target.roomSeq) &&
+      (target.messageId === undefined || message.messageId === target.messageId) &&
+      (target.sourceId === undefined || message.sourceId === target.sourceId) &&
+      (target.revision === undefined || message.revision === target.revision),
+  );
+  return index < 0 ? null : { messages, index };
+}
+
 export function resolveHistoryJumpPlan({
   target,
   domainState,
@@ -39,19 +56,8 @@ export function resolveHistoryJumpPlan({
   const conversation = domainState.conversations[conversationId];
   if (!conversation) return { kind: "unavailable" };
   if (conversation.kind === "room") {
-    const committedMessages = selectRoomTimelineMessages(domainState, conversation.roomId).filter(
-      (message) => message.publicationStatus === "committed",
-    );
-    const matched =
-      roomSeq !== undefined
-        ? committedMessages.find(
-            (message) =>
-              message.seq === roomSeq &&
-              (messageId === undefined || message.messageId === messageId),
-          )
-        : messageId !== undefined
-          ? committedMessages.find((message) => message.messageId === messageId)
-          : undefined;
+    const location = resolveRoomCitation(domainState, target);
+    const matched = location?.messages[location.index];
     if (matched !== undefined) {
       return {
         kind: "anchor",

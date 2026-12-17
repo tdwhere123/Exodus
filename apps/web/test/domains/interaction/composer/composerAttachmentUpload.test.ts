@@ -133,3 +133,66 @@ it("marks staged files unavailable without an environment and blocks legacy loca
   ).toMatchObject({ status: "error", reason: "attachment_upload_required" });
   expect(dispatchEnvelope).not.toHaveBeenCalled();
 });
+
+it("keeps preview metadata with the removable crop until explicit submission", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const environmentId = EnvironmentId.make("preview-host");
+  const dispatchEnvelope = vi
+    .fn<ComposerDispatchHandler>()
+    .mockResolvedValue({ kind: "accepted_running", accepted: true });
+  store.setDraftText(CONV_MAIN, "Review");
+  const stage = (previewLabel: string) =>
+    stageComposerFiles({
+      store,
+      conversationId: CONV_MAIN,
+      files: [new File(["crop"], "preview.png", { type: "image/png" })],
+      previewLabel,
+      uploadTarget: { environmentId, upload: async (attachment) => attachment.id },
+    });
+  await stage("#discard");
+  store.removeDraftAttachment(CONV_MAIN, store.getDraft(CONV_MAIN)!.attachments[0]!.id);
+  await stage("#card · Card");
+  expect(store.getDraft(CONV_MAIN)?.text).toBe("Review");
+  expect(dispatchEnvelope).not.toHaveBeenCalled();
+  await executeComposerSend({
+    target: MAIN_TARGET,
+    requestId: REQ_1,
+    store,
+    environmentId,
+    queueState: createDefaultQueueState(MAIN_TARGET),
+    dispatchEnvelope,
+  });
+  expect(dispatchEnvelope).toHaveBeenCalledWith(
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        text: 'Review\n[Preview attachment 1: "#card · Card"]',
+        attachments: [expect.objectContaining({ type: "image" })],
+      }),
+    }),
+  );
+});
+
+it("keeps preview bytes with their original subject when an upload finishes after a switch", async () => {
+  const environmentId = EnvironmentId.make("preview-host");
+  const owner = { environmentId, localSubjectId: "owner", canSend: true };
+  const store = createInteractionTargetStore({ storage: null, session: owner });
+  const file = new File(["body"], "preview.txt", { type: "text/plain" });
+  const upload = Promise.withResolvers<string>();
+  const staging = stageComposerFiles({
+    store,
+    conversationId: CONV_MAIN,
+    previewLabel: "selected element",
+    files: [file],
+    uploadTarget: { environmentId, upload: () => upload.promise },
+  });
+  const ref = store.getDraft(CONV_MAIN)!.attachments[0]!;
+  store.setSession("disconnected");
+  store.setSession({ ...owner, localSubjectId: "other" });
+  upload.resolve("old-upload");
+  await staging;
+  expect(store.getDraft(CONV_MAIN)).toBeUndefined();
+  expect(store.getDraftAttachmentUploads().size).toBe(0);
+  store.setSession(owner);
+  expect(store.getDraft(CONV_MAIN)?.attachments[0]?.previewLabel).toBe("selected element");
+  expect(store.getDraftAttachmentUploads().get(ref.id)).toMatchObject({ status: "failed", file });
+});

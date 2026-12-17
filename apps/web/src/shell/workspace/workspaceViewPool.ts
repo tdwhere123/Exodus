@@ -28,7 +28,6 @@ import {
   makeIssueBrowserResource,
   makePullRequestBrowserResource,
   PROJECT_FILES_ROOT_PATH,
-  WORKFLOW_WORKBENCH_RUN_ID,
   type ViewRegistry,
 } from "~/space/viewRegistry";
 import { FolderSimple } from "~/ui/icons";
@@ -41,7 +40,6 @@ const FOLLOW_UP_VIEW_KINDS = [
   "activity-feed",
   "background-work",
   "automation",
-  "workflow",
 ] as const;
 
 export interface WorkspaceRegisteredProjectOption {
@@ -77,6 +75,7 @@ export function buildWorkspaceDocking(
     textOnly: true,
     views,
     groupLabel: translate(msg("Conversations")),
+    moreViewsLabel: translate(msg("More views")),
     moveLabel: translate(msg("Move here")),
     mergeLabel: translate(msg("Merge into")),
     focusLabel: translate(msg("Focus mode")),
@@ -143,6 +142,9 @@ function defaultResourceForKind(
   live: readonly ResourceRef[],
 ): ResourceRef | undefined {
   switch (kind) {
+    case "matter":
+    case "daily-files":
+      return { kind };
     case "file":
       return projectId
         ? (recent.find((ref) => ref.kind === "file" && ref.projectId === projectId) ?? {
@@ -169,8 +171,6 @@ function defaultResourceForKind(
           sessionId: "new",
         }
       );
-    case "workflow":
-      return { kind, runId: WORKFLOW_WORKBENCH_RUN_ID };
     case "device":
       return recent.find((ref) => ref.kind === kind);
     case "pr":
@@ -241,6 +241,7 @@ function groupWorkspaceAddableViews(
 ): ConnectedAddableView[] {
   const projectLabel = translate(msg("Project"));
   const sections = [
+    [translate(msg("Personal")), ["daily-files", "matter"]],
     [
       soleProjectTitle === undefined ? projectLabel : `${projectLabel} · ${soleProjectTitle}`,
       PROJECT_VIEW_KINDS,

@@ -5354,5 +5354,7 @@
   "42ae7ac00c78e04c": "Exodus, Threads",
   "ccb086c1dc069a33": "Relay transport is disabled until Exodus Connect is configured.",
   "3718b46b057ccacd": "Environment monitoring",
-  "f523b841eaacf690": "History gap"
+  "f523b841eaacf690": "History gap",
+  "05889fc0d2824137": "Checked extensions",
+  "67b6fd18917248e2": "Checking extensions"
 }

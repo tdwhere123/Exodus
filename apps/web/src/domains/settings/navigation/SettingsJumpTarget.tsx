@@ -12,6 +12,8 @@ export function SettingsJumpTarget({ id, children }: { id: SettingsRowId; childr
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A new Settings jump scrolls and focuses the committed DOM label.
   useLayoutEffect(() => {
     if (!request || !target.current) return;
+    const disclosure = target.current.closest("details");
+    if (disclosure) disclosure.open = true;
     target.current.focus({ preventScroll: true });
     target.current.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   }, [request]);

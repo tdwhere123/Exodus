@@ -16,13 +16,12 @@ import {
 import { useAttentionController } from "~/domains/work/attention/useAttentionController";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import { attentionThread, bindingFor, emptyObservation, runtimeRequest } from "./attentionFixtures";
+import { newExodusRequestId } from "~/environments/exodus";
 
-vi.mock("~/environments/exodus", () => ({
-  newExodusRequestId: () => RequestId.make("answer-from-attention"),
-}));
-vi.mock("~/domains/work/attention/useAttentionController", () => ({
-  useAttentionController: vi.fn(),
-}));
+vi.mock(import("~/environments/exodus"), { spy: true });
+vi.mock(import("~/domains/work/attention/useAttentionController"));
+
+vi.mocked(newExodusRequestId).mockReturnValue(RequestId.make("answer-from-attention"));
 
 it("dispatches the offered native answer and keeps the question visible when confirmation fails", async () => {
   const dispatch = vi.fn(async () => false);

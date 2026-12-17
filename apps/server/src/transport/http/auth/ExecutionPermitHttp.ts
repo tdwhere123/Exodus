@@ -71,6 +71,11 @@ const permitFailure = (cause: unknown) =>
 const forbidden = HttpServerResponse.empty({ status: 403 });
 const permitted = HttpServerResponse.empty({ status: 204 });
 const permitBody = Schema.Union([
+  Schema.Struct({
+    phase: Schema.Literal("resource"),
+    action: Schema.Literal("filesystem"),
+    tool: Schema.Literals(["read", "find", "ls", "grep", "write", "edit"]),
+  }),
   Schema.Struct({ phase: Schema.Literal("authorize") }),
   Schema.Struct({
     phase: Schema.Literal("resource"),
@@ -295,25 +300,27 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const body = yield* readPermit(run.request);
   if (body === undefined) return forbidden;
   if (body.phase === "resource") {
-    const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
-    if (admission === undefined) return internalFailure;
     if (body.action !== "finish") {
       if (Option.isNone(run.authorization)) return internalFailure;
       const ids = yield* run.authorization.value.readAuthorizedToolIds({
         ...run.caller,
         execution: run.execution,
       });
-      if (!ids?.some((id) => id === "bash")) return forbidden;
+      const tool = body.action === "filesystem" ? body.tool : "bash";
+      if (!ids?.some((id) => id === tool)) return forbidden;
       const active = yield* (
         run.registry.authorizeExecutionSend?.(run.caller, undefined, () => Effect.succeed(true)) ??
           Effect.succeed(false)
       );
       if (!active) return forbidden;
+      if (body.action === "filesystem") return HttpServerResponse.jsonUnsafe({ status: 200 });
       const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
     }
+    const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
+    if (admission === undefined) return internalFailure;
     const result = yield* admission.handle({
       operationId: body.operationId,
       runId: run.execution.runId,

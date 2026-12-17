@@ -17,6 +17,7 @@ import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
   ExtensionAssistantToolName,
+  MatterToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
   ManagedSkillFileToolName,
@@ -111,6 +112,25 @@ const makeSession = (
 });
 
 describe("toolExposurePolicy", () => {
+  it("reserves shared matters for a Main run with the capability", () => {
+    const allowedToolIds = resolveToolCeiling({ allowedToolIds: ["mcp__exodus__exodus_matters"] });
+    for (const kind of ["bot_main", "room_member", "ephemeral_worker"] as const) {
+      expect(
+        resolveToolExposureTier(
+          PRODUCTION_CATALOG,
+          makeSession({ kind, allowedToolIds }),
+          MatterToolName,
+        ),
+      ).toBe(kind === "bot_main" ? "deferred" : "forbidden");
+    }
+    expect(
+      resolveToolExposureTier(
+        PRODUCTION_CATALOG,
+        makeSession({ allowedToolIds: undefined }),
+        MatterToolName,
+      ),
+    ).toBe("forbidden");
+  });
   it("keeps extension installation requests in Main and requires a frozen ceiling for Worker resources", () => {
     const delegated = [ExternalMcpToolsName, ExternalMcpCallName, ManagedSkillFileToolName];
     const names = [ExtensionAssistantToolName, ...delegated];

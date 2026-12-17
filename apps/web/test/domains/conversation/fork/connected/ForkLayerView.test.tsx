@@ -284,6 +284,8 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
     expect(html).not.toContain('data-slot="fork-layer-origin-back"');
     expect(html).toContain('data-slot="neighbor-avatar"');
     expect(html).toContain('data-slot="fork-details-trigger"');
+    expect(html).toContain("Exodus");
+    expect(html).not.toContain("Native branch");
     expect(html).toContain("Back to origin conversation");
     expect(html).not.toContain("Back to main");
     expect(html).toContain("Bring back conclusion");
@@ -309,7 +311,7 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
     expect(html).not.toContain('data-slot="fork-layer-model-trigger"');
   });
 
-  it("renders BringBackConclusionDialog with zero-model warning and requires accepted receipt to succeed", async () => {
+  it("shows one editable conclusion with its destination and requires an accepted receipt", async () => {
     const candidates: readonly ForkBringBackCandidate[] = [
       {
         turnItemId: TurnItemId.make("turn-9"),
@@ -325,7 +327,7 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
         open={true}
         onOpenChange={() => {}}
         forkConversationId={CONV_FORK}
-        forkTitle="Investigate scheduler race"
+        botName="Lin"
         originLabel="Lin"
         domainState={makeState()}
         candidates={candidates}
@@ -333,10 +335,11 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
       />,
     );
 
-    expect(html).toContain('data-slot="fork-bring-back-dialog"');
-    expect(html).toContain("Zero model execution");
-    expect(html).toContain("without invoking or waking any model");
-    expect(html).toContain("main-reply:msg-9");
+    expect(html).toContain('data-fork-dialog="bring-back"');
+    expect(html).toContain("Origin conversation · Lin");
+    expect(html).toContain("respond automatically");
+    expect(html.split(candidates[0]!.excerpt)).toHaveLength(2);
+    expect(html).not.toContain("main-reply:msg-9");
 
     const missingReceipt = await submitBringBackConclusion({
       domainState: makeState(),
@@ -409,7 +412,7 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
         onDispatchEnvelope={async () => undefined}
       />,
     );
-    expect(dialogHtml).toContain('data-slot="fork-failure-dialog"');
+    expect(dialogHtml).toContain('data-fork-dialog="failure"');
     expect(dialogHtml).toContain("Native Fork failed");
     expect(dialogHtml).toContain("Continue with summary");
 

@@ -289,19 +289,25 @@ export function IssueTrackerSettingsSection({
   const data = query.isSuccess ? query.data : null;
   const trackers = data ? [...data.trackers, ...(data.accounts ?? [])] : [];
   const bindings = issueTrackerBindings(data);
+  if (data && !trackers.length && !query.error && !error) return null;
 
   return (
     <FormSection
-      title={<T>Issue trackers</T>}
+      title={<T>Project issues</T>}
+      description={
+        <T>
+          Connect an account and link a project to see its issues and open issue links in Exodus.
+        </T>
+      }
       action={
         <Button size="xs" variant="ghost" disabled={query.isPending} onClick={query.refresh}>
-          <T>Refresh trackers</T>
+          <T>Refresh sources</T>
         </Button>
       }
     >
       {query.isPending ? (
         <p role="status">
-          <T>Loading trackers…</T>
+          <T>Loading sources…</T>
         </p>
       ) : null}
       {query.error || error ? (
@@ -311,11 +317,6 @@ export function IssueTrackerSettingsSection({
           data-slot="settings-inline-error-banner"
         >
           {error ?? query.error}
-        </p>
-      ) : null}
-      {data && trackers.length === 0 ? (
-        <p>
-          <T>No standalone trackers are available on this environment.</T>
         </p>
       ) : null}
       {trackers.length > 0 ? (

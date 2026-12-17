@@ -8,7 +8,7 @@ import {
   PositiveInt,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { Var, T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -355,8 +355,10 @@ export function WorkspaceWatchActions({
                 {grant.ceiling.summaryTransform && (
                   <p className="wrap-anywhere text-(--ex-text-muted)">
                     <T>File event title</T> · {grant.ceiling.summaryTransform.id} ·{" "}
-                    <T>Revision {grant.ceiling.summaryTransform.revision}</T> ·{" "}
-                    {grant.ceiling.summaryTransform.digest.slice(0, 12)}
+                    <T>
+                      Revision <Var>{grant.ceiling.summaryTransform.revision}</Var>
+                    </T>{" "}
+                    · {grant.ceiling.summaryTransform.digest.slice(0, 12)}
                   </p>
                 )}
                 <Button

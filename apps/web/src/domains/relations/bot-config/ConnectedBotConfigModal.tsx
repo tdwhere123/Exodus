@@ -715,14 +715,14 @@ function ConnectedBotConfigSession(props: SessionProps) {
           }),
         );
       }}
-      onToggleProjectGrant={(projectId, granted) =>
+      onToggleProjectGrant={(projectId, access) =>
         runBuilt(
           `project:${projectId}`,
           buildToggleProjectGrantEnvelope({
             domainState,
             botId: bot.botId,
             projectId: ProjectId.make(projectId),
-            granted,
+            access,
             requestId: newExodusRequestId(),
           }),
         )

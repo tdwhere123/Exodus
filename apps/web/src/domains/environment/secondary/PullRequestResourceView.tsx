@@ -27,8 +27,19 @@ import {
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { pullRequestEnvironment } from "~/environments/workspace/sourceControl";
-import { Bug, Cloud, GitMerge, GitPullRequest, MagnifyingGlass, WarningCircle } from "~/ui/icons";
+import {
+  CheckCircle,
+  Clock,
+  Cloud,
+  GitMerge,
+  GitPullRequest,
+  MagnifyingGlass,
+  WarningCircle,
+  XCircle,
+} from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
+import { SourceControlBrowserToolbar } from "./WorkbenchControls";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
@@ -122,12 +133,13 @@ function resolveListEntryState(
   return { kind: "open", label: gt("Open") };
 }
 
-function resolveChecksDotTone(
+function resolveListChecks(
   checksState: PullRequestListEntry["checksState"],
-): "passed" | "failed" | "pending" | null {
-  if (checksState === "passing") return "passed";
-  if (checksState === "failing") return "failed";
-  if (checksState === "pending") return "pending";
+  gt: ReturnType<typeof useGT>,
+) {
+  if (checksState === "passing") return { icon: CheckCircle, label: gt("Checks passed") };
+  if (checksState === "failing") return { icon: XCircle, label: gt("Checks failed") };
+  if (checksState === "pending") return { icon: Clock, label: gt("Checks pending") };
   return null;
 }
 
@@ -144,7 +156,7 @@ function PullRequestBrowserPanel({
   readonly environmentId: EnvironmentId | null;
   readonly listQueryOverride?: EnvironmentQueryView<PullRequestListResult, unknown> | undefined;
   readonly onSelectPullRequest: (next: PrResourceRef) => void;
-  readonly onSwitchToIssues: () => void;
+  readonly onSwitchToIssues: (() => void) | undefined;
 }) {
   const gt = useGT();
   const locale = useLocale();
@@ -209,23 +221,10 @@ function PullRequestBrowserPanel({
     data.providers.every((provider) => !provider.configured);
 
   const stateItems: ReadonlyArray<SegmentedControlItem<PullRequestListState>> = [
-    { id: "open", label: <T>Open</T> },
+    { id: "open", label: gt("Open") },
     { id: "merged", label: <T>Merged</T> },
     { id: "closed", label: <T>Closed</T> },
     { id: "all", label: <T>All</T> },
-  ];
-
-  const suiteItems: ReadonlyArray<SegmentedControlItem<"pr" | "issue">> = [
-    {
-      id: "pr",
-      label: <T>Pull Requests</T>,
-      icon: <GitPullRequest size={13} aria-hidden="true" />,
-    },
-    {
-      id: "issue",
-      label: <T>Issues</T>,
-      icon: <Bug size={13} aria-hidden="true" />,
-    },
   ];
 
   return (
@@ -236,33 +235,25 @@ function PullRequestBrowserPanel({
       data-visible={visible ? "true" : "false"}
       aria-label={gt("Pull requests")}
     >
-      <header data-slot="pr-toolbar">
-        <SegmentedControl<"pr" | "issue">
-          variant="text"
-          ariaLabel={gt("Source control views")}
-          size="sm"
-          items={suiteItems}
-          value="pr"
-          onValueChange={(next) => {
-            if (next === "issue") onSwitchToIssues();
-          }}
-        />
-        <div data-slot="secondary-resource-actions">
-          {environmentId !== null ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt("Refresh pull requests")}
-              disabled={listQuery.isPending}
-              onClick={listQuery.refresh}
-            >
-              <RefreshIcon size="sm" refreshing={listQuery.isPending} />
-            </Button>
-          ) : null}
-        </div>
-      </header>
-
-      <div data-slot="sc-browser-controls">
+      <SourceControlBrowserToolbar
+        view="pr"
+        onSwitch={onSwitchToIssues}
+        actions={
+          <div data-slot="secondary-resource-actions">
+            {environmentId !== null ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Refresh pull requests")}
+                disabled={listQuery.isPending}
+                onClick={listQuery.refresh}
+              >
+                <RefreshIcon size="sm" refreshing={listQuery.isPending} />
+              </Button>
+            ) : null}
+          </div>
+        }
+      >
         <SegmentedControl<PullRequestListState>
           variant="text"
           ariaLabel={gt("Pull request state filter")}
@@ -295,7 +286,7 @@ function PullRequestBrowserPanel({
             ))}
           </select>
         ) : null}
-      </div>
+      </SourceControlBrowserToolbar>
 
       {environmentId === null ? (
         <div data-slot="pr-state-panel" role="status">
@@ -363,7 +354,7 @@ function PullRequestBrowserPanel({
         <div data-slot="sc-list" role="list" aria-label={gt("Pull requests")}>
           {entries.map((entry) => {
             const pill = resolveListEntryState(entry, gt);
-            const checkTone = resolveChecksDotTone(entry.checksState);
+            const checks = resolveListChecks(entry.checksState, gt);
             const stat = statsByKey.get(`${entry.projectId}:${entry.repository}#${entry.number}`);
             return (
               <button
@@ -407,8 +398,18 @@ function PullRequestBrowserPanel({
                     </span>
                     <span data-slot="pr-branch-name">{entry.baseBranch}</span>
                   </span>
-                  {checkTone ? (
-                    <span data-slot="pr-check-dot" data-check-tone={checkTone} aria-hidden="true" />
+                  {checks ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={<span />}
+                        data-slot="pr-list-checks"
+                        data-state={entry.checksState}
+                      >
+                        <checks.icon size={14} aria-hidden="true" />
+                        <span className="sr-only">{checks.label}</span>
+                      </TooltipTrigger>
+                      <TooltipPopup>{checks.label}</TooltipPopup>
+                    </Tooltip>
                   ) : null}
                   <time dateTime={entry.updatedAt} className="tabular-nums">
                     {formatListTimestamp(entry.updatedAt, locale)}
@@ -503,6 +504,9 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     resolveMessages,
   );
 
+  const hasIssuesTab = props.tabs?.some(
+    ({ resource }) => resource.kind === "issue" && resource.projectId === activeResource.projectId,
+  );
   const handleSwitchToIssues = () => {
     spaceStore.openResourceInTemporaryLayer(makeIssueBrowserResource(activeResource.projectId));
   };
@@ -517,7 +521,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
         onSelectPullRequest={(next) =>
           setBrowseState({ sourceKey: incomingKey, mode: "detail", selectedResource: next })
         }
-        onSwitchToIssues={handleSwitchToIssues}
+        onSwitchToIssues={hasIssuesTab ? undefined : handleSwitchToIssues}
       />
     );
   }
@@ -633,7 +637,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
       onBackToList={() =>
         setBrowseState({ sourceKey: incomingKey, mode: "list", selectedResource: activeResource })
       }
-      onSwitchToIssues={handleSwitchToIssues}
+      onSwitchToIssues={hasIssuesTab ? undefined : handleSwitchToIssues}
       onOpenLinkedIssue={handleOpenLinkedIssue}
       onRetry={canRetry ? handleRetry : undefined}
       onRefresh={environmentId !== null ? handleRefresh : undefined}

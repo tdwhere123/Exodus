@@ -1,7 +1,7 @@
 import type { VoiceInputErrorCode } from "@exodus/client-runtime/content";
 import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
-import { useState, type PointerEvent } from "react";
+import { useState, type PointerEvent, type RefObject } from "react";
 
 import type { MicrophoneEntry } from "~/domains/interaction/voice/microphoneOrder";
 import { Check, DictationWave, Microphone, X } from "~/ui/icons";
@@ -12,6 +12,7 @@ import { Button } from "~/ui/primitives/button";
 import { VoiceInputErrorPill } from "../controls/VoiceInputErrorPill";
 import { VoiceInputPill, VoiceWaveform } from "../controls/VoiceInputPill";
 import { VoiceInputSetup } from "../controls/VoiceInputSetup";
+import { useDictationShortcut } from "./useDictationShortcut";
 
 export type VoiceDictationStatus =
   | "unavailable"
@@ -59,6 +60,7 @@ export interface VoiceDictationControlProps {
   readonly level?: number | undefined;
   readonly elapsedSeconds?: number | undefined;
   readonly recordingLimitSeconds?: number | undefined;
+  readonly shortcutHost?: RefObject<HTMLElement | null>;
   readonly shortcutLabel?: string | null | undefined;
   readonly cancelShortcutLabel?: string | null | undefined;
   readonly finishShortcutLabel?: string | null | undefined;
@@ -124,6 +126,17 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
     const transcript = await props.onStop();
     commitDictationTranscript(transcript, props.onInsertTranscript);
   };
+
+  const shortcut = useDictationShortcut(
+    props.shortcutHost,
+    !disabled && !setupOpen && (props.status === "idle" || props.status === "recording")
+      ? props.status
+      : null,
+    props.onStart,
+    handleStop,
+  );
+  const startLabel = props.shortcutLabel ?? shortcut;
+  const finishLabel = props.finishShortcutLabel ?? shortcut;
 
   const setupDialog = props.setup ? (
     <VoiceInputSetup
@@ -345,8 +358,8 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
                 }
               />
               <TooltipPopup side="top">
-                {props.finishShortcutLabel
-                  ? gt("Finish dictation ({shortcut})", { shortcut: props.finishShortcutLabel })
+                {finishLabel
+                  ? gt("Finish dictation ({shortcut})", { shortcut: finishLabel })
                   : gt("Finish dictation")}
               </TooltipPopup>
             </Tooltip>
@@ -382,9 +395,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
           }
         />
         <TooltipPopup side="top">
-          {props.shortcutLabel
-            ? gt("Start dictation ({shortcut})", { shortcut: props.shortcutLabel })
-            : idleLabel}
+          {startLabel ? gt("Start dictation ({shortcut})", { shortcut: startLabel }) : idleLabel}
         </TooltipPopup>
       </Tooltip>
       {setupOpen ? setupDialog : null}

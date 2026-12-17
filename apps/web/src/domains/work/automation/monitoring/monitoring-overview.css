@@ -1,0 +1,94 @@
+[data-slot="monitoring-overview"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  & > details {
+    min-width: 0;
+  }
+  & summary:hover {
+    color: var(--ex-moss);
+  }
+  & details[open] [data-slot="local-watch-disclosure-label"] svg {
+    rotate: 180deg;
+  }
+  & [data-slot="local-watch-host-facts"] {
+    padding: 8px 0 0;
+    background: transparent;
+  }
+}
+[data-slot="monitoring-readings"] {
+  width: 100%;
+  color: var(--ex-text-muted);
+  & strong {
+    display: block;
+    color: var(--ex-text);
+    font-weight: 500;
+  }
+}
+[data-slot="monitoring-overview"] {
+  align-items: start;
+  gap: 16px;
+  & > details {
+    background: linear-gradient(
+      120deg,
+      color-mix(in oklab, var(--ex-accent) 8%, var(--ex-surface)),
+      var(--ex-well-bg)
+    );
+    border-radius: var(--ex-radius-card);
+    padding: 14px 16px;
+  }
+  & > details + details {
+    background: linear-gradient(
+      120deg,
+      color-mix(in oklab, var(--ex-warning) 8%, var(--ex-surface)),
+      var(--ex-well-bg)
+    );
+  }
+}
+[data-slot="monitoring-readings"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  & > span {
+    display: grid;
+    text-align: start;
+    align-items: center;
+    grid-template-columns: min-content minmax(0, 1fr);
+    column-gap: 8px;
+    &:not(:has(svg)) {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+  & strong {
+    grid-column: 2;
+    margin: 0;
+    font-size: var(--ex-text-title);
+  }
+  & svg {
+    grid-row: 1 / 3;
+    color: var(--ex-accent);
+  }
+  & > span:nth-child(2) svg {
+    color: var(--ex-info);
+  }
+}
+[data-slot="local-watch-host-details"] [data-slot="monitoring-readings"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  & > span:last-child:nth-child(3) {
+    grid-column: 1/-1;
+  }
+}
+@container local-monitoring (width < 310px) {
+  [data-slot="monitoring-readings"] > span {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  [data-slot="monitoring-readings"] svg {
+    display: none;
+  }
+}

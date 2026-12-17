@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema";
 import { strictCommandStruct } from "../../protocol/command/primitives.ts";
-import { PositiveInt, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
-import { BotId, RequestId } from "../../protocol/identity/ids.ts";
+import {
+  PositiveInt,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "../../protocol/identity/baseSchemas.ts";
+import { BindingId, BotId, ConversationId, RequestId } from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -17,6 +21,10 @@ export const MatterText = strictCommandStruct({
   questions: Schema.Array(line).check(Schema.isMaxLength(32)),
 });
 export type MatterText = typeof MatterText.Type;
+export const MatterSuggestion = Schema.Struct({
+  progress: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+  next: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+});
 
 export const MatterDraft = strictCommandStruct({
   text: MatterText,
@@ -33,6 +41,12 @@ export const MatterChange = Schema.Union([
     draft: MatterDraft,
   }),
   strictCommandStruct({ ...target, action: Schema.Literal("edit"), draft: MatterDraft }),
+  strictCommandStruct({
+    ...target,
+    action: Schema.Literal("editText"),
+    text: MatterText,
+    source: Schema.optionalKey(SourceRevisionRef),
+  }),
   strictCommandStruct({ ...target, action: Schema.Literal("status"), status }),
   strictCommandStruct({
     ...target,
@@ -42,6 +56,13 @@ export const MatterChange = Schema.Union([
     documentIds: Schema.optionalKey(MatterDraft.fields.documentIds),
   }),
   strictCommandStruct({ ...target, action: Schema.Literal("revoke"), botId: BotId }),
+  strictCommandStruct({
+    ...target,
+    action: Schema.Literal("review"),
+    botId: BotId,
+    snapshotId: TrimmedNonEmptyString,
+    decision: Schema.Literals(["accept", "dismiss"]),
+  }),
   strictCommandStruct({ ...target, action: Schema.Literal("undo") }),
 ]);
 export type MatterChange = typeof MatterChange.Type;
@@ -49,6 +70,10 @@ export const MatterChangeResult = Schema.Struct({ matterId, version: PositiveInt
 export type MatterChangeResult = typeof MatterChangeResult.Type;
 
 export const MatterQuery = Schema.Union([
+  strictCommandStruct({
+    action: Schema.Literal("receipts"),
+    sources: Schema.Array(SourceRevisionRef).check(Schema.isMaxLength(256)),
+  }),
   strictCommandStruct({ action: Schema.Literal("preview"), draft: MatterDraft }),
   strictCommandStruct({
     action: Schema.Literal("list"),
@@ -71,9 +96,23 @@ const card = Schema.Struct({
   questions: MatterText.fields.questions,
   updatedAt: Schema.String,
   outputs: Schema.Array(ref),
+  pendingSuggestions: Schema.optionalKey(PositiveInt),
 });
 export type MatterCard = typeof card.Type;
 export const MatterQueryResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("receipts"),
+    items: Schema.Array(
+      Schema.Struct({
+        matterId,
+        version: PositiveInt,
+        source: SourceRevisionRef,
+        title: line,
+        goal: note,
+        next: note,
+      }),
+    ),
+  }),
   Schema.Struct({ kind: Schema.Literal("preview"), draft: MatterDraft }),
   Schema.Struct({ kind: Schema.Literal("list"), items: Schema.Array(card) }),
   Schema.Struct({
@@ -81,7 +120,23 @@ export const MatterQueryResult = Schema.Union([
     card,
     text: MatterText,
     sources: MatterDraft.fields.sources,
-    sharedWith: Schema.Array(BotId),
+    discussions: Schema.Array(
+      Schema.Struct({
+        source: SourceRevisionRef,
+        conversationId: ConversationId,
+        messageId: TrimmedNonEmptyString,
+        bindingId: Schema.optionalKey(BindingId),
+        turnItemId: Schema.optionalKey(TurnItemId),
+      }),
+    ),
+    shares: Schema.Array(
+      Schema.Struct({
+        botId: BotId,
+        snapshotId: TrimmedNonEmptyString,
+        text: MatterText,
+        suggestion: Schema.NullOr(MatterSuggestion),
+      }),
+    ),
   }),
   Schema.Struct({ kind: Schema.Literal("unavailable") }),
 ]);

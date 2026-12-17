@@ -7,7 +7,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ActivityHeatmap } from "~/domains/settings/ActivityHeatmap";
-import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
+import {
+  AccountSettingsSection,
+  PersonalCenterSection,
+} from "~/domains/settings/PersonalCenterSection";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
 import {
   buildHeatmapMonthMarkers,
@@ -50,7 +53,6 @@ function buildSampleActivityDays(weekCount = 8): ReadonlyArray<ActivityHeatmapDa
       date: `${yyyy}-${mm}-${dd}`,
       level,
       count: level * 3,
-      tokens: level === 0 ? 0 : level * 12_500,
     });
   }
   return days;
@@ -128,14 +130,6 @@ function createFixtureProps(overrides: Partial<SettingsSurfaceProps> = {}): Sett
         { id: "default", name: "Default", isDefault: true, viewCount: 2 },
         { id: "research", name: "Reading Room", isDefault: false, viewCount: 3 },
       ],
-      viewCapabilities: [
-        {
-          id: "git",
-          name: "Git workbench",
-          description: "Shows changes and commit history inside projects.",
-          enabled: true,
-        },
-      ],
     },
     projects: {
       folders: [
@@ -212,17 +206,6 @@ describe("settings pure helpers", () => {
     expect(resolveInitials("")).toBe("U");
   });
 
-  it("keeps partially reported weekly token usage unknown and preserves a measured zero", () => {
-    const [first, second] = buildSampleActivityDays(1);
-    if (!first || !second) throw new Error("Missing activity fixture");
-    const weeks = buildHeatmapWeeks([
-      { ...first, tokens: 0 },
-      { ...second, tokens: null },
-    ]);
-    expect(weeks[0]?.totalTokens).toBeNull();
-    expect(buildHeatmapWeeks([{ ...first, tokens: 0 }])[0]?.totalTokens).toBe(0);
-  });
-
   it("keeps missing dates empty and separates activity across a week boundary", () => {
     const dates: ActivityHeatmapDay[] = ["2026-02-07", "2026-01-22", "2026-01-24"].map((date) => ({
       date,
@@ -236,7 +219,8 @@ describe("settings pure helpers", () => {
       [2, "2026-02-07", 1],
     ]);
     const html = renderEn(<ActivityHeatmap days={dates} defaultMode="weekly" />);
-    expect(html).toContain(`2 turns, ${UNKNOWN_METRIC} tokens`);
+    expect(html).toContain("2 messages sent");
+    expect(html).not.toContain("tokens");
   });
 
   it("defers a crowded month label following a short opening month", () => {
@@ -283,19 +267,45 @@ describe("settings pure helpers", () => {
 });
 
 describe("PersonalCenterSection and ActivityHeatmap", () => {
-  it("renders ChatGPT-style Personal Center with Google chip, 5-column stats, bio, and circular-dot heatmap", () => {
+  it("distinguishes a saved Google profile from a verified local link", () => {
+    const { profile } = createFixtureProps();
+    const renderAccount = (googleAccount: typeof profile.googleAccount) =>
+      renderEn(
+        <AccountSettingsSection
+          profile={{ ...profile, googleAccount }}
+          onSignOutGoogle={() => {}}
+        />,
+      );
+    const saved = renderAccount({
+      signedIn: false,
+      linkState: "profile_only",
+      email: "old@example.test",
+    });
+    expect(saved).toContain("Saved Google profile only");
+    expect(saved).not.toContain("old@example.test");
+    expect(saved).toContain("Sign in with Google");
+    expect(renderAccount({ signedIn: true })).toContain("Link status unknown");
+    expect(renderAccount({ signedIn: false, linkState: "unlinked" })).toContain(
+      "Google is not linked",
+    );
+    const linked = renderAccount({ signedIn: true, linkState: "linked" });
+    expect(linked).toContain("Linked to this local account");
+    expect(linked).toContain("Sign out and unlink");
+  });
+  it("renders independent profile with account editing separate, 5-column stats, bio, and circular-dot heatmap", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="profile" />);
 
+    const account = renderEn(<SettingsSurface {...fixture} activeSection="account" />);
+    expect(html).not.toContain("linwei@gmail.com");
     expect(html).toContain('data-slot="personal-center"');
-    expect(html).not.toContain("data-bio-empty");
-    expect(html).toContain("Signed in with Google");
-    expect(html).toContain("linwei@gmail.com");
-    expect(html).toContain("Local only");
+    expect(account).toContain("Signed in with Google");
+    expect(account).toContain("linwei@gmail.com");
+    expect(account).toContain("Local only");
     expect(html).toContain("Edit");
     expect(html).toContain("Lin Wei");
     expect(html).toContain("@linwei");
-    expect(html.match(/linwei@gmail.com/gu)).toHaveLength(1);
+    expect(account.match(/linwei@gmail.com/gu)).toHaveLength(1);
     expect(html).toContain('data-slot="personal-stats-strip"');
     expect(html).toContain("2026-07-23");
     expect(html).toContain("128");
@@ -304,7 +314,7 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     expect(html).toContain("4.8M");
     expect(html).toContain("Tokens (90d)");
     expect(html).not.toContain("Total tokens");
-    expect(html).toContain("About me");
+    expect(account).toContain("About me");
     expect(html).toContain("Systems engineer working on local-first tools.");
     expect(html).toContain('data-slot="activity-heatmap"');
     expect(html).toContain('data-slot="heatmap-daily-grid"');
@@ -319,11 +329,11 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
           profile={{ ...fixture.profile, bio }}
         />,
       );
-    expect(renderBio("   ")).toContain('data-bio-empty=""');
-    expect(renderBio("")).toContain('data-slot="personal-field-text">Short introduction');
+    expect(renderBio("   ")).not.toContain('data-slot="personal-bio"');
+    expect(renderBio("")).not.toContain('data-slot="personal-bio"');
   });
 
-  it("displays unknown token metric as em dash when totalTokens is null and renders signed-out Google button", () => {
+  it("displays unknown token metric as em dash when totalTokens is null without sign-in controls", () => {
     const fixture = createFixtureProps();
     const html = renderEn(
       <PersonalCenterSection
@@ -339,7 +349,7 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
       />,
     );
 
-    expect(html).toContain("Sign in with Google");
+    expect(html).not.toContain("Sign in with Google");
     expect(html).toContain('data-slot="personal-avatar-monogram">LW<');
     expect(html).toContain(`data-slot="personal-stat-value">${UNKNOWN_METRIC}<`);
   });
@@ -347,7 +357,9 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
   it("renders inline edit controls and avatar upload overlay in editing mode", () => {
     const fixture = createFixtureProps();
     const html = renderEn(
-      <PersonalCenterSection
+      <SettingsSurface
+        {...fixture}
+        activeSection="account"
         profile={fixture.profile}
         defaultEditing
         onUpdateProfile={() => {}}
@@ -368,7 +380,7 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     expect(html).not.toContain("Save changes");
   });
 
-  it("renders weekly aggregated circular-dot heatmap mode and empty state", () => {
+  it("renders weekly activity and the empty state", () => {
     const weeklyHtml = renderEn(
       <ActivityHeatmap days={buildSampleActivityDays(8)} defaultMode="weekly" />,
     );
@@ -383,7 +395,7 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
 
 describe("SettingsSurface sections and states", () => {
   it.each([
-    { section: "devices", row: "keyboard-shortcuts" },
+    { section: "general", row: "voice-dictation" },
     { section: "diagnostics", row: "check-updates" },
     { section: "diagnostics", row: "logs-path" },
   ] as const)("exposes exactly one deep-link destination for $row", (navigation) => {
@@ -407,15 +419,13 @@ describe("SettingsSurface sections and states", () => {
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
 
     expect(new Set(SETTINGS_SECTION_IDS).size).toBe(SETTINGS_SECTION_IDS.length);
+    expect(html.match(/data-slot="settings-nav-item"/gu)).toHaveLength(12);
     for (const sectionId of SETTINGS_SECTION_IDS) {
-      expect(html).toContain(`data-section="${sectionId}"`);
+      expect(html.includes(`data-section="${sectionId}"`)).toBe(
+        !["usage", "automations"].includes(sectionId),
+      );
     }
-    for (const group of [
-      "Profile &amp; Preferences",
-      "Models &amp; Workspace",
-      "Connections &amp; Automation",
-      "Devices &amp; Data",
-    ]) {
+    for (const group of ["Preferences", "Workspace", "Devices &amp; Data"]) {
       expect(html).toContain(`role="group" aria-label="${group}"`);
     }
     expect(html).toContain('aria-label="Back to workspace"');
@@ -520,14 +530,8 @@ describe("SettingsSurface sections and states", () => {
     expect(spacesHtml).toContain("Restore system default");
     expect(spacesHtml).toContain("Protected");
     expect(spacesHtml).toContain("Reading Room");
-    expect(spacesHtml).toContain("Git workbench");
-    expect(spacesHtml).toContain('data-slot="view-store-card"');
-    expect(spacesHtml).toContain("Views in all spaces");
-    expect(spacesHtml).toContain("1 of 1 added");
-    expect(spacesHtml).toContain('aria-label="Git workbench added. Manage view"');
-    expect(spacesHtml).toContain(
-      "Screenshots use example data. Adding a view does not change Bot permissions.",
-    );
+    expect(spacesHtml).not.toContain('data-slot="view-store-card"');
+    expect(spacesHtml).toContain("Workspace views");
 
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");
@@ -538,16 +542,17 @@ describe("SettingsSurface sections and states", () => {
     expect(devicesHtml).toContain("Workstation");
     expect(devicesHtml).toContain("127.0.0.1:3773");
     expect(devicesHtml).toContain("This device");
-    expect(devicesHtml).toContain("Dictation");
+    expect(devicesHtml).not.toContain("Voice &amp; dictation");
+    expect(renderEn(<SettingsSurface {...fixture} activeSection="general" />)).toContain(
+      "Voice &amp; dictation",
+    );
+    expect(devicesHtml).not.toContain("Streaming transcription");
 
     const diagnosticsHtml = renderEn(<SettingsSurface {...fixture} activeSection="diagnostics" />);
-    expect(diagnosticsHtml).toContain("42.6 MB");
-    expect(diagnosticsHtml).toContain("118.4 MB");
+    expect(diagnosticsHtml).toContain("About &amp; Diagnostics");
     expect(diagnosticsHtml).toContain("Copy diagnostics");
     expect(diagnosticsHtml).toContain("Open logs");
-    expect(diagnosticsHtml.indexOf("Open logs")).toBeLessThan(
-      diagnosticsHtml.indexOf("Local storage"),
-    );
+    expect(diagnosticsHtml).not.toContain("Local storage");
 
     const loadingHtml = renderEn(<SettingsSurface {...fixture} status="loading" />);
     expect(loadingHtml).toContain('aria-busy="true"');
@@ -586,7 +591,7 @@ it("shows a single Backup title and the host-access condition when actions are u
       {...createFixtureProps({ activeSection: "backup", backupActions: undefined })}
     />,
   );
-  expect(html.match(/<h[12][^>]*>Backup &amp; Restore<\/h[12]>/gu)).toHaveLength(1);
+  expect(html.match(/<h[12][^>]*>Data &amp; Storage<\/h[12]>/gu)).toHaveLength(1);
   expect(html).toContain("Connect to a host you administer to manage its backups.");
   expect(html).not.toContain("Create backup");
 });

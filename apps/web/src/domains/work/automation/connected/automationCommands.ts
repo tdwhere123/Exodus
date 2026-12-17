@@ -109,6 +109,7 @@ export function validateAutomationRuleInput(
     readonly executorKind: AutomationExecutorKind;
     readonly responsibleBotId: BotId | null;
     readonly workflowName?: string | null | undefined;
+    readonly workflowVersion?: number | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
   },
 ):
@@ -127,35 +128,36 @@ export function validateAutomationRuleInput(
     };
   }
 
-  if (input.executorKind === "bot_worker") {
-    if (input.responsibleBotId === null) {
-      return {
-        ok: false,
-        reason: "responsible_bot_required",
-        message: m(msg("Model-backed automations require an active responsible Bot.")),
-      };
-    }
-    const bot = selectBotById(domainState, input.responsibleBotId);
-    if (!bot || bot.lifecycle !== "active") {
-      return {
-        ok: false,
-        reason: "responsible_bot_inactive",
-        message: m(msg("Selected responsible Bot must be active.")),
-      };
-    }
-  } else if (input.responsibleBotId !== null) {
+  if (input.responsibleBotId === null) {
     return {
       ok: false,
-      reason: "deterministic_forbids_bot",
-      message: m(msg("Deterministic automations must not bind a responsible Bot.")),
+      reason: "responsible_bot_required",
+      message: m(msg("Select an active Bot")),
+    };
+  }
+  const bot = selectBotById(domainState, input.responsibleBotId);
+  if (!bot || bot.lifecycle !== "active") {
+    return {
+      ok: false,
+      reason: "responsible_bot_inactive",
+      message: m(msg("Selected responsible Bot must be active.")),
     };
   }
 
   const workflowName =
-    input.executorKind === "deterministic_workflow"
-      ? input.workflowName?.trim() || "deterministic_workflow"
-      : null;
+    input.executorKind === "deterministic_workflow" ? input.workflowName?.trim() || null : null;
 
+  if (
+    input.executorKind === "deterministic_workflow" &&
+    (!workflowName ||
+      !Number.isSafeInteger(input.workflowVersion) ||
+      (input.workflowVersion ?? 0) < 1)
+  )
+    return {
+      ok: false,
+      reason: "workflow_required",
+      message: m(msg("Choose a registered workflow version.")),
+    };
   if (
     input.reportTargetConversationId !== undefined &&
     input.reportTargetConversationId !== null &&
@@ -183,10 +185,11 @@ export function buildCreateAutomationRulePlan(
     readonly responsibleBotId: BotId | null;
     readonly targetProjectId?: ProjectId | null | undefined;
     readonly workflowName?: string | null | undefined;
+    readonly workflowVersion?: number | undefined;
     readonly grantId?: AutomationGrantId | null | undefined;
     readonly audience?: AutomationAudience | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
-    readonly params?: Readonly<Record<string, never>> | undefined;
+    readonly params?: AutomationRuleAction["params"] | undefined;
   },
 ): AutomationCommandPlan {
   const subscription = observationState.subscriptions[input.subscriptionId];
@@ -203,6 +206,7 @@ export function buildCreateAutomationRulePlan(
     executorKind: input.executorKind,
     responsibleBotId: input.responsibleBotId,
     workflowName: input.workflowName,
+    workflowVersion: input.workflowVersion,
     reportTargetConversationId: input.reportTargetConversationId,
   });
   if (!validation.ok) {
@@ -234,7 +238,7 @@ export function buildCreateAutomationRulePlan(
     toolIds: [],
     audience,
     ...(input.executorKind === "deterministic_workflow"
-      ? { workflowVersion: PositiveInt.make(1) }
+      ? { workflowVersion: PositiveInt.make(input.workflowVersion!) }
       : {}),
     ...(reportTarget !== null ? { reportTargetConversationId: reportTarget } : {}),
   };
@@ -279,6 +283,7 @@ export function buildUpdateAutomationRulePlan(
     executorKind: rule.executorKind,
     responsibleBotId: rule.responsibleBotId,
     workflowName: rule.workflowName,
+    workflowVersion: rule.action.workflowVersion,
     reportTargetConversationId: input.reportTargetConversationId,
   });
   if (!validation.ok) {

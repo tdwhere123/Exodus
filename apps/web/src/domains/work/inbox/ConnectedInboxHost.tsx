@@ -1,8 +1,9 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { createViewRef, findViewLocation } from "~/space/spaceLayout";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 import type { OpenAttentionSource } from "../attention/AttentionItemActions";
@@ -21,8 +22,10 @@ import {
   type ObservedNotification,
 } from "./InboxNotificationArchiveArea";
 import { useInboxNotificationArchive } from "./inboxArchiveController";
+import { useInboxAlerts } from "./alerts/useInboxAlerts";
 import { useInboxHostPlatform } from "./sources/inboxHostPlatform";
 import { useInboxSourceOpen } from "./sources/inboxSourceOpen";
+import { hasExactObservation } from "./sources/inboxSourceAccess";
 import { NavigationInbox } from "./NavigationInbox";
 import { RightDockCardHost, type RightDockCardHostProps } from "./RightDockCardHost";
 import type { InboxActivityEntry, InboxHostPlatform, InboxTab, RightDockSlot } from "./inboxTypes";
@@ -39,6 +42,35 @@ type DockLayoutProps = Omit<
 type OpenInboxResource = (resource: ResourceRef) => boolean | void;
 
 type InboxArchive = ReturnType<typeof useInboxNotificationArchive>;
+
+function useInboxWidget(onPinned: () => void) {
+  const store = useContext(SpaceStoreContext);
+  return (resource: ResourceRef) => {
+    if (
+      !store.registry.get(resource.kind)?.compactSize ||
+      !store.registry.isEnabled(resource.kind)
+    ) {
+      return undefined;
+    }
+    return () => {
+      const { identityKey } = createViewRef(resource);
+      const location = findViewLocation(store.getSnapshot().effectiveLayout, identityKey);
+      if (location?.container === "floating") {
+        store.setFloatingPinned(location.paneId, true);
+        store.focusFloating(location.paneId);
+      } else if (
+        !store.applyDockCommand({
+          kind: "float-view",
+          identityKey,
+          ...(!location ? { openResource: resource } : {}),
+        })
+      )
+        return false;
+      onPinned();
+      return true;
+    };
+  };
+}
 
 function inboxSourceRequest(
   entry: InboxActivityEntry | undefined,
@@ -58,6 +90,8 @@ function groupedInboxSlots(
   archive: InboxArchive | undefined,
   hostPlatform: InboxHostPlatform | null,
   onOpen: (entryId: string) => Promise<boolean>,
+  openResource: OpenInboxResource,
+  widgetFor: ReturnType<typeof useInboxWidget>,
 ) {
   if (!archive || environmentId === null) return { activityEntries: fallback };
   const { environmentId: archiveEnvironment, generation, visible, verified, save } = archive;
@@ -66,9 +100,15 @@ function groupedInboxSlots(
     const id = activity.inboxNotification?.deliveryId;
     const entry = id === undefined ? undefined : verified.get(id);
     if (!activity.observedSource) return true;
+    const target = activity.inboxObservationTarget;
+    const feed =
+      target && hasExactObservation(activity)
+        ? ({ kind: "activity-feed", filter: { subscriptionId: target.subscriptionId } } as const)
+        : null;
     notifications.push({
       activity,
       source: activity.observedSource,
+      ...(feed ? { openActivity: () => openResource(feed), pinActivity: widgetFor(feed) } : {}),
       ...(entry ? { archive: entry } : {}),
     });
     return false;
@@ -76,17 +116,14 @@ function groupedInboxSlots(
   if (notifications.length === 0 && archiveEnvironment === null) return { activityEntries };
   return {
     activityEntries,
-    notificationArchive: (
-      <InboxNotificationArchiveArea
-        key={JSON.stringify([environmentId, generation])}
-        environmentId={archiveEnvironment}
-        generation={generation}
-        notifications={notifications}
-        save={save}
-        onOpen={onOpen}
-        hostPlatform={hostPlatform}
-      />
-    ),
+    archiveProps: {
+      environmentId: archiveEnvironment,
+      generation,
+      notifications,
+      save,
+      onOpen,
+      hostPlatform,
+    },
   };
 }
 
@@ -102,6 +139,7 @@ export function ConnectedNavigationInbox({
   readonly onOpenResource: (resource: ResourceRef) => boolean;
 }) {
   const { projection, status, dispatch } = useAttentionController(environmentId);
+  useInboxAlerts(environmentId, status, projection);
   const archive = useInboxNotificationArchive(
     open ? environmentId : null,
     projection.card.activityEntries,
@@ -119,19 +157,25 @@ export function ConnectedNavigationInbox({
       ...inboxSourceRequest(activity.get(id), projection.activityTargets.get(id)),
       navigate,
     );
-  const { activityEntries, notificationArchive } = groupedInboxSlots(
+  const widgetFor = useInboxWidget(() => onOpenChange(false));
+  const { activityEntries, archiveProps } = groupedInboxSlots(
     projection.card.activityEntries,
     environmentId,
     archive,
     hostPlatform,
     resolveObserved,
+    navigate,
+    widgetFor,
   );
   return (
     <NavigationInbox
       open={open}
       onOpenChange={onOpenChange}
       projection={{ ...projection, card: { ...projection.card, activityEntries } }}
-      notificationArchive={notificationArchive}
+      key={environmentId}
+      archive={archiveProps}
+      onPinWork={widgetFor({ kind: "background-work", filter: {} })}
+      timeline={archive.visible}
       status={status}
       renderPendingCard={(row) => (
         <InboxPendingReviewCard
@@ -207,6 +251,16 @@ export function ConnectedInboxControllerView({
     return true;
   }
 
+  const widgetFor = useInboxWidget(() => onActiveSlotChange(null));
+  const slots = groupedInboxSlots(
+    projection.card.activityEntries,
+    observedEnvironmentId,
+    notificationArchive,
+    observedHostPlatform,
+    (id) => onOpenObserved?.(id, open) ?? Promise.resolve(false),
+    open,
+    widgetFor,
+  );
   const rows = new Map(projection.card.pendingItems.map((row) => [row.id, row]));
   const docked = dock?.mode === "docked" || (dock?.mode === undefined && !!dock?.placement);
   const dismissIfStillPopover = useStableCallback(() => {
@@ -245,13 +299,15 @@ export function ConnectedInboxControllerView({
         inboxContent={
           <InboxCard
             {...projection.card}
-            {...groupedInboxSlots(
-              projection.card.activityEntries,
-              observedEnvironmentId,
-              notificationArchive,
-              observedHostPlatform,
-              (id) => onOpenObserved?.(id, open) ?? Promise.resolve(false),
-            )}
+            activityEntries={slots.activityEntries}
+            notificationArchive={
+              slots.archiveProps && (
+                <InboxNotificationArchiveArea
+                  key={JSON.stringify([observedEnvironmentId, slots.archiveProps.generation])}
+                  {...slots.archiveProps}
+                />
+              )
+            }
             activeTab={selectedTab ?? defaultTab}
             onTabChange={setSelectedTab}
             status={status}
@@ -311,7 +367,9 @@ export function ConnectedInboxHost({
   onOpenSource,
   ...layout
 }: ConnectedInboxHostProps) {
+  const store = useContext(SpaceStoreContext);
   const controller = useAttentionController(environmentId);
+  useInboxAlerts(controller.environmentId, controller.status, controller.projection);
   const notificationArchive = useInboxNotificationArchive(
     layout.activeSlot === "inbox" ? controller.environmentId : null,
     controller.projection.card.activityEntries,
@@ -326,7 +384,7 @@ export function ConnectedInboxHost({
   const openResource =
     onOpenResource ??
     ((resource: ResourceRef) =>
-      defaultSpaceStore.openResourceInTemporaryLayer(
+      store.openResourceInTemporaryLayer(
         resource,
         resource.kind === "conversation" ? { container: "activity" } : undefined,
       ));
@@ -353,7 +411,7 @@ export function ConnectedInboxHost({
       onViewAllActivity={() =>
         onOpenResource
           ? onOpenResource(controller.projection.activityTarget)
-          : defaultSpaceStore.addViewToResources(controller.projection.activityTarget)
+          : store.addViewToResources(controller.projection.activityTarget)
       }
     />
   );

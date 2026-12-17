@@ -167,6 +167,7 @@ export function resolveProviderMarkId(
 
   // 2. Aggregators, local runtimes, and cloud inference providers
   if (raw.includes("openrouter")) return "openrouter";
+  if (raw.includes("opencode")) return "opencode";
   if (raw.includes("github") || raw.includes("copilot")) return "github";
   if (raw.includes("ollama")) return "ollama";
   if (raw.includes("groq")) return "groq";

@@ -119,7 +119,6 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
         ...(openInput.maintenanceOperationId
           ? { maintenanceOperationId: openInput.maintenanceOperationId }
           : {}),
-        ...(openInput.promptSuggestions ? { promptSuggestions: openInput.promptSuggestions } : {}),
       })
       .pipe(
         Effect.provideService(Scope.Scope, childScope),

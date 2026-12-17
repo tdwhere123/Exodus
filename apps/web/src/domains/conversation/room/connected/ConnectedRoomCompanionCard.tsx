@@ -22,7 +22,6 @@ export { RoomManageDialog };
 import {
   buildAddRoomMemberPlan,
   buildChangeRoomCoordinatorPlan,
-  buildSetRoomProjectPlan,
   buildStopRoomMemberRunPlan,
   classifyRoomCommandDispatchResult,
   projectRoomManagementState,
@@ -182,37 +181,14 @@ export function ConnectedRoomCompanionCard({
     await dispatchInlineEnvelope(plan.envelope);
   }
 
-  async function handleUnmountProject() {
-    if (!resolvedState || !projected) {
-      return;
-    }
-    const plan = buildSetRoomProjectPlan(resolvedState, projected.room, resolvedProjects, {
-      requestId: newExodusRequestId(),
-      projectId: null,
-    });
-    if (plan.kind !== "ready") {
-      if (plan.kind === "grantRequired") {
-        openManage("mount_project");
-        return;
-      }
-      setInlineError(plan.message);
-      return;
-    }
-    await dispatchInlineEnvelope(plan.envelope);
-  }
-
   const content = (
     <div data-slot="connected-room-companion">
       <RoomCompanionCard
         room={projected.companionModel}
         availableBots={projected.availableBots}
         onManageRoom={() => openManage("manage")}
-        onRenameRoom={() => openManage("rename")}
         onSelectProject={() => openManage("mount_project")}
         onMountProject={() => openManage("mount_project")}
-        {...(projected.projectId !== null
-          ? { onUnmountProject: () => void handleUnmountProject() }
-          : {})}
         onChangeCoordinator={() => openManage("change_coordinator")}
         {...(onSelectMember
           ? { onSelectMember: (botId: string) => onSelectMember(botId as BotId) }

@@ -1,3 +1,4 @@
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { MessageActionHost } from "../history/SelectedMessageActions";
 import type {
   ChapterAnchorProjection,
@@ -16,11 +17,9 @@ import type {
   RoomId,
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
-import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import type { LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { T } from "gt-react";
-import { AnimatePresence, motion } from "motion/react";
 import {
   useEffect,
   useEffectEvent,
@@ -34,12 +33,8 @@ import {
 import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
-import { ArrowDown, WarningCircle } from "~/ui/icons";
-import {
-  CRISP_TRANSITION,
-  INSTANT_TRANSITION,
-  useExodusReducedMotion,
-} from "~/ui/motion/motionTokens";
+import { WarningCircle } from "~/ui/icons";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
@@ -73,6 +68,10 @@ import { useTimelineWindow } from "./useTimelineWindow";
 import {
   TimelineDraftNavigationHost,
   TimelineHistoryHost,
+  TimelineReturn,
+  useCitationNavigation,
+  type OpenTimelineHistory,
+  type TimelineAnchorOptions,
   type TimelineAnchorControls,
 } from "./viewport/TimelineNavigationHost";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
@@ -167,12 +166,12 @@ export interface TimelineSlotProps {
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
   readonly onOpenAnchor?: ((target: TimelineAnchorTarget) => void) | undefined;
-  readonly onOpenHistoryLink?:
-    | ((target: HistoryLinkTarget, openAnchor: TimelineSlotControls["openAnchor"]) => void)
-    | undefined;
+  readonly onOpenHistoryLink?: OpenTimelineHistory | undefined;
 }
 
 interface ConversationTimelineContentProps extends TimelineSlotProps {
+  readonly enableMatters?: boolean;
+  readonly readHistoryPreview?: import("../history/historyCitation").ReadHistoryPreview | undefined;
   readonly conversationId: ConversationId;
   readonly environmentId: EnvironmentId | null;
   readonly visible: boolean;
@@ -198,6 +197,7 @@ export function ConversationTimelineContent(props: ConversationTimelineContentPr
 }
 
 function MountedTimeline({
+  enableMatters,
   conversationId,
   environmentId,
   visible,
@@ -224,8 +224,10 @@ function MountedTimeline({
   onOpenFile,
   onOpenAnchor,
   onOpenHistoryLink,
+  readHistoryPreview,
 }: ConversationTimelineContentProps) {
   const reducedMotion = useExodusReducedMotion();
+  const chatWidth = useClientSettings((settings) => settings.chatWidth);
   const committed = readState?.cursor ?? null;
   const history = useTimelineWindow({
     conversationId,
@@ -382,23 +384,35 @@ function MountedTimeline({
     scrollToRoomRow(roomJump, roomJumpIndex);
   }, [visible, source.kind, roomJump, roomJumpIndex]);
 
-  function openAnchor(target: TimelineAnchorTarget, options?: { readonly revealLoaded?: true }) {
+  const {
+    setOrigin,
+    open: openHistoryLink,
+    goBack,
+  } = useCitationNavigation(onOpenHistoryLink, openAnchor, visible);
+  function openAnchor(target: TimelineAnchorTarget, options?: TimelineAnchorOptions) {
     if (!visible) return;
     if ("roomMessageKey" in target) {
       if (source.kind !== "room") return;
       scrollHandoff.cancel();
+      setOrigin(options?.returnTo);
       setRoomJump({ key: target.roomMessageKey });
       onOpenAnchor?.(target);
       return;
     }
     if (source.kind !== "native") return;
     scrollHandoff.cancel();
-    void history.run({ kind: "jump", target, ...options });
+    setOrigin(options?.returnTo);
+    void history.run({
+      kind: "jump",
+      target,
+      ...(options?.revealLoaded ? { revealLoaded: true } : {}),
+    });
     readCursor.refresh();
     onOpenAnchor?.(target);
   }
 
   function returnToLatest() {
+    setOrigin(undefined);
     scrollHandoff.cancel();
     clearAnchoredSettlement();
     setFollowTailNonce((nonce) => nonce + 1);
@@ -602,12 +616,9 @@ function MountedTimeline({
       : {}),
     ruler: source.kind === "native" ? history.ruler : null,
     searchTransport:
-      (source.kind === "native"
-        ? source.queries.searchTransport
-        : source.kind === "room"
-          ? source.searchTransport
-          : undefined) ?? null,
+      (source.kind === "room" ? source.searchTransport : nativeQueries?.searchTransport) ?? null,
     notifyUserSent: () => {
+      setOrigin(undefined);
       scrollHandoff.cancel();
       readCursor.notifyUserSent();
     },
@@ -632,12 +643,6 @@ function MountedTimeline({
     if (!composer) return;
     return observeResize(composer, apply);
   }, [hasComposer]);
-  // Navigation reads the current window when clicked. A fresh handler on every
-  // timeline update would invalidate Markdown in all visible messages.
-  const navigateHistory = useStableCallback((target: HistoryLinkTarget) =>
-    onOpenHistoryLink?.(target, openAnchor),
-  );
-  const openHistoryLink = onOpenHistoryLink ? navigateHistory : undefined;
 
   const timelineNode = (
     <div
@@ -690,11 +695,13 @@ function MountedTimeline({
       <div
         ref={stageRef}
         data-slot="conversation-timeline-stage"
+        data-chat-width={chatWidth}
         data-has-composer={hasComposer || undefined}
       >
         <div data-slot="conversation-timeline-body" ref={bodyRef}>
           <TimelineViewport
             rows={rows}
+            enableMatters={enableMatters}
             sourceStatus={sourceStatus}
             emptyState={emptyState}
             visible={visible}
@@ -748,25 +755,13 @@ function MountedTimeline({
             }}
           />
           {renderBranchRail?.(controls)}
-          <AnimatePresence>
-            {showReturnToLatest && !isAnchoring ? (
-              <motion.button
-                key="timeline-return-to-latest"
-                data-slot="conversation-timeline-return"
-                data-ex-glass="dropdown"
-                type="button"
-                disabled={history.pending === "latest" || !visible}
-                onClick={returnToLatest}
-                initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-                transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
-              >
-                <ArrowDown size={15} aria-hidden="true" />
-                <T>Return to latest</T>
-              </motion.button>
-            ) : null}
-          </AnimatePresence>
+          <TimelineReturn
+            showLatest={showReturnToLatest}
+            anchoring={isAnchoring}
+            disabled={history.pending === "latest" || !visible}
+            onLatest={returnToLatest}
+            onCitation={goBack}
+          />
         </div>
         {hasComposer ? (
           <>
@@ -781,7 +776,12 @@ function MountedTimeline({
     </div>
   );
   const content = openHistoryLink ? (
-    <TimelineHistoryHost onOpenHistoryLink={openHistoryLink}>{timelineNode}</TimelineHistoryHost>
+    <TimelineHistoryHost
+      onOpenHistoryLink={openHistoryLink}
+      readHistoryPreview={readHistoryPreview}
+    >
+      {timelineNode}
+    </TimelineHistoryHost>
   ) : (
     timelineNode
   );

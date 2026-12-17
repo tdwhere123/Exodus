@@ -278,6 +278,12 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const currentHostEnvironment = currentSdk.pipe(
     Effect.map((sdk) => deviceHostEnvironment(environment, sdk.root, hostPlatform, path)),
   );
+  const localNode = currentHostEnvironment.pipe(
+    Effect.flatMap((env) => resolveNodeExecutable("Local device support", env)),
+    Effect.provideService(HostProcess.Platform, hostPlatform),
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+  );
   const startLock = yield* Semaphore.make(1);
   const runningRef = yield* Ref.make<RunningHost | null>(null);
   const restartDelayRef = yield* Ref.make(0);
@@ -726,14 +732,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
         yield* stopHub(running.hub);
       }
     }
-    const nodePath = yield* resolveNodeExecutable(
-      "Local device support",
-      yield* currentHostEnvironment,
-    ).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(HostProcess.Platform, hostPlatform),
-    );
+    const nodePath = yield* localNode;
     const installed = yield* isDeviceHubInstalled(config.baseDir).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
@@ -943,6 +942,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const host: DeviceHost.DeviceHost["Service"] = {
     id: hostId,
     label: LOCAL_DEVICE_HOST_LABEL,
+    developmentTools: localNode.pipe(Effect.map((nodePath) => ({ nodePath, run }))),
     summary,
     platformAvailability,
     ensureReady,

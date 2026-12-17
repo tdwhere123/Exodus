@@ -5,7 +5,7 @@ import {
 import type { ObservationRuleId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { T, msg, useLocale, useMessages } from "gt-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import {
   defaultRichContentRegistry,
@@ -16,7 +16,7 @@ import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext, type SpaceStore } from "~/space/spaceStore";
 import { cn } from "~/ui/cn";
 import { Button } from "~/ui/primitives/button";
 import "../automation.css";
@@ -60,9 +60,11 @@ export function AutomationReportCardL1({
   onInspectWorkerRun,
   onReferenceInChat,
   interactionStore = defaultInteractionTargetStore,
-  spaceStore = defaultSpaceStore,
+  spaceStore: providedStore,
   className,
 }: AutomationReportCardL1Props) {
+  const workspace = useContext(SpaceStoreContext);
+  const spaceStore = providedStore ?? workspace;
   const locale = useLocale();
   const t = useMessages();
   const [referencedInDraft, setReferencedInDraft] = useState(false);

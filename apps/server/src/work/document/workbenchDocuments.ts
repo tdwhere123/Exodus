@@ -6,7 +6,12 @@ import * as NodePath from "node:path";
 import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
-import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import { AuthFilesystemWriteScope } from "@exodus/contracts/access";
+import {
+  isVerifiedHumanOperatePrincipal,
+  isVerifiedHumanPrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import type {
@@ -27,6 +32,7 @@ import { planDocumentRevision } from "./documentRevision.ts";
 
 type Receipt = Omit<WorkbenchDocument, "sharedWith"> & {
   projectRoot: string | null;
+  trashIdentity?: string | null;
   pendingDigest: string | null;
 };
 const active = Effect.fn("Workbench.active")(function* (botId: BotId) {
@@ -68,6 +74,8 @@ const audience = Effect.fn("Workbench.audience")(function* (row: Receipt, viewer
     title,
     projectId,
     updatedAt,
+    ...(row.folder ? { folder: row.folder } : {}),
+    ...(row.trashToken ? { trashToken: row.trashToken } : {}),
     ...(row.pendingDigest ? { recoveryRequired: true as const } : {}),
     sharedWith: viewer ? [] : shares.map((s) => s.botId),
   };
@@ -80,13 +88,21 @@ function location(baseDir: string, row: Receipt) {
   };
 }
 
-const existing = Effect.fn("Workbench.existing")(function* (target: ReturnType<typeof location>) {
+const inspectFile = Effect.fn("Workbench.inspectFile")(function* (
+  target: ReturnType<typeof location>,
+) {
   return yield* Effect.tryPromise({
     try: async () => {
       const root = await NodeFSP.realpath(target.cwd);
       const full = NodePath.join(root, target.relativePath);
       const info = await NodeFSP.lstat(full);
-      return info.isFile() && info.nlink === 1 && (await NodeFSP.realpath(full)) === full;
+      if (!info.isFile() || info.nlink !== 1 || (await NodeFSP.realpath(full)) !== full)
+        return null;
+      return {
+        full,
+        size: info.size,
+        identity: [info.dev, info.ino, info.size, info.ctimeMs, info.mtimeMs].join("/"),
+      };
     },
     catch: (cause) => ({
       _tag: "DocumentUnavailable" as const,
@@ -95,9 +111,56 @@ const existing = Effect.fn("Workbench.existing")(function* (target: ReturnType<t
   }).pipe(
     Effect.catchIf(
       (e) => e.code === "ENOENT",
-      () => Effect.succeed(false),
+      () => Effect.succeed(null),
     ),
   );
+});
+
+const existing = (target: ReturnType<typeof location>) =>
+  inspectFile(target).pipe(Effect.map(Boolean));
+
+const manageDocument = Effect.fn("Workbench.manageDocument")(function* (
+  input: Extract<WorkbenchDocumentCommand, { action: "trash" | "restore" | "purge" }>,
+  row: Receipt,
+  baseDir: string,
+  principal?: VerifiedHumanPrincipal,
+) {
+  if (
+    !isVerifiedHumanOperatePrincipal(principal) ||
+    !principal.scopes.includes(AuthFilesystemWriteScope) ||
+    row.projectId !== null ||
+    row.pendingDigest ||
+    !validDocumentName(row.title)
+  )
+    return { kind: "denied" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const id = row.documentId;
+  if (
+    input.action === "trash"
+      ? !!row.trashToken
+      : !row.trashToken || input.trashToken !== row.trashToken
+  )
+    return { kind: "conflict" } as const;
+  const file = yield* inspectFile(location(baseDir, row));
+  if (!file) return { kind: "missing" } as const;
+  if (input.action === "trash") {
+    yield* sql`UPDATE exodus_workbench_documents SET trash_token=${NodeCrypto.randomUUID()}, trash_identity=${file.identity} WHERE document_id=${id}`;
+  } else if (input.action === "restore") {
+    yield* sql`UPDATE exodus_workbench_documents SET trash_token=NULL, trash_identity=NULL WHERE document_id=${id}`;
+  } else {
+    if (input.confirmed !== true) return { kind: "denied" } as const;
+    if (file.identity !== row.trashIdentity) return { kind: "conflict" } as const;
+    yield* sql`DELETE FROM exodus_document_reply_edits WHERE document_id=${id}`;
+    yield* sql`DELETE FROM exodus_workbench_documents WHERE document_id=${id}`;
+    yield* Effect.tryPromise({
+      try: () => NodeFSP.unlink(file.full),
+      catch: (cause) => ({
+        _tag: "DocumentUnavailable" as const,
+        code: (cause as NodeJS.ErrnoException)?.code,
+      }),
+    });
+  }
+  return { kind: "ok" } as const;
 });
 
 const delivery = Effect.fn("Workbench.delivery")(function* (
@@ -339,23 +402,34 @@ const execute = Effect.fn("Workbench.execute")(function* (
     return { kind: "invalid" } as const;
   if (input.action === "create") return yield* createDocument(input, principal);
   const rows =
-    yield* sql<Receipt>`SELECT document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
+    yield* sql<Receipt>`SELECT folder,trash_token AS trashToken,trash_identity AS trashIdentity,document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
     FROM exodus_workbench_documents ${input.action === "list" ? sql`` : sql`WHERE document_id=${input.documentId}`} ORDER BY updated_at DESC,document_id`;
   if (input.action === "list") {
     const documents: WorkbenchDocument[] = [];
+    const inventory = input.includeTrash && !input.botId && isVerifiedHumanPrincipal(principal);
+    if (input.includeTrash && !inventory) return { kind: "denied" } as const;
     for (const row of rows) {
+      if (row.trashToken && !inventory) continue;
       const document = yield* audience(row, input.botId);
-      if (document && (yield* existing(location(baseDir, row)))) documents.push(document);
+      if (!document) continue;
+      const file = yield* inspectFile(location(baseDir, row)).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (file || (inventory && !row.projectId))
+        documents.push({ ...document, byteSize: file?.size ?? null });
       if (input.botId && documents.length === 12) break;
     }
     return { kind: "list", documents } as const;
   }
   const row = rows[0];
   if (!row) return { kind: "missing" } as const;
+  if (input.action === "trash" || input.action === "restore" || input.action === "purge")
+    return yield* manageDocument(input, row, baseDir, principal);
   if (input.action === "revoke") {
     yield* sql`DELETE FROM exodus_workbench_shares WHERE document_id=${input.documentId} AND bot_id=${input.botId}`;
     return { kind: "ok" } as const;
   }
+  if (row.trashToken) return { kind: "missing" } as const;
   const viewer = input.action === "read" || input.action === "reveal" ? input.botId : undefined;
   const document = yield* audience(row, viewer);
   if (!document) return { kind: "denied" } as const;
@@ -452,8 +526,8 @@ export const workbenchReferences = Effect.fn("Workbench.references")(function* (
   if (!ids.length) return [];
   const sql = yield* SqlClient.SqlClient;
   const rows =
-    yield* sql<Receipt>`SELECT document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
-    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND document_id IN ${sql.in(ids)} ORDER BY updated_at DESC,document_id`;
+    yield* sql<Receipt>`SELECT folder,trash_token AS trashToken,trash_identity AS trashIdentity,document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
+    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND trash_token IS NULL AND document_id IN ${sql.in(ids)} ORDER BY updated_at DESC,document_id`;
   const refs = [];
   for (const row of rows) {
     if ((yield* audience(row, viewer)) && (yield* existing(location(baseDir, row))))

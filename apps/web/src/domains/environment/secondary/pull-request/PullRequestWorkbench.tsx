@@ -1,7 +1,7 @@
 import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestDetail, PullRequestRef } from "@exodus/contracts/workspace";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironment } from "~/environments/environments";
@@ -136,6 +136,13 @@ export function PullRequestWorkbench({
   const gt = useGT();
   const resolve = useMessages();
   const [tab, setTab] = useState<Tab>("activity");
+  const locale = useLocale();
+  const { capabilities } = detail;
+  const unsupported = [];
+  if (!capabilities.comment) unsupported.push(gt("general comments"));
+  if (!capabilities.review.reply) unsupported.push(gt("review thread replies"));
+  if (!capabilities.review.resolve) unsupported.push(gt("resolving review threads"));
+  if (!capabilities.reactions) unsupported.push(gt("reactions"));
   const target = { environmentId, input: reference };
   const connection = useEnvironment(environmentId)?.connection;
   const canWrite = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -154,7 +161,7 @@ export function PullRequestWorkbench({
 
   return (
     <section
-      className="flex flex-col gap-3"
+      data-slot="pr-workbench"
       aria-label={gt("Pull request workbench")}
       aria-busy={mutation.pending}
     >
@@ -166,7 +173,7 @@ export function PullRequestWorkbench({
         items={[
           { id: "activity", label: <T>Activity</T> },
           { id: "guide", label: <T>Guide</T> },
-          { id: "review", label: <T>Review</T> },
+          { id: "review", label: gt("Review", { $context: "Pull request review tab" }) },
           { id: "files", label: <T>Files</T> },
           { id: "manage", label: <T>Manage</T> },
         ]}
@@ -186,24 +193,11 @@ export function PullRequestWorkbench({
               context={{ ...context, disabled: context.disabled || activity.isPending }}
             />
           )}
-          {!detail.capabilities.comment && (
-            <p>
-              <T>This forge does not support general comments.</T>
-            </p>
-          )}
-          {!detail.capabilities.review.reply && (
-            <p>
-              <T>This forge does not support review thread replies.</T>
-            </p>
-          )}
-          {!detail.capabilities.review.resolve && (
-            <p>
-              <T>This forge does not support resolving review threads.</T>
-            </p>
-          )}
-          {!detail.capabilities.reactions && (
-            <p>
-              <T>This forge does not support reactions.</T>
+          {unsupported.length > 0 && (
+            <p data-slot="pr-capability-notes">
+              {gt("This forge does not support {features}.", {
+                features: new Intl.ListFormat(locale).format(unsupported),
+              })}
             </p>
           )}
         </>

@@ -99,6 +99,11 @@ export type ServerBrowserViewerOutput =
       } | null;
     }
   | {
+      readonly _tag: "inspect";
+      readonly id: number;
+      readonly result: unknown;
+    }
+  | {
       readonly _tag: "probe";
       readonly x: number;
       readonly y: number;

@@ -3,12 +3,12 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 
 import { enqueuePendingHistoryJump } from "~/domains/conversation/history/historyNavigationSignals";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore } from "~/space/spaceStore";
+import type { SpaceStore } from "~/space/spaceStore";
 
 import type { AttentionRow } from "./attentionController";
 
-export function openWorkSource(selected: ResourceRef, resource = selected) {
-  const opened = defaultSpaceStore.openResourceInTemporaryLayer(resource, {
+export function openWorkSource(store: SpaceStore, selected: ResourceRef, resource = selected) {
+  const opened = store.openResourceInTemporaryLayer(resource, {
     container: resource.kind === "conversation" ? "activity" : "resources",
   });
   // A conversation supplied only as a fallback can be inspected without retargeting the composer.

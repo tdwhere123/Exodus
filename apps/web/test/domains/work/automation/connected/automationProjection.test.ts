@@ -33,6 +33,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveContinuousGrantState } from "~/domains/work/automation/connected/automationDisplayHelpers";
+import { buildWorkflowGrantPlan } from "~/domains/work/automation/connected/grantAndSubscriptionCommands";
 
 import {
   buildApproveAutomationProposalPlan,
@@ -426,7 +427,7 @@ describe("automationProjection selectors and command authorities", () => {
     ).toEqual([SUB_STANDALONE, SUB_USER_PRIVATE]);
   });
 
-  it("enforces responsibleBotId for model-backed rules and allows null only for deterministic rules", () => {
+  it("requires an active permission owner for both execution modes", () => {
     const domainState = makeDomainState();
     const observationState: ObservationProjectionState = {
       ...emptyObservationProjectionState,
@@ -458,35 +459,101 @@ describe("automationProjection selectors and command authorities", () => {
     ).toBe("invalid");
     expect(
       buildCreateAutomationRulePlan(domainState, observationState, {
-        requestId: "req-det-with-bot",
+        requestId: "req-det-no-bot",
         subscriptionId: SUB_STANDALONE,
-        title: "Deterministic rule with bot",
+        title: "Deterministic rule without owner",
         executorKind: "deterministic_workflow",
-        responsibleBotId: BOT_ALPHA,
+        responsibleBotId: null,
+        workflowName: "sync-repo",
+        workflowVersion: 7,
       }).kind,
     ).toBe("invalid");
 
-    const deterministicNullBot = buildCreateAutomationRulePlan(domainState, observationState, {
+    const deterministicRule = buildCreateAutomationRulePlan(domainState, observationState, {
       requestId: "req-det-valid",
       subscriptionId: SUB_STANDALONE,
       title: "Deterministic sync",
       executorKind: "deterministic_workflow",
-      responsibleBotId: null,
+      responsibleBotId: BOT_ALPHA,
       workflowName: "sync-repo",
+      workflowVersion: 7,
       reportTargetConversationId: CONV_ALPHA_MAIN,
     });
-    expect(deterministicNullBot.kind).toBe("ready");
-    if (deterministicNullBot.kind === "ready") {
-      expect(deterministicNullBot.envelope.command).toBe("automation.rule.create");
-      const payload = deterministicNullBot.envelope.payload as {
+    expect(deterministicRule.kind).toBe("ready");
+    if (deterministicRule.kind === "ready") {
+      expect(deterministicRule.envelope.command).toBe("automation.rule.create");
+      const payload = deterministicRule.envelope.payload as {
         responsibleBotId: BotId | null;
         workflowName: string | null;
         reportTargetConversationId: ConversationId | null;
       };
-      expect(payload.responsibleBotId).toBeNull();
+      expect(payload.responsibleBotId).toBe(BOT_ALPHA);
       expect(payload.workflowName).toBe("sync-repo");
+      expect(payload).toMatchObject({ action: { workflowVersion: 7 } });
       expect(payload.reportTargetConversationId).toBe(CONV_ALPHA_MAIN);
     }
+  });
+
+  it("pins a workflow grant to its rule and source and excludes Worker grants and changed subscriptions", () => {
+    const domain = makeDomainState();
+    const source = makeSubscription({
+      subscriptionId: SUB_BOT_ALPHA,
+      ownerKind: "bot_private",
+      ownerId: BOT_ALPHA,
+      projectId: null,
+    });
+    const rule = makeRule({
+      ruleId: ObservationRuleId.make("briefing"),
+      workflowName: "brief",
+      status: "awaiting_approval",
+      executorKind: "deterministic_workflow",
+      grantId: null,
+      grantRevision: null,
+      targetProjectId: null,
+      action: {
+        schemaVersion: 1,
+        subject: "Briefing",
+        params: {},
+        toolIds: [],
+        audience: { kind: "bot_private", botId: BOT_ALPHA },
+        executorKind: "deterministic_workflow",
+        workflowVersion: PositiveInt.make(2),
+      },
+    });
+    const state = {
+      ...emptyObservationProjectionState,
+      subscriptions: { [source.subscriptionId]: source },
+      rules: { [rule.ruleId]: rule },
+    };
+    const plan = buildWorkflowGrantPlan(domain, state, rule, "grant-workflow");
+    if (plan.kind !== "ready") throw new Error("Expected grant");
+    const payload = plan.envelope.payload as Pick<AutomationGrant, "ceiling" | "grantId">;
+    expect(payload.ceiling.allowedActions).toEqual([
+      {
+        schemaVersion: 1,
+        executorKind: "deterministic_workflow",
+        workflowName: "brief",
+        workflowVersion: 2,
+        audience: rule.action.audience,
+      },
+    ]);
+    expect(payload.ceiling.allowedReportConversationIds).toEqual([CONV_ALPHA_MAIN]);
+    const worker = { ...makeGrant(domain), projectId: null };
+    const workflow = { ...worker, ...payload };
+    const granted = {
+      ...state,
+      automationGrants: { [worker.grantId]: worker, [workflow.grantId]: workflow },
+    };
+    expect(resolveContinuousGrantState(granted, rule).matchingActiveGrants).toEqual([workflow]);
+    expect(
+      resolveContinuousGrantState(
+        {
+          ...granted,
+          subscriptions: { [source.subscriptionId]: { ...source, filterDigest: "changed" } },
+        },
+        rule,
+      ).matchingActiveGrants,
+    ).toEqual([]);
   });
 
   it("builds native command envelopes across rules, grants, disclosures, subscriptions, and classifies receipts strictly", () => {

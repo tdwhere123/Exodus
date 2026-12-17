@@ -28,6 +28,17 @@ import {
 } from "../../../src/protocol/resource-ref/notifications.ts";
 
 describe("Exodus client-runtime resource notification helpers", () => {
+  it("keeps the unfiltered daily files tab distinct from each partner's files", () => {
+    const all = { kind: "daily-files" } as const;
+    const ada = { ...all, botId: BotId.make("ada") };
+    const mira = { ...all, botId: BotId.make("mira") };
+    expect(resourceRefIdentityKey(all)).toBe("daily-files");
+    expect(resourceRefIdentityKey(ada)).not.toBe(resourceRefIdentityKey(all));
+    expect(resourceRefIdentityKey(ada)).not.toBe(resourceRefIdentityKey(mira));
+    expect(makeMilestoneDeepLinkOpenRequest(ada)).toEqual({ target: ada });
+    expect(requiresServerResourceResolution(ada)).toBe(false);
+  });
+
   it("builds strict MilestoneDeepLinkOpenRequest payloads without caller and rejects invalid targets", () => {
     const target: ResourceRef = {
       kind: "conversation",

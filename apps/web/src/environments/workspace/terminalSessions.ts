@@ -21,6 +21,8 @@ import { environmentSession, sessionHasScope, useEnvironmentScope } from "~/envi
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
+/** Stable thread key for a user terminal that is not tied to a conversation thread. */
+export const USER_TERMINAL_THREAD_ID = ThreadId.make("user-shell");
 export const terminalEnvironment = createTerminalEnvironmentAtoms(connectionAtomRuntime);
 
 const EMPTY_KNOWN_TERMINAL_SESSIONS = Object.freeze<ReadonlyArray<KnownTerminalSession>>([]);

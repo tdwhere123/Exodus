@@ -93,6 +93,7 @@ export interface CompanionProjectOption {
   readonly name: string;
   readonly active: boolean;
   readonly needsGrant: boolean;
+  readonly access?: "read" | "work" | null;
 }
 
 export interface CompanionPersonaSummary {
@@ -108,12 +109,10 @@ export interface CompanionBotModel {
   readonly portrait?: ReactNode;
   readonly portraitSrc?: string;
   readonly portraitAlt?: string;
-  readonly modelId?: string | null | undefined;
-  readonly modelLabel: string;
-  readonly effortLabel?: string | null;
   readonly contextUsage: BotContextUsage | null;
   readonly project: CompanionProjectBinding | null;
   readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary>;
+  readonly recentWork?: ReadonlyArray<Pick<CompanionWorkerSummary, "id" | "title">>;
   readonly skills: ReadonlyArray<CompanionSkillSummary>;
   readonly skillsStatus?: "loading" | "unavailable" | "stale" | "ready" | undefined;
   readonly persona: CompanionPersonaSummary | null;
@@ -127,9 +126,9 @@ export interface CompanionCardProps {
   readonly errorMessage?: string;
   readonly automationAttention?: boolean;
   readonly automationsSlot?: ReactNode;
+  readonly activeAutomations?: readonly { id: string; title: string; open?: () => void }[];
   readonly defaultSkillsExpanded?: boolean | undefined;
   readonly modelInComposer?: boolean | undefined;
-  readonly onSelectModel?: (() => void) | undefined;
   readonly onSelectProject?: (() => void) | undefined;
   readonly onBindProject?: (() => void) | undefined;
   readonly projectOptions?: ReadonlyArray<CompanionProjectOption> | undefined;
@@ -165,10 +164,8 @@ export interface RoomCompanionCardProps {
   readonly room: RoomCompanionModel;
   readonly availableBots?: readonly ContactIdentity[];
   readonly onManageRoom?: () => void;
-  readonly onRenameRoom?: () => void;
   readonly onSelectProject?: () => void;
   readonly onMountProject?: () => void;
-  readonly onUnmountProject?: () => void;
   readonly onChangeCoordinator?: () => void;
   readonly onSelectMember?: (botId: string) => void;
   readonly onStopMember?: (botId: string) => void;

@@ -11,7 +11,6 @@ import {
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
-import { CreateBotsToolName } from "@exodus/contracts/bot";
 import {
   ExecutionCallerContext,
   type AuthorizationDecision,
@@ -21,7 +20,6 @@ import {
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { SourceRef } from "@exodus/contracts/source";
 import type { ToolId } from "@exodus/contracts/execution";
-import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { restrictLiveTools } from "../tool-policy/liveToolAccess.ts";
 import { isRoomInvitationRunLiveInTx } from "./roomInvitationAuthority.ts";
 import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
@@ -770,19 +769,13 @@ const make = Effect.gen(function* () {
           const decision = yield* authorizeExecution(credential, isScratchProject);
           if (decision.decision === "deny") return undefined;
           const lookup = yield* SourceAccessLookupPort;
-          const tools = yield* lookup
+          const frozen = yield* lookup
             .readSnapshotToolCeiling(credential.execution.runId)
             .pipe(Effect.catchTags({ SchemaError: asFault }));
-          const createBotsId = canonicalizeToolId(CreateBotsToolName);
-          if (tools === undefined || !tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
-            return tools;
-          }
+          if (!frozen) return undefined;
           const live = yield* loadLiveCallerByBinding(credential.execution.bindingId);
-          return live?.isMain === 1 &&
-            live.deletionBarrierAt === null &&
-            live.caller.kind !== "ephemeral_worker"
-            ? tools
-            : tools.filter((id) => canonicalizeToolId(id) !== createBotsId);
+          if (!live) return undefined;
+          return yield* restrictLiveTools(frozen, live);
         }),
       ).pipe(NodeSqliteClient.readOnly),
     ),

@@ -87,7 +87,11 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
     Effect.sync(() => registry.dispose()),
   );
   const results = yield* Queue.unbounded<AsyncResult.AsyncResult<AuthSessionState, unknown>>();
-  const atom = createEnvironmentSessionAtoms(runtime).sessionStateAtom(TARGET.environmentId);
+  const atoms = createEnvironmentSessionAtoms(runtime);
+  const atom = atoms.sessionStateAtom(TARGET.environmentId);
+  const verified = atoms.verifiedSessionAtom(TARGET.environmentId);
+  const unmount = registry.mount(verified);
+  yield* Effect.addFinalizer(() => Effect.sync(unmount));
   const unsubscribe = registry.subscribe(atom, (result) => Queue.offerUnsafe(results, result), {
     immediate: true,
   });
@@ -98,12 +102,33 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
       if (!result.waiting && result._tag !== "Initial") return result;
     }
   });
-  return { transport, nextSettled };
+  return { transport, nextSettled, verified: () => registry.get(verified) };
 });
 
 const unreachable = () => Promise.reject(new TypeError("Network request failed"));
 
 describe("environment session state", () => {
+  it.effect("hides the previous subject on disconnect, during reconnect and on revocation", () =>
+    Effect.gen(function* () {
+      const answer = Promise.withResolvers<Response>();
+      const harness = yield* makeHarness((count) =>
+        count === 1
+          ? Promise.resolve(Response.json({ ...SESSION, localSubjectId: "owner" }))
+          : answer.promise,
+      );
+      yield* harness.nextSettled();
+      expect(harness.verified()).toMatchObject({ localSubjectId: "owner" });
+      yield* SubscriptionRef.set(harness.transport, Option.none());
+      yield* TestClock.adjust(1);
+      expect(harness.verified()).toBeNull();
+      yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
+      yield* TestClock.adjust(1);
+      expect(harness.verified()).toBeNull();
+      answer.resolve(Response.json({ ...SESSION, authenticated: false }));
+      yield* harness.nextSettled();
+      expect(harness.verified()).toBe("unauthenticated");
+    }),
+  );
   it.effect("fetches permissions again when the connection is re-established", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness((requestNumber) =>

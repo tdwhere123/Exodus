@@ -1,8 +1,18 @@
+import { userEvent } from "vite-plus/test/browser";
+import { DeskPalettePicker } from "~/domains/settings/theme-editor/DeskPalettePicker";
+import { defaultTypography } from "~/appearance/deskTypography";
+import {
+  exportPalette,
+  importPalette,
+  swatchProps,
+  paletteControls,
+  presetPreferences,
+  type PalettePreferences,
+} from "~/appearance/deskPalette";
 import "~/shell/shell.css";
 import "~/shell/workspaceAppearance.css";
 
-import { expect, it, onTestFinished } from "vite-plus/test";
-import { swatchProps } from "~/appearance/deskPalette";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { contrastRatio, rgbToHex } from "~/ui/color-picker/colorMath";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 import { render } from "../render";
@@ -98,4 +108,114 @@ it("keeps a custom light palette's own ink even though it uses Grove as its base
   const style = getComputedStyle(screen.getByTestId("custom").element());
   expect(style.getPropertyValue("--desk-tint")).toBe(colors.tint);
   expect(style.getPropertyValue("--ex-accent")).toBe(colors.accent);
+});
+
+it("exports the current day and night combination with reading settings without saving a new theme", async () => {
+  const change = vi.fn();
+  const controls = paletteControls(presetPreferences("grove"), change);
+  await using screen = await render(
+    <DeskPalettePicker locale="en" typography={defaultTypography} {...controls} />,
+    { router: false },
+  );
+  const file = vi.spyOn(URL, "createObjectURL");
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  onTestFinished(() => {
+    file.mockRestore();
+    download.mockRestore();
+  });
+  await screen.getByRole("button", { name: "Export to share" }).click();
+  expect(download).toHaveBeenCalledOnce();
+  const blob = file.mock.calls[0]?.[0];
+  expect(blob).toBeInstanceOf(Blob);
+  const theme = importPalette(await (blob as Blob).text());
+  expect(theme?.name).toBe("Celadon · Nightfall");
+  expect(theme?.typography).toEqual(defaultTypography);
+  expect(theme?.light).not.toEqual(theme?.dark);
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("previews imported reading settings without writing, cancels and saves only colors under a fresh ID", async () => {
+  const theme = {
+    id: "custom-original",
+    name: "Dawn",
+    light: { tint: "#998877", accent: "#234567" },
+    dark: { tint: "#554433", accent: "#aabbcc" },
+    strength: 30,
+    typography: {
+      ...defaultTypography,
+      ui: { family: "inter", size: 16 },
+      spacing: "relaxed",
+      wrap: false,
+    },
+  } as const;
+  const writes: PalettePreferences[] = [];
+  const controls = paletteControls(presetPreferences("grove"), (value) => writes.push(value));
+  await using screen = await render(
+    <DeskPalettePicker locale="en" typography={defaultTypography} {...controls} />,
+    { router: false },
+  );
+  const upload = () =>
+    userEvent.upload(
+      screen.container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File([exportPalette(theme)], "theme.json", { type: "application/json" }),
+    );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await upload();
+  await expect.element(button("Save and apply")).toBeEnabled();
+  const preview = () =>
+    getComputedStyle(
+      screen.container.querySelector('[data-palette-editor] [data-palette-swatch="light"]')!,
+    );
+  expect(preview().fontSize).toBe("16px");
+  expect(preview().fontFamily).toContain("Inter Variable");
+  expect(preview().getPropertyValue("--desk-tint")).toContain("30%");
+  await button("Cancel").click();
+  expect(writes).toEqual([]);
+  await upload();
+  await screen.getByRole("switch", { name: "Colors only" }).click();
+  expect(preview().getPropertyValue("--desk-tint")).toBe(theme.light.tint);
+  await button("Save and apply").click();
+  expect(writes).toHaveLength(1);
+  const saved = writes[0]!.custom[0]!;
+  expect(saved.id).not.toBe(theme.id);
+  expect(saved).toEqual({ id: saved.id, name: theme.name, light: theme.light, dark: theme.dark });
+});
+
+it("edits a copy, resets its draft and preserves the original when saving as new", async () => {
+  const theme = {
+    id: "custom-original",
+    name: "Lake",
+    light: { tint: "#808080", accent: "#213345" },
+    dark: { tint: "#776655", accent: "#bbccdd" },
+    strength: 60,
+    typography: defaultTypography,
+  } as const;
+  const writes: PalettePreferences[] = [];
+  const controls = paletteControls({ ...presetPreferences("grove"), custom: [theme] }, (value) =>
+    writes.push(value),
+  );
+  await using screen = await render(
+    <DeskPalettePicker locale="en" typography={defaultTypography} {...controls} />,
+    { router: false },
+  );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await button("Edit theme · Lake").click();
+  const name = screen.getByRole("textbox", { name: "Theme name" });
+  await name.fill("River");
+  await screen.getByText("Paper and typography").click();
+  await button("Decrease material strength").click();
+  const sample = () =>
+    screen.container.querySelector('[data-palette-editor] [data-palette-swatch="light"]')!;
+  expect(getComputedStyle(sample()).getPropertyValue("--desk-material")).toBe("0.5");
+  await button("Reset changes").click();
+  await expect.element(name).toHaveValue("Lake");
+  expect(getComputedStyle(sample()).getPropertyValue("--desk-material")).toBe("0.6");
+  await name.fill("River");
+  await button("Save as new and apply").click();
+  expect(writes).toHaveLength(1);
+  const [original, copy] = writes[0]!.custom;
+  expect(original).toEqual(theme);
+  expect(copy?.id).not.toBe(theme.id);
+  expect(copy?.name).toBe("River");
+  expect(writes[0]!.choices).toEqual({ light: copy?.id, dark: copy?.id });
 });

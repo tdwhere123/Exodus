@@ -308,6 +308,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
         completedAt: input.at,
         updatedAt: input.at,
         type: "system_notice",
+        forkConclusion: true,
         message: input.summaryText,
         level: "info",
       },

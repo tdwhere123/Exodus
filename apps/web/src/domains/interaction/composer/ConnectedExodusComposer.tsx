@@ -47,7 +47,7 @@ import { extractStructuredMentions } from "../controls/composerMentions";
 import { uploadComposerAttachment } from "../controls/attachments/uploadComposerAttachment";
 import { isOrchestrationQueueCommand } from "../queue/queueController";
 import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTypes";
-import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
+import { defaultInteractionTargetStore, draftOwnerKey } from "../target/interactionTargetStore";
 import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import { useBrowserVoiceControl } from "../voice/useBrowserVoiceControl";
 import {
@@ -129,6 +129,10 @@ export function ConnectedExodusComposer({
   ...props
 }: ConnectedExodusComposerProps) {
   const mode = useComposerMode();
+  const session = useSyncExternalStore(store.subscribe, store.getSession, store.getSession);
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = props.environmentId === undefined ? primary : props.environmentId;
+  const gt = useGT();
   const activeTarget = useActiveInteractionTarget(store);
   const followsExplicitTarget =
     conversationId === undefined ||
@@ -136,8 +140,20 @@ export function ConnectedExodusComposer({
   const visibility = composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
   if (visibility === "hidden") return null;
   if (visibility === "restore") return <ComposerFloatingNotice />;
+  if (typeof session === "string" || (session && session.environmentId !== environmentId)) {
+    return (
+      <div role="status">
+        {session === "unauthenticated"
+          ? gt("Authentication required")
+          : session === "disconnected"
+            ? gt("Not connected")
+            : gt("Verifying credentials…")}
+      </div>
+    );
+  }
   return (
     <ConnectedExodusComposerLive
+      key={session ? draftOwnerKey(session) : undefined}
       {...props}
       placement={placement}
       conversationId={conversationId}
@@ -531,6 +547,7 @@ function ConnectedExodusComposerLive({
   };
 
   const readOnlyReason = (() => {
+    if (!store.canSend(resolvedEnvironmentId)) return gt("Read-only");
     if (target === null) return null;
     if (target.kind === "main") {
       const bot = selectBotById(domainState, target.botId);

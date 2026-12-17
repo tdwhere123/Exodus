@@ -1,7 +1,7 @@
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
-import { ProviderMark } from "~/ui/brand/ProviderMark";
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
@@ -15,7 +15,8 @@ import {
   SettingsSelectRow,
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
-import { providerModelKey } from "./providers/providerAuthModel";
+import { ModelPreferenceSelect } from "./providers/ModelCatalog";
+import { providerModelKey, providerSearch } from "./providers/providerAuthModel";
 import { ProviderAuthDirectory } from "./providers/ProviderAuthDirectory";
 import {
   ProviderModelsAccordion,
@@ -80,6 +81,15 @@ type PanelProps = Pick<
   | "onDeleteCustomModel"
 >;
 
+function ModelLabel({ model }: { model: ModelOption }) {
+  return (
+    <span className="inline-flex max-w-40 items-center gap-2 align-middle">
+      <ProviderMark id={resolveProviderMarkId(model.id, "custom")} size={15} />
+      <span className="truncate">{model.label}</span>
+    </span>
+  );
+}
+
 export function ProvidersModelsSection(p: PanelProps) {
   const { models, providerAuth, onChangeDefaultModel, onAddCustomModel, onDeleteCustomModel } = p;
   const gt = useGT();
@@ -88,14 +98,6 @@ export function ProvidersModelsSection(p: PanelProps) {
   const runtimeInstanceId = models.providers[0]?.id ?? "pi";
 
   const [searchQuery, setSearchQuery] = useState("");
-  const modelOptions = models.availableModels.map((option) => ({
-    value: providerModelKey(option),
-    label: (
-      <T>
-        <Var>{option.label}</Var> (<Var>{option.providerName}</Var>)
-      </T>
-    ),
-  }));
   const defaultModelKey = providerModelKey({
     id: models.defaultModelId,
     instanceId: models.defaultInstanceId,
@@ -112,7 +114,7 @@ export function ProvidersModelsSection(p: PanelProps) {
       ? gt("Saved model unavailable: {model}", { model: models.defaultModelId })
       : undefined;
 
-  const thinkingRow = (
+  const thinkingSelect = (
     slot: ModelPreferenceSlot,
     model: ModelOption | undefined,
     saved: string | undefined,
@@ -125,9 +127,10 @@ export function ProvidersModelsSection(p: PanelProps) {
         : gt("Fallback reasoning");
     const unavailable = saved !== undefined && !choices.some((choice) => choice.id === saved);
     return (
-      <SettingsSelectRow<string>
+      <SettingsSelect<string>
+        size="xs"
+        triggerSlot="model-effort"
         key={slot + providerModelKey(model)}
-        label={title}
         ariaLabel={title}
         value={saved ?? MODEL_DEFAULT}
         disabled={!p.onChangeReasoningEffort}
@@ -143,6 +146,7 @@ export function ProvidersModelsSection(p: PanelProps) {
 
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
+  const matchesQuery = providerSearch(q);
   const disclosure = useProviderDisclosures(
     q,
     models.providers.find((provider) => provider.status === "connected")?.id ??
@@ -151,15 +155,15 @@ export function ProvidersModelsSection(p: PanelProps) {
   );
   const entries = models.providers.map((provider) => {
     const providerModels = resolveProviderModels(provider, models.availableModels);
-    const filteredModels = providerModels.filter(
-      (e) => !q || [e.name, e.id, provider.name].some((s) => s.toLowerCase().includes(q)),
+    const filteredModels = providerModels.filter((e) =>
+      matchesQuery(e.name, e.id, provider.name, provider.id),
     );
     return { provider, providerModels, filteredModels };
   });
   const visible = hasSearchFilter
     ? entries.filter(
         ({ provider, filteredModels }) =>
-          filteredModels.length > 0 || provider.name.toLowerCase().includes(q),
+          filteredModels.length > 0 || matchesQuery(provider.name, provider.id),
       )
     : entries;
 
@@ -171,30 +175,115 @@ export function ProvidersModelsSection(p: PanelProps) {
 
   return (
     <>
+      <FormSection
+        title={
+          <SettingsJumpTarget id="model-providers">
+            <T>Model providers</T>
+          </SettingsJumpTarget>
+        }
+        action={
+          hasDirectory || models.providers.length > 0 ? (
+            <ExpandableSearch
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              ariaLabel={gt("Filter models")}
+              placeholder={gt("Filter models")}
+            />
+          ) : undefined
+        }
+      >
+        {hasDirectory ? (
+          <ProviderAuthDirectory
+            items={directoryItems}
+            auth={providerAuth}
+            mode="settings"
+            defaultModelKey={defaultModelKey}
+            searchQuery={searchQuery}
+            initialExpandedProviderId={p.initialExpandedProviderId}
+            onChangeDefaultModel={onChangeDefaultModel}
+            onToggleModelVisibility={p.onToggleModelVisibility}
+            onToggleModelFavorite={p.onToggleModelFavorite}
+            onAddCustomModel={onAddCustomModel}
+            onDeleteCustomModel={onDeleteCustomModel}
+          />
+        ) : (
+          <InsetGroup>
+            {models.providers.length === 0 || visible.length === 0 ? (
+              <FormRow
+                label={
+                  models.providers.length === 0 ? (
+                    <T>No model providers configured</T>
+                  ) : (
+                    <T>No matching models</T>
+                  )
+                }
+                description={
+                  models.providers.length === 0 ? (
+                    <T>Connect a provider through Pi to select models.</T>
+                  ) : (
+                    <T>Try a different model name or clear the search filter.</T>
+                  )
+                }
+                control={
+                  visible.length === 0 && models.providers.length > 0 ? (
+                    <Button size="xs" variant="ghost-muted" onClick={() => setSearchQuery("")}>
+                      <T>Clear filter</T>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              visible.map(({ provider, providerModels, filteredModels }) => (
+                <ProviderModelsAccordion
+                  key={provider.id}
+                  provider={provider}
+                  providerModels={providerModels}
+                  filteredModels={filteredModels}
+                  {...disclosure(provider.id, filteredModels.length > 0)}
+                  hasSearchFilter={hasSearchFilter}
+                  defaultModelKey={defaultModelKey}
+                  onConfigureProvider={p.onConfigureProvider}
+                  onChangeDefaultModel={onChangeDefaultModel}
+                  onToggleModelVisibility={p.onToggleModelVisibility}
+                  onToggleModelFavorite={p.onToggleModelFavorite}
+                  onAddCustomModel={onAddCustomModel}
+                  onDeleteCustomModel={onDeleteCustomModel}
+                />
+              ))
+            )}
+          </InsetGroup>
+        )}
+      </FormSection>
       {models.hostPending ? (
         <p role="status" data-slot="settings-state-description">
           {gt("Waiting for host preferences…")}
         </p>
       ) : (
-        <SettingsGroup title={<T>Defaults</T>}>
+        <SettingsGroup title={<T>Model preferences</T>}>
           <FormRow
-            label={<T>Default model</T>}
+            label={<T>Text generation model</T>}
             description={
-              unavailableDefault ?? <T>Used to generate titles and Git text unless overridden.</T>
+              unavailableDefault ?? <T>Generates titles and Git text independently of Bot chats.</T>
             }
             control={
               models.availableModels.length > 0 ? (
-                <SettingsSelect
-                  ariaLabel={gt("Default model")}
-                  value={defaultModelKey}
-                  disabled={!onChangeDefaultModel}
-                  selectedLabel={selectedDefault ? selectedDefault.label : <T>Select model</T>}
-                  options={modelOptions}
-                  onValueChange={(value) => {
-                    const option = optionByKey(value);
-                    if (option) onChangeDefaultModel?.(option);
-                  }}
-                />
+                <>
+                  <ModelPreferenceSelect
+                    models={models.availableModels}
+                    ariaLabel={gt("Text generation model")}
+                    value={defaultModelKey}
+                    disabled={!onChangeDefaultModel}
+                    selectedLabel={
+                      selectedDefault ? <ModelLabel model={selectedDefault} /> : <T>Select model</T>
+                    }
+                    onSelect={(model) => onChangeDefaultModel?.(model)}
+                  />
+                  {thinkingSelect(
+                    "textGenerationModelSelection",
+                    selectedDefault,
+                    models.reasoningEffort,
+                  )}
+                </>
               ) : (
                 <span data-slot="settings-mono-value">
                   <T>Unavailable</T>
@@ -202,10 +291,9 @@ export function ProvidersModelsSection(p: PanelProps) {
               )
             }
           />
-          {thinkingRow("textGenerationModelSelection", selectedDefault, models.reasoningEffort)}
           {models.fallbackModelId !== undefined || p.onChangeFallbackModel !== undefined ? (
             <FormRow
-              label={<T>Fallback model</T>}
+              label={<T>Project fallback model</T>}
               description={
                 models.fallbackModelId && !selectedFallback
                   ? gt("Saved model unavailable: {model}", { model: models.fallbackModelId })
@@ -214,27 +302,39 @@ export function ProvidersModelsSection(p: PanelProps) {
                     )
               }
               control={
-                <SettingsSelect
-                  ariaLabel={gt("Fallback model")}
-                  value={fallbackKey}
-                  disabled={
-                    !p.onChangeFallbackModel ||
-                    (models.availableModels.length === 0 && !models.fallbackModelId)
-                  }
-                  selectedLabel={
-                    selectedFallback?.label ??
-                    (models.fallbackModelId ? <T>Unavailable</T> : <T>None</T>)
-                  }
-                  options={[{ value: NO_FALLBACK_VALUE, label: <T>None</T> }, ...modelOptions]}
-                  onValueChange={(value) => {
-                    const option = value === NO_FALLBACK_VALUE ? null : optionByKey(value);
-                    if (option !== undefined) p.onChangeFallbackModel?.(option);
-                  }}
-                />
+                <>
+                  <ModelPreferenceSelect
+                    models={models.availableModels}
+                    ariaLabel={gt("Project fallback model")}
+                    value={fallbackKey}
+                    disabled={
+                      !p.onChangeFallbackModel ||
+                      (models.availableModels.length === 0 && !models.fallbackModelId)
+                    }
+                    selectedLabel={
+                      selectedFallback ? (
+                        <ModelLabel model={selectedFallback} />
+                      ) : models.fallbackModelId ? (
+                        <T>Unavailable</T>
+                      ) : (
+                        <T>None</T>
+                      )
+                    }
+                    clear={{
+                      value: NO_FALLBACK_VALUE,
+                      onClick: () => p.onChangeFallbackModel?.(null),
+                    }}
+                    onSelect={(model) => p.onChangeFallbackModel?.(model)}
+                  />
+                  {thinkingSelect(
+                    "fallbackModelSelection",
+                    selectedFallback,
+                    models.fallbackReasoningEffort,
+                  )}
+                </>
               }
             />
           ) : null}
-          {thinkingRow("fallbackModelSelection", selectedFallback, models.fallbackReasoningEffort)}
           {models.idleCompaction !== undefined || p.onChangeIdleCompaction !== undefined ? (
             <SettingsSelectRow<NonNullable<ModelsSettingsData["idleCompaction"]>>
               label={<T>Idle context compaction</T>}
@@ -317,86 +417,6 @@ export function ProvidersModelsSection(p: PanelProps) {
           }
         />
       </SettingsGroup>
-
-      <FormSection
-        title={
-          <SettingsJumpTarget id="model-providers">
-            <T>Model providers</T>
-          </SettingsJumpTarget>
-        }
-        action={
-          hasDirectory || models.providers.length > 0 ? (
-            <ExpandableSearch
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-              ariaLabel={gt("Filter models")}
-              placeholder={gt("Filter models")}
-            />
-          ) : undefined
-        }
-      >
-        {hasDirectory ? (
-          <ProviderAuthDirectory
-            items={directoryItems}
-            auth={providerAuth}
-            mode="settings"
-            defaultModelKey={defaultModelKey}
-            searchQuery={searchQuery}
-            initialExpandedProviderId={p.initialExpandedProviderId}
-            onChangeDefaultModel={onChangeDefaultModel}
-            onToggleModelVisibility={p.onToggleModelVisibility}
-            onToggleModelFavorite={p.onToggleModelFavorite}
-            onAddCustomModel={onAddCustomModel}
-            onDeleteCustomModel={onDeleteCustomModel}
-          />
-        ) : (
-          <InsetGroup>
-            {models.providers.length === 0 || visible.length === 0 ? (
-              <FormRow
-                label={
-                  models.providers.length === 0 ? (
-                    <T>No model providers configured</T>
-                  ) : (
-                    <T>No matching models</T>
-                  )
-                }
-                description={
-                  models.providers.length === 0 ? (
-                    <T>Connect a provider through Pi to select models.</T>
-                  ) : (
-                    <T>Try a different model name or clear the search filter.</T>
-                  )
-                }
-                control={
-                  visible.length === 0 && models.providers.length > 0 ? (
-                    <Button size="xs" variant="ghost-muted" onClick={() => setSearchQuery("")}>
-                      <T>Clear filter</T>
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              visible.map(({ provider, providerModels, filteredModels }) => (
-                <ProviderModelsAccordion
-                  key={provider.id}
-                  provider={provider}
-                  providerModels={providerModels}
-                  filteredModels={filteredModels}
-                  {...disclosure(provider.id, filteredModels.length > 0)}
-                  hasSearchFilter={hasSearchFilter}
-                  defaultModelKey={defaultModelKey}
-                  onConfigureProvider={p.onConfigureProvider}
-                  onChangeDefaultModel={onChangeDefaultModel}
-                  onToggleModelVisibility={p.onToggleModelVisibility}
-                  onToggleModelFavorite={p.onToggleModelFavorite}
-                  onAddCustomModel={onAddCustomModel}
-                  onDeleteCustomModel={onDeleteCustomModel}
-                />
-              ))
-            )}
-          </InsetGroup>
-        )}
-      </FormSection>
     </>
   );
 }

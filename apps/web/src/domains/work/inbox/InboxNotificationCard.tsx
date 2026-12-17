@@ -1,8 +1,9 @@
 import type { InboxNotificationArchiveEntry } from "@exodus/contracts/observation";
 import { T, useGT } from "gt-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
-import { Archive, ArrowBendUpLeft } from "~/ui/icons";
+import { Archive, ArrowBendUpLeft, CaretDown, Info } from "~/ui/icons";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import type { SaveArchive } from "./inboxArchiveController";
 import { InboxSourceMark } from "./cards/InboxSourceMark";
 import type { InboxBotSource, InboxHostPlatform, InboxObservedKind } from "./inboxTypes";
@@ -15,14 +16,21 @@ type ArchiveAction = {
 };
 
 export interface InboxNotificationCardProps {
-  readonly message: { readonly summary: string; readonly timestampLabel: string };
+  readonly message: {
+    readonly summary: string;
+    readonly timestampLabel: string;
+    readonly fullTimestampLabel?: string;
+  };
   readonly kind?: InboxObservedKind | undefined;
   readonly googleCalendar?: boolean;
+  readonly githubFeed?: boolean;
   readonly archiveAction?: ArchiveAction | undefined;
   readonly sourceLabel: string;
   readonly hostPlatform?: InboxHostPlatform | null | undefined;
   readonly responsibleBot?: InboxBotSource | undefined;
   readonly onOpenSource?: (() => Promise<boolean>) | undefined;
+  readonly onOpenActivity?: (() => void) | undefined;
+  readonly onPinActivity?: (() => boolean) | undefined;
   readonly onExpandGroup?: (() => void) | undefined;
   readonly groupControl?: ReactNode;
   readonly tucked?: 1 | 2 | undefined;
@@ -49,22 +57,23 @@ function SwipeFeedback() {
 }
 
 function NotificationDetail({
-  id,
-  open,
   timestampLabel,
   kind,
   onOpenSource,
+  onOpenActivity,
+  onPinActivity,
   archiveControl,
 }: {
-  readonly id: string;
-  readonly open: boolean;
   readonly timestampLabel: string;
   readonly kind: InboxObservedKind | undefined;
   readonly onOpenSource: (() => Promise<boolean>) | undefined;
+  readonly onOpenActivity: (() => void) | undefined;
+  readonly onPinActivity: (() => boolean) | undefined;
   readonly archiveControl: ReactNode;
 }) {
   const opening = useRef(false);
   const [sourceUnavailable, setSourceUnavailable] = useState(false);
+  const [pinFailed, setPinFailed] = useState(false);
   async function openSource() {
     if (!onOpenSource || opening.current) return;
     opening.current = true;
@@ -74,15 +83,36 @@ function NotificationDetail({
   }
 
   return (
-    <div id={id} hidden={!open} data-inbox-single-detail="">
+    <div data-inbox-single-detail="">
       <header>
         <span>{timestampLabel}</span>
+      </header>
+      <div data-inbox-source-actions="">
         {onOpenSource && (
           <button type="button" data-inbox-text-action="" onClick={() => void openSource()}>
             <T>Go to source</T>
           </button>
         )}
-      </header>
+        {onOpenActivity && (
+          <button type="button" data-inbox-text-action="" onClick={onOpenActivity}>
+            <T>Subscription activity</T>
+          </button>
+        )}
+        {onPinActivity && (
+          <button
+            type="button"
+            data-inbox-text-action=""
+            onClick={() => setPinFailed(!onPinActivity())}
+          >
+            <T>Pin source</T>
+          </button>
+        )}
+      </div>
+      {pinFailed && (
+        <p role="status">
+          <T>Close a floating view and try again.</T>
+        </p>
+      )}
       {(kind === "gmail" || kind === "imap") && (
         <p>
           <T>Mail content is not shown in the inbox.</T>
@@ -111,18 +141,21 @@ export function InboxNotificationCard({
   message,
   kind,
   googleCalendar = false,
+  githubFeed = false,
   archiveAction,
   sourceLabel,
   hostPlatform,
   responsibleBot,
   onOpenSource,
+  onOpenActivity,
+  onPinActivity,
   onExpandGroup,
   groupControl,
   tucked,
   hidden,
 }: InboxNotificationCardProps) {
   const gt = useGT();
-  const detailId = useId();
+  const detailTrigger = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLLIElement>(null);
   const inflight = useRef(false);
   const [detail, setDetail] = useState(false);
@@ -199,9 +232,8 @@ export function InboxNotificationCard({
           const target = event.target;
           if (
             !interactive ||
-            !onExpandGroup ||
             !(target instanceof Element) ||
-            target.closest("button, a, [data-inbox-single-detail]")
+            target.closest("button, a, [data-slot=collapsible-panel]")
           )
             return;
           const selection = event.currentTarget.ownerDocument.getSelection();
@@ -211,50 +243,68 @@ export function InboxNotificationCard({
             event.currentTarget.contains(selection.anchorNode)
           )
             return;
-          onExpandGroup();
+          if (onExpandGroup) onExpandGroup();
+          else detailTrigger.current?.click();
         }}
       >
-        <div data-inbox-message-content="">
+        <Collapsible
+          data-inbox-message-content=""
+          open={detail}
+          onOpenChange={setDetail}
+          onKeyDown={(event) => {
+            if (detail && event.key === "Escape" && !event.defaultPrevented) {
+              setDetail(false);
+              if (
+                event.currentTarget
+                  .closest("[data-inbox-deck][data-open]")
+                  ?.querySelector("[data-inbox-group-toggle]")
+              )
+                return;
+              event.preventDefault();
+              detailTrigger.current?.focus({ preventScroll: true });
+            }
+          }}
+        >
           <header>
+            <InboxSourceMark
+              kind={kind ?? "archive"}
+              googleCalendar={googleCalendar}
+              githubFeed={githubFeed}
+              hostPlatform={hostPlatform}
+              responsibleBot={responsibleBot}
+            />
             <span data-inbox-source-label="">{visibleSource}</span>
-            <div data-inbox-message-aux="">
-              <button
-                type="button"
-                data-inbox-text-action=""
-                data-inbox-single-toggle=""
-                aria-expanded={detail}
-                aria-controls={detailId}
-                aria-label={
-                  detail
-                    ? gt("Collapse message: {title}", { title: message.summary })
-                    : gt("Expand message: {title}", { title: message.summary })
-                }
-                onClick={() => setDetail((current) => !current)}
-              >
-                {detail ? <T>Collapse</T> : <T>Expand</T>}
-              </button>
-              <InboxSourceMark
-                kind={kind ?? "archive"}
-                googleCalendar={googleCalendar}
-                hostPlatform={hostPlatform}
-                responsibleBot={responsibleBot}
-              />
-            </div>
+            <time aria-hidden={detail || undefined}>{message.timestampLabel}</time>
+            {groupControl}
+            <CollapsibleTrigger
+              ref={detailTrigger}
+              data-inbox-text-action=""
+              data-inbox-single-toggle=""
+              aria-label={
+                detail
+                  ? gt("Collapse message: {title}", { title: message.summary })
+                  : gt("Expand message: {title}", { title: message.summary })
+              }
+            >
+              {groupControl && !detail ? (
+                <Info size={14} aria-hidden />
+              ) : (
+                <CaretDown size={13} aria-hidden />
+              )}
+            </CollapsibleTrigger>
           </header>
           <p data-notification-text="">{message.summary}</p>
-          <NotificationDetail
-            id={detailId}
-            open={detail}
-            timestampLabel={message.timestampLabel}
-            kind={kind}
-            onOpenSource={onOpenSource}
-            archiveControl={wantArchive ? archiveControl : null}
-          />
-          <footer data-inbox-message-footer="">
-            {groupControl}
-            {!wantArchive && archiveControl}
-            {!detail && <time>{message.timestampLabel}</time>}
-          </footer>
+          <CollapsiblePanel inert={!detail} keepMounted>
+            <NotificationDetail
+              timestampLabel={message.fullTimestampLabel ?? message.timestampLabel}
+              kind={kind}
+              onOpenSource={onOpenSource}
+              onOpenActivity={onOpenActivity}
+              onPinActivity={onPinActivity}
+              archiveControl={wantArchive ? archiveControl : null}
+            />
+          </CollapsiblePanel>
+          <footer data-inbox-message-footer="">{!wantArchive && archiveControl}</footer>
           {state === "conflict" && (
             <p role="alert" data-inbox-archive-error="">
               <T>This notification changed. Review it and try again.</T>
@@ -265,7 +315,7 @@ export function InboxNotificationCard({
               <T>Could not update this notification. Try again.</T>
             </p>
           )}
-        </div>
+        </Collapsible>
       </article>
     </li>
   );

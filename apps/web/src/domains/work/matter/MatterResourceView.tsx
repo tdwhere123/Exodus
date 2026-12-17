@@ -1,0 +1,436 @@
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { MatterText, MatterCard } from "@exodus/contracts/work";
+import { T, useGT } from "gt-react";
+import { useContext, useState } from "react";
+import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
+import { useEnvironmentScope } from "~/environments/access";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { newExodusRequestId } from "~/environments/exodus";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { SpaceStoreContext } from "~/space/spaceStore";
+import type { ViewProps } from "~/space/viewRegistry";
+import { ArrowClockwise, ChatCircle, File, PencilSimple, Check } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { Textarea } from "~/ui/primitives/textarea";
+import { MatterWash } from "./MatterWash";
+import { MatterPartners } from "./MatterPartners";
+import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
+import "./matter.css";
+
+export default function MatterResourceView({ resource, visible }: ViewProps<"matter">) {
+  const environmentId = usePrimaryEnvironmentId();
+  const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const edit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  if (!environmentId || !read)
+    return (
+      <p role="alert">
+        <T>Matter unavailable.</T>
+      </p>
+    );
+  return (
+    <div data-slot="matter-sheet">
+      <Reader
+        key={JSON.stringify([environmentId, resource.matterId])}
+        environmentId={environmentId}
+        id={resource.matterId}
+        canEdit={edit && visible}
+      />
+    </div>
+  );
+}
+
+function Reader({
+  environmentId,
+  id,
+  canEdit,
+}: {
+  environmentId: EnvironmentId;
+  id: string | undefined;
+  canEdit: boolean;
+}) {
+  const store = useContext(SpaceStoreContext);
+  const gt = useGT();
+  const [history, setHistory] = useState(false);
+  const query = useMatterRead(
+    environmentId,
+    id ? { action: "open", matterId: id } : { action: "list", history },
+  );
+  const [draft, setDraft] = useState<OpenMatter | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const change = useMatterChange(environmentId);
+  const latest =
+    !query.error && query.data?.kind === "open" && query.data.card.matterId === id
+      ? query.data
+      : null;
+  const current = draft ?? latest;
+  const conflict = draft && latest && draft.card.version !== latest.card.version;
+  async function save(action: "editText" | "status" | "undo") {
+    if (!current || !latest || busy || !canEdit || conflict) return;
+    const target = {
+      matterId: current.card.matterId,
+      expectedVersion: current.card.version,
+      requestId: newExodusRequestId(),
+    };
+    setBusy(true);
+    const result = await change(
+      action === "editText"
+        ? {
+            ...target,
+            action,
+            text: {
+              ...current.text,
+              title: current.text.title.trim(),
+              questions: current.text.questions.map((q) => q.trim()).filter(Boolean),
+            },
+          }
+        : action === "status"
+          ? {
+              ...target,
+              action,
+              status: current.card.status === "completed" ? "active" : "completed",
+            }
+          : { ...target, action },
+    );
+    setBusy(false);
+    setFailed(!result);
+    if (result) {
+      setDraft(null);
+      setUndone(action === "undo");
+    }
+  }
+  if (undone)
+    return (
+      <p role="status">
+        <T>Organization undone. The original message is unchanged.</T>
+      </p>
+    );
+  const retry = (
+    <Button
+      size="icon-sm"
+      variant="ghost-muted"
+      aria-label={gt("Refresh")}
+      disabled={busy || query.isPending}
+      onClick={query.refresh}
+    >
+      <ArrowClockwise size={15} />
+    </Button>
+  );
+  if (query.data?.kind === "unavailable" || (!current && query.error))
+    return (
+      <p role="alert">
+        <T>Matter unavailable.</T> {retry}
+      </p>
+    );
+  if (query.data?.kind === "list" && !query.error)
+    return (
+      <>
+        <header>
+          <strong>{history ? gt("Completed") : gt("Matters")}</strong>
+          <Button variant="ghost-muted" size="compact" onClick={() => setHistory(!history)}>
+            {history ? gt("Active") : gt("Completed")}
+          </Button>
+          {retry}
+        </header>
+        {query.data.items.length === 0 && (
+          <p>
+            {history
+              ? gt("No completed matters.")
+              : gt("Choose a message in a conversation to start a matter.")}
+          </p>
+        )}
+        {query.data.items.map((card) => (
+          <button
+            type="button"
+            data-slot="matter-entry"
+            key={card.matterId}
+            onClick={() => store.addViewToResources({ kind: "matter", matterId: card.matterId })}
+          >
+            <span>
+              <MatterWash id={card.matterId} />
+            </span>
+            <strong>{card.title}</strong>
+            {card.pendingSuggestions ? (
+              <small>{gt("Suggestions · {count}", { count: card.pendingSuggestions })}</small>
+            ) : (
+              card.questions[0] && <small>{card.questions[0]}</small>
+            )}
+          </button>
+        ))}
+      </>
+    );
+  if (!current)
+    return (
+      <p role="status">
+        <T>Loading…</T>
+      </p>
+    );
+  const { text, card } = current;
+  const fields = [
+    ["goal", gt("Goal")],
+    ["decisions", gt("Decisions")],
+    ["progress", gt("Progress")],
+    ["next", gt("Next step")],
+  ] as const;
+  const update = (patch: Partial<MatterText>) =>
+    setDraft({ ...current, text: { ...text, ...patch } });
+  const questionsValid =
+    text.questions.length <= 32 && text.questions.every((q) => q.trim().length <= 512);
+  return (
+    <>
+      <header>
+        <span>
+          {card.status === "completed"
+            ? gt("Completed")
+            : card.status === "paused"
+              ? gt("Paused")
+              : card.status === "ongoing"
+                ? gt("Ongoing")
+                : gt("Active")}
+        </span>
+        {draft ? (
+          <>
+            <Button
+              variant="ghost-muted"
+              size="compact"
+              disabled={busy}
+              onClick={() => {
+                setDraft(null);
+                setFailed(false);
+              }}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              size="compact"
+              disabled={
+                busy ||
+                !canEdit ||
+                !text.title.trim() ||
+                !questionsValid ||
+                !!conflict ||
+                !latest ||
+                !!query.error
+              }
+              onClick={() => void save("editText")}
+            >
+              <T>Save</T>
+            </Button>
+          </>
+        ) : (
+          <>
+            {retry}
+            {canEdit && (
+              <Button
+                size="compact"
+                variant="ghost-muted"
+                disabled={busy}
+                onClick={() => setDraft(current)}
+              >
+                <PencilSimple size={14} />
+                <T>Edit</T>
+              </Button>
+            )}
+          </>
+        )}
+      </header>
+      {(failed || conflict || query.error || !latest) && (
+        <p role="alert">
+          <T>Could not confirm the update. Check the latest version.</T> {draft && retry}
+        </p>
+      )}
+      <article>
+        <div data-slot="matter-intro">
+          <MatterWash id={card.matterId} />
+          {draft ? (
+            <Input
+              aria-label={gt("Matter title")}
+              disabled={!canEdit || busy}
+              maxLength={512}
+              value={text.title}
+              onChange={(e) => update({ title: e.target.value })}
+            />
+          ) : (
+            <h1>{text.title}</h1>
+          )}
+        </div>
+        {fields.map(([key, label]) =>
+          draft ? (
+            <label key={key}>
+              {label}
+              <Textarea
+                rows={2}
+                disabled={!canEdit || busy}
+                maxLength={8192}
+                value={text[key]}
+                onChange={(e) => update({ [key]: e.target.value })}
+              />
+            </label>
+          ) : (
+            text[key].trim() && (
+              <section key={key}>
+                {key !== "goal" && <h2>{label}</h2>}
+                <p>{text[key]}</p>
+              </section>
+            )
+          ),
+        )}
+        {draft ? (
+          <label>
+            {gt("Open questions · one per line")}
+            <Textarea
+              rows={2}
+              disabled={!canEdit || busy}
+              value={text.questions.join("\n")}
+              onChange={(e) => update({ questions: e.target.value.split("\n") })}
+            />
+          </label>
+        ) : (
+          text.questions.length > 0 && (
+            <section>
+              <h2>
+                <T>Open questions</T>
+              </h2>
+              <p>{text.questions.join("\n")}</p>
+            </section>
+          )
+        )}
+        {!questionsValid && (
+          <p role="alert">
+            <T>Use up to 32 questions, 512 characters each.</T>
+          </p>
+        )}
+        {!draft && latest && (
+          <MatterPartners
+            key={latest.card.version}
+            environmentId={environmentId}
+            matter={latest}
+            canEdit={canEdit}
+            busy={busy}
+            onChange={async (input) => {
+              if (busy || !canEdit) return;
+              setBusy(true);
+              const result = await change({
+                ...input,
+                matterId: card.matterId,
+                expectedVersion: card.version,
+                requestId: newExodusRequestId(),
+              });
+              setBusy(false);
+              setFailed(!result);
+            }}
+          />
+        )}
+        {latest && !query.error && <References environmentId={environmentId} current={latest} />}
+      </article>
+      {!draft && canEdit && (
+        <footer>
+          {card.version === 1 && (
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              disabled={busy}
+              onClick={() => void save("undo")}
+            >
+              <T>Undo organization</T>
+            </Button>
+          )}
+          <Button
+            variant="ghost-muted"
+            size="compact"
+            disabled={busy}
+            onClick={() => void save("status")}
+          >
+            <Check size={14} />
+            {card.status === "completed" ? gt("Reopen") : gt("Mark complete")}
+          </Button>
+        </footer>
+      )}
+    </>
+  );
+}
+
+function References({
+  environmentId,
+  current,
+}: {
+  environmentId: EnvironmentId;
+  current: OpenMatter;
+}) {
+  const host = useContext(MarkdownHostContext);
+  const gt = useGT();
+  return (
+    <>
+      {current.card.outputs.map((doc) => (
+        <LinkedDocument key={doc.documentId} environmentId={environmentId} doc={doc} />
+      ))}
+      {current.discussions.length > 0 && (
+        <details>
+          <summary>
+            <T>Related conversations</T>
+          </summary>
+          {current.discussions.map(({ source, ...target }, index) => (
+            <Button
+              key={source.sourceId}
+              disabled={!host?.onOpenHistoryLink}
+              size="compact"
+              variant="ghost-muted"
+              onClick={() => host?.onOpenHistoryLink?.({ ...target, ...source })}
+            >
+              <ChatCircle size={14} />
+              {gt("Original message {number}", { number: index + 1 })}
+            </Button>
+          ))}
+        </details>
+      )}
+    </>
+  );
+}
+
+function LinkedDocument({
+  environmentId,
+  doc,
+}: {
+  environmentId: EnvironmentId;
+  doc: MatterCard["outputs"][number];
+}) {
+  const read = useAtomCommand(projectEnvironment.workbenchDocuments);
+  const [body, setBody] = useState<string | null | undefined>(undefined);
+  return (
+    <details
+      onToggle={async (e) => {
+        const details = e.currentTarget;
+        setBody(undefined);
+        if (!details.open) return;
+        const result = await read({
+          environmentId,
+          input: { action: "read", documentId: doc.documentId },
+        });
+        if (details.open)
+          setBody(
+            result._tag === "Success" && result.value.kind === "read"
+              ? result.value.contents
+              : null,
+          );
+      }}
+    >
+      <summary>
+        <File size={15} /> {doc.title}
+      </summary>
+      {body === undefined ? (
+        <T>Loading…</T>
+      ) : body === null ? (
+        <T>Could not read the document.</T>
+      ) : (
+        <p>{body}</p>
+      )}
+    </details>
+  );
+}

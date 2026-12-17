@@ -100,6 +100,7 @@ export interface ConversationHistoryProjectionInput {
   readonly beforeCount?: number;
   readonly afterCount?: number;
   readonly locale?: string;
+  readonly hourCycle?: Intl.DateTimeFormatOptions["hourCycle"];
   readonly timeZone?: string;
 }
 
@@ -148,11 +149,16 @@ interface WindowCountOptions {
 const TIME_FORMAT: Intl.DateTimeFormatOptions = {
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
 };
 
 const formatRailTime = (iso: string, input: ConversationHistoryProjectionInput) =>
-  formatIsoPart(iso, TIME_FORMAT, [11, 16], input.locale, input.timeZone);
+  formatIsoPart(
+    iso,
+    { ...TIME_FORMAT, hourCycle: input.hourCycle },
+    [11, 16],
+    input.locale,
+    input.timeZone,
+  );
 
 const isNonWorkerChapterAnchor = (anchor: TimelineAnchorL1): anchor is ChapterAnchor =>
   anchor.kind !== "worker_dispatch" &&

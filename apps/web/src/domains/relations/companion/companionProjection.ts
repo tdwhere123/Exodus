@@ -86,36 +86,17 @@ export interface BotAutomationItem extends AutomationRuleSummary {
   readonly version: EntityVersion;
 }
 
-function resolveModelLabels(
-  defaultModel: NonNullable<ReturnType<typeof selectBotById>>["defaultModel"],
-  providers: ReadonlyArray<ServerProvider> | null | undefined,
-  resolve: MessageResolver,
-): { readonly modelLabel: string; readonly effortLabel: string | null } {
-  if (defaultModel === null) {
-    return { modelLabel: resolve(msg("No model selected")), effortLabel: null };
-  }
-  const provider = providers?.find((entry) => entry.instanceId === defaultModel.instanceId);
-  const model = provider?.models.find(
-    (candidate) =>
-      candidate.slug === defaultModel.model ||
-      (candidate.aliases?.includes(defaultModel.model) ?? false),
-  );
-  return {
-    modelLabel: model?.shortName ?? model?.name ?? defaultModel.model,
-    effortLabel: defaultModel.effort ?? null,
-  };
-}
-
-function resolveBotStatusSubtitle(
+function resolveBotStatus(
   domainState: DomainProjectionState,
   bot: NonNullable<ReturnType<typeof selectBotById>>,
   providers: ReadonlyArray<ServerProvider> | null | undefined,
   resolve: MessageResolver,
-): string | undefined {
-  if (bot.lifecycle === "archived") return resolve(msg("Archived"));
-  if (bot.lifecycle === "deleting") return resolve(msg("Deleting…"));
+): Pick<CompanionBotModel, "statusSubtitle" | "modelIssue"> {
+  if (bot.lifecycle === "archived") return { statusSubtitle: resolve(msg("Archived")) };
+  if (bot.lifecycle === "deleting") return { statusSubtitle: resolve(msg("Deleting…")) };
   const storedReadiness = domainState.botReadiness[bot.botId];
-  if (!providers && bot.defaultModel && !storedReadiness) return resolve(msg("Loading…"));
+  if (!providers && bot.defaultModel && !storedReadiness)
+    return { statusSubtitle: resolve(msg("Loading…")) };
   const readiness = selectBotModelReadiness(
     bot,
     providers,
@@ -124,16 +105,16 @@ function resolveBotStatusSubtitle(
   if (readiness.status === "unready") {
     switch (readiness.reason) {
       case "unconfigured":
-        return resolve(msg("Model not configured"));
+        return { statusSubtitle: resolve(msg("Model not configured")), modelIssue: true };
       case "provider_unavailable":
-        return resolve(msg("Provider unavailable"));
+        return { statusSubtitle: resolve(msg("Provider unavailable")), modelIssue: true };
       case "model_unavailable":
-        return resolve(msg("Model unavailable"));
+        return { statusSubtitle: resolve(msg("Model unavailable")), modelIssue: true };
       case "effort_unavailable":
-        return resolve(msg("Effort unavailable"));
+        return { statusSubtitle: resolve(msg("Effort unavailable")), modelIssue: true };
     }
   }
-  return undefined;
+  return {};
 }
 
 function formatWorkerElapsed(createdAt: string, nowMs: number, resolve: MessageResolver): string {
@@ -210,6 +191,14 @@ export function mapDomainProjectionToCompanionBot(
         })()
       : null;
 
+  // A private companion card only resumes completed work from this Bot's own Main.
+  const recentWork = mainConversation
+    ? selectWorkItemsByOriginConversation(input.domainState, mainConversation.conversationId)
+        .filter((item) => item.status === "completed" && item.responsibleBotId === bot.botId)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        .slice(0, 3)
+        .map((item) => ({ id: item.workItemId, title: item.title ?? item.goal }))
+    : [];
   const activeWorkItems = collectActiveWorkersForBot(
     input.domainState,
     bot.botId,
@@ -274,24 +263,15 @@ export function mapDomainProjectionToCompanionBot(
     };
   });
 
-  const { modelLabel, effortLabel } = resolveModelLabels(
-    bot.defaultModel,
-    input.providers,
-    resolve,
-  );
-  const statusSubtitle = resolveBotStatusSubtitle(input.domainState, bot, input.providers, resolve);
-
   return {
     id: bot.botId,
     displayName: bot.name,
-    ...(statusSubtitle ? { statusSubtitle, modelIssue: bot.lifecycle === "active" } : {}),
+    ...resolveBotStatus(input.domainState, bot, input.providers, resolve),
     ...(portrait.src ? { portraitSrc: portrait.src } : {}),
-    ...(bot.defaultModel?.model ? { modelId: bot.defaultModel.model } : {}),
-    modelLabel,
-    effortLabel,
     contextUsage: input.contextUsage ?? null,
     project: boundProject,
     runningWorkers,
+    recentWork,
     skills,
     skillsStatus,
     persona: input.personaSummary ?? null,

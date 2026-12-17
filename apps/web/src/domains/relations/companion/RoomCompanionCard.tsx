@@ -1,19 +1,18 @@
 import { T, useGT } from "gt-react";
 import { useId, useState, type MouseEvent } from "react";
 import {
-  Crown,
+  ChatCircle,
   DotsThree,
   FolderSimple,
   Gear,
   MinusCircle,
-  PencilSimple,
+  CaretRight,
   Plus,
   Stop,
 } from "~/ui/icons";
 import {
   FloatingDetailsControl,
   FloatingDetailsDivider,
-  FloatingDetailsHeader,
   FloatingDetailsSection,
 } from "~/ui/overlays/FloatingDetailsCard";
 import {
@@ -24,7 +23,8 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/ui/overlays/menu";
-import { ContactPortrait, RoomPortrait } from "../contacts/ContactsRail";
+import { HoverScatterStack } from "~/ui/motion/HoverScatterStack";
+import { ContactPortrait } from "../contacts/ContactsRail";
 import { CompanionWorkers } from "./CompanionCard";
 import type { RoomCompanionCardProps, RoomCompanionModel } from "./companionTypes";
 import "./companion.css";
@@ -131,10 +131,10 @@ function RoomMemberRow({
         render={onSelectMember ? undefined : <div />}
         onClick={onSelectMember ? () => onSelectMember(member.id) : undefined}
       >
-        <ContactPortrait contact={member} size={24} shape="soft-round" />
+        <ContactPortrait contact={member} size={30} shape="soft-round" />
         <span data-slot="companion-row-label">{member.displayName}</span>
-        {isCoordinator && <Crown size={13} weight="fill" aria-label={gt("Coordinator")} />}
-        <span data-slot="companion-meta">{stateLabel}</span>
+        {isCoordinator && <ChatCircle size={13} weight="fill" aria-label={gt("Coordinator")} />}
+        {member.state !== "idle" && <span data-slot="companion-meta">{stateLabel}</span>}
       </FloatingDetailsControl>
       {member.state === "running" && onStopMember && (
         <FloatingDetailsControl
@@ -176,7 +176,7 @@ function RoomMemberRow({
                   onSetCoordinator(capabilities.coordinatorAction === "clear" ? null : member.id)
                 }
               >
-                <Crown size={14} aria-hidden="true" />
+                <ChatCircle size={14} aria-hidden="true" />
                 <MenuItemLabel>
                   {capabilities.coordinatorAction === "clear" ? (
                     <T>Change coordinator</T>
@@ -216,10 +216,8 @@ export function RoomCompanionCard({
   room,
   availableBots,
   onManageRoom,
-  onRenameRoom,
   onSelectProject,
   onMountProject,
-  onUnmountProject,
   onChangeCoordinator,
   onSelectMember,
   onStopMember,
@@ -232,9 +230,10 @@ export function RoomCompanionCard({
   const gt = useGT();
   const membersHeadingId = useId();
   const projectAction = room.project ? onSelectProject : onMountProject;
-  const hasOverflowMenu = Boolean(
-    onRenameRoom || projectAction || onUnmountProject || onChangeCoordinator,
-  );
+  const responder = room.members.find((member) => member.id === room.coordinatorId);
+  const replyLabel = responder
+    ? gt("{name} replies by default", { name: responder.displayName })
+    : gt("Choose a default responder");
   const states = {
     idle: gt("Idle"),
     running: gt("Running"),
@@ -254,92 +253,49 @@ export function RoomCompanionCard({
   const canAddMember = Boolean(onAddMember && availableBots && availableBots.length > 0);
   return (
     <div data-slot="companion-card">
-      <FloatingDetailsHeader
-        portrait={<RoomPortrait members={room.members} coordinatorId={room.coordinatorId} />}
-        title={room.displayName}
-        subtitle={
-          room.members.length === 1
-            ? gt("1 member")
-            : gt("{count} members", { count: room.members.length })
-        }
-        actions={
-          <>
-            {onManageRoom && (
-              <FloatingDetailsControl
-                part="meta"
-                data-slot="companion-configure-btn"
-                aria-label={gt("Configure Room")}
-                onClick={onManageRoom}
-              >
-                <T>Configure</T>
-              </FloatingDetailsControl>
-            )}
-            {hasOverflowMenu && (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <FloatingDetailsControl part="icon" aria-label={gt("More Room actions")} />
-                  }
-                >
-                  <DotsThree size={15} weight="regular" aria-hidden="true" />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  {onRenameRoom ? (
-                    <MenuItem onClick={onRenameRoom}>
-                      <PencilSimple size={14} weight="regular" aria-hidden="true" />
-                      <MenuItemLabel>
-                        <T>Rename Room</T>
-                      </MenuItemLabel>
-                    </MenuItem>
-                  ) : null}
-                  {projectAction ? (
-                    <MenuItem onClick={projectAction}>
-                      <FolderSimple size={14} weight="regular" aria-hidden="true" />
-                      <MenuItemLabel>
-                        {room.project ? <T>Select project</T> : <T>Mount project</T>}
-                      </MenuItemLabel>
-                    </MenuItem>
-                  ) : null}
-                  {room.project && onUnmountProject ? (
-                    <MenuItem onClick={onUnmountProject}>
-                      <MinusCircle size={14} weight="regular" aria-hidden="true" />
-                      <MenuItemLabel>
-                        <T>Unmount project</T>
-                      </MenuItemLabel>
-                    </MenuItem>
-                  ) : null}
-                  {onChangeCoordinator ? (
-                    <MenuItem onClick={onChangeCoordinator}>
-                      <Crown size={14} weight="regular" aria-hidden="true" />
-                      <MenuItemLabel>
-                        <T>Change coordinator</T>
-                      </MenuItemLabel>
-                    </MenuItem>
-                  ) : null}
-                </MenuPopup>
-              </Menu>
-            )}
-          </>
-        }
-      />
-      <FloatingDetailsDivider />
-      <FloatingDetailsSection label={<T>Discussion project</T>}>
-        <FloatingDetailsControl
-          part="row"
-          onClick={projectAction}
-          render={projectAction ? undefined : <div />}
-        >
-          <FolderSimple size={15} />
-          <span data-slot="companion-row-label">
-            {room.project?.name ?? <T>No project mounted</T>}
-          </span>
-        </FloatingDetailsControl>
-      </FloatingDetailsSection>
-      <FloatingDetailsDivider />
+      <div data-slot="room-profile">
+        {onManageRoom && (
+          <div data-slot="companion-actions">
+            <FloatingDetailsControl
+              part="icon"
+              data-slot="companion-configure-btn"
+              aria-label={gt("Configure Room")}
+              onClick={onManageRoom}
+            >
+              <Gear size={17} aria-hidden="true" />
+            </FloatingDetailsControl>
+          </div>
+        )}
+        <HoverScatterStack
+          items={room.members.slice(0, 4).map((member) => (
+            <ContactPortrait key={member.id} contact={member} size={44} shape="soft-round" />
+          ))}
+          overlapPx={12}
+          scatterGapPx={2}
+          maxVisible={4}
+        />
+        <strong>{room.displayName}</strong>
+        {onChangeCoordinator && room.members.length > 1 ? (
+          <FloatingDetailsControl
+            part="meta"
+            onClick={onChangeCoordinator}
+            aria-label={gt("Change default responder, currently {name}", {
+              name: responder?.displayName ?? gt("Unknown"),
+            })}
+          >
+            <span data-slot="companion-row-label">{replyLabel}</span>
+            <CaretRight size={11} aria-hidden="true" />
+          </FloatingDetailsControl>
+        ) : (
+          <span data-slot="companion-byline">{replyLabel}</span>
+        )}
+      </div>
       <FloatingDetailsSection aria-labelledby={membersHeadingId}>
         <div data-slot="room-members-header">
           <span id={membersHeadingId} data-slot="room-members-heading">
-            <T>Members</T>
+            {room.members.length === 1
+              ? gt("1 member")
+              : gt("{count} members", { count: room.members.length })}
           </span>
           {canAddMember && availableBots && onAddMember && (
             <Menu>
@@ -384,6 +340,21 @@ export function RoomCompanionCard({
         ))}
       </FloatingDetailsSection>
       {workers.length > 0 && <CompanionWorkers workers={workers} onOpenWorker={onOpenWorker} />}
+      <FloatingDetailsDivider />
+      <FloatingDetailsSection aria-label={gt("Discussion project")}>
+        <FloatingDetailsControl
+          part="row"
+          onClick={projectAction}
+          render={projectAction ? undefined : <div />}
+        >
+          <FolderSimple size={15} />
+          <span data-slot="companion-row-label">
+            {room.project?.name ??
+              (projectAction ? <T>Link project</T> : <T>No project mounted</T>)}
+          </span>
+          {projectAction && <CaretRight size={13} aria-hidden="true" />}
+        </FloatingDetailsControl>
+      </FloatingDetailsSection>
     </div>
   );
 }

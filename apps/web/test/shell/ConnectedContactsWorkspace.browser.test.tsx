@@ -10,7 +10,7 @@ import {
 import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import { AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -32,6 +32,8 @@ import { CompactNavigation } from "~/shell/CompactNavigation";
 import { ConnectedContactsWorkspace } from "~/shell/ConnectedContactsWorkspace";
 import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
 import { openWorkspaceInboxTarget } from "~/shell/workspace/useExodusWorkspaceActions";
+import { createSpaceStore, defaultSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
+import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import {
   domainWithGrant,
   domainWithRunningAndPublishedWork,
@@ -70,24 +72,24 @@ vi.mock("~/rpc/atomHooks", async (original) => {
       command.label === "environment-data:exodus:resource-ref-open" ? source.resolve : vi.fn(),
   };
 });
-vi.mock("~/environments/environments", async () => {
+vi.mock("~/environments/environments", async (original) => {
+  const actual = await original<typeof import("~/environments/environments")>();
   const { Atom } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");
   const { primaryEnvironmentIdAtom: primary } = await import("~/environments/primaryEnvironment");
   const absentPresentation = Atom.make(null);
   return {
-    environmentPresentations: { presentationAtom: () => absentPresentation },
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationAtom: () => absentPresentation,
+    },
     usePrimaryEnvironmentId: () => useAtomValue(primary),
     // The directory fixture intentionally has no registered Host/archive connection.
     useEnvironment: () => undefined,
   };
 });
-vi.mock("~/environments/exodus", () => ({
-  newExodusRequestId: () => RequestId.make("inbox-decision"),
-}));
-vi.mock("~/domains/work/attention/useAttentionController", () => ({
-  useAttentionController: vi.fn(),
-}));
+vi.mock(import("~/domains/work/attention/useAttentionController"));
 vi.mock("~/domains/relations/bot-config/ConnectedBotConfigModal", () => ({
   ConnectedBotConfigModal: () => null,
 }));
@@ -273,7 +275,7 @@ it("keeps the inbox open on failed navigation and closes the drawer after openin
   await screen.getByRole("button", { name: "View approval", exact: true }).click();
   const source = page.getByRole("button", { name: "Go to source" });
   await source.click();
-  expect(openWorkspaceInboxTarget).toHaveBeenCalledWith(row.item.target);
+  expect(openWorkspaceInboxTarget).toHaveBeenCalledWith(row.item.target, defaultSpaceStore);
   await expect.element(source).toBeVisible();
   await source.click();
   await expect.element(screen.getByRole("navigation")).toHaveAttribute("data-collapsed", "true");
@@ -371,6 +373,113 @@ function ScopedDirectory({ registry }: { readonly registry: AtomRegistry.AtomReg
     </RegistryContext.Provider>
   );
 }
+
+it("pins one live subscription and restores the same moved widget without reading or archiving its event", async () => {
+  const { state, hot } = coldAndHot();
+  const registry = AtomRegistry.make();
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const dispatch = vi.fn(async () => true);
+  snapshot = {
+    environmentId,
+    status: "ready",
+    dispatch,
+    projection: projectAttention({
+      domainState: emptyDomainProjectionState,
+      observationState: state,
+    }),
+  };
+  source.resolve.mockClear();
+  try {
+    await using screen = await render(
+      <SpaceStoreContext value={store}>
+        <ScopedDirectory registry={registry} />
+      </SpaceStoreContext>,
+      { router: false },
+    );
+    async function pin() {
+      await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+      await screen.getByRole("button", { name: "Expand message: Environment monitoring" }).click();
+      await screen.getByRole("button", { name: "Pin source" }).click();
+    }
+    await pin();
+    const pane = store.getSnapshot().effectiveLayout.floating[0]!;
+    expect(pane.pinned).toBe(true);
+    expect(pane.viewGroup.views[0]?.resource).toEqual({
+      kind: "activity-feed",
+      filter: { subscriptionId: hot.subscriptionId },
+    });
+    const bounds = { x: 110, y: 145, width: 360, height: 290 };
+    await act(() => {
+      store.updateFloatingBounds(pane.paneId, bounds);
+      store.setFloatingPinned(pane.paneId, false);
+      store.setFloatingMinimized(pane.paneId, true);
+    });
+    await pin();
+    expect(store.getSnapshot().effectiveLayout.floating).toMatchObject([
+      { paneId: pane.paneId, bounds, pinned: true, minimized: false },
+    ]);
+    expect(source.resolve).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    registry.dispose();
+    store.dispose();
+  }
+});
+
+it("pins the running work overview without dispatching a worker command", async () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const dispatch = vi.fn(async () => true);
+  project(false, dispatch);
+  try {
+    await using screen = await render(
+      <SpaceStoreContext value={store}>
+        <Directory />
+      </SpaceStoreContext>,
+      { router: false },
+    );
+    await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+    await screen.getByRole("button", { name: "Pin background work" }).click();
+    expect(store.getSnapshot().effectiveLayout.floating[0]?.viewGroup.views[0]?.resource).toEqual({
+      kind: "background-work",
+      filter: {},
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    store.dispose();
+  }
+});
+
+it("opens subscription activity from a single notification without opening the event or another subscription", async () => {
+  const { state, hot } = coldAndHot();
+  const registry = AtomRegistry.make();
+  snapshot = {
+    environmentId,
+    status: "ready",
+    projection: projectAttention({
+      domainState: emptyDomainProjectionState,
+      observationState: state,
+    }),
+    dispatch: vi.fn(async () => true),
+  };
+  vi.mocked(openWorkspaceInboxTarget).mockClear();
+  source.resolve.mockClear();
+  try {
+    await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
+    await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+    await screen.getByRole("button", { name: "Expand message: Environment monitoring" }).click();
+    await screen.getByRole("button", { name: "Subscription activity" }).click();
+    expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: "activity-feed",
+        filter: { subscriptionId: hot.subscriptionId },
+      },
+      defaultSpaceStore,
+    );
+    expect(source.resolve).not.toHaveBeenCalled();
+  } finally {
+    registry.dispose();
+  }
+});
 
 it.each(["cold", "hot"] as const)(
   "verifies a %s notification on the current Host and reads its exact event once, without exposing it after re-pairing",
@@ -482,7 +591,7 @@ it.each(["cold", "hot"] as const)(
           },
         ]),
       );
-      expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith(exact);
+      expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith(exact, defaultSpaceStore);
       expect(screen.getByText("Fact history").elements()).toHaveLength(0);
       const primary = primaryEnvironmentIdAtom as ReturnType<
         typeof import("effect/reactivity").Atom.make<EnvironmentId | null>
@@ -547,10 +656,40 @@ it("labels an unversioned notification as listener history and never requests a 
     expect(navigate.mock.calls).toEqual(
       Array.from({ length: 3 }, () => [
         { kind: "observation", subscriptionId: cold.subscriptionId },
+        defaultSpaceStore,
       ]),
     );
     expect(source.resolve).not.toHaveBeenCalled();
     expect(snapshot.dispatch).not.toHaveBeenCalled();
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("keeps Cards first and opens a redacted chronological view inline without resolving sources", async () => {
+  const { state } = coldAndHot();
+  const projection = projectAttention({
+    domainState: emptyDomainProjectionState,
+    observationState: state,
+  });
+  const registry = AtomRegistry.make();
+  snapshot = { environmentId, status: "ready", projection, dispatch: vi.fn(async () => true) };
+  source.resolve.mockClear();
+  try {
+    await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
+    await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+    const strip = screen.container.querySelector("[data-inbox-views]")!;
+    expect(strip.firstElementChild).toHaveAttribute("aria-label", "Cards");
+    expect(strip.firstElementChild).toHaveAttribute("aria-pressed", "true");
+    expect(strip.lastElementChild).toHaveAttribute("aria-label", "Timeline");
+    expect(screen.getByRole("button", { name: "Mail", exact: true }).elements()).toHaveLength(0);
+    await screen.getByRole("button", { name: "Timeline", exact: true }).click();
+    expect(screen.container.querySelector("[data-inbox-timeline]")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Old workspace signal");
+    expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    await screen.getByRole("button", { name: "Cards", exact: true }).click();
+    expect(screen.container.querySelector("[data-inbox-timeline]")).toBeNull();
+    expect(source.resolve).not.toHaveBeenCalled();
   } finally {
     registry.dispose();
   }

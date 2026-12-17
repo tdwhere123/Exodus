@@ -120,11 +120,7 @@ export type SaveArchive = (
   archived: boolean,
 ) => Promise<"ok" | "conflict" | "failed">;
 
-export function useInboxNotificationArchive(
-  environmentId: EnvironmentId | null,
-  activity: readonly InboxActivityEntry[],
-) {
-  const resolve = useMessages();
+export function useInboxSession(environmentId: EnvironmentId | null) {
   const connected = useEnvironment(environmentId)?.connection.phase === "connected";
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const target = connected && canOperate ? environmentId : null;
@@ -134,6 +130,15 @@ export function useInboxNotificationArchive(
       : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId);
   const generation = useAtomValue(generationAtom);
   const scope = ownerScope(target, generation);
+  return { target, generationAtom, generation, scope };
+}
+
+export function useInboxNotificationArchive(
+  environmentId: EnvironmentId | null,
+  activity: readonly InboxActivityEntry[],
+) {
+  const resolve = useMessages();
+  const { target, generationAtom, generation, scope } = useInboxSession(environmentId);
   const registry = useContext(RegistryContext);
   const refs = new Map<ObservationDeliveryId, InboxNotificationReference>();
   const subscriptions = new Map<
