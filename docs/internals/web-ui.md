@@ -257,6 +257,48 @@ Run the browser fixtures with
 Measurements are dated evidence for the commit they ran on; they do not
 certify the current checkout.
 
+### Long native timeline measurement
+
+The 1,200-item fixture at baseline `e35ac43a1` reproduced 91.66 ms/frame in
+headless Chromium under WSL2, Node 26.13.1 and pnpm 12.14.0. The desktop viewport
+was 1440 × 900, with one active and three parked conversations, 16 segments per
+conversation and 24 large history jumps. This uses the development-transformed
+Vitest Browser build and local synthetic projections with no model calls.
+
+Chromium CPU sampling attributed 979 ms to LegendList's synchronous
+`measureContainerLayoutSize` → `getBoundingClientRect` path. A separate timeline
+trace recorded 865 ms of layout during that sweep. The viewport now gives
+LegendList separate learned height groups for message types and grouped rows,
+and uses a 100 px draw distance for native rows. Room retains 250 px because
+reducing its buffer broke scroll-to-top correction at both tested widths.
+Variable-height measurement, read visibility, pagination and anchoring remain enabled.
+
+Three repeated controls and three tuned runs used the same fixture, build,
+viewport and Profiler/Tracing instrumentation. Host variation is visible in the
+control range, so these values establish a bounded improvement in this fixture.
+
+| Sweep metric                 | Control runs             | Tuned runs            |
+| ---------------------------- | ------------------------ | --------------------- |
+| Mean frame interval, ms      | 120.83 / 106.25 / 102.77 | 81.94 / 77.78 / 76.39 |
+| p95 frame interval, ms       | 216.6 / 183.3 / 166.7    | 100.1 / 116.6 / 100.1 |
+| Total layout time, ms        | 1,054 / 968 / 951        | 603 / 629 / 571       |
+| Mounted articles after sweep | 12                       | 10                    |
+
+The median run mean fell 26.8%. The 60 fps budget remains unmet. Viewport/row
+containment and a larger global height estimate did not improve the measured
+path and were discarded. These measurements do not establish production-build,
+continuous wheel/touch scroll, GPU, Electron, mobile or live-model performance.
+Those paths remain `NOT_VERIFIED`.
+
+Reproduce the maintained fixture from `apps/web` with
+`VITE_PERF_BASELINE_LOG=1 pnpm exec vp test run --project browser test/performance/architectureBaseline.browser.test.tsx -t '1,200-item' --maxWorkers 1 --silent false`.
+The targeted case logs its own summary and checks that every sampled jump retains
+mounted rows. CPU/layout figures above used temporary CDP instrumentation around
+only the 24-jump sweep, removed after profiling. The timeline view suite covers
+Room scrolling, anchors and variable-height updates. The broader hotspot suite
+also has a Room composer hint assertion failure reproduced with unchanged
+viewport settings, outside this rendering change.
+
 ## Verification
 
 Use the existing Vitest unit and Vitest Browser projects. The browser project

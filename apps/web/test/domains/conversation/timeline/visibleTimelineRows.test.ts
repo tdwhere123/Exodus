@@ -1,7 +1,24 @@
 import { expect, it } from "vite-plus/test";
 
-import { visibleTimelineRows } from "~/domains/conversation/timeline/viewport/visibleTimelineRows";
+import {
+  timelineRowType,
+  visibleTimelineRows,
+} from "~/domains/conversation/timeline/viewport/visibleTimelineRows";
 import { timelineItem } from "./timeline.test-fixtures";
+
+it("keeps learned heights separate for user messages, assistant messages, traces and unread markers", () => {
+  const user = timelineItem("user", 1, undefined, { type: "user_message" });
+  const assistant = timelineItem("assistant", 2);
+  expect([
+    timelineRowType({ kind: "item", key: "user", item: user }),
+    timelineRowType({ kind: "item", key: "assistant", item: assistant }),
+    timelineRowType({ kind: "trace", key: "trace", items: [user, assistant] }),
+    timelineRowType({ kind: "unread", key: "unread" }),
+  ]).toEqual(["user_message", "assistant_message", "trace", "unread"]);
+  expect(timelineRowType({ kind: "item", key: "other", item: timelineItem("other", 3) })).toBe(
+    "assistant_message",
+  );
+});
 
 it("uses visible grouped boundaries, regardless of token order", () => {
   expect(

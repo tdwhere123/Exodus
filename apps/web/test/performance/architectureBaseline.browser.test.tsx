@@ -398,6 +398,7 @@ describe("Frontend clean-architecture performance baseline", () => {
 
       using longTasks = observeLongTasks();
       const scrollFrameDeltas: number[] = [];
+      const mountedRowsDuringSweep: number[] = [];
       const maxScroll = Math.max(
         1,
         activeTimelineViewport.scrollHeight - activeTimelineViewport.clientHeight,
@@ -414,8 +415,12 @@ describe("Frontend clean-architecture performance baseline", () => {
         const nowFrame = await nextAnimationFrame();
         scrollFrameDeltas.push(nowFrame - prevFrame);
         prevFrame = nowFrame;
+        mountedRowsDuringSweep.push(
+          activeTimelineViewport.querySelectorAll('[data-slot="conversation-timeline-row"]').length,
+        );
       }
 
+      expect(mountedRowsDuringSweep.every((count) => count > 0)).toBe(true);
       const mountedArticlesAfterSweep = activeTimelineViewport.querySelectorAll("article").length;
       expect(mountedArticlesAfterSweep).toBeLessThan(120);
 
@@ -501,6 +506,11 @@ describe("Frontend clean-architecture performance baseline", () => {
         longTasksCount: longTasks.durations.length,
         longTasksMs: longTasks.durations,
       };
+      if (import.meta.env.VITE_PERF_BASELINE_LOG === "1") {
+        console.info(
+          `[PERF_TIMELINE_SUMMARY] ${JSON.stringify(mocked.metricsLog.timeline1200ScrollAndSubscriptions)}`,
+        );
+      }
     } finally {
       spaceStore.dispose();
     }

@@ -2,6 +2,11 @@ import type { TimelineDisplayRow } from "../timelineState";
 
 export type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
 
+/** Keep learned message heights separate from compact markers and tool groups. */
+export function timelineRowType(row: FeedRow) {
+  return row.kind === "item" ? row.item.item.type : row.kind;
+}
+
 export interface DisplayOrderRange {
   readonly start: number;
   readonly end: number;

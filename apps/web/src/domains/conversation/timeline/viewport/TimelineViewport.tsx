@@ -8,7 +8,12 @@ import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
 import { TimelinePageButton } from "../pagination/TimelinePageButton";
 import { TimelineRow, TimelineUnreadDivider } from "../TimelineRow";
 import { displayRowContainsItem } from "../timelineState";
-import { visibleTimelineRows, type DisplayOrderRange, type FeedRow } from "./visibleTimelineRows";
+import {
+  timelineRowType,
+  visibleTimelineRows,
+  type DisplayOrderRange,
+  type FeedRow,
+} from "./visibleTimelineRows";
 
 export type TimelineSourceStatus = "unbound" | "loading" | "error" | "valid-empty" | "ready";
 
@@ -130,7 +135,10 @@ export function TimelineViewport({
           tabIndex={0}
           data={rows}
           estimatedItemSize={80}
+          // Room's short rows need the larger buffer during scroll-to-top correction.
+          drawDistance={rows.some((row) => row.kind === "room") ? 250 : 100}
           keyExtractor={feedRowKey}
+          getItemType={timelineRowType}
           initialScrollAtEnd={anchorIndex < 0 && isLive}
           {...(anchorIndex >= 0
             ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
