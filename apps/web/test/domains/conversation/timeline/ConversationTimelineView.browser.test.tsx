@@ -287,8 +287,7 @@ it.each([
       expect(listBox.right - inputBox.right).toBeGreaterThanOrEqual(12);
       expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
     });
-    expect(getComputedStyle(viewport).scrollbarWidth).toBe("thin");
-    expect(getComputedStyle(viewport).scrollbarGutter).toBe("stable both-edges");
+    expect(getComputedStyle(viewport).scrollbarWidth).toBe("none");
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
     viewport.focus();

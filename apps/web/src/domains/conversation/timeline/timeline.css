@@ -77,19 +77,21 @@
   min-block-size: 0;
   overscroll-behavior: contain;
   scroll-padding-block-end: calc(var(--ex-timeline-composer-block, 0px) + 1rem);
-  scrollbar-gutter: stable both-edges;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--ex-text, currentColor) 16%, transparent) transparent;
+  scrollbar-width: none;
 }
 
-[data-slot="conversation-timeline-list"]:is(:hover, :focus-within) {
-  scrollbar-color: color-mix(in srgb, var(--ex-text, currentColor) 36%, transparent) transparent;
+[data-slot="conversation-timeline-list"]::-webkit-scrollbar {
+  display: none;
 }
 
 @media (forced-colors: active) {
   [data-slot="conversation-timeline-list"] {
     scrollbar-width: auto;
     scrollbar-color: auto;
+  }
+
+  [data-slot="conversation-timeline-list"]::-webkit-scrollbar {
+    display: initial;
   }
 }
 
@@ -132,9 +134,9 @@
 }
 
 [data-slot="conversation-timeline-message"][data-author="user"] {
-  max-inline-size: min(92%, 40rem);
+  max-inline-size: min(100%, 44rem);
   margin-inline-start: auto;
-  padding: 0.55rem 0.95rem;
+  padding: 0.75rem 1.15rem;
   border: 0;
   border-radius: 16px;
   background: var(--ex-bubble-user);
