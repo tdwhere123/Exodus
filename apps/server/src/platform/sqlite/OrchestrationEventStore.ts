@@ -1,17 +1,9 @@
 import {
-  ApplicationEventMetadata,
   ApplicationProjectEvent,
   type ApplicationStoredEvent,
   type DomainEvent,
 } from "@exodus/contracts/protocol/projection";
-import {
-  CommandId,
-  EventId,
-  IsoDateTime,
-  NonNegativeInt,
-  ProjectId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isKnownOrchestrationV2EventType,
   OrchestrationV2DomainEventJson,
@@ -22,7 +14,6 @@ import { StoredProjectIcon } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -150,41 +141,12 @@ export class OrchestrationEventStore extends Context.Service<
 
 const encodeProjectIcon = Schema.encodeSync(StoredProjectIcon);
 const decodeProjectEvent = Schema.decodeUnknownEffect(ApplicationProjectEvent);
-const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
-const EventMetadataFromJsonString = Schema.fromJsonString(ApplicationEventMetadata);
 const ProjectEventType = Schema.Literals([
   "project.created",
   "project.meta-updated",
   "project.deleted",
 ]);
 const ActorKind = Schema.Literals(["client", "server", "provider"]);
-
-const AppendProjectEventRequestSchema = Schema.Struct({
-  eventId: EventId,
-  streamId: ProjectId,
-  type: ProjectEventType,
-  causationEventId: Schema.NullOr(EventId),
-  correlationId: Schema.NullOr(CommandId),
-  actorKind: ActorKind,
-  occurredAt: IsoDateTime,
-  commandId: Schema.NullOr(CommandId),
-  payloadJson: UnknownFromJsonString,
-  metadataJson: EventMetadataFromJsonString,
-});
-
-const ProjectEventPersistedRowSchema = Schema.Struct({
-  sequence: NonNegativeInt,
-  eventId: EventId,
-  type: ProjectEventType,
-  aggregateKind: Schema.Literal("project"),
-  aggregateId: ProjectId,
-  occurredAt: IsoDateTime,
-  commandId: Schema.NullOr(CommandId),
-  causationEventId: Schema.NullOr(EventId),
-  correlationId: Schema.NullOr(CommandId),
-  payload: UnknownFromJsonString,
-  metadata: EventMetadataFromJsonString,
-});
 
 const READ_PAGE_SIZE = 500;
 
@@ -333,90 +295,52 @@ const makeEventStore = Effect.gen(function* () {
     ELSE orchestration_events.payload_json
   END`;
 
-  const appendProjectEventRow = SqlSchema.findOne({
-    Request: AppendProjectEventRequestSchema,
-    Result: ProjectEventPersistedRowSchema,
-    execute: (request) =>
-      sql`
-        INSERT INTO orchestration_events (
-          event_id,
-          aggregate_kind,
-          stream_id,
-          stream_version,
-          event_type,
-          occurred_at,
-          command_id,
-          causation_event_id,
-          correlation_id,
-          actor_kind,
-          payload_json,
-          metadata_json,
-          application_event_version
-        )
-        VALUES (
-          ${request.eventId},
-          'project',
-          ${request.streamId},
-          COALESCE(
-            (
-              SELECT stream_version + 1
-              FROM orchestration_events
-              WHERE aggregate_kind = 'project'
-                AND stream_id = ${request.streamId}
-              ORDER BY stream_version DESC
-              LIMIT 1
-            ),
-            0
-          ),
-          ${request.type},
-          ${request.occurredAt},
-          ${request.commandId},
-          ${request.causationEventId},
-          ${request.correlationId},
-          ${request.actorKind},
-          ${request.payloadJson},
-          ${request.metadataJson},
-          2
-        )
-        RETURNING
-          sequence,
-          event_id AS "eventId",
-          event_type AS "type",
-          aggregate_kind AS "aggregateKind",
-          stream_id AS "aggregateId",
-          occurred_at AS "occurredAt",
-          command_id AS "commandId",
-          causation_event_id AS "causationEventId",
-          correlation_id AS "correlationId",
-          payload_json AS "payload",
-          metadata_json AS "metadata"
-      `,
-  });
-
-  const appendProjectEvent: OrchestrationEventStore["Service"]["appendProjectEvent"] = (event) =>
-    appendProjectEventRow({
-      eventId: event.eventId,
-      streamId: event.aggregateId,
-      type: event.type,
-      causationEventId: event.causationEventId,
-      correlationId: event.correlationId,
-      actorKind: inferActorKind(event),
-      occurredAt: event.occurredAt,
-      commandId: event.commandId,
-      payloadJson:
+  const appendProjectEvent = Effect.fn("OrchestrationEventStore.appendProjectEvent")(
+    function* (event: UnsequencedProjectEvent) {
+      const payload =
         event.type === "project.deleted" || !event.payload.projectIcon
           ? event.payload
-          : { ...event.payload, projectIcon: encodeProjectIcon(event.payload.projectIcon) },
-      metadataJson: event.metadata,
-    }).pipe(
-      Effect.flatMap((row) => decodeProjectEvent(row)),
-      Effect.mapError(
-        toPersistenceSqlOrDecodeError(
-          "OrchestrationEventStore.appendProjectEvent:insert",
-          "OrchestrationEventStore.appendProjectEvent:decode",
-        ),
+          : { ...event.payload, projectIcon: encodeProjectIcon(event.payload.projectIcon) };
+      const [row] = yield* ExodusEvents.insert(sql, [
+        {
+          eventId: event.eventId,
+          aggregateKind: "project",
+          streamId: event.aggregateId,
+          eventType: event.type,
+          occurredAt: event.occurredAt,
+          commandId: event.commandId,
+          causationEventId: event.causationEventId,
+          correlationId: event.correlationId,
+          actorKind: inferActorKind(event),
+          payloadJson: yield* encodeJson(payload),
+          metadataJson: yield* encodeJson(event.metadata),
+          applicationEventVersion: 2,
+        },
+      ]);
+      if (row === undefined) {
+        return yield* Effect.die("Event journal insert returned no project event row");
+      }
+      return yield* decodeProjectEvent({
+        sequence: row.sequence,
+        eventId: row.eventId,
+        type: row.eventType,
+        aggregateKind: row.aggregateKind,
+        aggregateId: row.streamId,
+        occurredAt: row.occurredAt,
+        commandId: row.commandId,
+        causationEventId: row.causationEventId,
+        correlationId: row.correlationId,
+        payload: yield* decodeJson(row.payloadJson),
+        metadata: yield* decodeJson(row.metadataJson),
+      });
+    },
+    Effect.mapError(
+      toPersistenceSqlOrDecodeError(
+        "OrchestrationEventStore.appendProjectEvent:insert",
+        "OrchestrationEventStore.appendProjectEvent:decode",
       ),
-    );
+    ),
+  );
 
   const readApplicationRows = (input: {
     readonly afterSequence: number;
@@ -494,68 +418,42 @@ const makeEventStore = Effect.gen(function* () {
                     AND json_extract(payload_json, '$.prompt') = ${subagent.prompt}
                 ) THEN json_set(${payloadJson}, '$.prompt', '', '$.promptSequence', CAST(${hint} AS INTEGER))
                 ELSE ${payloadJson} END`
-              : sql`${payloadJson}`;
-          const rows = yield* sql<{
-            readonly sequence: number;
-            readonly stores_full_prompt?: number;
-          }>`
-            INSERT INTO orchestration_events (
-              event_id,
-              aggregate_kind,
-              stream_id,
-              stream_version,
-              event_type,
-              occurred_at,
-              command_id,
-              causation_event_id,
-              correlation_id,
-              actor_kind,
-              payload_json,
-              metadata_json,
-              application_event_version
-            )
-            VALUES (
-              ${event.id},
-              'thread',
-              ${event.threadId},
-              COALESCE(
-                (
-                  SELECT MAX(stream_version) + 1
-                  FROM orchestration_events
-                  WHERE aggregate_kind = 'thread' AND stream_id = ${event.threadId}
-                ),
-                0
-              ),
-              ${event.type},
-              ${encoded.occurredAt},
-              ${input.commandId ?? null},
-              NULL,
-              ${input.commandId ?? null},
-              ${event.rawEventId === undefined ? "server" : "provider"},
-              ${storedPayload},
-              ${yield* encodeJson(metadataForV2Event(event))},
-              2
-            )
-            RETURNING sequence${
-              hint === undefined
-                ? sql``
-                : sql`, json_type(payload_json, '$.promptSequence') IS NULL AS stores_full_prompt`
-            }
-          `;
-          const row = rows[0];
-          if (promptKey !== undefined && row !== undefined) {
+              : payloadJson;
+          const [row] = yield* ExodusEvents.insert(sql, [
+            {
+              eventId: event.id,
+              aggregateKind: "thread",
+              streamId: event.threadId,
+              eventType: event.type,
+              occurredAt: encoded.occurredAt,
+              commandId: input.commandId ?? null,
+              causationEventId: null,
+              correlationId: input.commandId ?? null,
+              actorKind: event.rawEventId === undefined ? "server" : "provider",
+              payloadJson: storedPayload,
+              metadataJson: yield* encodeJson(metadataForV2Event(event)),
+              applicationEventVersion: 2,
+            },
+          ]);
+          if (row === undefined) {
+            return yield* Effect.die("Event journal insert returned no agent event row");
+          }
+          if (promptKey !== undefined) {
+            const storedPayloadJson = yield* decodeJson(row.payloadJson);
+            const storesFullPrompt =
+              hint === undefined ||
+              storedPayloadJson === null ||
+              typeof storedPayloadJson !== "object" ||
+              !Object.hasOwn(storedPayloadJson, "promptSequence");
             promptHints.delete(promptKey);
-            promptHints.set(
-              promptKey,
-              hint === undefined || row.stores_full_prompt === 1 ? row.sequence : hint,
-            );
+            promptHints.set(promptKey, storesFullPrompt ? row.sequence : hint);
             if (promptHints.size > 4096) {
               const oldest = promptHints.keys().next().value;
               if (oldest !== undefined) promptHints.delete(oldest);
             }
           }
           return yield* decodeV2StoredEvent({
-            sequence: rows[0]?.sequence,
+            sequence: row.sequence,
             commandId: input.commandId ?? null,
             event,
           });

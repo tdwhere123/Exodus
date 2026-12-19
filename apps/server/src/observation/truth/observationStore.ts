@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { sourceKindAliases } from "../subscription/sourceKindSupport.ts";
@@ -100,18 +101,14 @@ export const appendObservationChangeInTx = Effect.fn("ObservationStore.appendCha
     `;
   }
   const payload = yield* encodeChange(change);
-  yield* sql`
-    INSERT INTO orchestration_events (
-      event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
-      command_id, actor_kind, payload_json, metadata_json, application_event_version
-    )
-    VALUES (
-      ${uuidV4Unsafe()}, 'exodus_observation', 'exodus_observation',
-      coalesce((SELECT max(stream_version) + 1 FROM orchestration_events
-        WHERE aggregate_kind = 'exodus_observation' AND stream_id = 'exodus_observation'), 0),
-      'exodus.observation.changed', ${occurredAt}, ${requestId}, 'server', ${payload}, '{}', 2
-    )
-  `;
+  yield* DomainEvents.appendObservation(sql, [
+    {
+      eventId: uuidV4Unsafe(),
+      requestId,
+      occurredAt,
+      payloadJson: payload,
+    },
+  ]);
 });
 
 export const notifyObservationCommitted = Effect.gen(function* () {

@@ -29,6 +29,7 @@ import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionS
 import { ProviderSessionManagerV2 } from "../../execution/engine/sessions/ProviderSessionManager.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { readBotById } from "../identity/botStore.ts";
 import { findProtectedAttachmentIdsForThreadSegments } from "../../content/rich/richContentLifecycleStore.ts";
@@ -58,26 +59,16 @@ const deletePrivateAutomationReportsInTx = Effect.fn("ExodusLifecycle.deletePriv
       SELECT source_id FROM exodus_source_refs
       WHERE owner_kind = 'bot_private' AND owner_id = ${job.botId}
     `;
-    yield* sql`
-      UPDATE orchestration_events AS event
-      SET payload_json = json_object(
-        'kind', 'remove',
-        'key', json_object('entity', 'automation_report', 'reportId', report.report_id),
-        'version', report.version + 1
-      )
-      FROM exodus_automation_reports AS report
-      WHERE report.source_id IN (${privateSources})
-        AND event.aggregate_kind = 'exodus'
-        AND json_extract(event.payload_json, '$.kind') = 'upsert'
-        AND json_extract(event.payload_json, '$.entity.entity') = 'automation_report'
-        AND json_extract(event.payload_json, '$.entity.value.reportId') = report.report_id
-    `;
     const removed = yield* sql<{ reportId: AutomationReportId; version: number }>`
-      DELETE FROM exodus_automation_reports
+      SELECT report_id AS reportId, version FROM exodus_automation_reports
       WHERE source_id IN (${privateSources})
-      RETURNING report_id AS reportId, version
     `;
     if (removed.length === 0) return false;
+    yield* DomainEvents.rewriteExodusAutomationReportUpsertsToRemoves(sql, removed);
+    yield* sql`
+      DELETE FROM exodus_automation_reports
+      WHERE report_id IN ${sql.in(removed.map((report) => report.reportId))}
+    `;
     const events = yield* OrchestrationEventStore;
     yield* events.appendExodusEvents(
       removed.map(({ reportId, version }) => ({

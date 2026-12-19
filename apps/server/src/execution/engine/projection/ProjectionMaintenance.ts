@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as DomainEvents from "../../../platform/sqlite/DomainEvents.ts";
 import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
@@ -168,7 +169,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
               }
               const obsolete = candidates.filter((sequence) => !referenced.has(sequence));
               if (obsolete.length === 0) return 0;
-              yield* sql`DELETE FROM orchestration_events WHERE sequence IN ${sql.in(obsolete)}`;
+              yield* DomainEvents.deleteBySequences(sql, obsolete);
               return obsolete.length;
             }),
           );

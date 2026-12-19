@@ -27,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import type { OrchestrationEventStoreError } from "../../platform/sqlite/Errors.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { readSubscriptionsInTx, readSnapshotInTx } from "./observationProjectionRows.ts";
 import {
@@ -37,9 +38,9 @@ import {
   versionForEntity,
 } from "./observationSubscriberScope.ts";
 
-const OBSERVATION_PROJECTION_AGGREGATE_KIND = "exodus_observation" as const;
-export const OBSERVATION_PROJECTION_STREAM_ID = "exodus_observation" as const;
-const OBSERVATION_PROJECTION_EVENT_TYPE = "exodus.observation.changed" as const;
+const OBSERVATION_PROJECTION_AGGREGATE_KIND = DomainEvents.OBSERVATION_AGGREGATE_KIND;
+export const OBSERVATION_PROJECTION_STREAM_ID = DomainEvents.OBSERVATION_STREAM_ID;
+const OBSERVATION_PROJECTION_EVENT_TYPE = DomainEvents.OBSERVATION_EVENT_TYPE;
 
 const OBSERVATION_REPLAY_PAGE_SIZE = 128;
 const OBSERVATION_STREAM_SNAPSHOT_PAGE_LIMIT = 128;
@@ -76,29 +77,17 @@ export const appendObservationEventsInTx = Effect.fn("ObservationQuery.appendEve
   events: ReadonlyArray<ObservationProjectionStoredEvent>,
 ) {
   if (events.length === 0) return;
-  const [current] = yield* sql<{ readonly maxVersion: number | null }>`
-    SELECT MAX(stream_version) AS maxVersion
-    FROM orchestration_events
-    WHERE aggregate_kind = ${OBSERVATION_PROJECTION_AGGREGATE_KIND}
-      AND stream_id = ${OBSERVATION_PROJECTION_STREAM_ID}
-  `;
-  let nextVersion = (current?.maxVersion ?? -1) + 1;
-  for (const event of events) {
-    const payload = yield* encodeStoredChange(event.change);
-    const streamVersion = nextVersion++;
-    yield* sql`
-      INSERT INTO orchestration_events (
-        event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
-        command_id, actor_kind, payload_json, metadata_json, application_event_version
-      )
-      VALUES (
-        ${event.eventId}, ${OBSERVATION_PROJECTION_AGGREGATE_KIND}, ${OBSERVATION_PROJECTION_STREAM_ID},
-        ${streamVersion},
-        ${OBSERVATION_PROJECTION_EVENT_TYPE}, ${event.occurredAt}, ${event.requestId},
-        'server', ${payload}, '{}', 2
-      )
-    `;
-  }
+  const encoded = yield* Effect.forEach(events, (event) =>
+    encodeStoredChange(event.change).pipe(
+      Effect.map((payloadJson) => ({
+        eventId: event.eventId,
+        requestId: event.requestId,
+        occurredAt: event.occurredAt,
+        payloadJson,
+      })),
+    ),
+  );
+  yield* DomainEvents.appendObservation(sql, encoded);
 });
 
 type ReplayPageState = {

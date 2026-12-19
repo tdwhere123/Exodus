@@ -40,6 +40,7 @@ import {
   operationGroupName,
   verifyOperationMember,
 } from "../../platform/process/agentScope.ts";
+import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 
 const GiB = 1024 ** 3;
 const leaseMs = 30_000;
@@ -288,22 +289,21 @@ const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNot
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                for (const notice of pending) {
-                  const id = epoch + ":" + notice.sequence;
-                  yield* sql`
-              INSERT OR IGNORE INTO orchestration_events (
-                event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
-                actor_kind, payload_json, metadata_json, application_event_version
-              ) VALUES (
-                ${id}, 'host_resource', ${epoch}, ${notice.sequence}, 'host.resource.notice', ${at},
-                'server', ${yield* encodeAdmissionNotice(notice)}, '{}', 2
-              )`;
-                }
-                yield* sql`DELETE FROM orchestration_events WHERE aggregate_kind = 'host_resource'
-            AND (julianday(occurred_at) < julianday(${at}) - 2 OR sequence IN (
-              SELECT sequence FROM orchestration_events WHERE aggregate_kind = 'host_resource'
-              ORDER BY sequence DESC LIMIT -1 OFFSET 256
-            ))`;
+                yield* DomainEvents.appendHostResourceNotices(
+                  sql,
+                  yield* Effect.forEach(pending, (notice) =>
+                    encodeAdmissionNotice(notice).pipe(
+                      Effect.map((payloadJson) => ({
+                        eventId: epoch + ":" + notice.sequence,
+                        streamId: epoch,
+                        streamVersion: notice.sequence,
+                        occurredAt: at,
+                        payloadJson,
+                      })),
+                    ),
+                  ),
+                );
+                yield* DomainEvents.pruneHostResourceNotices(sql, at);
               }),
             )
             .pipe(
