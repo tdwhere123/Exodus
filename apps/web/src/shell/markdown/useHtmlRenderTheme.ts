@@ -71,7 +71,7 @@ function readExodusCssVariables(): Record<string, string> {
 
 export function useHtmlRenderTheme(): HtmlRenderTheme {
   const { theme, resolvedTheme } = useTheme();
-  const { activeCustomThemeId, customThemes } = useSyncExternalStore(
+  const { activeCustomThemeId, customThemes, palettes } = useSyncExternalStore(
     subscribeAppearanceRuntime,
     getAppearanceRuntimeSnapshot,
     getAppearanceRuntimeServerSnapshot,
@@ -82,6 +82,7 @@ export function useHtmlRenderTheme(): HtmlRenderTheme {
   void theme;
   void activeCustomThemeId;
   void customThemes;
+  void palettes;
   return {
     appearance: resolvedTheme,
     variables: {

@@ -684,11 +684,18 @@ function HtmlRenderCardFrame(props: RichHtmlRenderCardProps) {
     const observer = new MutationObserver(syncTheme);
     const attrOptions = {
       attributes: true,
-      attributeFilter: ["class", "style", "data-exodus-theme", "data-theme-id"],
+      attributeFilter: [
+        "class",
+        "style",
+        "data-exodus-theme",
+        "data-theme-id",
+        "data-desk-palette",
+        "data-variant",
+      ],
     };
-    observer.observe(document.documentElement, attrOptions);
-    const shell = element.closest("[data-exodus-shell]");
-    if (shell) observer.observe(shell, attrOptions);
+    for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+      observer.observe(ancestor, attrOptions);
+    }
     return () => observer.disconnect();
   };
 
