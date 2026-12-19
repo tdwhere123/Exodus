@@ -2221,6 +2221,36 @@
   },
   {
     "type": "table",
+    "name": "exodus_message_search",
+    "tbl_name": "exodus_message_search",
+    "sql": "CREATE VIRTUAL TABLE exodus_message_search USING fts5(\n      text,\n      content = '',\n      contentless_delete = 1,\n      tokenize = 'trigram remove_diacritics 1'\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_message_search_config",
+    "tbl_name": "exodus_message_search_config",
+    "sql": "CREATE TABLE 'exodus_message_search_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+  },
+  {
+    "type": "table",
+    "name": "exodus_message_search_data",
+    "tbl_name": "exodus_message_search_data",
+    "sql": "CREATE TABLE 'exodus_message_search_data'(id INTEGER PRIMARY KEY, block BLOB)"
+  },
+  {
+    "type": "table",
+    "name": "exodus_message_search_docsize",
+    "tbl_name": "exodus_message_search_docsize",
+    "sql": "CREATE TABLE 'exodus_message_search_docsize'(id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER)"
+  },
+  {
+    "type": "table",
+    "name": "exodus_message_search_idx",
+    "tbl_name": "exodus_message_search_idx",
+    "sql": "CREATE TABLE 'exodus_message_search_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+  },
+  {
+    "type": "table",
     "name": "exodus_messages",
     "tbl_name": "exodus_messages",
     "sql": "CREATE TABLE exodus_messages (\n      message_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT,\n      role TEXT NOT NULL,\n      streaming INTEGER NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      search_text TEXT\n    )"
@@ -2494,36 +2524,6 @@
     "name": "issue_tracker_bindings",
     "tbl_name": "issue_tracker_bindings",
     "sql": "CREATE TABLE issue_tracker_bindings (\n      project_id TEXT PRIMARY KEY,\n      tracker TEXT NOT NULL,\n      scope TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      additional_scopes TEXT NOT NULL DEFAULT '[]',\n      account_id TEXT\n    ) WITHOUT ROWID\n  "
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_message_search",
-    "tbl_name": "orchestration_v2_message_search",
-    "sql": "CREATE VIRTUAL TABLE orchestration_v2_message_search USING fts5(\n      text,\n      content = '',\n      contentless_delete = 1,\n      tokenize = 'trigram remove_diacritics 1'\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_message_search_config",
-    "tbl_name": "orchestration_v2_message_search_config",
-    "sql": "CREATE TABLE 'orchestration_v2_message_search_config'(k PRIMARY KEY, v) WITHOUT ROWID"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_message_search_data",
-    "tbl_name": "orchestration_v2_message_search_data",
-    "sql": "CREATE TABLE 'orchestration_v2_message_search_data'(id INTEGER PRIMARY KEY, block BLOB)"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_message_search_docsize",
-    "tbl_name": "orchestration_v2_message_search_docsize",
-    "sql": "CREATE TABLE 'orchestration_v2_message_search_docsize'(id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER)"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_message_search_idx",
-    "tbl_name": "orchestration_v2_message_search_idx",
-    "sql": "CREATE TABLE 'orchestration_v2_message_search_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
   },
   {
     "type": "table",
@@ -2833,6 +2833,24 @@
   },
   {
     "type": "trigger",
+    "name": "exodus_message_search_delete",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER exodus_message_search_delete\n    AFTER DELETE ON exodus_messages\n    WHEN old.streaming = 0 AND old.search_text IS NOT NULL\n    BEGIN\n      DELETE FROM exodus_message_search WHERE rowid = old.rowid;\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_message_search_insert",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER exodus_message_search_insert\n    AFTER INSERT ON exodus_messages\n    WHEN new.streaming = 0 AND new.search_text IS NOT NULL\n    BEGIN\n      INSERT INTO exodus_message_search (rowid, text)\n      VALUES (new.rowid, new.search_text);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_message_search_update",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER exodus_message_search_update\n    AFTER UPDATE ON exodus_messages\n    WHEN old.rowid IS NOT new.rowid\n      OR old.streaming IS NOT new.streaming\n      OR old.search_text IS NOT new.search_text\n    BEGIN\n      DELETE FROM exodus_message_search\n      WHERE rowid = old.rowid AND old.streaming = 0 AND old.search_text IS NOT NULL;\n      INSERT INTO exodus_message_search (rowid, text)\n      SELECT new.rowid, new.search_text\n      WHERE new.streaming = 0 AND new.search_text IS NOT NULL;\n    END"
+  },
+  {
+    "type": "trigger",
     "name": "exodus_observation_coverage_append_change",
     "tbl_name": "exodus_observation_coverage_intervals",
     "sql": "CREATE TRIGGER exodus_observation_coverage_append_change\n    AFTER INSERT ON exodus_observation_coverage_intervals\n    BEGIN\n      INSERT INTO exodus_observation_changes (subscription_id, cursor_version, interval_ordinal)\n      VALUES (NEW.subscription_id, NEW.cursor_version, NEW.interval_ordinal);\n    END"
@@ -2974,23 +2992,5 @@
     "name": "exodus_work_items_preserve_invariants",
     "tbl_name": "exodus_work_items",
     "sql": "CREATE TRIGGER exodus_work_items_preserve_invariants\n    BEFORE UPDATE ON exodus_work_items\n    WHEN NEW.work_item_id <> OLD.work_item_id\n      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id\n      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id\n      OR NEW.origin_message_id IS NOT OLD.origin_message_id\n      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind\n      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id\n      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id\n      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id\n      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name\n      OR NEW.origin_audience_json <> OLD.origin_audience_json\n      OR NEW.causal_depth <> OLD.causal_depth\n      OR (OLD.causal_root_id IS NOT NULL AND NEW.causal_root_id IS NOT OLD.causal_root_id)\n      OR NEW.target_environment_id <> OLD.target_environment_id\n      OR NEW.remote_project_id IS NOT OLD.remote_project_id\n      OR NEW.workspace_strategy <> OLD.workspace_strategy\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.status IN ('cancelled', 'rejected') AND NEW.status <> OLD.status)\n    BEGIN\n      SELECT RAISE(ABORT, 'WorkItem origin, placement, causal lineage, and terminal states are immutable');\n    END"
-  },
-  {
-    "type": "trigger",
-    "name": "orchestration_v2_message_search_delete",
-    "tbl_name": "exodus_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_delete\n    AFTER DELETE ON exodus_messages\n    WHEN old.streaming = 0 AND old.search_text IS NOT NULL\n    BEGIN\n      DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid;\n    END"
-  },
-  {
-    "type": "trigger",
-    "name": "orchestration_v2_message_search_insert",
-    "tbl_name": "exodus_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_insert\n    AFTER INSERT ON exodus_messages\n    WHEN new.streaming = 0\n      AND new.search_text IS NOT NULL\n    BEGIN\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      VALUES (new.rowid, new.search_text);\n    END"
-  },
-  {
-    "type": "trigger",
-    "name": "orchestration_v2_message_search_update",
-    "tbl_name": "exodus_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_update\n    AFTER UPDATE ON exodus_messages\n    WHEN (old.streaming = 0 OR new.streaming = 0)\n      AND (\n        old.streaming IS NOT new.streaming\n        OR old.search_text IS NOT new.search_text\n      )\n    BEGIN\n      DELETE FROM orchestration_v2_message_search\n      WHERE rowid = old.rowid AND old.streaming = 0 AND old.search_text IS NOT NULL;\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      SELECT new.rowid, new.search_text\n      WHERE new.streaming = 0 AND new.search_text IS NOT NULL;\n    END"
   }
 ]

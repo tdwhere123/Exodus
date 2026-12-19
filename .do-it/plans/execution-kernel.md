@@ -87,6 +87,10 @@ Node 26.13.1、pnpm 12.14.0 串行执行 `pnpm --dir <包> exec vp test run --ma
 - `apps/server` 的 `McpEndpointPort ProviderInstanceRegistryHydration.test piOAuthDiscovery ProviderRegistry.test ProviderSessionManager.test CheckpointRollbackService` 通过 182 项。首轮真实 Pi 测试因占位注册表影响本地凭据而失败 30 项，改为只读宿主活动会话后复跑 `executionPermit.integration piProductionDriver.integration piSteerReturn.integration piStrictFork.integration piIdleCompaction.integration` 通过 37 项。未设置 `EXODUS_TEST_DO_IT_PI`，原生 Fork 替换时保留授权包与释放子树的 1 项跳过。
 - 三包 `pnpm --dir <包> exec effect-tsgo tsrs --noEmit --pretty false` 和 `pnpm check:structure` 通过，结构检查 918 条警告，无过期例外。
 
+**K7 站内检索。** `exodus_message_search` 仅索引 `exodus_messages.search_text`。流式增量不查线程归属，正式消息写入时排除子任务、占位和非用户发出的用户消息。编辑、撤回与删除由产品侧触发器同步，重建和无索引扫描读取同一列。旧索引、引擎触发器文件、查询时 JSON 正文回退和两条导入例外已删除。旧线程与 turn item 仍提供可见性过滤，不能据此删除。发行基线为 `1_ExodusV010MessageSearch`，已重建样本与目录。源码 +141/−215，测试含目录 +224/−124，开发迁移脚本 +1/−1。
+
+`pnpm --dir apps/server exec vp test run --maxWorkers 2 messageSearchSchema ThreadSearch DatabaseMaintenance ReleaseBaseline releaseDatabaseFormat` 匹配 4 文件、44 项通过，服务端类型与结构检查通过。`node scripts/exodus/bench/execution/bench-projection.mjs` 在相同 1000 条消息、6 次预热、30 次采样下，服务端快照 p50/p95 为 5.16/6.65 ms，增量为 1.37/1.96 ms。该基准不测检索耗时。
+
 ## 已确认
 
 - **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。K0 已把原先 27 条清单折入 `1_ExodusV010`，并更换 `RELEASE_APPLICATION_ID` 为 `EX02`（`0x45583032`）。之后各卡的表结构变更直接写进该基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构；EX01 库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 已改为实测状态。用户外部项目文件与凭据文件仍不触碰。

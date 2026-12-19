@@ -5,12 +5,6 @@ export const engineTable2Ddl = [
       thread_id TEXT NOT NULL,
       PRIMARY KEY (provider_session_id, thread_id)
     )`,
-  `CREATE VIRTUAL TABLE orchestration_v2_message_search USING fts5(
-      text,
-      content = '',
-      contentless_delete = 1,
-      tokenize = 'trigram remove_diacritics 1'
-    )`,
   `CREATE TABLE projection_projects (
       project_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,

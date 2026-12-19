@@ -26,7 +26,7 @@ import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import { rebuildMessageSearch } from "../../../../src/execution/engine/history/messageSearchIndex.ts";
+import { rebuildMessageSearch } from "../../../../src/execution/kernel/messageSearchIndex.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -200,10 +200,10 @@ it.effect.each([true, false])(
         { discard: true },
       );
       if (!indexed) {
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_update`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_delete`;
-        yield* sql`DROP TABLE orchestration_v2_message_search`;
+        yield* sql`DROP TRIGGER exodus_message_search_insert`;
+        yield* sql`DROP TRIGGER exodus_message_search_update`;
+        yield* sql`DROP TRIGGER exodus_message_search_delete`;
+        yield* sql`DROP TABLE exodus_message_search`;
       }
       assert.deepEqual((yield* search.search({ query: "conversation context" })).matches, []);
       assert.deepEqual((yield* search.search({ query: "ultrathink" })).matches, []);
@@ -236,52 +236,6 @@ it.effect.each([true, false])(
         `;
       }
     }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("ThreadSearch excludes legacy placeholders still in the index", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const search = yield* ThreadSearch.ThreadSearch;
-    const sql = yield* SqlClient.SqlClient;
-    const project = ProjectId.make("project:legacy-attachments");
-    const threadId = ThreadId.make("thread:legacy-attachments");
-    yield* createProject(project);
-    // Simulate the pre-upgrade trigger, which indexed attachment placeholders.
-    yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
-    yield* sql`
-      CREATE TRIGGER orchestration_v2_message_search_insert
-      AFTER INSERT ON exodus_messages
-      BEGIN
-        INSERT INTO orchestration_v2_message_search (rowid, text)
-        VALUES (new.rowid, json_extract(new.payload_json, '$.text'));
-      END
-    `;
-    yield* Effect.forEach(
-      [
-        thread(threadId, project),
-        message(threadId, "ordinary", "user", "Review the attached files in context"),
-        message(threadId, "attachment", "user", ATTACHMENT_ONLY_BOOTSTRAP_PROMPT),
-        message(
-          threadId,
-          "ultrathink",
-          "user",
-          `uLtRaThInK:\r\n\t\u00a0${ATTACHMENT_ONLY_BOOTSTRAP_PROMPT}`,
-        ),
-      ],
-      projections.apply,
-      { discard: true },
-    );
-    assert.lengthOf(
-      yield* sql`SELECT rowid FROM orchestration_v2_message_search WHERE orchestration_v2_message_search MATCH '"context"'`,
-      3,
-    );
-    assert.deepEqual((yield* search.search({ query: "conversation context" })).matches, []);
-    assert.deepEqual((yield* search.search({ query: "ultrathink" })).matches, []);
-    assert.deepEqual(
-      (yield* search.search({ query: "context" })).matches.map((match) => match.messageId),
-      [MessageId.make("ordinary")],
-    );
-  }).pipe(Effect.provide(layerTest)),
 );
 
 it.layer(layerTest)("ThreadSearch", (it) => {
@@ -442,7 +396,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         { discard: true },
       );
       const index = yield* sql`
-        SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
+        SELECT 1 FROM sqlite_master WHERE name = 'exodus_message_search'
       `;
       assert.lengthOf(index, 1);
       const threadIds = (query: string) =>
@@ -547,7 +501,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       );
       const indexedThreads = sql<{ readonly threadId: string }>`
         SELECT messages.thread_id AS "threadId"
-        FROM orchestration_v2_message_search AS search
+        FROM exodus_message_search AS search
         INNER JOIN exodus_messages AS messages
           ON messages.rowid = search.rowid
         WHERE messages.thread_id IN (${parent}, ${subagent})
@@ -1015,10 +969,10 @@ it.effect.each([true, false])(
         { discard: true },
       );
       if (!indexed) {
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_update`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_delete`;
-        yield* sql`DROP TABLE orchestration_v2_message_search`;
+        yield* sql`DROP TRIGGER exodus_message_search_insert`;
+        yield* sql`DROP TRIGGER exodus_message_search_update`;
+        yield* sql`DROP TRIGGER exodus_message_search_delete`;
+        yield* sql`DROP TABLE exodus_message_search`;
       }
       // More newer hits for the long word than one read holds, none with the short one.
       yield* sql`
@@ -1059,10 +1013,10 @@ it.effect.each([true, false])(
         { discard: true },
       );
       if (!indexed) {
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_update`;
-        yield* sql`DROP TRIGGER orchestration_v2_message_search_delete`;
-        yield* sql`DROP TABLE orchestration_v2_message_search`;
+        yield* sql`DROP TRIGGER exodus_message_search_insert`;
+        yield* sql`DROP TRIGGER exodus_message_search_update`;
+        yield* sql`DROP TRIGGER exodus_message_search_delete`;
+        yield* sql`DROP TABLE exodus_message_search`;
       }
       const threadIds = (query: string) =>
         search.search({ query }).pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
@@ -1113,7 +1067,7 @@ it.layer(layerTest)("ThreadSearch short words outside ASCII", (it) => {
         assert.deepEqual(yield* threadIds("fermée ce"), []);
       });
       yield* assertMatches;
-      yield* sql`DROP TABLE orchestration_v2_message_search`;
+      yield* sql`DROP TABLE exodus_message_search`;
       yield* assertMatches;
     }),
   );
@@ -1182,7 +1136,7 @@ it.layer(layerTest)("ThreadSearch across scripts and without the index", (it) =>
           ],
         );
         // Without the index (an SQLite build without FTS5 trigrams) search scans instead.
-        yield* sql`DROP TABLE orchestration_v2_message_search`;
+        yield* sql`DROP TABLE exodus_message_search`;
         assert.deepEqual(yield* threadIds("検索"), [threadId]);
         assert.deepEqual(yield* threadIds("fts"), [threadId]);
       }),

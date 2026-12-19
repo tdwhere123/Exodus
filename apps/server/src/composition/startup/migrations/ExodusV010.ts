@@ -15,7 +15,6 @@ import { engineIndex2Ddl } from "./v010/engine/engineIndex2.ts";
 import { workspaceIndex1Ddl } from "./v010/workspace/workspaceIndex1.ts";
 import { exodusIndex1Ddl } from "./v010/product/exodusIndex1.ts";
 import { exodusIndex2Ddl, exodusTable7Ddl } from "./v010/product/exodusTable7.ts";
-import { engineTrigger1Ddl } from "./v010/engine/engineTrigger1.ts";
 import { exodusTrigger1Ddl } from "./v010/product/exodusTrigger1.ts";
 import { exodusTrigger2Ddl } from "./v010/product/exodusTrigger2.ts";
 import { exodusTrigger3Ddl } from "./v010/product/exodusTrigger3.ts";
@@ -39,7 +38,6 @@ export default Effect.gen(function* () {
     workspaceIndex1Ddl,
     exodusIndex1Ddl,
     exodusIndex2Ddl,
-    engineTrigger1Ddl,
     exodusTrigger1Ddl,
     exodusTrigger2Ddl,
     exodusTrigger3Ddl,

@@ -26,7 +26,7 @@ import {
   profileDatabaseIncompatibility,
   RELEASE_APPLICATION_ID,
 } from "../src/platform/sqlite/releaseDatabaseFormat.ts";
-import { rebuildMessageSearch } from "../src/execution/engine/history/messageSearchIndex.ts";
+import { rebuildMessageSearch } from "../src/execution/kernel/messageSearchIndex.ts";
 import {
   layerSqliteMigrator,
   migrationHistoryConflicts,

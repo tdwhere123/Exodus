@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Message search
+
+The kernel stores normalized search text with each eligible message. The
+product FTS5 index, fallback scan and post-VACUUM rebuild read that column.
+The projection writer supplies the thread lineage check. The release baseline
+uses the new index and rejects mismatched catalogs before opening a writer.
+
 ### Worker questions and shared projection reads
 
 Worker questions follow the current attempt, its frozen parent and the Run

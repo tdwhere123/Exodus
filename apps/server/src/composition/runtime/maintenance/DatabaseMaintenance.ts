@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
 import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
-import { rebuildMessageSearch } from "../../../execution/engine/history/messageSearchIndex.ts";
+import { rebuildMessageSearch } from "../../../execution/kernel/messageSearchIndex.ts";
 import {
   DatabaseCompactError,
   type DatabaseCompactStep,

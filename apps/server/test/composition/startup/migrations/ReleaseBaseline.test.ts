@@ -14,7 +14,6 @@ import {
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
-import { engineTrigger1Ddl } from "../../../../src/composition/startup/migrations/v010/engine/engineTrigger1.ts";
 import { makeShellRowQueries } from "../../../../src/execution/engine/projection/shell/shellRowQueries.ts";
 import {
   profileDatabaseIncompatibility,
@@ -78,12 +77,16 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
   );
 
   it.effect(
-    "keeps engine triggers free of json_extract and avoids cascading writes on turn item batches",
+    "indexes message text without parsing JSON or cascading writes on turn item batches",
     () =>
       Effect.gen(function* () {
         const sql = yield* Sql.SqlClient;
-        expect(engineTrigger1Ddl.length).toBeLessThanOrEqual(3);
-        for (const ddl of engineTrigger1Ddl) {
+        const triggers = yield* sql<{ sql: string }>`
+          SELECT sql FROM sqlite_schema WHERE type = 'trigger'
+            AND tbl_name = 'exodus_messages' AND name GLOB 'exodus_message_search_*'
+        `;
+        expect(triggers).toHaveLength(3);
+        for (const { sql: ddl } of triggers) {
           expect(ddl.toLowerCase()).not.toContain("json_extract");
         }
         const droppedTables = yield* sql<{ readonly name: string }>`

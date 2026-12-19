@@ -121,16 +121,17 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
           yield* sql`DROP TABLE discarded_data`;
           yield* sql`
             INSERT INTO exodus_messages (
-              message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+              message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json,
+              search_text
             )
             VALUES (
               'message-1', 'thread-1', NULL, NULL, 'user', 0,
-              '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z', '{"text":"needle"}'
+              '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z', '{"text":"needle"}', 'needle'
             )
           `;
           // An index that drifted from its rows, as a renumbering VACUUM would leave it.
           yield* sql`
-            INSERT INTO orchestration_v2_message_search (orchestration_v2_message_search)
+            INSERT INTO exodus_message_search (exodus_message_search)
             VALUES ('delete-all')
           `;
           yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
@@ -172,10 +173,10 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
           assert.deepEqual(
             yield* sql`
               SELECT messages.message_id AS "messageId"
-              FROM orchestration_v2_message_search AS search
+              FROM exodus_message_search AS search
               INNER JOIN exodus_messages AS messages
                 ON messages.rowid = search.rowid
-              WHERE orchestration_v2_message_search MATCH '"needle"'
+              WHERE exodus_message_search MATCH '"needle"'
             `,
             [{ messageId: "message-1" }],
           );

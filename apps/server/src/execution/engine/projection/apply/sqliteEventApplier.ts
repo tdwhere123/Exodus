@@ -7,7 +7,6 @@ import {
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2TurnItem,
@@ -18,10 +17,6 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
-import {
-  isSearchEligibleMessage,
-  normalizeMessageSearchText,
-} from "../../history/messageSearchIndex.ts";
 import {
   booleanInt,
   encodeCheckpointPayload,
@@ -191,20 +186,16 @@ const applyQueuePause = Effect.fn("ProjectionStore.applyQueuePause")(function* (
             `;
 });
 
-const resolveMessageSearchText = Effect.fnUntraced(function* (
+const isSubagentThread = Effect.fn("ProjectionStore.isSubagentThread")(function* (
   sql: SqlClient.SqlClient,
-  message: OrchestrationV2ConversationMessage,
+  threadId: ThreadId,
 ) {
-  if (!isSearchEligibleMessage(message)) return null;
-  // Primary-key lookup only when finalizing a search-eligible message, never during streaming deltas.
-  const rows = yield* sql<{ readonly present: number }>`
-    SELECT 1 AS present
-    FROM orchestration_v2_projection_threads
-    WHERE thread_id = ${message.threadId}
-      AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
-    LIMIT 1
-  `;
-  return normalizeMessageSearchText(message, { isSubagentThread: rows.length > 0 });
+  const rows = yield* sql`
+      SELECT 1 FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${threadId}
+        AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+    `;
+  return rows.length > 0;
 });
 
 export function makeSqliteEventApplier(deps: {
@@ -551,7 +542,7 @@ export function makeSqliteEventApplier(deps: {
             yield* records.upsertMessageRow(
               sql,
               event.payload,
-              yield* resolveMessageSearchText(sql, event.payload),
+              isSubagentThread(sql, event.threadId),
             );
             break;
           case "plan.updated":

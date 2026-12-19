@@ -29,12 +29,6 @@ import {
   type ThreadSearchSubject,
 } from "@exodus/shared/paletteSearch";
 import { threadSearchPullRequests } from "@exodus/shared/threadPullRequests";
-import {
-  foldedMessageSearchText,
-  indexedMessageCondition,
-  messageSearchText,
-  nonPlaceholderMessageCondition,
-} from "../history/messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 
 // When the user last wrote in the thread aliased `threads`, as the clients
@@ -240,11 +234,11 @@ export const messageHitsQuery = (
             messages.thread_id AS "threadId",
             eligible.project_id AS "projectId",
             messages.role AS source,
-            ${messageSearchText(sql)} AS text,
+            messages.search_text AS text,
             messages.created_at AS "messageCreatedAt"
           FROM exodus_messages AS messages
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
-          WHERE ${indexedMessageCondition(sql)}
+          WHERE messages.streaming = 0 AND messages.search_text IS NOT NULL
             -- A scan reads every message it passes, so it stops at the newest ones.
             AND messages.rowid > (
               SELECT coalesce(max(rowid), 0) FROM exodus_messages
@@ -252,25 +246,24 @@ export const messageHitsQuery = (
         `
         : sql`
           SELECT
-            orchestration_v2_message_search.rowid AS "messageRowid",
+            exodus_message_search.rowid AS "messageRowid",
             messages.message_id AS "messageId",
             messages.thread_id AS "threadId",
             eligible.project_id AS "projectId",
             messages.role AS source,
-            ${messageSearchText(sql)} AS text,
+            messages.search_text AS text,
             messages.created_at AS "messageCreatedAt"
-          FROM orchestration_v2_message_search
+          FROM exodus_message_search
           INNER JOIN exodus_messages AS messages
-            ON messages.rowid = orchestration_v2_message_search.rowid
+            ON messages.rowid = exodus_message_search.rowid
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
-          WHERE orchestration_v2_message_search MATCH ${match}
-            AND orchestration_v2_message_search.rowid >= coalesce((
-              SELECT orchestration_v2_message_search.rowid FROM orchestration_v2_message_search
-              WHERE orchestration_v2_message_search MATCH ${match}
-              ORDER BY orchestration_v2_message_search.rowid DESC
+          WHERE exodus_message_search MATCH ${match}
+            AND exodus_message_search.rowid >= coalesce((
+              SELECT exodus_message_search.rowid FROM exodus_message_search
+              WHERE exodus_message_search MATCH ${match}
+              ORDER BY exodus_message_search.rowid DESC
               LIMIT 1 OFFSET ${MESSAGE_CANDIDATE_LIMIT - 1}
             ), 0)
-            AND ${nonPlaceholderMessageCondition(sql)}
         `
     }
       -- Answers to an agent's question show inside its question card, where
@@ -301,7 +294,7 @@ export const messageHitsQuery = (
       )
       AND NOT EXISTS (
         -- The text read once, not once per check.
-        SELECT 1 FROM (SELECT ${foldedMessageSearchText(sql)} AS text) AS message,
+        SELECT 1 FROM (SELECT messages.search_text AS text) AS message,
           json_each(${substrings}) AS substring
         WHERE instr(lower(message.text), json_extract(substring.value, '$.token')) = 0
           AND NOT (
@@ -313,7 +306,7 @@ export const messageHitsQuery = (
         SELECT 1 FROM json_each(${shortSpellings}) AS token
         WHERE NOT EXISTS (
           SELECT 1 FROM json_each(token.value) AS spelling
-          WHERE instr(${foldedMessageSearchText(sql)}, spelling.value) > 0
+          WHERE instr(messages.search_text, spelling.value) > 0
         )
       )
     -- The index's own rowid, so FTS5 returns hits newest first and stops at
@@ -529,7 +522,7 @@ export const make = Effect.gen(function* () {
     const rows = yield* read(
       Effect.gen(function* () {
         const index = yield* sql`
-          SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
+          SELECT 1 FROM sqlite_master WHERE name = 'exodus_message_search'
         `;
         const messageSearch = buildMessageSearch(input.query, index.length > 0);
         return messageSearch === null

@@ -9,7 +9,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
+import { isSearchEligibleMessage, normalizeMessageSearchText } from "./messageSearchIndex.ts";
 
 export const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJson));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
@@ -25,8 +27,7 @@ const encodeMessagePayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
 );
 
-// The event sink supplies the transaction. Search eligibility still comes from
-// the thread projection until its remaining lineage readers move off that feed.
+// The event sink supplies the transaction.
 export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
   sql: SqlClient.SqlClient,
   event: Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" | "run.updated" }>,
@@ -183,8 +184,14 @@ export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeReq
 export const upsertMessageRow = Effect.fn("ExecutionRecords.upsertMessageRow")(function* (
   sql: SqlClient.SqlClient,
   message: OrchestrationV2ConversationMessage,
-  searchText: string | null,
+  isSubagentThread: Effect.Effect<boolean, SqlError>,
 ) {
+  // Don't read thread lineage or normalize text on every streaming delta.
+  const searchText = isSearchEligibleMessage(message)
+    ? normalizeMessageSearchText(message, {
+        isSubagentThread: yield* isSubagentThread,
+      })
+    : null;
   const payloadJson = yield* encodeMessagePayload(message);
   const createdAt = DateTime.formatIso(message.createdAt);
   const updatedAt = DateTime.formatIso(message.updatedAt);

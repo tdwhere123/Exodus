@@ -1,5 +1,30 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusTrigger3Ddl = [
+  `CREATE TRIGGER exodus_message_search_insert
+    AFTER INSERT ON exodus_messages
+    WHEN new.streaming = 0 AND new.search_text IS NOT NULL
+    BEGIN
+      INSERT INTO exodus_message_search (rowid, text)
+      VALUES (new.rowid, new.search_text);
+    END`,
+  `CREATE TRIGGER exodus_message_search_update
+    AFTER UPDATE ON exodus_messages
+    WHEN old.rowid IS NOT new.rowid
+      OR old.streaming IS NOT new.streaming
+      OR old.search_text IS NOT new.search_text
+    BEGIN
+      DELETE FROM exodus_message_search
+      WHERE rowid = old.rowid AND old.streaming = 0 AND old.search_text IS NOT NULL;
+      INSERT INTO exodus_message_search (rowid, text)
+      SELECT new.rowid, new.search_text
+      WHERE new.streaming = 0 AND new.search_text IS NOT NULL;
+    END`,
+  `CREATE TRIGGER exodus_message_search_delete
+    AFTER DELETE ON exodus_messages
+    WHEN old.streaming = 0 AND old.search_text IS NOT NULL
+    BEGIN
+      DELETE FROM exodus_message_search WHERE rowid = old.rowid;
+    END`,
   `CREATE TRIGGER exodus_source_refs_assign_change_seq
     AFTER INSERT ON exodus_source_refs
     WHEN NEW.change_seq = 0

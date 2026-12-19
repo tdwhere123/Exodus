@@ -1023,7 +1023,6 @@
       "includeTests": false,
       "forbidTargetPaths": ["apps/server/src/execution/engine/**"],
       "allowedEdges": [
-        "apps/server/scripts/migrate-dev-db.ts -> ../src/execution/engine/history/messageSearchIndex.ts",
         "apps/server/scripts/migrate-dev-db.ts -> ../src/execution/engine/projection/ProjectionStore.ts",
         "apps/server/src/bot/lifecycle/deletionResources.ts -> ../../execution/engine/commands/thread/ThreadDeletion.ts",
         "apps/server/src/bot/lifecycle/deletionResources.ts -> ../../execution/engine/commit/EventSink.ts",
@@ -1040,7 +1039,6 @@
         "apps/server/src/composition/runtime/accessHostPorts.ts -> ../../execution/engine/threads/ThreadManagementService.ts",
         "apps/server/src/composition/runtime/continuation/richContinuationDispatch.ts -> ../../../execution/engine/effects/outboxEffectHandlers.ts",
         "apps/server/src/composition/runtime/formalSourceRetention.ts -> ../../execution/engine/commit/EventSinkParticipants.ts",
-        "apps/server/src/composition/runtime/maintenance/DatabaseMaintenance.ts -> ../../../execution/engine/history/messageSearchIndex.ts",
         "apps/server/src/composition/runtime/maintenance/DatabaseMaintenance.ts -> ../../../execution/engine/projection/ProjectionMaintenance.ts",
         "apps/server/src/composition/runtime/maintenance/DatabaseStorage.ts -> ../../../execution/engine/projection/ProjectionMaintenance.ts",
         "apps/server/src/composition/runtime/maintenance/storageCleanup.ts -> ../../../execution/engine/commit/EventSink.ts",

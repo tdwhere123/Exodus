@@ -36,6 +36,12 @@ export const exodusTable2Ddl = [
       payload_json TEXT NOT NULL,
       search_text TEXT
     )`,
+  `CREATE VIRTUAL TABLE exodus_message_search USING fts5(
+      text,
+      content = '',
+      contentless_delete = 1,
+      tokenize = 'trigram remove_diacritics 1'
+    )`,
   `CREATE TABLE exodus_compaction_records (
       compaction_id TEXT PRIMARY KEY CHECK (length(trim(compaction_id)) > 0),
       conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
