@@ -30,7 +30,7 @@ import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import { ThreadIssueService } from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
+import { ThreadIssueService } from "../../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ThreadSearch } from "../../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -47,6 +47,7 @@ import { ProjectService } from "../../../../src/workspace/project/store/ProjectS
 import { ProjectSetupScriptRunner } from "../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { IssueService } from "../../../../src/workspace/source-control/issue/IssueService.ts";
 import { PullRequestReviewGuideService } from "../../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
+import { PullRequestMcpService } from "../../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import { PullRequestService } from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import { SecretRequests } from "../../../../src/access/secrets/SecretRequests.ts";
 import { ServerSettingsService } from "../../../../src/host/settings/serverSettings.ts";
@@ -92,6 +93,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProviderAdapterRegistryV2)({}),
   Layer.mock(ProviderRegistry)({}),
   Layer.mock(PullRequestReviewGuideService)({}),
+  Layer.mock(PullRequestMcpService)({}),
   Layer.mock(PullRequestService)({}),
   Layer.mock(GitManager)({}),
   Layer.mock(RemoteDelegation)({}),

@@ -2,7 +2,7 @@ import { NonNegativeInt, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { VcsError } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 
-import type { ProjectionRepositoryError } from "../../../platform/sqlite/Errors.ts";
+import type { ProjectionRepositoryError } from "../../../../platform/sqlite/Errors.ts";
 
 export const CheckpointDiffOperation = Schema.Literals([
   "CheckpointDiffQuery.getTurnDiff",

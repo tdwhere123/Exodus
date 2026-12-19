@@ -6,7 +6,7 @@ import type {
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
+import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { mapDispatchError, OrchestratorProviderAdapterError } from "../router/errors.ts";
 import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning.ts";
 import type { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";

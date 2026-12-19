@@ -33,7 +33,6 @@ export {
   isProjectlessSession,
   isProjectlessCwd,
   filterProjectScoped,
-  scopedThreadReader,
   whenProjectScoped,
 } from "../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 

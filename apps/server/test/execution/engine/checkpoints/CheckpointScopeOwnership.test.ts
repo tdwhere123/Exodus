@@ -15,7 +15,8 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import { CheckpointContextPort } from "../../../../src/workspace/source-control/git/checkpoint/CheckpointContextPort.ts";
+import * as CheckpointDiffQuery from "../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
 import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
@@ -228,6 +229,14 @@ it.effect("resolves the thread baseline after a second root run replaces scope o
               },
             }),
           ),
+        ),
+      ),
+      Layer.provide(
+        Layer.succeed(
+          CheckpointContextPort,
+          CheckpointContextPort.of({
+            getCheckpointContext: (threadId) => projections.getCheckpointContext(threadId),
+          }),
         ),
       ),
     );

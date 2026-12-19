@@ -1,4 +1,4 @@
-import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
+import { layerLiveDomainEventFixture } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   type PullRequestRef,
@@ -27,18 +27,18 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
-import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
-import * as ServerActivation from "../../../../src/platform/lifecycle/serverActivation.ts";
-import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
-import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import * as Scheduler from "../../../../../src/platform/clock/Scheduler.ts";
+import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
+import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import {
   PullRequestSharedObservation,
   makePullRequestSharedObservation,
-} from "../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
-import { type PullRequestTestThread } from "../../../testkit/execution/pullRequestFixtures.ts";
+} from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+import { type PullRequestTestThread } from "../../../../testkit/execution/pullRequestFixtures.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("idle-sync-project");

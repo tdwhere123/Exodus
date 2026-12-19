@@ -1,17 +1,3 @@
-import * as Schema from "effect/Schema";
-
-export const mutationErrorFields = {
-  detail: Schema.optional(Schema.String),
-  cause: Schema.optional(Schema.Defect()),
-  completedSteps: Schema.optionalKey(Schema.Array(Schema.String)),
-  pullRequest: Schema.optionalKey(
-    Schema.Struct({
-      number: Schema.optionalKey(Schema.Int),
-      url: Schema.optionalKey(Schema.String),
-    }),
-  ),
-};
-
 export function mutationOutcome(
   identity: { readonly number?: number; readonly url?: string },
   completedSteps: ReadonlyArray<string>,

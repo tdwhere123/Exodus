@@ -34,7 +34,7 @@ import {
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
 import { CheckpointRestoreError } from "../../../workspace/source-control/git/gitCheckpointRestore.ts";
 import * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
-import { repositoryScopesIfReadable as loadRepositoryScopesIfReadable } from "./CheckpointScopes.ts";
+import { repositoryScopesIfReadable as loadRepositoryScopesIfReadable } from "../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,

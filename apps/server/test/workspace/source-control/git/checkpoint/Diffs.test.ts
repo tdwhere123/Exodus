@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseTurnDiffFilesFromNumstat } from "../../../../src/execution/engine/checkpoint-diff/Diffs.ts";
+import { parseTurnDiffFilesFromNumstat } from "../../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
 
 describe("parseTurnDiffFilesFromNumstat", () => {
   it("sorts files and preserves addition and deletion counts", () => {

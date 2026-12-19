@@ -16,7 +16,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import type * as WorkspaceFolders from "../../../files/fs/WorkspaceFolders.ts";
 
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 

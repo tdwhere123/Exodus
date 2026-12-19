@@ -1,4 +1,4 @@
-import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { SourceControlThreadPort } from "../../../../../src/workspace/source-control/thread/SourceControlThreadPort.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -23,7 +23,6 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -36,6 +35,7 @@ import * as McpToolAccess from "../../../../../src/transport/mcp/access/McpToolA
 import * as McpToolAccessTestkit from "../../access/McpToolAccess.testkit.ts";
 import * as PullRequestsHandlers from "../../../../../src/transport/mcp/toolkits/workspace/pullRequests/handlers.ts";
 import { PullRequestsToolkit } from "../../../../../src/transport/mcp/toolkits/workspace/pullRequests/tools.ts";
+import * as PullRequestMcpService from "../../../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 
 export const PROJECT_ID = ProjectId.make("project-1");
 export const THREAD_ID = ThreadId.make("thread-1");
@@ -161,7 +161,7 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
   const guideRequests = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
   const thread = options.thread === undefined ? makeThread([]) : options.thread;
   const project = options.project === undefined ? makeProject() : options.project;
-  const writeLink: ThreadLinkWrites["Service"] = (command) =>
+  const writeLink: SourceControlThreadPort["Service"]["writeThreadLink"] = (command) =>
     Effect.gen(function* () {
       const rejection = options.reject?.(command) ?? null;
       if (rejection !== null)
@@ -196,21 +196,23 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
           ),
         ),
     }),
-    Layer.succeed(ThreadLinkWrites, writeLink),
-    Layer.mock(ProjectionStoreV2)({
+    Layer.mock(SourceControlThreadPort)({
+      writeThreadLink: writeLink,
       getThreadShell: (id) =>
         Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
+      getCheckpointContext: () => Effect.die(new Error("Unexpected source control query")),
+      getPullRequestSnapshot: () => Effect.die(new Error("Unexpected source control query")),
+      getThreadsWithPullRequests: () => Effect.succeed([]),
     }),
     Layer.mock(PullRequestService.PullRequestService)(options.pullRequests ?? {}),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
     McpToolAccessTestkit.liveThreadsLayer,
   );
+  const services = PullRequestMcpService.layer.pipe(Layer.provideMerge(layerDependencies));
   const toolkit = yield* PullRequestsToolkit.pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(
-        Layer.provide(layerDependencies),
-      ),
+      McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(Layer.provide(services)),
     ),
   );
   const call = <Name extends keyof typeof PullRequestsToolkit.tools>(
@@ -225,7 +227,7 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
       ),
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
-      Effect.provide(layerDependencies),
+      Effect.provide(services),
     );
   return { commands, guideRequests, call };
 });

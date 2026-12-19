@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { isTemporaryWorktreeBranch } from "@exodus/shared/git";
-import type * as CheckpointStore from "../checkpoint-diff/CheckpointStore.ts";
+import type * as CheckpointStore from "../../../workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import type * as GitWorkflow from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import type * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import type * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";

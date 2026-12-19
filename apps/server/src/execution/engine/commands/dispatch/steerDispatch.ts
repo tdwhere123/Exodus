@@ -33,7 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
+import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";

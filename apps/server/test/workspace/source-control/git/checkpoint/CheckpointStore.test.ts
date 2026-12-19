@@ -15,11 +15,11 @@ import * as Scope from "effect/Scope";
 import { describe, expect } from "vite-plus/test";
 
 import * as Base64Url from "effect/encoding/Base64Url";
-import { parseTurnDiffFilesFromNumstat } from "../../../../src/execution/engine/checkpoint-diff/Diffs.ts";
-import * as CheckpointStore from "../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
-import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import { parseTurnDiffFilesFromNumstat } from "../../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
+import * as CheckpointStore from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
+import * as VcsDriverRegistry from "../../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
+import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
 
 function checkpointRefForThreadTurn(threadId: ThreadId, turnCount: number): CheckpointRef {
   return CheckpointRef.make(`refs/t3/checkpoints/${Base64Url.encode(threadId)}/turn/${turnCount}`);

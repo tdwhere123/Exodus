@@ -50,7 +50,7 @@
 
 **K0 遗留。** 新增的守卫规则在立规时一次性登记现有违规为豁免，此后只减不增；过期检查保证豁免条目都是真实违规。`scripts/exodus/bench/execution/bench-projection.mjs` 与 `scripts/fixtures/desktop-launch/statev2.sqlite` 仍是 EX01 固定数据，基准脚本只做原始 SQLite 读写，桌面启动测试在副本上改写为 EX02；重新生成固定数据随 K7 换表时一并处理。
 
-**K8 集成状态。** 分支 `work/k8-source-control` 首轮集成时 3 项 MCP 测试失败，已撤回 `main` 退回修复：根因是测试用空 mock 替代 `PullRequestMcpService`，生产路径的能力检查（`locate` → `requireThread` 第一步）已复核无误。第二轮要求去掉服务接口的 `=> any` 与处理器的 `as unknown as` 强转，恢复工具 schema 的编译期检查，尚未回报。集成时删除 12 条 `no-engine-imports-outside-engine` 导入边与 3 条体积/函数长度豁免；引擎目录分级里已不存在的 `checkpoint-diff/` 条目不能删，删除会被判为放宽棘轮。K8 合入后再开 K1b。
+**K8 集成状态。** 本地合入 `3388352eb`、`d1d0cc5b0` 与 `aed4e02b5` 的合并改动。固定工具链复查发现原提交仍有可选参数、写操作依赖、字面量和 Effect 装配问题。服务按调用读取授权，路由字段留在 transport，PR 与 Issue 共用调用者依赖，保留 `satisfies`。删除 13 条引擎导入豁免和 3 条体积与函数长度豁免，保留分级规则。源码 +3624/−2994，测试 +168/−101。Node 26.13.1 下 `pnpm check:structure`、服务端 `pnpm exec vp run typecheck`、`pnpm exec vp test run --maxWorkers 2 executionMcp.integration progressiveToolExposure.integration McpHttpServer.test transport/mcp/toolkits/pullRequests transport/mcp/toolkits/workspace/issues workspace/source-control/git/checkpoint workspace/source-control/pull-request/sync workspace/source-control/issue engine/checkpoints` 通过（22 文件 288 项）。线程端口在 K4/K7 切换后退役。S13、S38 整场与按需激活的整机资源开销 `NOT_VERIFIED`。
 
 ## 已确认
 

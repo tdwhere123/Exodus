@@ -28,7 +28,7 @@ import {
   gitCommandDuration,
   gitCommandsTotal,
 } from "../../../../../src/platform/observability/Metrics.ts";
-import * as CheckpointStore from "../../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as CheckpointStore from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import type * as VcsDriver from "../../../../../src/workspace/source-control/git/driver/VcsDriver.ts";

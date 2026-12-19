@@ -105,7 +105,7 @@ import * as WorkspacePreviewRevisions from "../../../src/content/media/Workspace
 import * as PreviewAutomationBroker from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "../../../src/workspace/preview/browser/ServerBrowser.ts";
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
-import * as CheckpointDiffQuery from "../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
 import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
@@ -147,7 +147,7 @@ import * as ProviderSessionManager from "../../../src/execution/engine/sessions/
 import * as PullRequestMutationCoordinator from "../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestReviewGuideService from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import * as IssueService from "../../../src/workspace/source-control/issue/IssueService.ts";
-import * as ThreadIssueService from "../../../src/execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "../../../src/workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";

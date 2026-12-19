@@ -33,6 +33,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Source control and the execution boundary
+
+Checkpoint storage and queries, issue linking, pull request synchronization and
+the pull request MCP service live in `workspace/source-control`. Engine adapters
+still supply thread reads, link writes and live events until the execution
+kernel owns those operations. MCP write tools share caller dependencies and
+check the live invocation before accessing the target project.
+
 ### Durable workflows, connector state, and portable documents
 
 The workflow store checks expiry at lookup and claim, remembers directly

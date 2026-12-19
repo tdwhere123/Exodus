@@ -21,7 +21,7 @@ import {
   checkpointIdForScopeOrdinal,
   makeCheckpointRecord,
   repositoryScopes as loadRepositoryScopes,
-} from "./CheckpointScopes.ts";
+} from "../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";

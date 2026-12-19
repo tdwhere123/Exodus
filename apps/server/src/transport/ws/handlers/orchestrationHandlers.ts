@@ -24,7 +24,7 @@ import type { RpcGroup } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as CheckpointDiffQuery from "../../../execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import * as CheckpointDiffQuery from "../../../workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { rpcAuthorizationError } from "../../../access/session/RpcAuthorization.ts";

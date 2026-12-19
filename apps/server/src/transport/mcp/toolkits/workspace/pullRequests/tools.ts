@@ -27,33 +27,44 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { callerDependencies } from "../../../access/threadAccess.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
-import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
-import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
-import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
+import { PullRequestMcpService } from "../../../../../workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import {
   PullRequestUrlInvalidError,
   PullRequestTargetIncompleteError,
   PullRequestHostRequiredError,
   PullRequestUrlUnavailableError,
 } from "../../../../../workspace/source-control/pull-request/core/pullRequestTarget.ts";
-import * as PullRequestService from "../../../../../workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as PullRequestReviewGuideService from "../../../../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
-import { mutationErrorFields } from "./mutationOutcome.ts";
-const dependencies = [
-  McpInvocationContext.McpInvocationContext,
-  ThreadManagementService.ThreadManagementService,
-  ProjectionStoreV2,
-  ProjectService.ProjectService,
-];
+import {
+  CHILD_PULL_REQUEST_REPORT_NEXT,
+  PullRequestBranchHasNoneError,
+  PullRequestCursorInvalidError,
+  PullRequestForgeError,
+  PullRequestGuideFailedError,
+  PullRequestLinkFailedError,
+  PullRequestListFailedError,
+  PullRequestNothingToDoError,
+  PullRequestProjectNotFoundError,
+  PullRequestThreadRequiredError,
+  PullRequestUnlinkFailedError,
+} from "../../../../../workspace/source-control/pull-request/toolkit/pullRequestMcpErrors.ts";
 
-const forgeDependencies = [...dependencies, PullRequestService.PullRequestService];
+export {
+  CHILD_PULL_REQUEST_REPORT_NEXT,
+  PullRequestBranchHasNoneError,
+  PullRequestCursorInvalidError,
+  PullRequestForgeError,
+  PullRequestGuideFailedError,
+  PullRequestLinkFailedError,
+  PullRequestListFailedError,
+  PullRequestNothingToDoError,
+  PullRequestProjectNotFoundError,
+  PullRequestThreadRequiredError,
+  PullRequestUnlinkFailedError,
+};
 
-const guideDependencies = [
-  ...dependencies,
-  PullRequestReviewGuideService.PullRequestReviewGuideService,
-];
+const dependencies = [...callerDependencies, PullRequestMcpService];
 
 interface PullRequestToolHints {
   readonly title: string;
@@ -104,96 +115,6 @@ export const PullRequestTargetInput = Schema.Struct({
 });
 export type PullRequestTargetInput = typeof PullRequestTargetInput.Type;
 
-export class PullRequestThreadRequiredError extends Schema.TaggedError<PullRequestThreadRequiredError>()(
-  "PullRequestThreadRequiredError",
-  {},
-) {
-  override get message(): string {
-    return "Pass threadId: this MCP client is not running inside an Exodus thread.";
-  }
-}
-
-export class PullRequestLinkFailedError extends Schema.TaggedError<PullRequestLinkFailedError>()(
-  "PullRequestLinkFailedError",
-  { ...mutationErrorFields, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return this.detail ?? "Could not link the pull request.";
-  }
-}
-
-export class PullRequestUnlinkFailedError extends Schema.TaggedError<PullRequestUnlinkFailedError>()(
-  "PullRequestUnlinkFailedError",
-  { ...mutationErrorFields, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return this.detail ?? "Could not unlink the pull request.";
-  }
-}
-
-export class PullRequestListFailedError extends Schema.TaggedError<PullRequestListFailedError>()(
-  "PullRequestListFailedError",
-  { cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not list the pull request.";
-  }
-}
-
-export class PullRequestProjectNotFoundError extends Schema.TaggedError<PullRequestProjectNotFoundError>()(
-  "PullRequestProjectNotFoundError",
-  { repository: Schema.String },
-) {
-  override get message(): string {
-    return `No project in this environment is a checkout of ${this.repository}, so its pull requests cannot be read here. Add one with exodus_project_create.`;
-  }
-}
-
-export class PullRequestGuideFailedError extends Schema.TaggedError<PullRequestGuideFailedError>()(
-  "PullRequestGuideFailedError",
-  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-export class PullRequestForgeError extends Schema.TaggedError<PullRequestForgeError>()(
-  "PullRequestForgeError",
-  mutationErrorFields,
-) {
-  override get message(): string {
-    return this.detail ?? "Could not read this thread's project.";
-  }
-}
-
-export class PullRequestBranchHasNoneError extends Schema.TaggedError<PullRequestBranchHasNoneError>()(
-  "PullRequestBranchHasNoneError",
-  {},
-) {
-  override get message(): string {
-    return "This thread's branch has no known PR. Pass number, or open one with pull_request_create.";
-  }
-}
-
-export class PullRequestCursorInvalidError extends Schema.TaggedError<PullRequestCursorInvalidError>()(
-  "PullRequestCursorInvalidError",
-  {},
-) {
-  override get message(): string {
-    return "This cursor is not from this tool. Pass a nextCursor from its last result.";
-  }
-}
-
-export class PullRequestNothingToDoError extends Schema.TaggedError<PullRequestNothingToDoError>()(
-  "PullRequestNothingToDoError",
-  { detail: Schema.String },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
 export const PullRequestToolError = Schema.Union([
   OrchestratorMcpFailure,
   McpCapabilityUnavailableError,
@@ -221,10 +142,6 @@ const PullRequestIdentity = {
   number: Schema.Int,
   url: Schema.String,
 };
-
-/** A delegated child's report is how its parent learns the PR, so the link result asks for it. */
-export const CHILD_PULL_REQUEST_REPORT_NEXT =
-  "End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.";
 
 export const LinkPullRequestResult = Schema.Struct({
   ...PullRequestIdentity,
@@ -432,7 +349,7 @@ const WritePullRequestGuidesTool = categorizedPullRequestTool(
     }),
     success: WritePullRequestGuidesResult,
     failure: PullRequestToolError,
-    dependencies: guideDependencies,
+    dependencies,
   }),
   { title: "Write pull request guides" },
 );
@@ -447,7 +364,7 @@ const ReadPullRequestGuideTool = categorizedPullRequestTool(
     }),
     success: ReadPullRequestGuideResult,
     failure: PullRequestToolError,
-    dependencies: guideDependencies,
+    dependencies,
   }),
   { title: "Read pull request guide", readonly: true, destructive: false, idempotent: true },
 );
@@ -603,7 +520,7 @@ const ReadPullRequestTool = forgePullRequestTool(
     }),
     success: ReadPullRequestResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Read pull request", readonly: true, destructive: false, idempotent: true },
 );
@@ -621,7 +538,7 @@ const ListPullRequestsTool = forgePullRequestTool(
     }),
     success: ListPullRequestsResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "List pull requests", readonly: true, destructive: false, idempotent: true },
 );
@@ -642,7 +559,7 @@ const CreatePullRequestTool = forgePullRequestTool(
     }),
     success: CreatePullRequestResult,
     failure: PullRequestToolError,
-    dependencies: [...forgeDependencies, GitManager.GitManager],
+    dependencies,
   }),
   { title: "Create pull request", readonly: false, destructive: false, idempotent: true },
 );
@@ -670,7 +587,7 @@ const UpdatePullRequestTool = forgePullRequestTool(
     }),
     success: Schema.Struct(PullRequestIdentity),
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Update pull request", readonly: false, destructive: false, idempotent: true },
 );
@@ -687,7 +604,7 @@ const RespondToPullRequestTool = forgePullRequestTool(
     }),
     success: RespondToPullRequestResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Respond on pull request", readonly: false, destructive: false, idempotent: false },
 );
@@ -717,7 +634,7 @@ const ReviewPullRequestTool = forgePullRequestTool(
     }),
     success: Schema.Struct(PullRequestIdentity),
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Review pull request", readonly: false, destructive: false, idempotent: false },
 );
@@ -743,7 +660,7 @@ const MergePullRequestTool = forgePullRequestTool(
     }),
     success: MergePullRequestResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Merge pull request", readonly: false, destructive: true, idempotent: false },
 );
@@ -788,7 +705,7 @@ const CheckLogsTool = forgePullRequestTool(
     }),
     success: CheckLogsResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Read CI logs", readonly: true, destructive: false, idempotent: true },
 );
@@ -802,7 +719,7 @@ const RerunChecksTool = forgePullRequestTool(
     }),
     success: RerunChecksResult,
     failure: PullRequestToolError,
-    dependencies: forgeDependencies,
+    dependencies,
   }),
   { title: "Re-run CI", readonly: false, destructive: false, idempotent: false },
 );

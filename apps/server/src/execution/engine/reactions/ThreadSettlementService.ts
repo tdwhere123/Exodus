@@ -38,9 +38,12 @@ import {
   threadPullRequestKeyOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import { sourceControlDefinitions } from "../../../workspace/source-control/forge/sourceControlDefinitions.ts";
-import { type DueSweepController, registerDueSweep } from "../policy/dueSchedule.ts";
-import { makeNoPullRequestRechecks } from "../policy/noPullRequestRechecks.ts";
-import { QUIET_SYNC_INTERVAL_MS } from "./pullRequestSyncHelpers.ts";
+import {
+  type DueSweepController,
+  registerDueSweep,
+} from "../../../workspace/source-control/schedule/dueSchedule.ts";
+import { makeNoPullRequestRechecks } from "../../../workspace/source-control/pull-request/sync/noPullRequestRechecks.ts";
+import { QUIET_SYNC_INTERVAL_MS } from "../../../workspace/source-control/pull-request/sync/pullRequestSyncHelpers.ts";
 import {
   autoSettlementConfigured,
   autoSettlementSettingsKey,

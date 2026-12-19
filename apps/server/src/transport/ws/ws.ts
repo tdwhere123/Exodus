@@ -29,7 +29,7 @@ import * as IssueTrackerConnections from "../../workspace/source-control/issue/I
 import * as DefectReporter from "../../host/diagnostics/tracing/DefectReporter.ts";
 import * as OtlpEndpointCheck from "../../host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import { rpcInstrumentationLayer } from "../../host/diagnostics/tracing/RpcInstrumentation.ts";
-import * as ThreadIssueService from "../../execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerClientPairing from "../../host/connection/peer/PeerClientPairing.ts";
 import * as ExecutionHostRegistry from "../../host/connection/peer/ExecutionHostRegistry.ts";

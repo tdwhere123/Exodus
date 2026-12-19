@@ -25,7 +25,8 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import { CheckpointContextPort } from "../../../../src/workspace/source-control/git/checkpoint/CheckpointContextPort.ts";
+import * as CheckpointDiffQuery from "../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
@@ -34,7 +35,7 @@ import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/
 import * as GitService from "../../../../src/workspace/source-control/git/GitService.ts";
 import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CheckpointCaptureService from "../../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointScopes from "../../../../src/execution/engine/checkpoints/CheckpointScopes.ts";
+import * as CheckpointScopes from "../../../../src/workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -1270,7 +1271,17 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             ),
           ),
         ),
-        CheckpointDiffQuery.layer.pipe(Layer.provide(layerCheckpointService)),
+        CheckpointDiffQuery.layer.pipe(
+          Layer.provide(layerCheckpointService),
+          Layer.provide(
+            Layer.succeed(
+              CheckpointContextPort,
+              CheckpointContextPort.of({
+                getCheckpointContext: (threadId) => projectionStore.getCheckpointContext(threadId),
+              }),
+            ),
+          ),
+        ),
       ).pipe(
         Layer.provide(
           ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-capture-test-" }),

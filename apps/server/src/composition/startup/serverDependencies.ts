@@ -17,8 +17,10 @@ import * as AssetSigner from "../../content/media/AssetSigner.ts";
 import * as NativeAppIconResolver from "../../content/media/NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "../../content/media/WorkspacePreviewRevisions.ts";
 import { speechStreamRouteLayer } from "../../content/media/speech/audio/stream.ts";
-import * as CheckpointDiffQuery from "../../execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
-import * as CheckpointStore from "../../execution/engine/checkpoint-diff/CheckpointStore.ts";
+import { CheckpointContextPort } from "../../workspace/source-control/git/checkpoint/CheckpointContextPort.ts";
+import * as CheckpointDiffQuery from "../../workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
+import * as PullRequestMcpService from "../../workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
+import * as CheckpointStore from "../../workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
 import * as DelegatedTaskQuestionReactor from "../../execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
@@ -295,6 +297,15 @@ const layerRepositoryIdentityResolver = Layer.effect(
 const layerTextGeneration = TextGeneration.layer.pipe(Layer.provide(layerBuiltInApps));
 
 const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry));
+const layerCheckpointContextPort = Layer.effect(
+  CheckpointContextPort,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStoreV2.ProjectionStoreV2;
+    return CheckpointContextPort.of({
+      getCheckpointContext: projections.getCheckpointContext,
+    });
+  }),
+);
 const layerGitCheckpointPort = GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
   Layer.provide(layerVcsDriverRegistry),
 );
@@ -384,6 +395,7 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
+    Layer.provide(layerCheckpointContextPort),
     Layer.provideMerge(PeerThreadReadPort.layer),
     Layer.provideMerge(ProjectionStoreV2.layer),
     Layer.provideMerge(
@@ -560,6 +572,8 @@ export const makeServerRoutes = () =>
       speechStreamRouteLayer,
     ),
     McpHttpServer.layer.pipe(
+      Layer.provide(PullRequestMcpService.layer),
+      Layer.provide(ThreadIssueService.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
       Layer.provide(RuntimeLayer.layerPersonaDocuments),
       Layer.provide(RuntimeLayer.layerSourceAuthorization),
       Layer.provide(AccessHostPorts.layerMcpObservationRuleAuthorizer),

@@ -62,7 +62,7 @@ import { GoogleProfileAuth } from "../../../../src/host/connection/auth/GooglePr
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
-import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import * as CheckpointDiffQuery from "../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as NpmRelease from "../../../../src/host/connection/update/npmRelease.ts";
 import * as ServerSelfUpdate from "../../../../src/host/connection/update/selfUpdate.ts";
 import * as ServerConfigModule from "../../../../src/platform/config/ServerConfig.ts";
@@ -101,7 +101,7 @@ import * as Orchestrator from "../../../../src/execution/engine/commands/router/
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import * as ThreadIssueService from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";

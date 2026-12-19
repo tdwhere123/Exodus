@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
-import * as CheckpointStore from "../../checkpoint-diff/CheckpointStore.ts";
+import * as CheckpointStore from "../../../../workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as GitWorkflow from "../../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ProjectService from "../../../../workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../../workspace/project/worktrees/ProjectSetupScriptRunner.ts";

@@ -227,6 +227,11 @@ export const readCaller = Effect.fn("mcp.readCaller")(function* () {
   return yield* loadCaller();
 });
 
+export const callerDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagement.ThreadManagementService,
+] as const;
+
 export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const threads = yield* ThreadManagement.ThreadManagementService;

@@ -3,7 +3,7 @@ import { PullRequestListCursors } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
-import { PullRequestCursorInvalidError } from "./tools.ts";
+import { PullRequestCursorInvalidError } from "./pullRequestMcpErrors.ts";
 
 const ReadCursor = Schema.Union([
   Schema.Struct({ diff: TrimmedNonEmptyString }),

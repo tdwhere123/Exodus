@@ -48,7 +48,9 @@ import * as PreviewManager from "../../../../src/workspace/preview/session/Manag
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
 import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as PullRequestReviewGuideService from "../../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
+import * as PullRequestMcpService from "../../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import { SourceControlThreadPort } from "../../../../src/workspace/source-control/thread/SourceControlThreadPort.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerHttp from "../../../../src/transport/http/routes/http.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
@@ -107,15 +109,27 @@ const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-http-server-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+const unusedSourceControlThreadPort = {
+  writeThreadLink: () => Effect.die(new Error("Unexpected link write")),
+  getCheckpointContext: () => Effect.die(new Error("Unexpected source control query")),
+  getPullRequestSnapshot: () => Effect.die(new Error("Unexpected source control query")),
+  getThreadsWithPullRequests: () => Effect.succeed([]),
+};
+
 const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provide(PullRequestMcpService.layer),
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(ProjectService.ProjectService)({}),
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       Layer.mock(GitManager.GitManager)({}),
+      Layer.mock(SourceControlThreadPort)({
+        ...unusedSourceControlThreadPort,
+        getThreadShell: () => Effect.succeed(null),
+      }),
       Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
       Layer.mock(Orchestrator.OrchestratorV2)({}),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
@@ -1738,6 +1752,7 @@ it.effect(
               resolve: (token) => Effect.succeed(scopes.get(token)),
             }),
           ),
+          Layer.provide(PullRequestMcpService.layer),
           Layer.provide(
             Layer.mergeAll(
               McpToolAccessTestkit.liveThreadsLayer,
@@ -1747,6 +1762,10 @@ it.effect(
                 servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
               }),
               Layer.mock(GitManager.GitManager)({}),
+              Layer.mock(SourceControlThreadPort)({
+                ...unusedSourceControlThreadPort,
+                getThreadShell: () => Effect.succeed(null),
+              }),
               Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
               Layer.mock(Orchestrator.OrchestratorV2)({}),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({

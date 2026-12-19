@@ -8,7 +8,7 @@ import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.t
 import { startHumanWorkflow as startWorkflow } from "../../../workflow/run/humanWorkflowStart.ts";
 import * as IssueService from "../../../workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../workspace/source-control/issue/IssueTrackerConnections.ts";
-import * as ThreadIssueService from "../../../execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as BotHostGrants from "../../../access/project-grants/BotHostGrants.ts";
 import * as ExecutionHostRegistry from "../../../host/connection/peer/ExecutionHostRegistry.ts";
 import * as SshManagedPeer from "../../../host/connection/peer/SshManagedPeer.ts";

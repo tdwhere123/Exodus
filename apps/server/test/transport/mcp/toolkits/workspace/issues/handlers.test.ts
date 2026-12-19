@@ -26,7 +26,7 @@ import type { Tool } from "effect/ai";
 
 import * as IssueService from "../../../../../../src/workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../../../../src/composition/drivers/IssueTrackerRegistry.ts";
-import * as ThreadIssueService from "../../../../../../src/execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../../../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { v2PullRequestThread } from "../../../../../testkit/execution/pullRequestFixtures.ts";
 import * as IssueTrackerBindings from "../../../../../../src/workspace/source-control/issue/IssueTrackerBindings.ts";
 import * as ProjectService from "../../../../../../src/workspace/project/store/ProjectService.ts";

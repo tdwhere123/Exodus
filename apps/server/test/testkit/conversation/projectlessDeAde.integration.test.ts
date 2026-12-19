@@ -39,7 +39,7 @@ import * as Stream from "effect/Stream";
 import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
-import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as CheckpointStore from "../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";

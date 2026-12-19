@@ -15,16 +15,14 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES } from "../../../workspace/source-control/git/driver/VcsDriver.ts";
-import * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
+import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES } from "../driver/VcsDriver.ts";
+import * as GitTurnCheckpointService from "../GitTurnCheckpointService.ts";
+import { checkpointRefForScopeOrdinal, nestedScopePaths } from "../gitCheckpointDiff.ts";
 import {
-  checkpointRefForScopeOrdinal,
-  nestedScopePaths,
-} from "../../../workspace/source-control/git/gitCheckpointDiff.ts";
-import {
-  type ProjectionCheckpointContext,
-  ProjectionStoreV2,
-} from "../projection/ProjectionStore.ts";
+  CheckpointContextPort,
+  type CheckpointThreadContext,
+  type CheckpointThreadRecord,
+} from "./CheckpointContextPort.ts";
 import {
   CheckpointDiffResultInvalidError,
   CheckpointRefUnavailableError,
@@ -33,7 +31,7 @@ import {
   CheckpointWorkspacePathMissingError,
   type CheckpointDiffOperation,
   type CheckpointServiceError,
-} from "./Errors.ts";
+} from "./CheckpointDiffErrors.ts";
 
 const REPOSITORY_DIFF_CONCURRENCY = 6;
 
@@ -48,7 +46,7 @@ export class CheckpointDiffQuery extends Context.Service<
       input: OrchestrationGetFullThreadDiffInput,
     ) => Effect.Effect<OrchestrationGetFullThreadDiffResult, CheckpointServiceError>;
   }
->()("@exodus/server/execution/engine/checkpoint-diff/CheckpointDiffQuery") {}
+>()("@exodus/server/workspace/source-control/git/checkpoint/CheckpointDiffQuery") {}
 
 const isTurnDiffResult = Schema.is(OrchestrationGetTurnDiffResult);
 
@@ -70,7 +68,7 @@ function buildTurnDiffResult(
   };
 }
 
-type ContextCheckpoint = ProjectionCheckpointContext["checkpoints"][number];
+type ContextCheckpoint = CheckpointThreadRecord;
 
 /**
  * A repository's checkpoints for a turn range. Only turns that changed it are recorded, each with
@@ -96,7 +94,7 @@ function repositoryDiffRange(
 
 /** Match a pinned run by its full identity. Legacy turn ranges identify only the ordinal. */
 const resolveTurnCheckpoints = Effect.fnUntraced(function* (
-  projection: ProjectionCheckpointContext,
+  projection: CheckpointThreadContext,
   input: { readonly threadId: ThreadId; readonly toTurnCount: number },
   target: Extract<OrchestrationGetTurnDiffInput, { readonly runId: unknown }> | null,
   operation: CheckpointDiffOperation,
@@ -159,7 +157,7 @@ const resolveTurnCheckpoints = Effect.fnUntraced(function* (
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const projections = yield* ProjectionStoreV2;
+  const projections = yield* CheckpointContextPort;
   const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
   const digest = yield* Digest.Digest;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -189,7 +187,7 @@ export const make = Effect.gen(function* () {
   // Most tracked repositories are untouched in a turn. A numstat finds the few that changed
   // before any patch is built, and those patches then share what the thread's own patch left.
   const repositoryDiffs = Effect.fn("CheckpointDiffQuery.repositoryDiffs")(function* (input: {
-    readonly projection: ProjectionCheckpointContext;
+    readonly projection: CheckpointThreadContext;
     readonly threadCwd: string;
     readonly fromTurnCount: number;
     readonly toTurnCount: number;

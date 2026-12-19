@@ -26,7 +26,7 @@ import {
   finalProviderThreadStatus,
   makeInterruptResultTurnItem,
 } from "../childRunLifecycle.ts";
-import { repositoryScopes as loadRepositoryScopes } from "../../checkpoints/CheckpointScopes.ts";
+import { repositoryScopes as loadRepositoryScopes } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import type { RunBaselineInput } from "./runExecutionTypes.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 

@@ -48,7 +48,7 @@ import { ProviderInstanceRegistry } from "../../../src/execution/provider/regist
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
-import { ThreadIssueService } from "../../../src/execution/engine/threads/ThreadIssueService.ts";
+import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { WorkflowThreadPort } from "../../../src/execution/engine/threads/WorkflowThreadPort.ts";

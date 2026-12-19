@@ -16,7 +16,7 @@ import {
 } from "../../../src/access/external-mcp/registry.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
-import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as CheckpointStore from "../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";

@@ -44,9 +44,11 @@ import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/
 import * as GitManager from "../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as IssueService from "../../../src/workspace/source-control/issue/IssueService.ts";
-import * as ThreadIssueService from "../../../src/execution/engine/threads/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import * as PullRequestMcpService from "../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import * as PullRequestReviewGuideService from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
+import { SourceControlThreadPort } from "../../../src/workspace/source-control/thread/SourceControlThreadPort.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as PeerForwarding from "../../../src/host/connection/peer/PeerForwarding.ts";
@@ -281,6 +283,13 @@ const layerTargets = Layer.mergeAll(
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
+  Layer.mock(SourceControlThreadPort)({
+    writeThreadLink: () => Effect.die(new Error("Unexpected link write")),
+    getThreadShell: (id) => Effect.succeed(shellFor(id)),
+    getCheckpointContext: () => Effect.die(new Error("Unexpected source control query")),
+    getPullRequestSnapshot: () => Effect.die(new Error("Unexpected source control query")),
+    getThreadsWithPullRequests: () => Effect.succeed([]),
+  }),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -596,6 +605,7 @@ it.live("applies project grants to issue, pull request and project MCP tools", (
       McpHttpServer.layerPullRequestsToolkit,
       McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
     ).pipe(
+      Layer.provide(PullRequestMcpService.layer),
       Layer.provide(
         Layer.merge(
           layerTargets,

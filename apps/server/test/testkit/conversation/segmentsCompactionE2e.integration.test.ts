@@ -48,7 +48,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
-import * as CheckpointDiffQuery from "../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";

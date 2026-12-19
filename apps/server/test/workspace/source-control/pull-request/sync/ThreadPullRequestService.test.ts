@@ -1,4 +1,4 @@
-import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
+import { layerLiveDomainEventFixture } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   ProjectId,
   ProviderInstanceId,
@@ -28,17 +28,17 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
-import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
-import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as RepositoryIdentityResolver from "../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
-import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as ServerActivation from "../../../../src/platform/lifecycle/serverActivation.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
+import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
+import * as RepositoryIdentityResolver from "../../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
+import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ThreadPullRequestService from "../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
+import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ThreadPullRequestService from "../../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
 
 const mockDiscovery = ({
   streamDomainEvents,

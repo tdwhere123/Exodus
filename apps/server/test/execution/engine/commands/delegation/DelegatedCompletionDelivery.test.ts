@@ -57,7 +57,7 @@ import * as Tracer from "effect/Tracer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as CheckpointStore from "../../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as CheckpointStore from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
 import * as McpSessionRegistryTestkit from "../../../../transport/mcp/server/McpSessionRegistry.testkit.ts";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";

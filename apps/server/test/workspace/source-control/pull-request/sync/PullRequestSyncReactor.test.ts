@@ -1,4 +1,4 @@
-import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
+import { layerLiveDomainEventFixture } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeV8 from "node:v8";
 
 import {
@@ -47,27 +47,27 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import { seedMainBot } from "../../../access/session/Authorization.testkit.ts";
-import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
-import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
-import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
+import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
+import { seedMainBot } from "../../../../access/session/Authorization.testkit.ts";
+import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
+import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
+import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import {
   PullRequestSharedObservation,
   makePullRequestSharedObservation,
   type PullRequestObservationFact,
-} from "../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import * as ServerActivation from "../../../../src/platform/lifecycle/serverActivation.ts";
-import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+} from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
+import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
+import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
-} from "../../../testkit/execution/pullRequestFixtures.ts";
+} from "../../../../testkit/execution/pullRequestFixtures.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("sync-project");

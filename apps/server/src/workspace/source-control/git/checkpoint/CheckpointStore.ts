@@ -2,11 +2,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type { CheckpointStoreError } from "./Errors.ts";
-import type { VcsCheckpointOps } from "../../../workspace/source-control/git/driver/VcsDriver.ts";
-import * as VcsDriverRegistry from "../../../workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import type { CheckpointStoreError } from "./CheckpointDiffErrors.ts";
+import type { VcsCheckpointOps } from "../driver/VcsDriver.ts";
+import * as VcsDriverRegistry from "../driver/VcsDriverRegistry.ts";
 
-// Existing execution callers refer to these inputs; their contract belongs to the Git port.
 export type {
   VcsCaptureCheckpointInput as CaptureCheckpointInput,
   VcsCaptureHeadCheckpointInput as CaptureHeadCheckpointInput,
@@ -14,14 +13,14 @@ export type {
   VcsDiffCheckpointsInput as DiffCheckpointsInput,
   VcsListAuthoredPathsInput as ListAuthoredPathsInput,
   VcsRestoreCheckpointInput as RestoreCheckpointInput,
-} from "../../../workspace/source-control/git/driver/VcsDriver.ts";
+} from "../driver/VcsDriver.ts";
 
 export class CheckpointStore extends Context.Service<
   CheckpointStore,
   VcsCheckpointOps & {
     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
   }
->()("@exodus/server/execution/engine/checkpoint-diff/CheckpointStore") {}
+>()("@exodus/server/workspace/source-control/git/checkpoint/CheckpointStore") {}
 
 /** @public */
 export const make = Effect.gen(function* () {

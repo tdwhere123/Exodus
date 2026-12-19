@@ -14,7 +14,7 @@ import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
+import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import {
   type ContextHandoffServiceV2,

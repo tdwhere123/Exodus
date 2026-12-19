@@ -13,24 +13,26 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
-import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
-import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
-import type * as VcsDriver from "../../../../src/workspace/source-control/git/driver/VcsDriver.ts";
+import { checkpointRefForScopeOrdinal } from "../../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
+import { GitCheckpointPort } from "../../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
+import * as GitTurnCheckpointService from "../../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
+import type * as VcsDriver from "../../../../../src/workspace/source-control/git/driver/VcsDriver.ts";
 import {
-  type ProjectionCheckpointContext,
-  ProjectionStoreV2,
+  CheckpointContextPort,
+  type CheckpointThreadContext,
+} from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointContextPort.ts";
+import {
   type ProjectionStoreV2Error,
   ProjectionStoreThreadNotFoundError,
-} from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
-import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
+} from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as VcsDriverRegistry from "../../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
+import * as CheckpointDiffQuery from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import {
   CheckpointRefUnavailableError,
   CheckpointThreadNotFoundError,
   CheckpointTurnRangeUnavailableError,
-} from "../../../../src/execution/engine/checkpoint-diff/Errors.ts";
+} from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffErrors.ts";
 
 const threadId = ThreadId.make("thread:checkpoint-diff-v2");
 const firstRunId = RunId.make("run:checkpoint-diff-v2:1");
@@ -39,7 +41,7 @@ const firstScopeId = CheckpointScopeId.make("scope:checkpoint-diff-v2:1");
 const secondScopeId = CheckpointScopeId.make("scope:checkpoint-diff-v2:2");
 const secondRef = CheckpointRef.make("refs/t3/test/second");
 
-function makeProjection(): ProjectionCheckpointContext {
+function makeProjection(): CheckpointThreadContext {
   return {
     runs: [
       { id: firstRunId, ordinal: 1, status: "completed" },
@@ -63,14 +65,14 @@ function makeProjection(): ProjectionCheckpointContext {
 }
 
 function layerFor(input: {
-  readonly projection: Effect.Effect<ProjectionCheckpointContext, ProjectionStoreV2Error>;
+  readonly projection: Effect.Effect<CheckpointThreadContext, ProjectionStoreV2Error>;
   readonly diffCheckpoints?: VcsDriver.VcsCheckpointOps["diffCheckpoints"];
   readonly authoredPaths?: ReadonlySet<string>;
 }) {
   return CheckpointDiffQuery.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ProjectionStoreV2)({
+        Layer.mock(CheckpointContextPort)({
           getCheckpointContext: () => input.projection,
         }),
         GitTurnCheckpointService.layer.pipe(
@@ -149,7 +151,7 @@ function makeProjectionAfterStoppedRun(stoppedRunCheckpoint: boolean) {
   const checkpoint = (
     ordinalWithinScope: number,
     runId: RunId | null,
-  ): ProjectionCheckpointContext["checkpoints"][number] => ({
+  ): CheckpointThreadContext["checkpoints"][number] => ({
     scopeId: firstScopeId,
     runId,
     ordinalWithinScope,
@@ -178,7 +180,7 @@ function makeProjectionAfterStoppedRun(stoppedRunCheckpoint: boolean) {
       checkpoint(2, stoppedRunCheckpoint ? secondRunId : null),
       checkpoint(3, thirdRunId),
     ],
-  } satisfies ProjectionCheckpointContext;
+  } satisfies CheckpointThreadContext;
 }
 
 it.effect.each([false, true])(
@@ -360,7 +362,7 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
     const query = yield* CheckpointDiffQuery.make.pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(ProjectionStoreV2)({
+          Layer.mock(CheckpointContextPort)({
             getCheckpointContext: () =>
               Effect.succeed({
                 runs: [{ id: runId, ordinal: 1, status: "completed" }],

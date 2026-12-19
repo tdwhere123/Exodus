@@ -6,14 +6,19 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 
-import type { SnapshotFields } from "../../../workspace/source-control/pull-request/observation/PullRequestSnapshotEquality.ts";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 
-import { sourceControlDefinitions } from "../../../workspace/source-control/forge/sourceControlDefinitions.ts";
+import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
-} from "../../../workspace/source-control/forge/threadPullRequests.ts";
-import type * as ProjectionStore from "../projection/ProjectionStore.ts";
+} from "../../forge/threadPullRequests.ts";
+import type { SnapshotFields } from "../observation/PullRequestSnapshotEquality.ts";
+
+export type PullRequestThreadRecord = Pick<
+  OrchestrationV2AppThread,
+  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests"
+>;
 
 export const ACTIVE_SYNC_INTERVAL_MS = 60 * 1_000;
 export const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
@@ -134,7 +139,7 @@ export function changeRequestsCreatedBy(
 }
 
 export interface PullRequestLinkEntry {
-  readonly thread: ProjectionStore.ProjectionThreadPullRequests;
+  readonly thread: PullRequestThreadRecord;
   readonly link: ThreadPullRequestLink;
 }
 
@@ -168,7 +173,7 @@ export function pullRequestSkipReason(cause: Cause.Cause<unknown>): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function isUnsettledThread(thread: ProjectionStore.ProjectionThreadPullRequests): boolean {
+export function isUnsettledThread(thread: PullRequestThreadRecord): boolean {
   return thread.settledOverride !== "settled" && thread.settledAt === null;
 }
 

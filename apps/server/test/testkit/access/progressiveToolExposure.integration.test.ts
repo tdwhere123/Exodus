@@ -47,7 +47,7 @@ import * as ProjectionStore from "../../../src/execution/engine/projection/Proje
 import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
-import { ThreadIssueService } from "../../../src/execution/engine/threads/ThreadIssueService.ts";
+import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
@@ -68,7 +68,9 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { ProjectSetupScriptRunner } from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { PullRequestReviewGuideService } from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
+import * as PullRequestMcpService from "../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import { SourceControlThreadPort } from "../../../src/workspace/source-control/thread/SourceControlThreadPort.ts";
 import { SecretRequests } from "../../../src/access/secrets/SecretRequests.ts";
 import { EnvironmentThemeService } from "../../../src/host/settings/environmentTheme.ts";
 import { SourceControlRepositoryService } from "../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
@@ -206,6 +208,7 @@ const makeFullMcpRegistrations = (
       },
     });
   return Layer.mergeAll(McpHttpServer.layerTools, McpHttpServer.layerToolSearch).pipe(
+    Layer.provide(PullRequestMcpService.layer),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(AssetSigner)({}),
@@ -239,6 +242,13 @@ const makeFullMcpRegistrations = (
         Layer.mock(ProviderAdapterRegistryV2)({}),
         Layer.mock(ProviderRegistry)({}),
         Layer.mock(PullRequestReviewGuideService)({}),
+        Layer.mock(SourceControlThreadPort)({
+          writeThreadLink: () => Effect.die(new Error("Unexpected link write")),
+          getThreadShell: mockThreadShell,
+          getCheckpointContext: () => Effect.die(new Error("Unexpected source control query")),
+          getPullRequestSnapshot: () => Effect.die(new Error("Unexpected source control query")),
+          getThreadsWithPullRequests: () => Effect.succeed([]),
+        }),
         Layer.mock(PullRequestService)({
           list: () =>
             Effect.sync(() => {

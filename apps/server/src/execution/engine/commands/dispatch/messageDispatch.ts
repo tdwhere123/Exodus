@@ -15,7 +15,7 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
-import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
+import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

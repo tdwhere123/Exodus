@@ -97,7 +97,7 @@ import {
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
-import { ThreadIssueService } from "../../../src/execution/engine/threads/ThreadIssueService.ts";
+import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
@@ -115,6 +115,7 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { ProjectSetupScriptRunner } from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { PullRequestReviewGuideService } from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
+import { PullRequestMcpService } from "../../../src/workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";
 import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import { SecretRequests } from "../../../src/access/secrets/SecretRequests.ts";
 import { EnvironmentThemeService } from "../../../src/host/settings/environmentTheme.ts";
@@ -422,6 +423,7 @@ const makeFullMcpRegistrations = (
         Layer.mock(ProviderAdapterRegistryV2)({}),
         Layer.mock(ProviderRegistry)({}),
         Layer.mock(PullRequestReviewGuideService)({}),
+        Layer.mock(PullRequestMcpService)({}),
         Layer.mock(PullRequestService)({
           list: () =>
             Effect.succeed({

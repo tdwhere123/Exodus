@@ -1,4 +1,4 @@
-import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
+import { layerLiveDomainEventFixture } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   type OrchestrationProjectShell,
@@ -26,16 +26,16 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
-import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
-import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
-import * as ServerActivation from "../../../../src/platform/lifecycle/serverActivation.ts";
-import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as RepositoryIdentityResolver from "../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
-import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
-import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadPullRequestService from "../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
+import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
+import * as Scheduler from "../../../../../src/platform/clock/Scheduler.ts";
+import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
+import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
+import * as RepositoryIdentityResolver from "../../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
+import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ThreadPullRequestService from "../../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
 
 const NOW = "2026-09-01T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("pr-idle-project");

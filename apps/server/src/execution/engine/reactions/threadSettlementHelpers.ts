@@ -5,8 +5,11 @@ import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
-import { makeNoPullRequestRechecks } from "../policy/noPullRequestRechecks.ts";
-import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./pullRequestSyncHelpers.ts";
+import { makeNoPullRequestRechecks } from "../../../workspace/source-control/pull-request/sync/noPullRequestRechecks.ts";
+import {
+  QUIET_AFTER_MS,
+  QUIET_SYNC_INTERVAL_MS,
+} from "../../../workspace/source-control/pull-request/sync/pullRequestSyncHelpers.ts";
 import { autoSettlementConfigured } from "../policy/settlementSettings.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
