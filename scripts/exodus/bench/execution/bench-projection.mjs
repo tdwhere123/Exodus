@@ -19,7 +19,7 @@ const hostProcess = await import(
 );
 const src = (name) =>
   import(NodeURL.pathToFileURL(NodePath.join(root, "apps/server/src", name)).href);
-const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, Management, Ws] =
+const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, EventStore, EventSink, Ws] =
   await Promise.all([
     mod("effect/Effect"),
     mod("effect/Layer"),
@@ -28,10 +28,12 @@ const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, Management, 
     src("platform/sqlite/Sqlite.ts"),
     src("platform/sqlite/OrchestrationEventStore.ts"),
     src("execution/engine/projection/ProjectionStore.ts"),
-    src("execution/engine/threads/ThreadManagementService.ts"),
+    src("execution/engine/journal/EventStore.ts"),
+    src("execution/engine/commit/EventSink.ts"),
     src("transport/ws/streams/threadStreams.ts"),
   ]);
 await src("composition/startup/migrations/Migrations.ts");
+const { profileDatabaseIncompatibility } = await src("platform/sqlite/releaseDatabaseFormat.ts");
 const args = process.argv.slice(2);
 function numberArg(key, fallback, min, max) {
   const options = args.filter((x) => x.startsWith("--" + key + "="));
@@ -53,6 +55,8 @@ const warmup = numberArg("warmup", 6, 1, 40);
 const thread = "launch-check-thread";
 const tail = 16; // Eight complete message/item pairs, under the real replay budget.
 const fixture = NodePath.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite");
+const incompatible = profileDatabaseIncompatibility(fixture, true);
+if (incompatible) throw Error(incompatible);
 const seedSha = NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(fixture)).digest("hex");
 const storage = NodeFS.statfsSync(NodeOS.tmpdir(), { bigint: true });
 // Based on the real 1k/10k row growth (~3,104B/msg), use 3,500B/msg, budget space for
@@ -92,10 +96,9 @@ function seed(first, last) {
   try {
     // Seed bulk history outside timing, cloning real message/item/journal shapes. All original
     // indexes and row-maintenance/FTS triggers run; never substitute a bare messages table.
-    NodeAssert.strictEqual(db.prepare("PRAGMA application_id").get().application_id, 0x45583031);
-    const mt = "orchestration_v2_projection_messages",
+    const mt = "exodus_messages",
       it = "orchestration_v2_projection_turn_items",
-      et = "orchestration_events";
+      et = "exodus_domain_events";
     const insert = (table, row) => {
       const keys = Object.keys(row);
       const stmt = db.prepare(
@@ -120,9 +123,9 @@ function seed(first, last) {
         .prepare(
           "SELECT * FROM " +
             et +
-            " WHERE stream_id=? AND event_type='message.updated' ORDER BY sequence LIMIT 1",
+            " WHERE stream_id=? AND event_type='message.updated' AND json_extract(payload_json, '$.role')=? ORDER BY sequence LIMIT 1",
         )
-        .get(thread);
+        .get(thread, role);
       NodeAssert.ok(
         m && i && e,
         "release seed must retain a user and an assistant row in this thread",
@@ -198,8 +201,6 @@ try {
     ).href
   );
   const measured = Effect.gen(function* () {
-    const view = yield* Projection.ProjectionStoreV2;
-    yield* Events.OrchestrationEventStore;
     const base = {
       threadId: thread,
       requestCompletionMarker: true,
@@ -211,16 +212,8 @@ try {
     };
     // The WS handler owns resume negotiation, real SQLite reader window, wire projection and
     // stored-event replay. Stop at synchronized; a subsequently polled live tail is out of scope.
-    const owner = {
-      getThreadSnapshotWindow: view.getThreadSnapshotWindow,
-      getThreadSnapshot: view.getThreadSnapshot,
-      getThreadShell: view.getThreadShell,
-      streamStoredEventsFrom: () =>
-        Stream.die(new Error("thread-reconnect unexpectedly consumed the live tail")),
-    };
     const read = (request) =>
       Ws.subscribeOrchestrationV2Thread(request).pipe(
-        Effect.provideService(Management.ThreadManagementService, owner),
         Effect.flatMap((s) =>
           s.pipe(
             Stream.takeUntil((x) => x.kind === "synchronized"),
@@ -295,6 +288,8 @@ try {
       ),
     };
   }).pipe(
+    Effect.provide(EventSink.layer),
+    Effect.provide(EventStore.layerFromOrchestrationEventStore),
     Effect.provide(Layer.merge(Projection.layer, Events.layer)),
     Effect.provide(Sqlite.layerFromPath(file)),
     Effect.provide(Platform.layer),

@@ -14,6 +14,7 @@ import * as NodeUtil from "node:util";
 import * as NodeSqlite from "node:sqlite";
 import { chromium } from "playwright-core";
 import { measureFirstLoad } from "./bench-first-load.mjs";
+import { profileDatabaseIncompatibility } from "../../../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
 
 const root = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
 const cli = NodePath.join(root, "apps/server/src/composition/startup/bin.ts");
@@ -28,10 +29,10 @@ async function seed(home) {
   const userdata = NodePath.join(home, "userdata");
   await NodeFSP.mkdir(userdata, { recursive: true });
   const dbPath = NodePath.join(userdata, "statev2.sqlite");
-  await NodeFSP.copyFile(
-    NodePath.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite"),
-    dbPath,
-  );
+  const fixture = NodePath.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite");
+  const incompatible = profileDatabaseIncompatibility(fixture, true);
+  if (incompatible) throw Error(incompatible);
+  await NodeFSP.copyFile(fixture, dbPath);
   const db = new NodeSqlite.DatabaseSync(dbPath);
   try {
     const at = "2026-10-27T10:00:00.000Z";

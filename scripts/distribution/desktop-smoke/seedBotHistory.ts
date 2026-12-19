@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
+import { profileDatabaseIncompatibility } from "../../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
 
 // A synthetic release-format database with one project and two independent native thread histories.
 // Preview-profile rejection is tested separately; this smoke exercises packaged launch/navigation.
@@ -24,6 +25,8 @@ export function seedBotHistory({
   readonly exodusHome: string;
   readonly model: { readonly instanceId: string; readonly slug: string } | null;
 }) {
+  const incompatible = profileDatabaseIncompatibility(FIXTURE_DB, true);
+  if (incompatible) throw new Error(incompatible);
   NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true });
   NodeFS.copyFileSync(FIXTURE_DB, databasePath);
   const db = new NodeSqlite.DatabaseSync(databasePath);
@@ -71,8 +74,7 @@ export function seedBotHistory({
 }
 
 // The packaged acceptance path calls this after booting an empty scratch profile with the
-// actual installed Host and quitting normally. Do not reuse the old navigation fixture:
-// it deliberately models a different schema with the same release migration label.
+// actual installed Host and quitting normally. Keep this first send independent of navigation data.
 export function seedFreshNativeBot({
   databasePath,
   model,
@@ -84,7 +86,7 @@ export function seedFreshNativeBot({
   const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN");
-    // SQL compilation, not app/schema IDs: the historical fixture has components_json only.
+    // Verify the installed Host created the expected view columns.
     db.prepare("SELECT state_json, nodes_json FROM exodus_ui_views LIMIT 0").all();
     if (db.prepare("SELECT COUNT(*) AS count FROM exodus_bots").get()?.count !== 0)
       throw new Error("Expected an empty native acceptance profile.");

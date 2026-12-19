@@ -48,7 +48,7 @@
 
 **顺序。** K0 先行。K1 与 K8 互不依赖，可并行。随后 K2 → K3 → K4 → K5 → K6 → K7 → K9 依次推进。K4 风险最高，开工前先在 K0 的消费者清单上确认切换步骤和回退点。前端 [Composer 状态与投影订阅](web-client.md)先收口到 client-runtime，K7 只替换 client-runtime 内部数据源。
 
-**K0 遗留。** 新增的守卫规则在立规时一次性登记现有违规为豁免，此后只减不增；过期检查保证豁免条目都是真实违规。`scripts/exodus/bench/execution/bench-projection.mjs` 与 `scripts/fixtures/desktop-launch/statev2.sqlite` 仍是 EX01 固定数据，基准脚本只做原始 SQLite 读写，桌面启动测试在副本上改写为 EX02；重新生成固定数据随 K7 换表时一并处理。
+**K0 守卫与样本。** 旧例外只减不增。桌面启动与首屏、投影基准共用两段合成历史，已由 `node scripts/fixtures/desktop-launch/rebuild.js` 通过真实迁移重建。投影基准使用实际 EventSink 和存储层，`node scripts/exodus/bench/execution/bench-projection.mjs` 默认 1000 条消息、预热 6 次、30 次采样，服务端快照 p50/p95 为 5.68/7.11 ms，增量为 1.51/2.72 ms。仅测同步处理与序列化，不含网络与渲染。K7 更换投影时重新生成和复测。
 
 **K4 共享写入与执行记录。** `c420cd299` 把普通发送与绑定投递交给同一个收件锁和线程写锁，统一重放、发送前补推进、插话提交后推进，移除旧执行器、重复加锁和 7 条引擎导入豁免。源码 +409/−346，测试 +348/−26。随后由内核选择 FIFO 候选、检查暂停与插话栅栏、认领、处理启动失败和终态推进。移除旧顺序和可执行策略，删除 4 条导入、22 条 SQL 和 1 条函数长度豁免，收紧 7 条函数预算。新库基线 `1_ExodusV010ExecutionRecords`。同一事件事务对 `exodus_runs`、`exodus_runtime_interactions`、`exodus_messages` 单写，旧投影仍提供线程谱系和搜索资格，K7 删除。第二批源码 +1268/−1118，测试 +598/−393。
 
