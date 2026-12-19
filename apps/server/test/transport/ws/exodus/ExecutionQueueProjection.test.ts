@@ -185,3 +185,76 @@ it.effect(
       ).toEqual([]);
     }).pipe(Effect.provide(testLayer)),
 );
+
+it.effect("projects only the active Room member's effective scope in snapshots and replay", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const events = yield* OrchestrationEventStore;
+    yield* sql`INSERT INTO exodus_bots
+      (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+      VALUES ('coordinator', 'Coordinator', 'blue', 'active', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_conversations
+      (conversation_id, kind, room_id, version, created_at, updated_at)
+      VALUES ('conversation', 'room', 'room', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_rooms
+      (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+      VALUES ('room', 'conversation', 'Room', 'coordinator', 'project', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_room_members
+      (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES ('room', 'bot', 'active', 1, ${now}, ${now}),
+             ('room', 'coordinator', 'active', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_bot_project_grants
+      (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES ('bot', 'project', 'active', 1, ${now}, ${now})`;
+    for (const id of ["scoped", "unscoped", "worker"]) {
+      const project = id === "scoped" ? "project" : null;
+      const kind = id === "worker" ? "ephemeral_worker" : "room_member";
+      yield* sql`INSERT INTO exodus_execution_bindings
+        (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
+         status, version, created_at, updated_at)
+        VALUES (${id}, ${id === "worker" ? null : "conversation"}, 'bot', ${kind},
+                ${id === "scoped" ? 2 : 1}, ${project}, '/scratch', ${id}, 'valid', 1, ${now}, ${now})`;
+      if (kind === "room_member") {
+        yield* sql`INSERT INTO exodus_current_bindings
+          (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
+          VALUES (${id}, 'conversation', 'bot', ${kind}, ${project}, 1, ${now})`;
+      }
+      yield* sql`INSERT INTO exodus_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${run(id).id}, ${id}, 1, 'pi', 'queued', ${now}, ${JSON.stringify(run(id))})`;
+      yield* appendRun(id);
+    }
+    const subscribe = yield* makeProjectionSubscription();
+    const check = Effect.fn("QueueProjectionTest.checkVisibility")(function* (expected: string[]) {
+      const pages = yield* subscribe({ after: null }).pipe(
+        Stream.takeUntil((item) => item.kind === "snapshot" && item.last),
+        Stream.runCollect,
+      );
+      const ids = pages.flatMap((item) =>
+        item.kind === "snapshot"
+          ? (item.snapshot.executionRuns ?? []).map(({ run }) => run.threadId)
+          : [],
+      );
+      expect(ids).toEqual(["main", ...expected]);
+      const replay = yield* events.readExodusEventsPage({
+        afterSequence: 0,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 10,
+      });
+      expect(
+        replay.map(({ event: { change } }) =>
+          change.kind === "upsert" && change.entity.entity === "execution_run"
+            ? change.entity.value.run.threadId
+            : null,
+        ),
+      ).toEqual(expected);
+    });
+    yield* check(["scoped"]);
+    yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked', revision = 2`;
+    yield* check(["unscoped"]);
+    yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${now}, revision = 2
+               WHERE bot_id = 'bot'`;
+    yield* check([]);
+  }).pipe(Effect.provide(testLayer)),
+);

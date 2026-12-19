@@ -374,25 +374,21 @@ describe("Composer text entry and projected queue state", () => {
       status: "live" as const,
       data: Option.some(fakeThread),
     };
-    expect(hasLiveComposerResourceDemand(MAIN_TARGET, live)).toBe(true);
-    expect(hasLiveComposerResourceDemand(MAIN_TARGET, { ...live, status: "cached" })).toBe(false);
-    expect(hasLiveComposerResourceDemand(null, live)).toBe(false);
+    expect(hasLiveComposerResourceDemand(MAIN_TARGET, live, fakeThread.runs)).toBe(true);
+    expect(hasLiveComposerResourceDemand(MAIN_TARGET, live, null)).toBe(false);
+    expect(
+      hasLiveComposerResourceDemand(MAIN_TARGET, { ...live, status: "cached" }, fakeThread.runs),
+    ).toBe(false);
+    expect(hasLiveComposerResourceDemand(null, live, fakeThread.runs)).toBe(false);
     // A held queue with no active run must not wake the Host sampler.
     expect(
-      hasLiveComposerResourceDemand(MAIN_TARGET, {
-        ...live,
-        data: Option.some({
-          ...fakeThread,
-          runs: fakeThread.runs.filter((run) => run.status === "queued"),
-        }),
-      }),
+      hasLiveComposerResourceDemand(
+        MAIN_TARGET,
+        live,
+        fakeThread.runs.filter((run) => run.status === "queued"),
+      ),
     ).toBe(false);
-    expect(
-      hasLiveComposerResourceDemand(MAIN_TARGET, {
-        ...live,
-        data: Option.some({ ...fakeThread, runs: [] }),
-      }),
-    ).toBe(false);
+    expect(hasLiveComposerResourceDemand(MAIN_TARGET, live, [])).toBe(false);
     const derivedQueue = deriveConversationQueueStateFromThread({
       target: MAIN_TARGET,
       thread: fakeThread,
@@ -671,6 +667,19 @@ describe("Composer text entry and projected queue state", () => {
       runtimeRequests: [],
     } as unknown as OrchestrationV2ThreadProjection;
     const input = { target: ROOM_TARGET, threadId, resourceWait: null };
+    const unknown = projectConversationQueue({ ...input, thread: queued, queueRuns: null });
+    expect(unknown.threadLoadState.status).toBe("loading");
+    expect(unknown.openQuestionCount).toBeNull();
+    const empty = projectConversationQueue({ ...input, thread: queued, queueRuns: [] });
+    expect(empty.threadLoadState.status).toBe("ready");
+    expect(empty.queueState.queuedItems).toEqual([]);
+    expect(
+      projectConversationQueue({
+        ...input,
+        thread: { ...queued, runs: [] },
+        queueRuns: queued.runs,
+      }).queueState.queuedItems,
+    ).toMatchObject([{ runId, revision: 1 }]);
     const derive = (status: EnvironmentThreadState["status"], projection = queued) =>
       deriveConversationQueueStateFromThread({
         ...input,
@@ -703,6 +712,13 @@ describe("Composer text entry and projected queue state", () => {
     expect(derive("live", completed).queueState.queuedItems).toEqual([]);
     expect(
       deriveConversationQueueStateFromThread({ ...input, threadId: null }).threadLoadState,
+    ).toEqual({ status: "loading" });
+    expect(
+      deriveConversationQueueStateFromThread({
+        ...input,
+        target: { ...ROOM_TARGET, recipientBindings: [] },
+        threadId: null,
+      }).threadLoadState,
     ).toEqual({ status: "no_thread" });
     expect(
       deriveConversationQueueStateFromThread({ ...input, thread: queued }).threadLoadState,

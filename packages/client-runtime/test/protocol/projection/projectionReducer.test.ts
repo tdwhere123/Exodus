@@ -1,4 +1,7 @@
-import { sameDomainRecords } from "../../../src/protocol/projection/projection.ts";
+import {
+  sameDomainRecords,
+  selectThreadQueueRuns,
+} from "../../../src/protocol/projection/projection.ts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -1411,4 +1414,95 @@ it("keeps bot readers quiet across unrelated records but invalidates on resync",
   expect(sameDomainRecords(before, after)).toBe(false);
   expect(sameDomainRecords(before, { ...before, bots: {} }, ["bots"])).toBe(false);
   expect(sameDomainRecords(before, { ...before, resync: { reason: "gap" } }, ["bots"])).toBe(false);
+});
+
+it("rebuilds a Room queue when visibility changes even without a binding event", () => {
+  const room = decodeRoom({
+    roomId: "room-1",
+    conversationId: "conversation-1",
+    name: "Room",
+    coordinatorBotId: "bot-2",
+    projectId: "project-1",
+    nextSeq: 1,
+    revision: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const member = decodeRoomMember({
+    roomId: room.roomId,
+    botId: "bot-1",
+    status: "active",
+    revision: 1,
+    joinedAt: timestamp,
+    removedAt: null,
+    updatedAt: timestamp,
+  });
+  const scoped = decodeBinding({ ...binding(1), kind: "room_member", projectId: room.projectId });
+  const pointer = decodeCurrent({
+    ...currentBinding(1),
+    scope: {
+      kind: "room_member",
+      roomId: room.roomId,
+      botId: member.botId,
+      scopeProjectId: room.projectId,
+    },
+  });
+  const initial = foldDomainProjectionStream([
+    snapshot(1, {
+      bots: [bot(1)],
+      rooms: [room],
+      roomMembers: [member],
+      grants: [grant(1)],
+      bindings: [scoped],
+      currentBindings: [pointer],
+    }),
+  ]);
+  expect(selectThreadQueueRuns(initial, scoped.threadId)).toEqual([]);
+  const queued = applyDomainProjectionStreamItem(
+    initial,
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "execution_run",
+        value: {
+          version: 2,
+          run: {
+            id: "run-1",
+            threadId: scoped.threadId,
+            ordinal: 1,
+            providerThreadId: null,
+            userMessageId: "message-1",
+            activeAttemptId: null,
+            status: "queued",
+            requestedAt: timestamp,
+            startedAt: null,
+          },
+        },
+      },
+    }),
+  );
+  expect(selectThreadQueueRuns(queued, scoped.threadId)).toHaveLength(1);
+  for (const entity of [
+    { entity: "grant", value: grant(2) },
+    { entity: "room", value: { ...room, projectId: null, revision: 2 } },
+    {
+      entity: "room_member",
+      value: { ...member, status: "removed", removedAt: timestamp, revision: 2 },
+    },
+  ]) {
+    const revoked = applyDomainProjectionStreamItem(queued, delta(3, { kind: "upsert", entity }));
+    expect(revoked.executionRuns).toEqual({});
+    expect(selectThreadQueueRuns(revoked, scoped.threadId)).toBeNull();
+    expect(domainProjectionSubscribeRequest(revoked)).toEqual({ after: null });
+  }
+  const hidden = { ...initial, roomMembers: {} };
+  expect(selectThreadQueueRuns(hidden, scoped.threadId)).toBeNull();
+  const rejoined = applyDomainProjectionStreamItem(
+    hidden,
+    delta(3, {
+      kind: "upsert",
+      entity: { entity: "room_member", value: { ...member, revision: 2 } },
+    }),
+  );
+  expect(rejoined.resync).toEqual({ reason: "gap" });
 });

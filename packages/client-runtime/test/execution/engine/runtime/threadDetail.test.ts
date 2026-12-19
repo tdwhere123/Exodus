@@ -453,6 +453,17 @@ describe("derived thread state through a streamed message", () => {
     let projection = initial;
     return {
       queue: () => registry.get(queue),
+      count: () => registry.get(details.queuedCountAtom(ref)),
+      setPrivateBinding: (kind: "room_member" | "ephemeral_worker") =>
+        registry.set(
+          domainAtom,
+          AsyncResult.success({
+            ...domain,
+            bindings: { [bindingId]: { ...domain.bindings[bindingId]!, kind } },
+            currentBindings: {},
+            executionRuns: {},
+          }),
+        ),
       checkpoints: () => registry.get(checkpoints),
       setReplaying: (replaying: boolean) =>
         registry.set(domainAtom, AsyncResult.success({ ...domain, replaying })),
@@ -507,6 +518,16 @@ describe("derived thread state through a streamed message", () => {
     expect(thread.queue()?.queuedRuns).toHaveLength(1);
     thread.removeDomainRuns();
     expect(thread.queue()?.queuedRuns).toHaveLength(0);
+  });
+
+  it("withholds unbound Room runs while keeping the Worker queue private to its thread", () => {
+    using thread = setup();
+    thread.setPrivateBinding("room_member");
+    expect(thread.queue()).toBeNull();
+    expect(thread.count()).toBeNull();
+    thread.setPrivateBinding("ephemeral_worker");
+    expect(thread.queue()?.queuedRuns).toHaveLength(1);
+    expect(thread.count()).toBe(1);
   });
 
   it("keeps an unverified identity or revoked binding distinct from an empty queue", () => {

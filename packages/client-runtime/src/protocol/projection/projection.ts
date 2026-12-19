@@ -13,7 +13,10 @@ import type { BotModelReadiness } from "@exodus/contracts/bot";
 import type { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
 
 import { emptyDomainProjectionState, type DomainProjectionState } from "./projectionReducer.ts";
+import { selectRoomQueuePointer } from "./projectionBindings.ts";
 import { isUserViewed } from "../../work/item/selectors.ts";
+
+export { selectRoomQueuePointer };
 
 export function selectThreadQueueRuns(state: DomainProjectionState, threadId: ThreadId) {
   if (
@@ -23,15 +26,19 @@ export function selectThreadQueueRuns(state: DomainProjectionState, threadId: Th
     state.pendingSnapshot !== null
   )
     return null;
-  const bound = Object.values(state.bindings).some(
-    (binding) =>
-      binding.threadId === threadId &&
-      binding.status === "valid" &&
-      (binding.kind === "bot_main" || binding.kind === "bot_fork") &&
-      Object.values(state.currentBindings).some(
-        (current) => current.bindingId === binding.bindingId,
-      ),
-  );
+  const bound = Object.values(state.currentBindings).some(({ bindingId, scope }) => {
+    const binding = state.bindings[bindingId];
+    if (binding?.threadId !== threadId || binding.status !== "valid") return false;
+    if (scope.kind === "conversation")
+      return binding.kind === "bot_main" || binding.kind === "bot_fork";
+    return (
+      binding.kind === "room_member" &&
+      binding.botId === scope.botId &&
+      binding.projectId === scope.scopeProjectId &&
+      binding.conversationId === state.rooms[scope.roomId]?.conversationId &&
+      selectRoomQueuePointer(state, scope.roomId, scope.botId)?.bindingId === bindingId
+    );
+  });
   if (!bound) return null;
   return Object.values(state.executionRuns)
     .map((item) => item.run)

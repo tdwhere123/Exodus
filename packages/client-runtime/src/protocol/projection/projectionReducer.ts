@@ -6,14 +6,7 @@ import {
   type DomainProjectionSubscribeRequest,
   type ProjectionCursor,
 } from "@exodus/contracts/protocol/projection";
-import type {
-  Bot,
-  BotProjectGrant,
-  Conversation,
-  CurrentBindingScope,
-  CurrentExecutionBinding,
-  ExecutionBindingProjection,
-} from "@exodus/contracts/protocol/identity";
+import type { Conversation, ExecutionBindingProjection } from "@exodus/contracts/protocol/identity";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type { AutomationReportProjection } from "@exodus/contracts/automation";
 import type { BotModelReadiness, BotSkillConfig, ManagedSkillPackage } from "@exodus/contracts/bot";
@@ -22,8 +15,6 @@ import type {
   ConversationReadState,
   ForkProjection,
   RecipientDelivery,
-  Room,
-  RoomMember,
   RoomMessage,
   RoomMessagePublicationStatus,
 } from "@exodus/contracts/conversation";
@@ -33,6 +24,16 @@ import type {
   WorkItemProjection,
 } from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
+import {
+  currentBindingKey,
+  grantKey,
+  roomMemberKey,
+  roomQueueVisibilityChanged,
+  type RoomBindingState,
+  skillConfigKey,
+} from "./projectionBindings.ts";
+
+export { currentBindingKey, grantKey, roomMemberKey, skillConfigKey };
 
 const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);
 
@@ -43,7 +44,7 @@ type PendingSnapshot = {
   readonly previous: PendingSnapshot | null;
 };
 
-export interface DomainProjectionState {
+export interface DomainProjectionState extends RoomBindingState {
   readonly replaying: boolean;
   readonly executionRuns: Readonly<
     Record<string, NonNullable<DomainProjectionSnapshot["executionRuns"]>[number]>
@@ -54,12 +55,9 @@ export interface DomainProjectionState {
   readonly resync: null | {
     readonly reason: "cursor_expired" | "stream_changed" | "gap";
   };
-  readonly bots: Readonly<Record<string, Bot>>;
   readonly botReadiness: Readonly<Record<string, BotModelReadiness>>;
-  readonly grants: Readonly<Record<string, BotProjectGrant>>;
   readonly conversations: Readonly<Record<string, Conversation>>;
   readonly bindings: Readonly<Record<string, ExecutionBindingProjection>>;
-  readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
   readonly managedSkills: Readonly<Record<string, ManagedSkillPackage>>;
   readonly skillConfigs: Readonly<Record<string, BotSkillConfig>>;
   readonly workItems: Readonly<Record<string, WorkItemProjection>>;
@@ -68,8 +66,6 @@ export interface DomainProjectionState {
   readonly chapterAnchors: Readonly<Record<string, ChapterAnchorProjection>>;
   readonly forks: Readonly<Record<string, ForkProjection>>;
   readonly conversationReadStates: Readonly<Record<string, ConversationReadState>>;
-  readonly rooms: Readonly<Record<string, Room>>;
-  readonly roomMembers: Readonly<Record<string, RoomMember>>;
   readonly roomMessages: Readonly<Record<string, RoomMessage>>;
   readonly recipientDeliveries: Readonly<Record<string, RecipientDelivery>>;
   readonly projectGrantRequests: Readonly<Record<string, ProjectGrantRequest>>;
@@ -140,26 +136,6 @@ export function applyDomainProjectionStreamItem(
     case "delta":
       return applyDelta(state, item.delta.cursor, item.delta.event.change);
   }
-}
-
-export function currentBindingKey(scope: CurrentBindingScope): string {
-  return JSON.stringify(
-    scope.kind === "conversation"
-      ? [scope.kind, scope.conversationId]
-      : [scope.kind, scope.roomId, scope.botId, scope.scopeProjectId],
-  );
-}
-
-export function grantKey(botId: string, projectId: string): string {
-  return JSON.stringify([botId, projectId]);
-}
-
-export function skillConfigKey(botId: string, skillId: string): string {
-  return JSON.stringify([botId, skillId]);
-}
-
-export function roomMemberKey(roomId: string, botId: string): string {
-  return JSON.stringify([roomId, botId]);
 }
 
 function requireSnapshot(
@@ -458,7 +434,10 @@ function applyDelta(
     return state;
   }
   const next = applyChange(state, change);
-  if (next === null) return requireSnapshot(state, "gap");
+  // Journal filtering uses current permissions, so a newly visible queue may
+  // have skipped events before this cursor. Rebuild on both loss and regain.
+  if (next === null || roomQueueVisibilityChanged(state, next))
+    return requireSnapshot(state, "gap");
   return { ...next, cursor };
 }
 

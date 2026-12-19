@@ -428,7 +428,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
       const domain = AsyncResult.getOrElse(get(domainProjectionAtom(environmentId)), () => null);
       const threadState = get(threadStateValueAtomFamily(key));
       const projection = threadState.status === "live" ? Option.getOrNull(threadState.data) : null;
-      if (domain === null || projection === null) return null;
+      if (domain === null || projection?.thread.id !== threadId || Option.isSome(threadState.error))
+        return null;
       if (
         domain.replaying ||
         domain.cursor === null ||
@@ -439,9 +440,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
       const binding = Object.values(domain.bindings).find(
         (candidate) => candidate.threadId === threadId && candidate.status === "valid",
       );
-      // Private Room/Worker queues still belong to their scoped thread projection.
-      if (binding?.kind === "room_member" || binding?.kind === "ephemeral_worker")
-        return projection;
+      // Worker runs never enter the shared domain projection.
+      if (binding?.kind === "ephemeral_worker") return projection;
       const runs = selectThreadQueueRuns(domain, threadId);
       if (runs === null) return null;
       if (!arrayElementsEqual(previousRuns, runs)) previousRuns = runs;

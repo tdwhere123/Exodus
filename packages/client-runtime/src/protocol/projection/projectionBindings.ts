@@ -1,0 +1,73 @@
+import type {
+  Bot,
+  BotProjectGrant,
+  CurrentBindingScope,
+  CurrentExecutionBinding,
+} from "@exodus/contracts/protocol/identity";
+import type { Room, RoomMember } from "@exodus/contracts/conversation";
+
+export interface RoomBindingState {
+  readonly bots: Readonly<Record<string, Bot>>;
+  readonly grants: Readonly<Record<string, BotProjectGrant>>;
+  readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
+  readonly rooms: Readonly<Record<string, Room>>;
+  readonly roomMembers: Readonly<Record<string, RoomMember>>;
+}
+
+export function currentBindingKey(scope: CurrentBindingScope): string {
+  return JSON.stringify(
+    scope.kind === "conversation"
+      ? [scope.kind, scope.conversationId]
+      : [scope.kind, scope.roomId, scope.botId, scope.scopeProjectId],
+  );
+}
+
+export function grantKey(botId: string, projectId: string): string {
+  return JSON.stringify([botId, projectId]);
+}
+
+export function skillConfigKey(botId: string, skillId: string): string {
+  return JSON.stringify([botId, skillId]);
+}
+
+export function roomMemberKey(roomId: string, botId: string): string {
+  return JSON.stringify([roomId, botId]);
+}
+
+export function selectRoomQueuePointer(
+  state: RoomBindingState,
+  roomId: Room["roomId"],
+  botId: Bot["botId"],
+) {
+  const room = state.rooms[roomId];
+  if (
+    !room ||
+    state.bots[botId]?.lifecycle !== "active" ||
+    state.roomMembers[roomMemberKey(roomId, botId)]?.status !== "active"
+  )
+    return undefined;
+  const scopeProjectId =
+    room.projectId !== null && state.grants[grantKey(botId, room.projectId)]?.status === "active"
+      ? room.projectId
+      : null;
+  return state.currentBindings[
+    currentBindingKey({ kind: "room_member", roomId, botId, scopeProjectId })
+  ];
+}
+
+export function roomQueueVisibilityChanged(previous: RoomBindingState, next: RoomBindingState) {
+  if (
+    previous.rooms === next.rooms &&
+    previous.roomMembers === next.roomMembers &&
+    previous.bots === next.bots &&
+    previous.grants === next.grants
+  )
+    return false;
+  return Object.values(next.currentBindings).some(({ scope }) => {
+    if (scope.kind !== "room_member") return false;
+    return (
+      selectRoomQueuePointer(previous, scope.roomId, scope.botId)?.bindingId !==
+      selectRoomQueuePointer(next, scope.roomId, scope.botId)?.bindingId
+    );
+  });
+}

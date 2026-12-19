@@ -181,7 +181,7 @@ Node 26.13.1、pnpm 12.14.0、Pi 1.10.0，执行 `pnpm exec vp run --filter @exo
 
 同一构建增加 `room-handoff` 和 `file-listener` 两个入口，均通过。前者在正式界面邀请第三位成员，由用户逐轮点名，核对三个独立绑定、模型和已提交回执，上一轮回复进入下一轮输入，字面 @all 没有广播，重启后未重发。后者核对[暂停、离线变更及恢复后的新事件](extension-platform.md#工程批次与验收)，全程没有模型调用。改动后另复跑原有四条 Room 旅程，均通过。
 
-追加 `settings` 及增强后的 `project-access` 正式 Web 用例已通过，分别见[设置验证](web-client.md#主区验证记录)和[项目执行](README.md)。2026-12-20 在 `de2cf38b8` 的应用构建上重跑前述 20 条旅程，并跑通下文的 `extensions`。本地 21 条均通过，已接入 CI 配置，未运行远端 CI。
+追加 `settings` 及增强后的 `project-access` 正式 Web 用例已通过，分别见[设置验证](web-client.md#主区验证记录)和[项目执行](README.md)。2026-12-20 在 `de2cf38b8` 的应用构建上重跑前述 20 条旅程，并跑通下文的 `extensions`。在原生工具事件和 Room 领域队列接入后，用重新构建的应用复跑 21 条，均通过。已接入 CI 配置，未运行远端 CI。
 
 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/integration/ test/testkit/lifecycle/richContentEndToEnd.integration test/automation/delivery/observationEndToEnd.integration` 首轮 35 项通过、1 项失败。测试夹具拒绝正常的 Worker 恢复调用，现改为在调用时核对已提交阶段与发布来源，并核对只恢复一次指定子线程。单独重跑 `test/integration/workerAndRichContent.e2e.test.ts` 三项均通过，随后原命令 9 文件 36 项全部通过。
 

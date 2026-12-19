@@ -266,6 +266,25 @@ export const latestSequence = Effect.fn("OrchestrationEventStore.latestExodusSeq
   return row?.sequence ?? 0;
 });
 
+// Match RoomMemberQueueControl's effective project scope. An ungranted member
+// can use only its separate projectless binding, never the project queue.
+export const queueBindingVisible = (sql: SqlClient.SqlClient) => sql`
+  binding.status = 'valid' AND (
+    binding.kind IN ('bot_main', 'bot_fork') OR (
+      binding.kind = 'room_member' AND EXISTS (
+        SELECT 1 FROM exodus_rooms AS room
+        JOIN exodus_room_members AS member ON member.room_id = room.room_id
+        JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
+        LEFT JOIN exodus_bot_project_grants AS permission
+          ON permission.bot_id = member.bot_id AND permission.project_id = room.project_id
+          AND permission.status = 'active'
+        WHERE room.conversation_id = binding.conversation_id AND member.bot_id = binding.bot_id
+          AND member.status = 'active' AND bot.lifecycle = 'active'
+          AND binding.project_id IS permission.project_id
+      )
+    )
+  )`;
+
 // Both readers expose only the presence of a result constraint. A schema can
 // contain user text and must never be forwarded to a queue subscriber.
 export const queueRunPayload = (sql: SqlClient.SqlClient) => sql`
@@ -305,7 +324,7 @@ export const readPage = Effect.fn("OrchestrationEventStore.readExodusEventsPage"
           AND EXISTS (SELECT 1 FROM exodus_execution_bindings AS binding
                       JOIN exodus_current_bindings AS current ON current.binding_id = binding.binding_id
                       WHERE binding.thread_id = exodus_domain_events.stream_id
-                        AND binding.status = 'valid' AND binding.kind IN ('bot_main', 'bot_fork'))))
+                        AND ${queueBindingVisible(sql)})))
       AND sequence > ${input.afterSequence} AND sequence <= ${input.throughSequence}
     ORDER BY sequence LIMIT ${input.limit}
   `.pipe(NodeSqliteClient.readOnly);

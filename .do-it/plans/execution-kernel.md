@@ -35,7 +35,7 @@
 
 **本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口和队列，仍有旧命令路由及执行器。K5 的本地 Worker 已接入持久结果、通知与查询。K6 尚有运行时事件转换。K7 的消息索引与快照装配已迁移，客户端仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
-Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7576 个源文件，922 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [21 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
+Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7578 个源文件，921 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [21 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
 
 | 卡                                                | 交付                                                                                                                                                                                                                                                                                                                                                                      | 回归场景                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -109,7 +109,7 @@ K6 失败路径源码 +72/−32，测试 +137/−15。内容路径源码 +354/�
 
 在 `de2cf38b8` 对应应用上运行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 piCompatibility.integration piStrictFork.integration piProductionDriver.integration piCurrentRequestSource.integration piBundledConversation.integration`，5 文件 32 项通过。未提供 `EXODUS_TEST_DO_IT_PI`，涉及独立 do-it 包的 1 项按原条件跳过。
 
-**K7 Main 和 Fork 队列。** 源码 +340/−99，测试 +375/−36。领域快照读取当前有效绑定的运行，增量共用事件日志游标，结束时移除。运行约束只传存在标记，既不传出自定义格式也不传工作目录。绑定变化先要求重建，断线重连仍从之前的游标重放，避免漏队列。Web 在断线和仅有缓存时禁用队列操作，移动端在状态未知时保持等待。Room、Worker 私有队列以及消息、审批和提供者状态仍有旧读者。
+**K7 Main 和 Fork 队列。** 源码 +340/−99，测试 +375/−36。领域快照读取当前有效绑定的运行，增量共用事件日志游标，结束时移除。运行约束只传存在标记，既不传出自定义格式也不传工作目录。绑定变化先要求重建，断线重连仍从之前的游标重放，避免漏队列。Web 在断线和仅有缓存时禁用队列操作，移动端在状态未知时保持等待。该阶段尚有 Room 队列及 Worker 私有队列等旧读者。
 
 首轮用例发现快照、增量都带出了输出格式正文，改为 SQL 仅传存在标记，重跑拒绝敏感正文及撤权重放通过。仓库根执行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。`apps/server` 的 `ExecutionQueueProjection.test ProjectionStream.test OrchestrationEventStore.test` 通过 24 项，`packages/client-runtime` 的 `threadDetail.test threads-atoms.test projectionReducer.test projectionSubscription.test` 通过 55 项，`apps/web` 的 `composerInteraction.test ConnectedExodusComposer.test` 通过 37 项。补充断线回归后复跑服务端 `ExecutionQueueProjection.test` 2 项和 Web `ConnectedExodusComposer.test hotspotRegressions` 9 项通过。移动端原生界面未实测。
 
@@ -122,6 +122,10 @@ K6 失败路径源码 +72/−32，测试 +137/−15。内容路径源码 +354/�
 **K6 工具生命周期。** Pi 的工具开始和结束直接进入 Run。提交层按同一条记录生成执行节点与时间线条目，子任务接管仅追踪成功提交的记录。独立复审发现实时命令输出仍只在旧事件结束时释放，已让原生完成、失败和中断归还相同线程和条目的缓存。工具参数片段不触发执行。交互、压缩和部分结算事件仍有旧桥接。
 
 源码 +437/−351，测试 +206/−9。仓库根运行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。与内容路径相同的服务端筛选通过 151 项，Pi 的 `piRuntime.test` 通过 12 项。修复输出缓存后，服务端 `agentRuntimeBridge.test CommandOutputHub.test ProviderSessionManager.test` 通过 99 项，包含重叠用例。
+
+**K7 Room 队列。** 当前成员的有效项目授权、Bot 状态与成员资格共同决定可见绑定。没有项目授权时只能读取独立的无项目绑定。快照与事件流使用同一条件，客户端发现可见绑定变化就清空并重取。单人、多收件人和移动端都从领域队列读取运行，离线或尚未同步时不允许编辑。Worker 私有队列未公开，暂停版本、历史消息和审批仍读线程投影。
+
+源码 +187/−104，测试 +268/−18。使用上面的包内测试命令。服务端 `ExecutionQueueProjection.test ProjectionStream.test OrchestrationEventStore.test` 通过 25 项，客户端 `projectionReducer.test threadDetail.test projectionSubscription.test` 通过 53 项。Web 首次测试把已有成员绑定但线程尚未就绪误判为无线程，拆分两种断言后 `ConnectedExodusComposer.test composerInteraction.test composerRoomRecipients.test` 通过 44 项。移动端 `thread-task-permissions.test` 通过 18 项，未在设备上操作。
 
 ## 已确认
 

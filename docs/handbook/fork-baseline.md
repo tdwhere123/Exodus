@@ -54,11 +54,15 @@ from assistant messages.
 
 ### Current conversation queues
 
-Main and Fork queue reads use the domain snapshot and its journal cursor.
+Main, Fork and Room queue reads use the domain snapshot and its journal cursor.
 Only eligible current bindings contribute active runs. The result schema
 is reduced to a presence flag before transmission. A binding change requires
 a replacement snapshot before the client acknowledges the new cursor.
-Room and Worker queues still rely on their private thread projections.
+Room membership, Bot activity and the effective project grant determine the
+visible binding for each recipient. The client invalidates its queue when
+that choice changes and disables edits until synchronization completes.
+Personal Worker threads are excluded. Pause revisions, messages and history
+still use the thread projection.
 
 ### Native Pi failures
 

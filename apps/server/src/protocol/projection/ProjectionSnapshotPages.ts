@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { queueRunPayload } from "../../platform/sqlite/DomainEvents.ts";
+import { queueBindingVisible, queueRunPayload } from "../../platform/sqlite/DomainEvents.ts";
 
 export type SnapshotRows = Partial<
   Record<Exclude<keyof DomainProjectionSnapshot, "cursor">, ReadonlyArray<unknown>>
@@ -26,7 +26,7 @@ export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExe
           AND EXISTS (SELECT 1 FROM exodus_execution_bindings AS binding
                       JOIN exodus_current_bindings AS current ON current.binding_id = binding.binding_id
                       WHERE binding.thread_id = run.thread_id
-                        AND binding.status = 'valid' AND binding.kind IN ('bot_main', 'bot_fork'))
+                        AND ${queueBindingVisible(sql)})
           ${after === undefined ? sql`` : sql`AND run_id > ${after.runId}`}
         ORDER BY run_id LIMIT ${pageSize}
       `,

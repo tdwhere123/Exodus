@@ -18,12 +18,15 @@ import {
   ConversationId,
   EntityVersion,
   EnvironmentId,
+  MessageId,
   PositiveInt,
   ProjectId,
   Revision,
   RoomId,
+  RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -363,7 +366,31 @@ describe("ConnectedExodusComposer projection wiring", () => {
         ],
       })?.busy,
     ).toBe(true);
-    const accepted = withProjection({ runs: [{ status: "queued", userMessageId: "my-request" }] });
+    expect(withProjection({ runs: [{ status: "queued" }] })?.busy).toBe(false);
+    const accepted = deriveComposerContextCompaction(
+      {
+        ...scratchState,
+        executionRuns: {
+          queued: {
+            version: 1,
+            run: {
+              id: RunId.make("queued"),
+              threadId,
+              ordinal: 1,
+              providerThreadId: null,
+              userMessageId: MessageId.make("my-request"),
+              activeAttemptId: null,
+              status: "queued",
+              requestedAt: DateTime.makeUnsafe(now),
+              startedAt: null,
+            },
+          },
+        },
+      },
+      derivedScratchTarget,
+      liveThread,
+      mockedConnectedState.projects,
+    );
     expect(accepted?.busy).toBe(true);
     expect(accepted?.hasRun("my-request")).toBe(true);
     expect(accepted?.hasRun("other")).toBe(false);

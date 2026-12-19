@@ -202,7 +202,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           snapshot: threadEnvironment.snapshotAtom(target.environmentId),
           detailStatus: environmentThreadDetails.statusAtom(target),
           runs: Atom.make(
-            (get) => get(environmentThreadDetails.quietThreadAtom(target))?.projection.runs ?? null,
+            (get) =>
+              get(environmentThreadDetails.queueWorkflowAtom(target))?.queuedRuns.map(
+                ({ run }) => run,
+              ) ?? null,
           ),
         }),
       );

@@ -315,11 +315,11 @@ export function useThreadComposerState(input: {
   const followUpBehavior = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
     : DEFAULT_FOLLOW_UP_BEHAVIOR;
-  const queueWorkflow = useAtomValue(
+  const queueAtom =
     selectedThreadDetailRef === null
       ? EMPTY_QUEUE_WORKFLOW_ATOM
-      : environmentThreadDetails.queueWorkflowAtom(selectedThreadDetailRef),
-  );
+      : environmentThreadDetails.queueWorkflowAtom(selectedThreadDetailRef);
+  const queueWorkflow = useAtomValue(queueAtom);
   const queuedRunEdit = useQueuedRunEdit(selectedThreadKey);
   const composerDraftKey =
     selectedThreadKey === null
@@ -372,8 +372,7 @@ export function useThreadComposerState(input: {
         message.text.trim().toLowerCase() === "/compact" &&
         message.attachments.length === 0,
     );
-    if (queuedCompact) return true;
-    if (!activeRunId) return false;
+    if (queuedCompact || !activeRunId) return queuedCompact;
     const compactMessage = selectedThreadVisibleTurnItems.findLast(
       ({ item }) =>
         item.runId === activeRunId &&
@@ -403,10 +402,13 @@ export function useThreadComposerState(input: {
     compactCommandIsActive,
     compactionRunning,
     steersDuringCompaction: threadSteersDuringCompaction(selectedThreadProjection?.projection),
-    run: selectedThreadProjection?.projection.runs.find((run) => run.id === activeRunId),
+    run: queueWorkflow?.activeRun ?? undefined,
     messages: selectedThreadMessages,
   });
-  const canSteerActiveTurn = queueWorkflow?.canPromoteToSteer === true && !compactionBlocksSteer;
+  const canSteerActiveTurn =
+    queueWorkflow?.canPromoteToSteer === true &&
+    queueWorkflow.activeRun?.id === activeRunId &&
+    !compactionBlocksSteer;
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
@@ -486,6 +488,8 @@ export function useThreadComposerState(input: {
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
     const edit = getQueuedRunEdit(threadKey);
     if (edit === null) return;
+    const currentQueue = appAtomRegistry.get(queueAtom);
+    if (!currentQueue?.queuedRuns.some(({ run }) => run.id === edit.runId)) return;
     const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, edit.runId));
     const text = draft.text.trim();
     if (text.length === 0) {

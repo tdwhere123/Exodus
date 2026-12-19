@@ -21,7 +21,8 @@ import {
 } from "@exodus/client-runtime/execution";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import {
-  currentBindingKey,
+  selectRoomQueuePointer,
+  selectThreadQueueRuns,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
@@ -159,15 +160,7 @@ function deriveRoomTargetBinding(input: {
   );
 
   const recipientBindings = activeMemberBotIds.flatMap((botId) => {
-    const pointer =
-      input.domainState.currentBindings[
-        currentBindingKey({
-          kind: "room_member",
-          roomId: input.roomId,
-          botId,
-          scopeProjectId: rawProjectId,
-        })
-      ];
+    const pointer = selectRoomQueuePointer(input.domainState, input.roomId, botId);
     return pointer ? [{ botId, bindingId: pointer.bindingId }] : [];
   });
 
@@ -287,8 +280,10 @@ export function deriveComposerContextCompaction(
     projects.some((project) => project.id === id && project.isScratch),
   );
   const projection = state.data.value;
-  const { thread, runs } = projection;
+  const { thread } = projection;
+  const runs = selectThreadQueueRuns(domainState, thread.id);
   if (
+    runs === null ||
     !eligible ||
     !binding ||
     binding.version !== target.expectedVersion ||
@@ -300,15 +295,16 @@ export function deriveComposerContextCompaction(
   return {
     busy:
       thread.queuePause?.hold != null ||
-      resolveActiveThreadRun(projection) !== null ||
-      runs.some((run) => run.status === "queued") ||
+      runs.length > 0 ||
       projection.visibleTurnItems.some(
         ({ item }) =>
           item.type === "compaction" &&
           item.providerThreadId === thread.activeProviderThreadId &&
           (item.status === "pending" || item.status === "running" || item.status === "waiting"),
       ),
-    hasRun: (messageId: string) => runs.some((run) => run.userMessageId === messageId),
+    hasRun: (messageId: string) =>
+      runs.some((run) => run.userMessageId === messageId) ||
+      projection.runs.some((run) => run.status !== "queued" && run.userMessageId === messageId),
   };
 }
 
@@ -328,8 +324,11 @@ function resolveThreadLoadState(input: {
     return { loadState: { status: "ready" }, thread: input.thread };
   }
   if (input.threadId === null) {
-    if (input.target.kind === "room" && input.target.recipientBotIds.length === 0) {
-      return { loadState: { status: "unbound" }, thread: undefined };
+    if (input.target.kind === "room") {
+      const [primary] = input.target.recipientBotIds;
+      if (primary === undefined) return { loadState: { status: "unbound" }, thread: undefined };
+      if (input.target.recipientBindings?.some(({ botId }) => botId === primary))
+        return { loadState: { status: "loading" }, thread: undefined };
     }
     return { loadState: { status: "no_thread" }, thread: undefined };
   }
@@ -342,9 +341,6 @@ function resolveThreadLoadState(input: {
     }
     if (input.threadState.status === "deleted") {
       return { loadState: { status: "error" }, thread: undefined };
-    }
-    if (input.threadState.status === "absent") {
-      return { loadState: { status: "no_thread" }, thread: undefined };
     }
     // A cached thread cannot establish queue readiness after a disconnect.
     if (input.threadState.status !== "live") {
@@ -363,8 +359,10 @@ function resolveThreadLoadState(input: {
 export function hasLiveComposerResourceDemand(
   target: ComposerTargetBinding | null,
   threadState: EnvironmentThreadState,
+  runs: Parameters<typeof deriveThreadQueue>[0]["runs"] | null,
 ): boolean {
   if (
+    runs === null ||
     target === null ||
     threadState.status !== "live" ||
     Option.isSome(threadState.error) ||
@@ -374,8 +372,8 @@ export function hasLiveComposerResourceDemand(
   }
   const thread = threadState.data.value;
   return (
-    resolveActiveThreadRun(thread) !== null ||
-    thread.runs.some((run) => run.status === "queued" && thread.thread.queuePause?.hold == null)
+    resolveActiveThreadRun({ runs }) !== null ||
+    runs.some((run) => run.status === "queued" && thread.thread.queuePause?.hold == null)
   );
 }
 
@@ -440,9 +438,8 @@ export function deriveConversationQueueStateFromThread(input: {
     };
   }
 
-  // Room member queues retain their private thread scope until that projection migrates.
-  const runs = input.target?.kind === "room" ? thread.runs : input.queueRuns;
-  if (runs === null) {
+  const runs = input.queueRuns;
+  if (runs === null || (input.threadId != null && thread.thread.id !== input.threadId)) {
     const loading = { status: "loading" as const };
     return {
       queueState: { ...queueBase, loadState: loading },
@@ -619,16 +616,7 @@ export function resolveComposerThreadId(
   }
   const primaryRecipient = target.recipientBotIds[0];
   if (primaryRecipient === undefined) return null;
-  const room = selectRoomById(domainState, target.roomId);
-  const pointer =
-    domainState.currentBindings[
-      currentBindingKey({
-        kind: "room_member",
-        roomId: target.roomId,
-        botId: primaryRecipient,
-        scopeProjectId: room?.projectId ?? target.projectId,
-      })
-    ];
+  const pointer = selectRoomQueuePointer(domainState, target.roomId, primaryRecipient);
   return pointer ? (domainState.bindings[pointer.bindingId]?.threadId ?? null) : null;
 }
 

@@ -46,6 +46,8 @@ const state = vi.hoisted(() => ({
   projection: null as OrchestrationV2ThreadProjection | null,
   pendingRequests: { approvals: [], userInputs: [] } as PendingThreadRequests,
   enqueue: vi.fn(async () => undefined),
+  getQueuedRunEdit: vi.fn((): { runId: string } | null => null),
+  editQueuedRun: vi.fn(),
   freshPending: false,
   compactModel: null as string | null,
   compactDueAt: "",
@@ -139,7 +141,8 @@ vi.mock("../lib/composerAttachmentPreviewRetention", () => ({
 }));
 vi.mock("./queued-run-edit", () => ({
   useQueuedRunEdit: () => null,
-  getQueuedRunEdit: () => null,
+  getQueuedRunEdit: state.getQueuedRunEdit,
+  queuedEditDraftKey: (key: string, id: string) => `${key}:${id}`,
 }));
 vi.mock("./preferences", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -158,6 +161,10 @@ vi.mock("./session", () => ({
 vi.mock("./use-thread-selection", () => ({
   useThreadSelection: () => ({
     selectedThread: state.thread,
+    selectedThreadDetailRef: {
+      environmentId: state.thread.environmentId,
+      threadId: state.thread.id,
+    },
     selectedThreadCreation: null,
     selectedEnvironmentRuntime: {
       connectionState: state.connectionState,
@@ -184,6 +191,7 @@ vi.mock("./threads", async () => {
       pendingRequestsAtom: () => Atom.make(state.pendingRequests),
     },
     threadEnvironment: {
+      editQueuedRun: state.editQueuedRun,
       startTurn: { permissionAtom: () => (state.canStartTurn ? admitted : retired) },
       respondToApproval: state.approve,
       respondToUserInput: state.answer,
@@ -328,6 +336,17 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
     expect(state.draft.text).toBe("New feedback");
+  });
+
+  it("keeps a queued edit when the live queue becomes unknown before saving", async () => {
+    state.grantedEnvironments.add("secondary");
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const edit = { runId: "pending" };
+    state.getQueuedRunEdit.mockReturnValueOnce(edit).mockReturnValueOnce(edit);
+    expect(await composer.onSendMessage()).toBeNull();
+    expect(state.editQueuedRun).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
   });
 
   it("keeps a connected read-only task's draft instead of queueing it with another environment's grant", async () => {

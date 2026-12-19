@@ -1,5 +1,8 @@
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
-import { selectThreadQueueRuns } from "@exodus/client-runtime/protocol/projection";
+import {
+  selectRoomQueuePointer,
+  selectThreadQueueRuns,
+} from "@exodus/client-runtime/protocol/projection";
 import { PROJECT_FILES_ROOT_PATH } from "~/space/viewRegistry";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { vcsEnvironment } from "~/environments/workspace/sourceControl";
@@ -371,6 +374,8 @@ function ConnectedExodusComposerLive({
       : null;
   const online =
     domainProjection.status === "ready" &&
+    domainState.resync === null &&
+    domainState.pendingSnapshot === null &&
     !domainState.replaying &&
     environment?.connection.phase === "connected";
   const canReadFiles = useEnvironmentScope(resolvedEnvironmentId, AuthFilesystemReadScope);
@@ -387,15 +392,17 @@ function ConnectedExodusComposerLive({
       : null,
     resolveMessage,
   );
+  const queueRuns =
+    !online || threadId === null ? null : selectThreadQueueRuns(domainState, threadId);
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
-    hasLiveComposerResourceDemand(target, threadState) ? resolvedEnvironmentId : null,
+    hasLiveComposerResourceDemand(target, threadState, queueRuns) ? resolvedEnvironmentId : null,
   );
   const { queueState, openQuestionCount, threadLoadState } = deriveConversationQueueStateFromThread(
     {
       target,
-      threadId,
+      threadId: online ? threadId : undefined,
       threadState: online ? threadState : undefined,
-      queueRuns: !online || threadId === null ? null : selectThreadQueueRuns(domainState, threadId),
+      queueRuns,
       resourceWait: resourceWaitSummary,
     },
   );
@@ -403,7 +410,7 @@ function ConnectedExodusComposerLive({
   const recipients =
     multiRoom?.recipientBotIds.map((botId) => {
       const bindingId =
-        multiRoom.recipientBindings?.find((binding) => binding.botId === botId)?.bindingId ?? null;
+        selectRoomQueuePointer(domainState, multiRoom.roomId, botId)?.bindingId ?? null;
       const threadId =
         bindingId === null ? null : (domainState.bindings[bindingId]?.threadId ?? null);
       return { botId, bindingId, threadId };
@@ -422,8 +429,11 @@ function ConnectedExodusComposerLive({
               ? queueState
               : deriveConversationQueueStateFromThread({
                   target: { ...multiRoom, recipientBotIds: [botId] },
-                  queueRuns: null,
-                  threadId,
+                  queueRuns:
+                    !online || threadId === null
+                      ? null
+                      : selectThreadQueueRuns(domainState, threadId),
+                  threadId: online ? threadId : undefined,
                   threadState:
                     !online || threadId === null ? undefined : otherThreads.get(threadId),
                   resourceWait: null,
@@ -443,7 +453,7 @@ function ConnectedExodusComposerLive({
   const modelSummary = deriveComposerModelSummary(
     domainState,
     target,
-    online && domainState.resync === null ? serverProviders : undefined,
+    online ? serverProviders : undefined,
     gt("Choose model"),
     effortDisplay,
     modelPreferences.providerModelPreferences,
@@ -546,7 +556,7 @@ function ConnectedExodusComposerLive({
   const handleDispatchQueueAction = async (
     action: QueueDispatchAction,
   ): Promise<ComposerDispatchResult | QueueReceiptOutcome> => {
-    if (resolvedEnvironmentId === null) {
+    if (resolvedEnvironmentId === null || !online) {
       return { kind: "error" };
     }
     if (isOrchestrationQueueCommand(action)) {
