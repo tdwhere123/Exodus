@@ -57,7 +57,11 @@
 - `workerAndRichContent.e2e workerOriginFollowUp workReconciler.idle workCancelConvergence runtimeResponseActor.test workerQuestionRouting.integration workerCompletionWake workerDispatchFailure test/work/attempt/workCausalGuards.test.ts`，9 文件 55 项通过。
 - `test/work/remote/ test/work/item/workService.test.ts workerUnconfirmedNotice workCancelConvergence workReconciler.idle`，5 文件 46 项通过。远端使用本地模拟对端及真实 SQLite 重开，未连接其他机器。
 - `pnpm exec vp run --filter @exodus/server build` 构建 Web 和宿主，`node .github/scripts/verify-conversation-journey.mjs . --browser worker` 在沙箱 Chromium 通过。Main 仅收到一次结果，收件箱和动态可见，引用留在未发草稿。
-- `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 与 `pnpm check:structure` 通过。问题反应器、完成通知的认领与取消、部分查询和远程委派仍依赖旧子任务投影。K5 尚未完成删除，双机与整包桌面仍为 `NOT_VERIFIED`。
+- `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 与 `pnpm check:structure` 通过。完成通知的认领与取消、部分查询和远程委派仍依赖旧子任务投影。K5 尚未完成删除，双机与整包桌面仍为 `NOT_VERIFIED`。
+
+**K5 问题与 K7 读取。** 本地 Worker 问题按当前 Attempt、冻结父 Run 和交互所属 Run 路由。取消按持久排队记录处理，不再依靠旧子任务投影。非产品委派保留原路径。快照分页及组装已移至 `protocol/projection`，各领域提供读取接口。Room 联系人及搜索补位只读已发表的共享消息，成员线程不能提供预览。Main 仍使用 Shell 消息，队列、运行与审批尚未切到单一投影。合计源码 +352/−177，测试 +199/−12，移除一条函数上限例外。
+
+同一批 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>` 串行通过。服务端 `DelegatedTaskQuestionReactor runtimeLayer.test -t 'wakes an idle coordinator|non-waking'` 3 项、`workerQuestionRouting.integration workerCompletionWake` 19 项、`ProjectionStream.test permanentDeletion.test` 17 项。Web `test/domains/relations/contacts/` 49 项，client-runtime `test/conversation/room/selectors.test.ts test/protocol/projection/projectionReducer.test.ts` 27 项。三包 `effect-tsgo tsrs --noEmit --pretty false` 与结构检查通过。
 
 **K4 共享写入与执行记录。** `c420cd299` 把普通发送与绑定投递交给同一个收件锁和线程写锁，统一重放、发送前补推进、插话提交后推进，移除旧执行器、重复加锁和 7 条引擎导入豁免。源码 +409/−346，测试 +348/−26。随后由内核选择 FIFO 候选、检查暂停与插话栅栏、认领、处理启动失败和终态推进。移除旧顺序和可执行策略，删除 4 条导入、22 条 SQL 和 1 条函数长度豁免，收紧 7 条函数预算。新库基线 `1_ExodusV010ExecutionRecords`。同一事件事务对 `exodus_runs`、`exodus_runtime_interactions`、`exodus_messages` 单写，旧投影仍提供线程谱系和搜索资格，K7 删除。第二批源码 +1268/−1118，测试 +598/−393。
 

@@ -57,14 +57,12 @@ export interface MapDomainProjectionToContactsInput {
     | null
     | undefined;
   readonly projects?: ReadonlyArray<ContactsProjectLike> | undefined;
-  readonly latestMessagePreviewByConversationId?:
-    | Readonly<Record<string, string | null | undefined>>
-    | undefined;
   readonly bioByBotId?: Readonly<Record<string, string | undefined>> | undefined;
   readonly resolve?: MessageResolver | undefined;
 }
 
 export interface MappedContactsProjection {
+  readonly messagePreviews: ReadonlyMap<ConversationId, string>;
   readonly bots: ReadonlyArray<BotContact>;
   readonly activeBots: ReadonlyArray<BotContact>;
   readonly archivedBots: ReadonlyArray<BotContact>;
@@ -158,26 +156,43 @@ function resolveBotResultPreview(
     : resolve(msg("{count} new outcomes", { count: newOutcomes.count }));
 }
 
-function deriveThreadMessagePreviewByConversationId(
+function deriveMainMessagePreviews(
   domainState: DomainProjectionState,
   threads: Iterable<ContactsThreadInput> | undefined,
-): ReadonlyMap<ConversationId, string> {
+): Map<ConversationId, string> {
   const previews = new Map<ConversationId, string>();
   if (threads === undefined) return previews;
   const threadById = new Map<string, ContactsThreadInput>();
   for (const thread of threads) {
     threadById.set(thread.id, thread);
   }
-  for (const current of Object.values(domainState.currentBindings)) {
-    const binding = domainState.bindings[current.bindingId];
-    if (!binding?.conversationId) continue;
-    const thread = threadById.get(binding.threadId);
-    const text = (thread?.latestVisibleMessage ?? thread?.source?.latestVisibleMessage)?.text
-      .replace(/\s+/g, " ")
-      .trim();
-    if (text) {
-      previews.set(binding.conversationId, text);
+  const currentIds = new Set(
+    Object.values(domainState.currentBindings).map((row) => row.bindingId),
+  );
+  const history = new Map<ConversationId, { time: string; text: string }>();
+  for (const binding of Object.values(domainState.bindings)) {
+    const { conversationId } = binding;
+    if (
+      binding.kind !== "bot_main" ||
+      conversationId === null ||
+      domainState.conversations[conversationId]?.kind !== "main"
+    ) {
+      continue;
     }
+    const thread = threadById.get(binding.threadId);
+    const message = thread?.latestVisibleMessage ?? thread?.source?.latestVisibleMessage;
+    const text = message?.text.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (currentIds.has(binding.bindingId)) {
+      previews.set(conversationId, text);
+    } else {
+      const time = String(message?.updatedAt ?? binding.updatedAt);
+      if (time <= (history.get(conversationId)?.time ?? "")) continue;
+      history.set(conversationId, { time, text });
+    }
+  }
+  for (const [id, message] of history) {
+    if (!previews.has(id)) previews.set(id, message.text);
   }
   return previews;
 }
@@ -212,7 +227,7 @@ function mapBotPresenceToContact(
   domainState: DomainProjectionState,
   summary: BotPresenceSummary,
   input: MapDomainProjectionToContactsInput,
-  fallbackPreviews: ReadonlyMap<ConversationId, string>,
+  messagePreviews: ReadonlyMap<ConversationId, string>,
   resolve: MessageResolver,
 ): BotContact {
   const { bot, dimensions, mainConversation: privateConversation } = summary;
@@ -234,11 +249,7 @@ function mapBotPresenceToContact(
     : undefined;
   const resultPreview = resolveBotResultPreview(domainState, summary, resolve);
   const latestMessagePreview =
-    conversationId !== null
-      ? (input.latestMessagePreviewByConversationId?.[conversationId] ??
-        fallbackPreviews.get(conversationId) ??
-        null)
-      : null;
+    conversationId === null ? null : (messagePreviews.get(conversationId) ?? null);
 
   return {
     id: bot.botId,
@@ -266,7 +277,6 @@ function mapRoomToContact(
   summary: ReturnType<typeof selectRoomContactSummaries>[number],
   projectById: ReadonlyMap<ProjectId, ContactsProjectLike>,
   attentionItems: ReadonlyArray<PendingAttentionItem>,
-  input: MapDomainProjectionToContactsInput,
   resolve: MessageResolver,
 ): RoomContact {
   const { room, latestMessage, firstRejection, running } = summary;
@@ -286,10 +296,7 @@ function mapRoomToContact(
   const readState = domainState.conversationReadStates[room.conversationId];
   const unreadCount =
     readState === undefined ? null : Math.max(0, Math.floor(readState.unreadCount));
-  const latestMessagePreview =
-    input.latestMessagePreviewByConversationId?.[room.conversationId] ??
-    latestMessage?.bodyText.trim() ??
-    null;
+  const latestMessagePreview = latestMessage?.bodyText.trim() ?? null;
 
   const failedReason = firstRejection
     ? firstRejection.errorMessage?.trim() || resolve(msg("Delivery failed"))
@@ -319,10 +326,7 @@ export function mapDomainProjectionToContacts(
   const resolve = input.resolve ?? m;
   const mainBotId = selectMainBot(input.domainState)?.botId ?? null;
   const threadsList = input.threads ? [...input.threads] : undefined;
-  const fallbackPreviews = deriveThreadMessagePreviewByConversationId(
-    input.domainState,
-    threadsList,
-  );
+  const messagePreviews = deriveMainMessagePreviews(input.domainState, threadsList);
   const attentionItems = pendingAttentionItems({
     domainState: input.domainState,
     ...(input.observationState === undefined ? {} : { observationState: input.observationState }),
@@ -355,7 +359,7 @@ export function mapDomainProjectionToContacts(
       input.domainState,
       summary,
       input,
-      fallbackPreviews,
+      messagePreviews,
       resolve,
     );
     (summary.bot.lifecycle === "active" ? activeBots : archivedBots).push(contact);
@@ -393,17 +397,21 @@ export function mapDomainProjectionToContacts(
     const { room } = summary;
     roomIdByConversationId.set(room.conversationId, room.roomId);
     conversationIdByRoomId.set(room.roomId, room.conversationId);
-    return mapRoomToContact(
+    const contact = mapRoomToContact(
       input.domainState,
       summary,
       projectById,
       attentionItems,
-      input,
       resolve,
     );
+    if (contact.latestMessagePreview) {
+      messagePreviews.set(room.conversationId, contact.latestMessagePreview);
+    }
+    return contact;
   });
 
   return {
+    messagePreviews,
     bots: [...activeBots, ...archivedBots],
     activeBots,
     archivedBots,

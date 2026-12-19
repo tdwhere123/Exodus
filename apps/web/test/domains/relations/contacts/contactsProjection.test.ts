@@ -245,6 +245,7 @@ describe("contactsProjection", () => {
       threads: [
         {
           id: threadId,
+          source: { latestVisibleMessage: { text: "Deployed the latest build." } },
           hasPendingApprovals: false,
           hasPendingUserInput: false,
           updatedAt: NOW,
@@ -269,6 +270,8 @@ describe("contactsProjection", () => {
     expect(result.activeBots).toHaveLength(1);
     const mira = result.activeBots[0]!;
     expect(mira.portraitSrc).toBeTruthy();
+    expect(mira.latestMessagePreview).toBe("Deployed the latest build.");
+    expect(result.messagePreviews.get(convId)).toBe(mira.latestMessagePreview);
     expect(mira.opticalCenter).toBeTruthy();
     expect(mira.unreadCount).toBeNull();
     expect(mira.chatting).toBe(true);
@@ -644,6 +647,7 @@ describe("contactsProjection", () => {
           z: message(a.roomId, "z", 3, "earlier time", "2026-11-29T10:00:00.000Z"),
           later: message(a.roomId, "later", 2, "lower seq", "2026-12-01T10:00:00.000Z"),
           deleted: { ...message(a.roomId, "deleted", 4, "gone"), publicationStatus: "deleted" },
+          partial: { ...message(a.roomId, "partial", 5, "draft"), publicationStatus: "publishing" },
           blank: message(a.roomId, "blank", 5, "  \n "),
           other: message(b.roomId, "other", 8, "other room"),
         },
@@ -685,18 +689,22 @@ describe("contactsProjection", () => {
           updatedAt: NOW,
         },
       ],
-      latestMessagePreviewByConversationId: { [a.conversationId]: null, [b.conversationId]: "" },
     });
     expect(rooms).toMatchObject([
       { id: a.roomId, latestMessagePreview: "latest", failedReason: "first reason", running: true },
-      { id: b.roomId, latestMessagePreview: "", failedReason: "Delivery failed", running: false },
+      {
+        id: b.roomId,
+        latestMessagePreview: "other room",
+        failedReason: "Delivery failed",
+        running: false,
+      },
       { id: c.roomId, latestMessagePreview: null, running: false },
     ]);
     expect(rooms[2]?.failedReason).toBeUndefined();
     expect([messageScans, deliveryScans]).toEqual([1, 1]);
   });
 
-  it("wires latestMessagePreviewByConversationId for Bots and surfaces Room blockingReason from pending attention", () => {
+  it("surfaces Room blockingReason from pending attention", () => {
     const botId = BotId.make("bot-lin");
     const botConvId = ConversationId.make("conv-lin");
     const roomId = RoomId.make("room-ops");
@@ -788,10 +796,8 @@ describe("contactsProjection", () => {
       domainState,
       observationState: emptyObservationProjectionState,
       providers: readyProviders,
-      latestMessagePreviewByConversationId: { [botConvId]: "Deployed the latest build." },
     });
 
-    expect(result.activeBots[0]?.latestMessagePreview).toBe("Deployed the latest build.");
     expect(result.rooms[0]?.blockingReason).toBe("Lin awaits project permission");
   });
 });

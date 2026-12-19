@@ -1671,7 +1671,6 @@
       "apps/server/src/execution/engine/projection/timeline/retainedHistory.ts#ProjectionStore.retainedWindowRows": 365,
       "apps/server/src/execution/engine/projection/timeline/retainedHistory.ts#makeRetainedHistory": 526,
       "apps/server/src/execution/engine/projection/timeline/timelineIndex.ts#makeTimelineIndex": 223,
-      "apps/server/src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts#handle": 121,
       "apps/server/src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts#ProviderRuntimeRecoveryService.reconcileProjection": 134,
       "apps/server/src/execution/engine/reactions/RestartContinuation.ts#RestartContinuation.continueRestartedRun": 132,
       "apps/server/src/execution/engine/reactions/recovery/runtimeRecoveryProjection.ts#prepareRecoveryProjection": 128,

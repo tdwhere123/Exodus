@@ -22,8 +22,16 @@ import {
   createBotReadinessDeltaTracker,
   type BotReadinessDeltaTracker,
 } from "../../../bot/readiness/BotReadinessDeltaTracker.ts";
-import { readSnapshotPages } from "./ProjectionSnapshot.ts";
-import { readVisibleAutomationReportIdsInTx } from "./ProjectionSnapshotPages.ts";
+import { readSnapshotPages } from "../../../protocol/projection/ProjectionSnapshot.ts";
+import { readVisibleAutomationReportIdsInTx } from "../../../protocol/projection/ProjectionSnapshotPages.ts";
+import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
+import { readManagedSkillPackages } from "../../../host/settings/managedSkillPackages.ts";
+import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
+import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
+import {
+  readWorkAttemptProjectionPageInTx,
+  readWorkItemPageInTx,
+} from "../../../work/item/workReads.ts";
 
 const PROJECTION_STREAM_PAGE_SIZE = 128;
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
@@ -221,6 +229,20 @@ const createInitialSnapshotStream = (deps: {
                 deps.makeCursor(head),
                 PROJECTION_STREAM_PAGE_SIZE,
                 (item) => Queue.offer(queue, item),
+                {
+                  providers: Effect.gen(function* () {
+                    const registry = Option.getOrUndefined(
+                      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+                    );
+                    return registry === undefined ? [] : yield* registry.getProviders;
+                  }),
+                  evaluateBotModelReadiness,
+                  readManagedSkillPackages,
+                  readWorkItemPageInTx,
+                  readWorkAttemptProjectionPageInTx,
+                  readForkSnapshotBatchInTx,
+                  readConversationReadStatesPageInTx,
+                },
               );
             }),
           )

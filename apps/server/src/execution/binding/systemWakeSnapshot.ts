@@ -142,6 +142,8 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
     WHERE origin.thread_id = ${command.threadId} AND attempt.child_thread_id = ${source.childThreadId}
       AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = origin.bot_id
       AND attempt.delegated_task_id IN ${sql.in(source.taskIds)} AND attempt.phase <> 'result_committed'
+      AND attempt.completion_wake = 'origin' AND attempt.launch_mode = 'parent_run_delegation'
+      AND attempt.target_environment_id = 'local'
       AND work.status IN ('open','running','waiting')
       AND ${questionWakePrefix} || origin.thread_id || ':' || request.runtime_request_id = ${command.messageId}
   `;
@@ -192,17 +194,15 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
         const snapshotId = ExecutionSnapshotId.make(`worker-wake:${command.messageId}`);
         const existing = yield* readExecutionSnapshot({ snapshotId });
         if (existing !== undefined) return snapshotId;
-        const [latest] = yield* sql<{ snapshotId: ExecutionSnapshotId }>`
-          SELECT snapshot.snapshot_id AS snapshotId
-          FROM exodus_execution_snapshots snapshot
-          JOIN exodus_runs run ON run.run_id = snapshot.run_id
-          WHERE snapshot.binding_id = ${binding.bindingId} AND snapshot.binding_generation = ${binding.generation}
-            AND json_extract(run.payload_json, '$.startedAt') IS NOT NULL
-            AND snapshot.snapshot_id NOT LIKE 'worker-wake:%'
-          ORDER BY run.ordinal DESC LIMIT 1
-        `;
-        const baseline = latest === undefined ? undefined : yield* readExecutionSnapshot(latest);
-        if (baseline === undefined) {
+        const owner = owners[0];
+        const baseline =
+          owner === undefined ? undefined : yield* readExecutionSnapshot({ runId: owner.runId });
+        if (
+          baseline === undefined ||
+          baseline.bindingId !== binding.bindingId ||
+          baseline.bindingGeneration !== binding.generation ||
+          baseline.t3ThreadId !== command.threadId
+        ) {
           return yield* new SystemWakeDisposed({
             reason: "Worker wake target has no frozen execution.",
           });

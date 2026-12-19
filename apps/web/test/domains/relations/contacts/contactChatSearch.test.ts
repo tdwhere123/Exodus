@@ -1,7 +1,19 @@
 import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import { MessageId } from "@exodus/contracts/conversation";
+import {
   BindingId,
+  BotId,
   ConversationId,
+  EntityVersion,
   EnvironmentId,
+  Revision,
+  RoomId,
+  SourceId,
+  ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -10,6 +22,7 @@ import {
   enqueuePendingHistoryJump,
   readPendingHistoryJump,
 } from "~/domains/conversation/history/historyNavigation";
+import { mapDomainProjectionToContacts } from "~/domains/relations/contacts/contactsProjection";
 import {
   contactChatCoverageStatus,
   contactChatSearchStatus,
@@ -65,13 +78,117 @@ describe("planContactChatSearch", () => {
 });
 
 describe("planPreviewChatHits", () => {
+  it.each([
+    ["committed", "  shared text  ", "shared text"],
+    ["publishing", "shared text", null],
+    ["interrupted", "shared text", null],
+    ["deleted", "shared text", null],
+    ["committed", "  \n ", null],
+  ] as const)("Room preview for %s body %j", (publicationStatus, bodyText, expected) => {
+    const roomId = RoomId.make("design");
+    const botId = BotId.make("member");
+    const conversationId = ConversationId.make("design-chat");
+    const messageId = MessageId.make("shared");
+    const now = "2026-11-30T10:00:00.000Z";
+    const version = EntityVersion.make(1);
+    const revision = Revision.make(1);
+    const scope = { kind: "room_member", roomId, botId, scopeProjectId: null } as const;
+    const bindings = [1, 2].map((generation) => ({
+      bindingId: BindingId.make(`binding-${generation}`),
+      threadId: ThreadId.make(`thread-${generation}`),
+      conversationId,
+      botId,
+      kind: "room_member" as const,
+      generation,
+      projectId: null,
+      status: "valid" as const,
+      invalidationReason: null,
+      version,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      conversations: {
+        [conversationId]: {
+          kind: "room",
+          conversationId,
+          roomId,
+          version,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      rooms: {
+        [roomId]: {
+          roomId,
+          conversationId,
+          name: "Design",
+          coordinatorBotId: botId,
+          projectId: null,
+          nextSeq: 2,
+          revision,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      bindings: Object.fromEntries(bindings.map((binding) => [binding.bindingId, binding])),
+      currentBindings: {
+        [currentBindingKey(scope)]: {
+          scope,
+          bindingId: bindings[1]!.bindingId,
+          version,
+          updatedAt: now,
+        },
+      },
+      roomMessages: {
+        [messageId]: {
+          messageId,
+          roomId,
+          seq: 1,
+          author: { kind: "user" },
+          sourceId: SourceId.make("source"),
+          revision,
+          publicationStatus,
+          replyToMessageId: null,
+          mentions: [],
+          bodyText,
+          nativeSource: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+    const projected = mapDomainProjectionToContacts({
+      domainState,
+      threads: bindings.map(({ threadId }) => ({
+        id: threadId,
+        source: { latestVisibleMessage: { text: `private ${threadId}` } },
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        updatedAt: now,
+      })),
+    });
+    const search = (query: string) =>
+      planPreviewChatHits({
+        query,
+        activeConversationId: conversationId,
+        coveredConversationIds: new Set(),
+        previews: projected.messagePreviews,
+        limit: 8,
+      });
+    expect(projected.rooms[0]?.latestMessagePreview).toBe(expected);
+    expect(search("private")).toEqual([]);
+    expect(search("shared").map((hit) => hit.snippet)).toEqual(expected ? [expected] : []);
+  });
+
   it("lists a latest message beside companions when timeline search has not covered it", () => {
     const conversationId = ConversationId.make("conversation-grok");
     const hits = planPreviewChatHits({
       query: "grok",
       activeConversationId: null,
       coveredConversationIds: new Set(),
-      previews: { [conversationId]: "Asked grok about the layout" },
+      previews: new Map([[conversationId, "Asked grok about the layout"]]),
       limit: 8,
     });
     expect(hits).toEqual([
@@ -91,7 +208,7 @@ describe("planPreviewChatHits", () => {
         query: "走",
         activeConversationId: conversationId,
         coveredConversationIds: new Set([conversationId]),
-        previews: { [conversationId]: "走 said hello" },
+        previews: new Map([[conversationId, "走 said hello"]]),
         limit: 8,
       }),
     ).toEqual([]);

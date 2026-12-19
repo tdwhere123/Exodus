@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type RunId,
   type RuntimeRequestId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
@@ -13,12 +14,19 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { reportLabel } from "@exodus/provider-core/server/notification";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 
 import { isSystemWakeDisposed, questionWakeMessageId } from "../../binding/systemWakeSnapshot.ts";
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
+import {
+  isProductWorkerThread,
+  readWorkerQuestionTargets,
+  readWorkerQuestions,
+  type WorkerQuestionTarget,
+} from "../../binding/continuation/workerQuestionRouting.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
@@ -41,16 +49,13 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const eventSink = yield* EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const sql = yield* SqlClient.SqlClient;
 
   const wakeParent = Effect.fnUntraced(function* (
-    task: OrchestrationV2Subagent,
+    task: Pick<OrchestrationV2Subagent, "id" | "threadId" | "childThreadId" | "title" | "prompt">,
     request: OrchestrationV2RuntimeRequest,
   ) {
-    if (
-      task.childThreadId === null ||
-      task.completionWake === "never" ||
-      request.escalatedToUserAt != null
-    ) {
+    if (task.childThreadId === null || request.escalatedToUserAt != null) {
       return;
     }
     const key = `${task.threadId}:${request.id}`;
@@ -92,13 +97,14 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     requestIds: ReadonlyArray<RuntimeRequestId>,
   ) {
-    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"]);
     for (const requestId of requestIds) {
       const key = `${parentThreadId}:${requestId}`;
       const messageId = questionWakeMessageId(parentThreadId, requestId);
-      const queued = parent.runs.find(
-        (run) => run.status === "queued" && run.userMessageId === messageId,
-      );
+      const [queued] = yield* sql<{ id: RunId; queueRevision: number | null }>`
+        SELECT run_id AS id, json_extract(payload_json, '$.queueRevision') AS queueRevision
+        FROM exodus_runs WHERE thread_id = ${parentThreadId} AND status = 'queued'
+          AND json_extract(payload_json, '$.userMessageId') = ${messageId}
+      `;
       if (queued === undefined) continue;
       yield* engine
         .dispatch({
@@ -125,16 +131,103 @@ const make = Effect.gen(function* () {
     taskId: OrchestrationV2Subagent["id"] | undefined,
   ) => subagents.find((candidate) => candidate.origin === "app_owned" && candidate.id === taskId);
 
+  const reactToWorkerQuestions = Effect.fn("DelegatedTaskQuestionReactor.workerQuestions")(
+    function* (target: WorkerQuestionTarget, requestId?: RuntimeRequestId) {
+      for (const { request, runStatus } of yield* readWorkerQuestions(sql, target)) {
+        if (requestId !== undefined && request.id !== requestId) continue;
+        if (
+          target.active !== 1 ||
+          request.status !== "pending" ||
+          request.escalatedToUserAt != null ||
+          ["completed", "cancelled", "interrupted", "failed"].includes(runStatus)
+        ) {
+          yield* cancelQueuedWakes(target.threadId, [request.id]);
+          continue;
+        }
+        // A live blocking wait delivers its own question until the frozen parent Run settles.
+        if (
+          request.responseCapability.type === "live" &&
+          ["preparing", "starting", "running"].includes(target.parentStatus)
+        )
+          continue;
+        yield* wakeParent(target, request);
+      }
+    },
+  );
+
+  const onTaskUpdate = Effect.fn("DelegatedTaskQuestionReactor.onTaskUpdate")(function* (
+    task: OrchestrationV2Subagent,
+  ) {
+    if (isWorkerDelegationId(task.id)) {
+      if (task.childThreadId !== null) {
+        for (const target of yield* readWorkerQuestionTargets(sql, task.childThreadId)) {
+          if (target.id === task.id) yield* reactToWorkerQuestions(target);
+        }
+      }
+      return;
+    }
+    if (
+      task.origin !== "app_owned" ||
+      task.completionWake === "never" ||
+      task.childThreadId === null ||
+      !["completed", "failed", "cancelled", "interrupted"].includes(task.status)
+    ) {
+      return;
+    }
+    // A settled task can no longer use an answer to its still-pending questions.
+    const { runtimeRequests } = yield* projections.getThreadRecords(task.childThreadId, [
+      "runtimeRequests",
+    ]);
+    const questions = runtimeRequests.filter((request) => request.kind === "user_input");
+    if (questions.length === 0) return;
+    const child = yield* projections.getThreadRecords(task.childThreadId, ["runs", "nodes"]);
+    const taskRunIds = new Set(
+      child.runs
+        .filter(
+          (run) =>
+            run.delegatedTaskId === task.id ||
+            (run.delegatedTaskId === undefined &&
+              child.thread.forkedFrom?.type === "node" &&
+              child.thread.forkedFrom.nodeId === task.id),
+        )
+        .map((run) => run.id),
+    );
+    const taskNodeIds = new Set(
+      child.nodes
+        .filter((node) => node.runId !== null && taskRunIds.has(node.runId))
+        .map((node) => node.id),
+    );
+    yield* cancelQueuedWakes(
+      task.threadId,
+      questions.filter((request) => taskNodeIds.has(request.nodeId)).map((request) => request.id),
+    );
+  });
+
   // Runs for every domain event; most events return before any work is needed.
   const handle: DelegatedTaskQuestionReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
       if (event.type === "run.updated") {
+        if (
+          !["completed", "failed", "waiting", "cancelled", "interrupted"].includes(
+            event.payload.status,
+          )
+        )
+          return;
+        for (const target of yield* readWorkerQuestionTargets(
+          sql,
+          event.threadId,
+          event.payload.id,
+        )) {
+          yield* reactToWorkerQuestions(target);
+        }
+        if (yield* isProductWorkerThread(sql, event.threadId)) return;
         if (!["completed", "failed", "waiting"].includes(event.payload.status)) return;
         const parent = yield* projections.getThreadRecords(event.threadId, ["subagents"]);
         if (parent.thread.archivedAt !== null || parent.thread.deletedAt !== null) return;
         for (const task of parent.subagents) {
           if (
             task.origin !== "app_owned" ||
+            isWorkerDelegationId(task.id) ||
             task.runId !== event.payload.id ||
             task.completionWake !== "settled_only" ||
             task.completionDelivery?.state === "disposed" ||
@@ -161,48 +254,14 @@ const make = Effect.gen(function* () {
         }
         return;
       }
-      if (event.type === "subagent.updated") {
-        const task = event.payload;
-        if (
-          task.origin !== "app_owned" ||
-          task.completionWake === "never" ||
-          task.childThreadId === null ||
-          !["completed", "failed", "cancelled", "interrupted"].includes(task.status)
-        ) {
-          return;
-        }
-        // A settled task can no longer use an answer to its still-pending questions.
-        const { runtimeRequests } = yield* projections.getThreadRecords(task.childThreadId, [
-          "runtimeRequests",
-        ]);
-        const questions = runtimeRequests.filter((request) => request.kind === "user_input");
-        if (questions.length === 0) return;
-        const child = yield* projections.getThreadRecords(task.childThreadId, ["runs", "nodes"]);
-        const taskRunIds = new Set(
-          child.runs
-            .filter(
-              (run) =>
-                run.delegatedTaskId === task.id ||
-                (run.delegatedTaskId === undefined &&
-                  child.thread.forkedFrom?.type === "node" &&
-                  child.thread.forkedFrom.nodeId === task.id),
-            )
-            .map((run) => run.id),
-        );
-        const taskNodeIds = new Set(
-          child.nodes
-            .filter((node) => node.runId !== null && taskRunIds.has(node.runId))
-            .map((node) => node.id),
-        );
-        yield* cancelQueuedWakes(
-          task.threadId,
-          questions
-            .filter((request) => taskNodeIds.has(request.nodeId))
-            .map((request) => request.id),
-        );
+      if (event.type === "subagent.updated") return yield* onTaskUpdate(event.payload);
+      if (event.type !== "runtime-request.updated" || event.payload.kind !== "user_input") {
         return;
       }
-      if (event.type !== "runtime-request.updated" || event.payload.kind !== "user_input") {
+      if (yield* isProductWorkerThread(sql, event.threadId)) {
+        for (const target of yield* readWorkerQuestionTargets(sql, event.threadId)) {
+          yield* reactToWorkerQuestions(target, event.payload.id);
+        }
         return;
       }
       const child = yield* projections.getThread(event.threadId);
@@ -228,6 +287,7 @@ const make = Effect.gen(function* () {
       const task = findChildQuestionTask(parent.subagents, taskId);
       if (
         task === undefined ||
+        isWorkerDelegationId(task.id) ||
         task.completionWake === "never" ||
         parent.thread.archivedAt !== null ||
         parent.thread.deletedAt !== null
@@ -261,22 +321,26 @@ const make = Effect.gen(function* () {
 
   // Every wake and cancel goes to the parent, so keying by it keeps a question's wake ahead of
   // its task's cancel while a busy parent's lock delays only that parent's reactions.
-  const parentOf = (event: OrchestrationV2DomainEvent) => {
+  const parentOf = Effect.fn("DelegatedTaskQuestionReactor.parentOf")(function* (
+    event: OrchestrationV2DomainEvent,
+  ) {
     switch (event.type) {
       case "run.updated":
-        return Effect.succeed(event.threadId);
+        return (
+          (yield* readWorkerQuestionTargets(sql, event.threadId))[0]?.threadId ?? event.threadId
+        );
       case "subagent.updated":
-        return Effect.succeed(event.payload.threadId);
+        return event.payload.threadId;
       case "runtime-request.updated":
-        return event.payload.kind === "user_input"
-          ? projections
-              .getThread(event.threadId)
-              .pipe(Effect.map((child) => child.lineage.parentThreadId))
-          : Effect.succeed(null);
+        if (event.payload.kind !== "user_input") return null;
+        if (yield* isProductWorkerThread(sql, event.threadId)) {
+          return (yield* readWorkerQuestionTargets(sql, event.threadId))[0]?.threadId ?? null;
+        }
+        return (yield* projections.getThread(event.threadId)).lineage.parentThreadId;
       default:
-        return Effect.succeed(null);
+        return null;
     }
-  };
+  });
 
   const start: DelegatedTaskQuestionReactor["Service"]["start"] = Effect.fn(
     "DelegatedTaskQuestionReactor.start",

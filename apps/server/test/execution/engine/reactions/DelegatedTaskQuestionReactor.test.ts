@@ -30,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as DelegatedTaskQuestionReactor from "../../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
+import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 const projectId = ProjectId.make("project_question_reactor");
@@ -160,6 +161,7 @@ it.effect(
       const testLayer = DelegatedTaskQuestionReactor.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            SqlitePersistence.layerMemory,
             layerLiveDomainEventFixture(Stream.empty),
             Layer.mock(Orchestrator.OrchestratorV2)({
               dispatch: (command) =>
@@ -315,6 +317,7 @@ it.effect(
       const testLayer = DelegatedTaskQuestionReactor.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            SqlitePersistence.layerMemory,
             layerLiveDomainEventFixture(Stream.empty),
             Layer.mock(Orchestrator.OrchestratorV2)({
               dispatch: (command) =>

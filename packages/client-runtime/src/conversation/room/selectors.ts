@@ -222,7 +222,8 @@ export function selectRoomContactSummaries(
 
   for (const message of Object.values(state.roomMessages)) {
     const summary = byRoom.get(message.roomId);
-    if (!summary || message.publicationStatus === "deleted") continue;
+    // Contact previews also supply search hits. Only the timeline shows partial replies.
+    if (!summary || message.publicationStatus !== "committed") continue;
     if (summary.latestMessage && compareRoomMessages(summary.latestMessage, message) > 0) continue;
     if (message.bodyText.trim()) summary.latestMessage = message;
   }

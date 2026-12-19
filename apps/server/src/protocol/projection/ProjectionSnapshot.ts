@@ -3,11 +3,14 @@ import {
   ProviderInstanceId,
   BotId,
   PiModelSelection,
+  type Bot,
 } from "@exodus/contracts/protocol/identity";
 import {
   ChapterAnchorKind,
   ChapterAnchorMetadata,
   RoomMention,
+  type ConversationReadState,
+  type ForkProjection,
 } from "@exodus/contracts/conversation";
 import {
   DomainProjectionSnapshot,
@@ -16,27 +19,47 @@ import {
 } from "@exodus/contracts/protocol/projection";
 import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
-import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
+import type { BotModelReadiness, ManagedSkillPackage } from "@exodus/contracts/bot";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { WorkAttemptProjection, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
-import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
-import { readManagedSkillPackages } from "../../../host/settings/managedSkillPackages.ts";
-import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
-import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
-import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
-import {
-  readWorkAttemptProjectionPageInTx,
-  readWorkItemPageInTx,
-} from "../../../work/item/workReads.ts";
 import {
   readAutomationReportSnapshotPages,
   readPages,
   readProjectGrantRequestSnapshotPages,
   type SnapshotRows,
 } from "./ProjectionSnapshotPages.ts";
+
+// Domain owners retain decoding and policy. These reads run on demand inside the
+// caller's snapshot transaction, never as preloaded pages outside that boundary.
+type SnapshotPageReader<Row, Key> = (
+  sql: SqlClient.SqlClient,
+  after: Key | undefined,
+  pageSize: number,
+) => Effect.Effect<ReadonlyArray<Row>, SqlError | Schema.SchemaError>;
+
+export interface ProjectionSnapshotReaders {
+  readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  readonly evaluateBotModelReadiness: (
+    bot: Pick<Bot, "botId" | "defaultModel">,
+    providers: ReadonlyArray<ServerProvider>,
+  ) => BotModelReadiness;
+  readonly readManagedSkillPackages: (
+    sql: SqlClient.SqlClient,
+    options: { readonly after: string | undefined; readonly limit: number },
+  ) => Effect.Effect<ReadonlyArray<ManagedSkillPackage>, SqlError>;
+  readonly readWorkItemPageInTx: SnapshotPageReader<WorkItem, WorkItem["workItemId"]>;
+  readonly readWorkAttemptProjectionPageInTx: SnapshotPageReader<
+    WorkAttemptProjection,
+    WorkAttemptProjection["attemptId"]
+  >;
+  readonly readForkSnapshotBatchInTx: SnapshotPageReader<ForkProjection, string>;
+  readonly readConversationReadStatesPageInTx: SnapshotPageReader<ConversationReadState, string>;
+}
 
 const decodeVoiceProfileJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -116,7 +139,8 @@ const decodeRoomFrozenInputJson = Schema.decodeUnknownEffect(
 const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
-  providers: ReadonlyArray<import("@exodus/contracts/host").ServerProvider>,
+  providers: ReadonlyArray<ServerProvider>,
+  evaluateBotModelReadiness: ProjectionSnapshotReaders["evaluateBotModelReadiness"],
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   yield* readPages<BotRow>(
@@ -164,6 +188,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
   function* (
     sql: SqlClient.SqlClient,
     pageSize: number,
+    readManagedSkillPackages: ProjectionSnapshotReaders["readManagedSkillPackages"],
     stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
   ) {
     yield* readPages<BindingRow>(
@@ -244,15 +269,19 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
 const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
+  readers: Pick<
+    ProjectionSnapshotReaders,
+    "readWorkItemPageInTx" | "readWorkAttemptProjectionPageInTx"
+  >,
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   yield* readPages<WorkItem>(
-    (after) => readWorkItemPageInTx(sql, after?.workItemId, pageSize),
+    (after) => readers.readWorkItemPageInTx(sql, after?.workItemId, pageSize),
     pageSize,
     (workItems) => stage({ workItems }),
   );
-  yield* readPages<WorkAttempt>(
-    (after) => readWorkAttemptProjectionPageInTx(sql, after?.attemptId, pageSize),
+  yield* readPages<WorkAttemptProjection>(
+    (after) => readers.readWorkAttemptProjectionPageInTx(sql, after?.attemptId, pageSize),
     pageSize,
     (workAttempts) => stage({ workAttempts }),
   );
@@ -384,6 +413,7 @@ interface RecipientDeliverySnapshotRow {
 const readForkSnapshotPages = Effect.fn("ExodusProjection.readForkPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
+  readForkSnapshotBatchInTx: ProjectionSnapshotReaders["readForkSnapshotBatchInTx"],
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   let afterForkConversationId: string | undefined;
@@ -401,6 +431,7 @@ const readConversationReadStateSnapshotPages = Effect.fn(
 )(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
+  readConversationReadStatesPageInTx: ProjectionSnapshotReaders["readConversationReadStatesPageInTx"],
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   let afterConversationId: string | undefined;
@@ -560,11 +591,9 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   cursor: ProjectionCursor,
   pageSize: number,
   emit: (item: SnapshotItem) => Effect.Effect<unknown>,
+  readers: ProjectionSnapshotReaders,
 ) {
-  const registry = Option.getOrUndefined(
-    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
-  );
-  const providers = registry === undefined ? [] : yield* registry.getProviders;
+  const providers = yield* readers.providers;
   const emptySnapshotPage = {
     cursor,
     bots: [],
@@ -598,7 +627,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     pending = snapshot;
   });
 
-  yield* readBotSnapshotPages(sql, pageSize, providers, stage);
+  yield* readBotSnapshotPages(sql, pageSize, providers, readers.evaluateBotModelReadiness, stage);
   yield* readPages<GrantRow>(
     (after) => sql<GrantRow>`
       SELECT bot_id AS botId, project_id AS projectId, status, access, revision,
@@ -621,13 +650,18 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     pageSize,
     (conversations) => stage({ conversations }),
   );
-  yield* readBindingAndSkillSnapshotPages(sql, pageSize, stage);
+  yield* readBindingAndSkillSnapshotPages(sql, pageSize, readers.readManagedSkillPackages, stage);
   yield* readRoomEntityPages(sql, pageSize, stage);
   yield* readRoomMessageAndDeliveryPages(sql, pageSize, stage);
-  yield* readWorkSnapshotPages(sql, pageSize, stage);
+  yield* readWorkSnapshotPages(sql, pageSize, readers, stage);
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
-  yield* readForkSnapshotPages(sql, pageSize, stage);
-  yield* readConversationReadStateSnapshotPages(sql, pageSize, stage);
+  yield* readForkSnapshotPages(sql, pageSize, readers.readForkSnapshotBatchInTx, stage);
+  yield* readConversationReadStateSnapshotPages(
+    sql,
+    pageSize,
+    readers.readConversationReadStatesPageInTx,
+    stage,
+  );
   yield* readProjectGrantRequestSnapshotPages(sql, pageSize, stage);
   yield* readAutomationReportSnapshotPages(sql, pageSize, stage);
   return {

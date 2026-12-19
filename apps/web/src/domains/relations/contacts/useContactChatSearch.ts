@@ -207,7 +207,7 @@ export function planPreviewChatHits(input: {
   readonly query: string;
   readonly activeConversationId: ConversationId | null;
   readonly coveredConversationIds: ReadonlySet<string>;
-  readonly previews: Readonly<Record<string, string>>;
+  readonly previews: ReadonlyMap<ConversationId, string>;
   readonly limit: number;
 }): ReadonlyArray<{
   readonly id: string;
@@ -223,12 +223,12 @@ export function planPreviewChatHits(input: {
     readonly snippet: string;
     readonly scope: "current" | "other";
   }> = [];
-  for (const [conversationId, text] of Object.entries(input.previews)) {
+  for (const [conversationId, text] of input.previews) {
     if (input.coveredConversationIds.has(conversationId)) continue;
     if (!text.toLowerCase().includes(needle)) continue;
     hits.push({
       id: `preview:${conversationId}`,
-      conversationId: conversationId as ConversationId,
+      conversationId,
       snippet: text,
       scope: conversationId === input.activeConversationId ? "current" : "other",
     });

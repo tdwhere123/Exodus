@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Worker questions and shared projection reads
+
+Worker questions follow the current attempt, its frozen parent and the Run
+that owns the request. Answering or cancelling a question reconciles queued
+wakes against durable Runs. Non-product delegation retains its own routing.
+Snapshot assembly and paging live in the projection module. Transport supplies
+the domain readers. Room previews and search suggestions use committed Room
+messages, keeping individual member threads private.
+
 ### Pi runtime host ports
 
 The Pi driver captures execution permission, resource tracking, model directory

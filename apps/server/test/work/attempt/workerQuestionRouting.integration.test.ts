@@ -24,7 +24,11 @@ import {
   type BotId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import { StartWorkerResult, WorkAnswerRuntimeRequestCommand } from "@exodus/contracts/work";
+import {
+  StartWorkerResult,
+  WorkAnswerRuntimeRequestCommand,
+  WorkCancelCommand,
+} from "@exodus/contracts/work";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -83,6 +87,22 @@ const layerQuestions = Layer.merge(
   layerThreadToolkit.pipe(
     Layer.provideMerge(layerInProcessMcpServer),
     Layer.provide(ThreadSearch.layer),
+  ),
+);
+
+// Only the reactor loses the legacy view; admission and execution still write normal records.
+const projectionFreeQuestionReactor = QuestionReactor.DelegatedTaskQuestionReactor.pipe(
+  Effect.provide(
+    QuestionReactor.layer.pipe(
+      Layer.provide(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThread: () => Effect.die("Worker question routing read legacy thread lineage"),
+          getRuntimeRequest: () => Effect.die("Worker question routing read legacy requests"),
+          getThreadRecords: () =>
+            Effect.die("Worker question routing read legacy task or node records"),
+        }),
+      ),
+    ),
   ),
 );
 
@@ -565,7 +585,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
       });
       controls.releaseParent();
       const question = yield* appendDurableQuestion(childThreadId);
-      const reactor = yield* QuestionReactor.DelegatedTaskQuestionReactor;
+      const reactor = yield* projectionFreeQuestionReactor;
       yield* reactor.handle(question);
       const held = yield* parentState;
       const wake = questionWake(held)!;
@@ -840,7 +860,7 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
       const { parent, parentRunId, parentState, childThreadId, worker, orchestration } =
         yield* startScenario(pi, "bot", controls);
       const question = yield* appendDurableQuestion(childThreadId);
-      const reactor = yield* QuestionReactor.DelegatedTaskQuestionReactor;
+      const reactor = yield* projectionFreeQuestionReactor;
       yield* reactor.handle(question);
       expect(questionWake(yield* parentState)?.status).toBe("queued");
 
@@ -911,6 +931,47 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
         status: "resolved",
         answeredBy: { kind: "user" },
       });
+    }),
+  ),
+);
+
+it.live("cancels a queued Worker question after product cancellation without legacy records", () =>
+  withScenario(
+    "answer",
+    Effect.fn("WorkerQuestionTest.cancelWithoutLegacy")(function* (
+      pi: PiHarness,
+      controls: ScenarioControls,
+    ) {
+      const { childThreadId, parentState, worker } = yield* startScenario(pi, "bot", controls);
+      const question = yield* appendDurableQuestion(childThreadId);
+      const reactor = yield* projectionFreeQuestionReactor;
+      yield* reactor.handle(question);
+      const wake = questionWake(yield* parentState);
+      expect(wake?.status).toBe("queued");
+      const item = yield* readWorkItemInTx(worker.workItem.workItemId);
+      const receipt = yield* (yield* WorkService).dispatch({
+        command: WorkCancelCommand,
+        requestId: RequestId.make("cancel-question-worker"),
+        payload: { workItemId: worker.workItem.workItemId, expectedVersion: item!.version },
+      });
+      expect(receipt.outcome.kind).toBe("success");
+      const child = yield* waitForThread(childThreadId, ({ runs }) =>
+        runs.some(({ status }) => status === "cancelled" || status === "interrupted"),
+      );
+      const run = child.runs.find(({ id }) => id === question.runId)!;
+      yield* reactor.handle({
+        id: EventId.make("cancelled-question-worker-run"),
+        threadId: childThreadId,
+        runId: run.id,
+        occurredAt: yield* DateTime.now,
+        type: "run.updated",
+        payload: run,
+      });
+      expect(questionWake(yield* parentState)).toMatchObject({ id: wake!.id, status: "cancelled" });
+      yield* reactor.handle(question);
+      yield* reactor.handle(question);
+      expect(questionWake(yield* parentState)).toMatchObject({ id: wake!.id, status: "cancelled" });
+      expect(pi.endpoint.requests).toHaveLength(2);
     }),
   ),
 );
