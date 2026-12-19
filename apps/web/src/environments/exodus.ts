@@ -18,6 +18,7 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   RequestId,
   type BotId,
+  type ConversationId,
   type EnvironmentId,
   type ObservationSubscriptionId,
 } from "@exodus/contracts/protocol/identity";
@@ -29,6 +30,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { randomUUID } from "~/host/identity/clientIds";
 import { useAtomCommand } from "../rpc/atomHooks";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export const exodusStreams = getExodusEnvironmentStreams(connectionAtomRuntime);
 
@@ -92,13 +94,78 @@ export function mapAsyncResultToProjectionStatus<T, E = unknown>(
   }
 }
 
+export function exodusDomainProjectionAtom(environmentId: EnvironmentId) {
+  return exodusStreams.domainProjection({ environmentId, input: EMPTY_INPUT });
+}
+
+/** The latest projection, for handlers that act on what exists when they run. */
+export function readExodusDomainProjection(environmentId: EnvironmentId): DomainProjectionState {
+  return mapAsyncResultToProjectionStatus(
+    appAtomRegistry.get(exodusDomainProjectionAtom(environmentId)),
+    emptyDomainProjectionState,
+  ).state;
+}
+
+// Projection records are immutable, so a field is unchanged when it is the same record, the same
+// records in order, or a view object whose fields are those same records and values.
+function sameSliceField(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+  }
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  const leftKeys = Object.keys(left);
+  return (
+    leftKeys.length === Object.keys(right).length &&
+    leftKeys.every((key) =>
+      Object.is((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
+    )
+  );
+}
+
+/**
+ * Per-conversation views of the domain projection. The projection changes on every delta,
+ * including cursor-only ones; a slice notifies its readers only when one of its fields changes.
+ */
+export function makeConversationDomainSlice<A extends Readonly<Record<string, unknown>>>(
+  label: string,
+  select: (
+    projection: ExodusProjectionStatus<DomainProjectionState>,
+    conversationId: ConversationId,
+  ) => A,
+) {
+  const family = Atom.family((key: string) => {
+    const { environmentId, conversationId } = JSON.parse(key) as {
+      readonly environmentId: EnvironmentId;
+      readonly conversationId: ConversationId;
+    };
+    return Atom.make((get) =>
+      select(
+        mapAsyncResultToProjectionStatus(
+          get(exodusDomainProjectionAtom(environmentId)),
+          emptyDomainProjectionState,
+        ),
+        conversationId,
+      ),
+    ).pipe(
+      Atom.withEquality<A>((left, right) =>
+        Object.keys(left).every((field) => sameSliceField(left[field], right[field])),
+      ),
+      Atom.setIdleTTL(0),
+      Atom.withLabel(`${label}:${key}`),
+    );
+  });
+  return (environmentId: EnvironmentId, conversationId: ConversationId) =>
+    family(JSON.stringify({ environmentId, conversationId }));
+}
+
 export function useExodusDomainProjection(
   environmentId: EnvironmentId | null,
 ): ExodusProjectionStatus<DomainProjectionState> {
   const result = useAtomValue(
-    environmentId === null
-      ? IDLE_RESULT_ATOM
-      : exodusStreams.domainProjection({ environmentId, input: EMPTY_INPUT }),
+    environmentId === null ? IDLE_RESULT_ATOM : exodusDomainProjectionAtom(environmentId),
   );
   return mapAsyncResultToProjectionStatus(result, emptyDomainProjectionState);
 }

@@ -115,12 +115,21 @@ vi.mock("~/environments/environments", async (importOriginal) => ({
 vi.mock("~/environments/entities", () => ({
   useProjects: () => [{ id: projectId, environmentId, title: "Exodus" }],
 }));
-vi.mock("~/environments/exodus", () => ({
-  exodusStreams: { richContentReplay: {} },
-  useExodusDomainProjection: () => ({ status: "ready", state: mocked.state, error: null }),
-  useExodusDispatchCommand: () => mocked.dispatchCommand,
-  newExodusRequestId: () => RequestId.make("req-test"),
-}));
+vi.mock("~/environments/exodus", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const projection = () => ({ status: "ready" as const, state: mocked.state, error: null });
+  return {
+    exodusStreams: { richContentReplay: {} },
+    makeConversationDomainSlice:
+      (_label: string, select: (p: ReturnType<typeof projection>, id: unknown) => unknown) =>
+      (_environmentId: unknown, conversationId: unknown) =>
+        Atom.make(() => select(projection(), conversationId)),
+    readExodusDomainProjection: () => mocked.state,
+    useExodusDomainProjection: projection,
+    useExodusDispatchCommand: () => mocked.dispatchCommand,
+    newExodusRequestId: () => RequestId.make("req-test"),
+  };
+});
 vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mocked.atomCommand,
 }));

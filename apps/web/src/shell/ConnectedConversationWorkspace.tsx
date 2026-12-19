@@ -6,7 +6,14 @@ import type {
 } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T } from "gt-react";
-import { use, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  use,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type RefObject,
+} from "react";
 
 import {
   ConnectedForkLayerView,
@@ -36,7 +43,14 @@ import type { ViewProps } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { getActivePaneView, resourcePanes } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  makeConversationDomainSlice,
+  readExodusDomainProjection,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/environments/exodus";
 
 import { usePendingWorkspaceHistoryJump } from "./workspace/historyWorkspaceNavigation";
 import {
@@ -48,8 +62,21 @@ import {
 import { useTimelineNavigation } from "./workspace/useTimelineNavigation";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 
-type DomainState = ReturnType<typeof useExodusDomainProjection>["state"];
-type ConversationRecord = DomainState["conversations"][string];
+type ConversationRecord = DomainProjectionState["conversations"][string];
+
+const workspaceDomain = makeConversationDomainSlice(
+  "conversation-workspace",
+  ({ state }, conversationId) => {
+    const conversation = state.conversations[conversationId] ?? null;
+    const fork = conversation?.kind === "fork" ? selectForkById(state, conversationId) : null;
+    return {
+      conversation,
+      fork,
+      mainBot: conversation?.kind === "main" ? selectBotById(state, conversation.botId) : undefined,
+      forkBot: fork ? selectBotById(state, fork.botId) : undefined,
+    };
+  },
+);
 
 interface WorkspaceProps {
   readonly conversationId: ConversationId;
@@ -95,7 +122,6 @@ const htmlFrameOptions = {
 function useSharedTimelineSlotProps(input: {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
-  readonly domainState: DomainState;
 }): Pick<
   TimelineSlotProps,
   | "onJumpToDiff"
@@ -226,16 +252,26 @@ function TimelineHeaderMount({
   );
 }
 
+// The rail draws chapters and forks from the live projection, so it subscribes on its own
+// instead of rerendering the whole timeline for every projection delta.
+function LiveConversationBranchHistory({
+  environmentId,
+  ...props
+}: Omit<ComponentProps<typeof ConversationBranchHistory>, "projectionState"> & {
+  readonly environmentId: EnvironmentId;
+}) {
+  const projection = useExodusDomainProjection(environmentId);
+  return <ConversationBranchHistory {...props} projectionState={projection.state} />;
+}
+
 function useWorkspaceBranchRail({
   environmentId,
   conversationId,
-  domainState,
   enabled,
   bodyRef,
   assistantAuthorLabel,
   onOpenForkLayer,
 }: Pick<WorkspaceProps, "environmentId" | "conversationId"> & {
-  readonly domainState: DomainState;
   readonly enabled: boolean;
   readonly bodyRef: RefObject<HTMLDivElement | null>;
   readonly assistantAuthorLabel?: string | undefined;
@@ -245,7 +281,7 @@ function useWorkspaceBranchRail({
   const onForkFromHere = useForkFromTimelineItem({
     environmentId,
     conversationId,
-    domainState,
+    readDomainState: () => readExodusDomainProjection(environmentId),
     enabled,
     captureFocus: captureWorkspaceFocus,
     onFocusConversation: onOpenForkLayer,
@@ -256,11 +292,11 @@ function useWorkspaceBranchRail({
     selectedCommittedTurn: selectedTurn,
     renderBranchRail: enabled
       ? (controls) => (
-          <ConversationBranchHistory
+          <LiveConversationBranchHistory
+            environmentId={environmentId}
             conversationId={conversationId}
             ruler={controls.ruler}
             loadedItems={controls.items}
-            projectionState={domainState}
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
             {...(assistantAuthorLabel ? { assistantAuthorLabel } : {})}
             timelineRef={bodyRef}
@@ -297,8 +333,12 @@ function ForkWorkspace({
   conversationId,
   environmentId,
   visible,
-  domainState,
-}: WorkspaceProps & { readonly domainState: DomainState }) {
+  fork,
+  forkBot,
+}: WorkspaceProps & {
+  readonly fork: ReturnType<typeof selectForkById>;
+  readonly forkBot: ReturnType<typeof selectBotById> | undefined;
+}) {
   const multipleConversations = useSyncExternalStore(
     defaultSpaceStore.subscribe,
     hasSecondaryConversation,
@@ -306,20 +346,14 @@ function ForkWorkspace({
   );
   const contactActions = use(WorkspaceContactActions);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const fork = selectForkById(domainState, conversationId);
-  const sharedSlots = useSharedTimelineSlotProps({
-    environmentId,
-    conversationId,
-    domainState,
-  });
+  const sharedSlots = useSharedTimelineSlotProps({ environmentId, conversationId });
   const branchRail = useWorkspaceBranchRail({
     onOpenForkLayer: sharedSlots.onOpenForkLayer,
     environmentId,
     conversationId,
-    domainState,
     enabled: true,
     bodyRef,
-    assistantAuthorLabel: fork ? selectBotById(domainState, fork.botId)?.name : undefined,
+    assistantAuthorLabel: forkBot?.name,
   });
 
   return (
@@ -442,10 +476,10 @@ function TimelineWorkspace({
   environmentId,
   visible,
   conversation,
-  domainState,
+  mainBot,
 }: WorkspaceProps & {
   readonly conversation: ConversationRecord | null;
-  readonly domainState: DomainState;
+  readonly mainBot: ReturnType<typeof selectBotById> | undefined;
 }) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const isMain = conversation?.kind === "main";
@@ -454,18 +488,11 @@ function TimelineWorkspace({
     hasSecondaryConversation,
     hasSecondaryConversation,
   );
-  const mainBot =
-    conversation?.kind === "main" ? selectBotById(domainState, conversation.botId) : undefined;
-  const sharedSlots = useSharedTimelineSlotProps({
-    environmentId,
-    conversationId,
-    domainState,
-  });
+  const sharedSlots = useSharedTimelineSlotProps({ environmentId, conversationId });
   const branchRail = useWorkspaceBranchRail({
     onOpenForkLayer: sharedSlots.onOpenForkLayer,
     environmentId,
     conversationId,
-    domainState,
     enabled: isMain,
     bodyRef,
     assistantAuthorLabel: mainBot?.name,
@@ -520,14 +547,13 @@ function TimelineWorkspace({
 }
 
 function ConversationWorkspace(props: WorkspaceProps) {
-  const projection = useExodusDomainProjection(props.environmentId);
-  const conversation = projection.state.conversations[props.conversationId] ?? null;
-  if (conversation?.kind === "fork") {
-    return <ForkWorkspace {...props} domainState={projection.state} />;
-  }
-  return (
-    <TimelineWorkspace {...props} conversation={conversation} domainState={projection.state} />
+  const { conversation, fork, mainBot, forkBot } = useAtomValue(
+    workspaceDomain(props.environmentId, props.conversationId),
   );
+  if (conversation?.kind === "fork") {
+    return <ForkWorkspace {...props} fork={fork} forkBot={forkBot} />;
+  }
+  return <TimelineWorkspace {...props} conversation={conversation} mainBot={mainBot} />;
 }
 
 export function ConnectedConversationWorkspace({ resource, visible }: ViewProps<"conversation">) {

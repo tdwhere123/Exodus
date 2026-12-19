@@ -50,6 +50,8 @@
 
 **K0 遗留。** 新增的守卫规则在立规时一次性登记现有违规为豁免，此后只减不增；过期检查保证豁免条目都是真实违规。`scripts/exodus/bench/execution/bench-projection.mjs` 与 `scripts/fixtures/desktop-launch/statev2.sqlite` 仍是 EX01 固定数据，基准脚本只做原始 SQLite 读写，桌面启动测试在副本上改写为 EX02；重新生成固定数据随 K7 换表时一并处理。
 
+**K8 集成状态。** 分支 `work/k8-source-control` 首轮集成时 3 项 MCP 测试失败，已撤回 `main` 退回修复：根因是测试用空 mock 替代 `PullRequestMcpService`，生产路径的能力检查（`locate` → `requireThread` 第一步）已复核无误。第二轮要求去掉服务接口的 `=> any` 与处理器的 `as unknown as` 强转，恢复工具 schema 的编译期检查，尚未回报。集成时删除 12 条 `no-engine-imports-outside-engine` 导入边与 3 条体积/函数长度豁免；引擎目录分级里已不存在的 `checkpoint-diff/` 条目不能删，删除会被判为放宽棘轮。K8 合入后再开 K1b。
+
 ## 已确认
 
 - **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。K0 已把原先 27 条清单折入 `1_ExodusV010`，并更换 `RELEASE_APPLICATION_ID` 为 `EX02`（`0x45583032`）。之后各卡的表结构变更直接写进该基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构；EX01 库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 已改为实测状态。用户外部项目文件与凭据文件仍不触碰。

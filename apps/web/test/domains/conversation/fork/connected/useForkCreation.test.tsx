@@ -302,7 +302,7 @@ function mountTimelineForkHook(enabled = true, onFocusConversation = vi.fn()) {
       useForkFromTimelineItem({
         environmentId: ENV_ID,
         conversationId: CONV_ID,
-        domainState,
+        readDomainState: () => domainState,
         enabled,
         captureFocus: () => () => mocked.canFocus,
         onFocusConversation,

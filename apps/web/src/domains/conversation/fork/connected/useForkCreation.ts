@@ -377,7 +377,8 @@ async function runForkFromTimelineItem(input: {
 export interface UseForkFromTimelineItemInput {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
-  readonly domainState: DomainProjectionState;
+  /** Read when the fork is requested, so the cut is checked against the current projection. */
+  readonly readDomainState: () => DomainProjectionState;
   readonly enabled: boolean;
   readonly captureFocus?: ((environmentId: EnvironmentId) => () => boolean) | undefined;
   readonly onFocusConversation: (conversationId: ConversationId) => void;
@@ -386,7 +387,7 @@ export interface UseForkFromTimelineItemInput {
 export function useForkFromTimelineItem({
   environmentId,
   conversationId,
-  domainState,
+  readDomainState,
   enabled,
   captureFocus,
   onFocusConversation,
@@ -405,7 +406,7 @@ export function useForkFromTimelineItem({
     void runForkFromTimelineItem({
       environmentId,
       conversationId,
-      domainState,
+      domainState: readDomainState(),
       item,
       inFlightRef,
       dispatch,

@@ -60,15 +60,22 @@ vi.mock(import("~/environments/environments"), async (original) => ({
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironmentProviders: () => new Map(),
 }));
-vi.mock(import("~/environments/exodus"), async (original) => ({
-  ...(await original()),
-  useExodusDomainProjection: () => ({
-    status: "ready",
+vi.mock(import("~/environments/exodus"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const projection = () => ({
+    status: "ready" as const,
     state: makeWorkspaceDomainState(),
     error: null,
-  }),
-  useExodusDispatchCommand: () => dispatch,
-}));
+  });
+  return {
+    ...(await original()),
+    makeConversationDomainSlice: (_label, select) => (_environmentId, conversationId) =>
+      Atom.make(() => select(projection(), conversationId)),
+    readExodusDomainProjection: () => makeWorkspaceDomainState(),
+    useExodusDomainProjection: projection,
+    useExodusDispatchCommand: () => dispatch,
+  };
+});
 vi.mock(
   import("~/domains/conversation/rich-content/registry/RichContentHost"),
   async (original) => ({

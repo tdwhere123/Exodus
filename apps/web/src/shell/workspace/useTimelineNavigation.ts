@@ -2,7 +2,6 @@ import {
   findArtifactPreviewLocation,
   hasVerifiedExcerptNode,
 } from "@exodus/client-runtime/content";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   RichComponentId,
   RichViewId,
@@ -23,7 +22,7 @@ import {
   enqueuePendingHistoryJump,
   type TimelineSlotProps,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
-import { exodusStreams } from "~/environments/exodus";
+import { exodusStreams, readExodusDomainProjection } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { toastManager } from "~/ui/layout/toast";
@@ -49,11 +48,9 @@ function fileResourceForProject(projectId: ProjectId | null, path: string): Reso
 export function useTimelineNavigation({
   conversationId,
   environmentId,
-  domainState,
 }: {
   readonly conversationId: ConversationId;
   readonly environmentId: EnvironmentId;
-  readonly domainState: DomainProjectionState;
 }): Pick<TimelineSlotProps, "onOpenHistoryLink" | "onJumpToDiff" | "onOpenFile"> &
   Pick<RichContentHostProps, "onJumpToSource" | "onOpenArtifactPreview"> {
   const gt = useGT();
@@ -68,7 +65,7 @@ export function useTimelineNavigation({
       target,
       intent: "source-link",
       returnTo: origin,
-      domainState,
+      domainState: readExodusDomainProjection(environmentId),
       environmentId,
       current: { conversationId, openAnchor },
     });

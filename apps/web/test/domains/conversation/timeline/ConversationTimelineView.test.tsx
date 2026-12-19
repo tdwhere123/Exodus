@@ -57,7 +57,11 @@ vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (im
 
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: () => [],
+  // Conversation slices are computed by the exodus mock below; other atoms read as empty.
+  useAtomValue: (atom: unknown) =>
+    typeof atom === "object" && atom !== null && "conversationSlice" in atom
+      ? atom.conversationSlice
+      : [],
 }));
 vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
   useTimelineQueries: () => ({
@@ -81,7 +85,13 @@ vi.mock("~/environments/server", () => ({
   serverEnvironment: { configValueAtom: vi.fn(), answerSecretRequest: {} },
 }));
 vi.mock("~/environments/exodus", () => ({
+  makeConversationDomainSlice:
+    (_label: string, select: (p: unknown, id: unknown) => unknown) =>
+    (_environmentId: unknown, conversationId: unknown) => ({
+      conversationSlice: select({ state: emptyDomainProjectionState }, conversationId),
+    }),
   newExodusRequestId: () => "cmd-req-1",
+  readExodusDomainProjection: () => emptyDomainProjectionState,
   useExodusDispatchCommand: () => vi.fn(),
   useExodusDomainProjection: () => ({ state: emptyDomainProjectionState }),
 }));

@@ -3,7 +3,6 @@ import { selectBotById } from "@exodus/client-runtime/bot";
 import {
   selectActiveRoomMembers,
   selectChapterAnchorsForConversation,
-  selectConversationReadCursor,
   selectConversationReadState,
   selectForkById,
   selectMainBindingForBot,
@@ -27,10 +26,13 @@ import { readHistoryPreview, type ReadHistoryPreview } from "../history/historyC
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useProjects } from "~/environments/entities";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
+  makeConversationDomainSlice,
   newExodusRequestId,
+  readExodusDomainProjection,
   useExodusDispatchCommand,
-  useExodusDomainProjection,
+  type ExodusProjectionStatus,
 } from "~/environments/exodus";
 import { environmentCatalog } from "~/connection/catalog";
 import { environmentSession } from "~/environments/access";
@@ -80,27 +82,60 @@ function toTimelineNativeThreadState(
   return { kind: "loading" };
 }
 
+function selectTimelineDomain(
+  { status, state }: ExodusProjectionStatus<DomainProjectionState>,
+  conversationId: ConversationId,
+) {
+  const conversation = state.conversations[conversationId];
+  const fork = conversation?.kind === "fork" ? selectForkById(state, conversationId) : null;
+  return {
+    status,
+    conversation,
+    fork,
+    rawActiveBinding:
+      conversation?.kind === "main"
+        ? selectMainBindingForBot(state, conversation.botId)
+        : fork?.status === "active"
+          ? (state.bindings[fork.bindingId] ?? null)
+          : null,
+    bindings: selectSegmentBindingsForConversation(state, conversationId),
+    conversationBindings: Object.values(state.bindings).filter(
+      (binding) => binding.conversationId === conversationId,
+    ),
+    readState: selectConversationReadState(state, conversationId),
+    chapterAnchors: selectChapterAnchorsForConversation(state, conversationId),
+    mainBot: conversation?.kind === "main" ? selectBotById(state, conversation.botId) : undefined,
+    forkBot: conversation?.kind === "fork" ? selectBotById(state, conversation.botId) : undefined,
+    // Room timelines render deliveries, members and names from the whole projection.
+    roomState: conversation?.kind === "room" ? state : null,
+  };
+}
+
+const timelineDomain = makeConversationDomainSlice("timeline-domain", selectTimelineDomain);
+
 export function ConnectedConversationTimeline({
   conversationId,
   environmentId,
   visible,
   ...slots
 }: ConnectedConversationTimelineProps) {
-  const projection = useExodusDomainProjection(environmentId);
+  const {
+    status,
+    conversation,
+    fork,
+    rawActiveBinding,
+    bindings,
+    conversationBindings,
+    readState,
+    chapterAnchors,
+    mainBot,
+    forkBot,
+    roomState,
+  } = useAtomValue(timelineDomain(environmentId, conversationId));
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const queries = useTimelineQueries(environmentId, conversationId);
   const responder = useTimelineRuntimeRequestResponder(environmentId);
   const projects = useProjects();
-  const bindings = selectSegmentBindingsForConversation(projection.state, conversationId);
-  const conversation = projection.state.conversations[conversationId];
-  const fork =
-    conversation?.kind === "fork" ? selectForkById(projection.state, conversationId) : null;
-  const rawActiveBinding =
-    conversation?.kind === "main"
-      ? selectMainBindingForBot(projection.state, conversation.botId)
-      : fork?.status === "active"
-        ? (projection.state.bindings[fork.bindingId] ?? null)
-        : null;
   const activeBinding = rawActiveBinding?.status === "valid" ? rawActiveBinding : null;
   const liveItems = useAtomValue(
     liveItemsAtom(
@@ -129,7 +164,6 @@ export function ConnectedConversationTimeline({
       )
     : undefined;
 
-  const readState = selectConversationReadState(projection.state, conversationId);
   const environmentGeneration = useAtomValue(
     environmentCatalog.sessionGenerationAtom(environmentId),
   );
@@ -137,11 +171,7 @@ export function ConnectedConversationTimeline({
     environmentSession.sessionStateAtom(environmentId),
     (result) => (result._tag === "Success" ? timelineSessionPermissionKey(result.value) : null),
   );
-  const historyEpoch = timelineHistoryEpoch(
-    Object.values(projection.state.bindings).filter(
-      (binding) => binding.conversationId === conversationId,
-    ),
-  );
+  const historyEpoch = timelineHistoryEpoch(conversationBindings);
   const retentionKey =
     sessionPermissions === null
       ? null
@@ -150,25 +180,31 @@ export function ConnectedConversationTimeline({
           environmentGeneration,
           sessionPermissions,
         });
-  const cursor = selectConversationReadCursor(projection.state, conversationId);
-  const ready = projection.status === "ready";
+  const cursor = readState?.cursor ?? null;
+  const ready = status === "ready";
+  // Reads the projection when a citation opens, not the one this render saw.
   const readCitation: ReadHistoryPreview = useStableCallback((target, signal) =>
-    readHistoryPreview(projection.state, queries.windowAround, target, signal),
+    readHistoryPreview(
+      readExodusDomainProjection(environmentId),
+      queries.windowAround,
+      target,
+      signal,
+    ),
   );
   const source: TimelineSource =
-    projection.status === "error" || (ready && !conversation)
+    status === "error" || (ready && !conversation)
       ? { kind: "error" }
       : !ready
         ? { kind: "loading" }
-        : conversation?.kind === "room"
+        : conversation?.kind === "room" && roomState
           ? {
               kind: "room",
               roomId: conversation.roomId,
-              messages: projectRoomTimelineMessages(projection.state, conversation.roomId),
-              resolveBotName: (botId) => projection.state.bots[botId]?.name,
+              messages: projectRoomTimelineMessages(roomState, conversation.roomId),
+              resolveBotName: (botId) => roomState.bots[botId]?.name,
               renderContent: visible
                 ? createRoomTimelineContentRenderer({
-                    state: projection.state,
+                    state: roomState,
                     roomId: conversation.roomId,
                     conversationId,
                     environmentId,
@@ -182,10 +218,7 @@ export function ConnectedConversationTimeline({
             ? { kind: "unbound" }
             : {
                 kind: "native",
-                chapterAnchors: selectChapterAnchorsForConversation(
-                  projection.state,
-                  conversationId,
-                ),
+                chapterAnchors,
                 queries,
                 liveItems,
                 runtimeRequestStatusById,
@@ -205,12 +238,10 @@ export function ConnectedConversationTimeline({
                     (project) => project.environmentId === environmentId && project.id === id,
                   )?.title,
               };
-  const mainBot =
-    conversation?.kind === "main" ? selectBotById(projection.state, conversation.botId) : undefined;
   const room =
-    conversation?.kind === "room" ? selectRoomById(projection.state, conversation.roomId) : null;
-  const forkBot =
-    conversation?.kind === "fork" ? selectBotById(projection.state, conversation.botId) : undefined;
+    conversation?.kind === "room" && roomState
+      ? selectRoomById(roomState, conversation.roomId)
+      : null;
   const defaultEmptyState = mainBot ? (
     <ConversationEmptyState
       kind="main"
@@ -226,14 +257,14 @@ export function ConnectedConversationTimeline({
         />
       }
     />
-  ) : room ? (
+  ) : room && roomState ? (
     <ConversationEmptyState
       kind="room"
       botName={room.name}
       portrait={
         <RoomAvatarStack
-          members={selectActiveRoomMembers(projection.state, room.roomId).map((member) => {
-            const bot = selectBotById(projection.state, member.botId);
+          members={selectActiveRoomMembers(roomState, room.roomId).map((member) => {
+            const bot = selectBotById(roomState, member.botId);
             return {
               id: member.botId,
               name: bot?.name ?? member.botId,

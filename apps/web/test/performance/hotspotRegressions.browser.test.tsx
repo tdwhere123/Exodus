@@ -9,6 +9,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
+import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -407,6 +408,77 @@ describe("Frontend hotspot behavioral regressions", () => {
     expect(report.components.ConnectedExodusComposer ?? 0).toBe(0);
     expect(report.components.WorkspaceHeader ?? 0).toBe(0);
     await expect.element(screen.getByText("增量#8", { exact: false })).toBeVisible();
+  });
+
+  it("keeps the conversation workspace still when domain projection updates touch nothing it shows", async () => {
+    using _env = await openTestEnv();
+    const base = atomStore.ds.domainState;
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <GTProvider locale="zh" translations={{ zh: {} }}>
+          <ConnectedConversationWorkspace
+            resource={{
+              kind: "conversation",
+              conversationId: atomStore.ds.primaryConversationId,
+              presentation: "timeline",
+            }}
+            container="activity"
+            visible
+          />
+        </GTProvider>
+      </AppAtomRegistryProvider>,
+      { container: fullDesktopContainer() },
+    );
+    await expect
+      .element(screen.getByText("第 16 执行段 · 回合 1200 分析结论", { exact: false }))
+      .toBeVisible();
+
+    const primary = base.conversations[atomStore.ds.primaryConversationId];
+    const primaryBotId = primary && "botId" in primary ? primary.botId : null;
+    const otherBot = Object.values(base.bots).find((bot) => bot.botId !== primaryBotId)!;
+    const push = (state: typeof base) =>
+      act(() => {
+        appAtomRegistry.set(atomStore.domainProjectionAtom, AsyncResult.success(state));
+      });
+
+    try {
+      startCounting();
+      for (let tick = 1; tick <= 8; tick += 1) {
+        await push({
+          ...base,
+          cursor: { ...base.cursor!, sequence: base.cursor!.sequence + tick },
+        });
+      }
+      await nextAnimationFrame();
+      const cursorReport = stopCounting();
+
+      startCounting();
+      for (let tick = 1; tick <= 8; tick += 1) {
+        await push({
+          ...base,
+          bots: {
+            ...base.bots,
+            [otherBot.botId]: { ...otherBot, name: `${otherBot.name} ${tick}` },
+          },
+        });
+      }
+      await nextAnimationFrame();
+      const otherBotReport = stopCounting();
+
+      const watched = [
+        "ConnectedExodusComposer",
+        "WorkspaceHeader",
+        "ConnectedConversationTimeline",
+      ];
+      const counts = (report: typeof cursorReport) =>
+        Object.fromEntries(watched.map((name) => [name, report.components[name] ?? 0]));
+      expect({ cursor: counts(cursorReport), otherBot: counts(otherBotReport) }).toEqual({
+        cursor: Object.fromEntries(watched.map((name) => [name, 0])),
+        otherBot: Object.fromEntries(watched.map((name) => [name, 0])),
+      });
+    } finally {
+      await push(base);
+    }
   });
 
   it("clears KeepAliveViewHost saved scroll when user scrolls back to (0, 0) before collapsing the outlet", async () => {
