@@ -186,7 +186,15 @@ function useDeviceControls({
   readonly state: DeviceServiceState;
 }) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "forks",
+  ]);
   const interaction = useActiveInteractionTarget();
   const threadId = resolveCandidateThreadIds({
     environmentId,

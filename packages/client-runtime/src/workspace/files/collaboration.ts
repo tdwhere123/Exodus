@@ -3,12 +3,30 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import { subscribe } from "../../transport/rpc/client.ts";
-import { createEnvironmentRpcCommand } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "../../transport/rpc/runtime.ts";
 
 export function createWorkspaceCollaborationCommands<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    writerLeases: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:workspace:writer-leases",
+      tag: WORKSPACE_COLLAB_METHODS.subscribeWriterLeases,
+      idleTtlMs: 0,
+    }),
+    draftProposals: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:workspace:draft-proposals",
+      tag: WORKSPACE_COLLAB_METHODS.subscribeDraftProposals,
+      idleTtlMs: 0,
+    }),
+    deviceControl: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:device:control",
+      tag: WORKSPACE_COLLAB_METHODS.subscribeDeviceControl,
+      idleTtlMs: 0,
+    }),
     interruptTakeover: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:workspace:interrupt-takeover",
       tag: WORKSPACE_COLLAB_METHODS.interruptTakeover,

@@ -40,3 +40,5 @@ export * from "./engine/runtime/threadWorkflows.ts";
 export * from "./engine/subagents/subagentRuntime.ts";
 export * from "./engine/subagents/subagentDisplay.ts";
 export * from "./engine/subagents/threadSubagents.ts";
+export { createOrchestrationDispatch } from "./engine/orchestrationCommands.ts";
+export { createTurnDiffQuery } from "./engine/turnDiff.ts";

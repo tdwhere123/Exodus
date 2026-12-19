@@ -25,10 +25,10 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { SettingsGroup, SettingsSegmentedRow, SettingsSwitchRow } from "./fields/SettingsFields";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import {
   formatCountValue,
   type AuthorizedProjectItem,
-  type SettingsSurfaceProps,
   type SpacesSettingsData,
 } from "./settingsTypes";
 import { ProjectPreferenceFields, WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";

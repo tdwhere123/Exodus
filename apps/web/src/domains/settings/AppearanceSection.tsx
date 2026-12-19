@@ -25,7 +25,8 @@ import {
   SettingsSliderRow,
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
-import type { CustomExodusTheme, SettingsSurfaceProps, TypographyScale } from "./settingsTypes";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
+import type { CustomExodusTheme, TypographyScale } from "./settingsTypes";
 import { ThemeEditorDrawer } from "./theme-editor/ThemeEditorDrawer";
 import { ThemePaletteCard } from "./theme-editor/ThemePaletteCard";
 import "./settings.css";

@@ -5,3 +5,7 @@ export * from "./truth/selectors.ts";
 export * from "./awareness/feeds.ts";
 export { extensionDirectory, type ExtensionDirectoryInput } from "./extensionDirectory.ts";
 export { previewMcpImport } from "./mcpImport.ts";
+export { createExternalMcpCommands } from "./externalMcp.ts";
+export { createWorkspaceMonitoringCommands } from "./workspaceMonitoring.ts";
+export { createInboxArchiveQueries } from "./feed/inboxArchive.ts";
+export { createObservationCatalogQueries } from "./catalogQueries.ts";

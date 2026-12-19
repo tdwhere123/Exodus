@@ -157,15 +157,11 @@ export const mapAppearanceFromSettings = ({
 export function preferencesForInstance(
   instanceId: ProviderInstanceId,
   settings?: Partial<ServerSettings> | null,
-  client?: Partial<ClientSettings> | null,
 ) {
-  const { favorites, providerModelPreferences } = resolveModelPreferences(
-    {
-      favorites: settings?.favorites ?? null,
-      providerModelPreferences: settings?.providerModelPreferences ?? null,
-    },
-    client ?? {},
-  );
+  const { favorites, providerModelPreferences } = resolveModelPreferences({
+    favorites: settings?.favorites ?? null,
+    providerModelPreferences: settings?.providerModelPreferences ?? null,
+  });
   return {
     hiddenModelSlugs: new Set(providerModelPreferences[instanceId]?.hiddenModels ?? []),
     favoriteModelSlugs: new Set(
@@ -177,7 +173,6 @@ export function preferencesForInstance(
 export function mapModelsFromProviders(input: {
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
-  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly runtimeVersion?: string | null | undefined;
 }): ModelsSettingsData {
   const list = input.providers ?? [];
@@ -189,7 +184,6 @@ export function mapModelsFromProviders(input: {
     const { hiddenModelSlugs: hidden, favoriteModelSlugs: favs } = preferencesForInstance(
       sp.instanceId,
       input.serverSettings,
-      input.clientSettings,
     );
     const models: ProviderModelEntry[] = [];
     const seen = new Set<string>();

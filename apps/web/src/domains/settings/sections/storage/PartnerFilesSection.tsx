@@ -21,7 +21,7 @@ import { formatBytes } from "~/ui/formatBytes";
 
 export function PartnerFilesSection({ onOpen }: { onOpen: (botId: BotId) => void }) {
   const environmentId = usePrimaryEnvironmentId();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, ["bots"]);
   const files = useFilesystemReadAccess(environmentId);
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const command = useAtomCommand(projectEnvironment.workbenchDocuments);

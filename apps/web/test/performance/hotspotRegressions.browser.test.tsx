@@ -469,6 +469,12 @@ describe("Frontend hotspot behavioral regressions", () => {
         "ConnectedExodusComposer",
         "WorkspaceHeader",
         "ConnectedConversationTimeline",
+        "ConversationHeader",
+        "ConversationBranchHistory",
+        "SmartBranchRail",
+        "MessageReadAloudButton",
+        "TimelineMessage",
+        "TimelineRow",
       ];
       const counts = (report: typeof cursorReport) =>
         Object.fromEntries(watched.map((name) => [name, report.components[name] ?? 0]));

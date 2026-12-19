@@ -5,6 +5,7 @@ import { interruptReceipt } from "./main-retry-journey.mjs";
 NodeTest.test("only the targeted send loses its receipt and the retry reaches the browser", (t) => {
   const sent = [];
   class Socket extends EventTarget {
+    url = "ws://localhost/ws";
     send(data) {
       sent.push(JSON.parse(data));
     }
@@ -16,9 +17,10 @@ NodeTest.test("only the targeted send loses its receipt and the retry reaches th
     delete globalThis[key];
   });
   globalThis.WebSocket = Socket;
-  const socket = new Socket();
+  interruptReceipt("http://localhost");
+  const socket = new WebSocket();
   const received = [];
-  interruptReceipt("hello");
+  globalThis[Symbol.for("exodus-test:interrupt-prompt")] = "hello";
   for (const [id, text] of [
     [1, "other"],
     [2, "hello"],

@@ -10,10 +10,10 @@ import { File } from "~/ui/icons";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
 
-import { BrowserDocumentFrame } from "../html-frame/BrowserDocumentFrame";
-import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
-import { DefaultMarkdownImageDialog } from "../markdown/blocks/ChatMarkdownMedia";
-import { MarkdownHostContext } from "../markdown/pipeline/markdownHostContext";
+import { BrowserDocumentFrame } from "../../html-frame/BrowserDocumentFrame";
+import ChatMarkdown from "../../markdown/blocks/ChatMarkdown";
+import { DefaultMarkdownImageDialog } from "../../markdown/blocks/ChatMarkdownMedia";
+import { MarkdownHostContext } from "../../markdown/pipeline/markdownHostContext";
 
 const AttachmentFilePreview = lazy(() =>
   import("~/domains/files/preview-core/AttachmentFilePreview").then((module) => ({

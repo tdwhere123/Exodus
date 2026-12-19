@@ -1,6 +1,6 @@
 import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 
 import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
 import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
@@ -44,15 +44,16 @@ import { SETTINGS_NAVIGATION, settingsPageFor } from "./navigation/settingsNavig
 import { SETTINGS_SECTION_ICONS } from "./navigation/settingsSectionIcons";
 import { SettingsJumpContext, SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import { BackupSettingsSection } from "./sections/BackupSettingsSection";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import {
   SETTINGS_SECTIONS,
   type SettingsNavSectionId,
-  type SettingsSurfaceProps,
   type SettingsRowId,
   type SettingsRowNavigation,
 } from "./settingsTypes";
 import "./settings.css";
 
+export type { SettingsSurfaceProps };
 export { DeskTypography } from "./theme-editor/DeskTypography";
 export { DeskPalettePicker } from "./theme-editor/DeskPalettePicker";
 export { SettingsFocusBoundary } from "./focus/SettingsFocusBoundary";
@@ -464,6 +465,26 @@ function SettingsPane({
       />
     );
   if (section === "diagnostics") return <DiagnosticsSettingsSection {...settings} />;
+  return <AutomationSettingsPane section={section} settings={settings} onOpen={onOpen} />;
+}
+
+export function AutomationSettingsPane({
+  section,
+  settings,
+  onOpen,
+}: {
+  readonly section: "observation" | "automations";
+  readonly onOpen: (section: SettingsNavSectionId) => void;
+  readonly settings: Pick<
+    SettingsSurfaceProps,
+    | "environmentId"
+    | "renderLocalMonitoring"
+    | "automationsError"
+    | "onRetryAutomations"
+    | "onDismissAutomationsError"
+    | "automationsSlot"
+  >;
+}) {
   return (
     <AutomationSettingsContext value={section}>
       {section === "observation" && settings.renderLocalMonitoring?.(() => onOpen("diagnostics"))}
@@ -512,23 +533,13 @@ function SettingsPane({
   );
 }
 
-export function SettingsSurface(settings: SettingsSurfaceProps) {
-  const gt = useGT();
-  const translate = useMessages();
-  const prefersReducedMotion = useExodusReducedMotion();
-  const {
-    activeSection,
-    defaultSection = "account",
-    onSelectSection,
-    onSelectNavSection,
-    onClose,
-    dialog = false,
-    dialogLabel,
-    status = "ready",
-  } = settings;
-
+export function useSettingsNavigation(
+  activeSection: SettingsNavSectionId | undefined,
+  defaultSection: SettingsNavSectionId = "account",
+  library?: Pick<NonNullable<SettingsSurfaceProps["extensionLibrary"]>, "initiallySelected">,
+) {
   const [selection, setSelection] = useState<Pane>(
-    settings.extensionLibrary?.initiallySelected ? "extensions" : (activeSection ?? defaultSection),
+    library?.initiallySelected ? "extensions" : (activeSection ?? defaultSection),
   );
   const [lastExternalSection, setLastExternalSection] = useState<SettingsNavSectionId | undefined>(
     activeSection,
@@ -540,9 +551,66 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
   }
 
   const section =
-    selection === "extensions" && !settings.extensionLibrary
-      ? (activeSection ?? defaultSection)
-      : selection;
+    selection === "extensions" && !library ? (activeSection ?? defaultSection) : selection;
+  return { section, setSelection };
+}
+
+export function SettingsSurface(settings: SettingsSurfaceProps) {
+  const navigation = useSettingsNavigation(
+    settings.activeSection,
+    settings.defaultSection,
+    settings.extensionLibrary,
+  );
+  return (
+    <SettingsLayout
+      {...settings}
+      navigation={navigation}
+      renderSection={(section, onOpen) => (
+        <SettingsPane section={section} settings={settings} onOpen={onOpen} />
+      )}
+    />
+  );
+}
+
+export function SettingsLayout(
+  settings: Pick<
+    SettingsSurfaceProps,
+    | "profile"
+    | "extensionLibrary"
+    | "autosaveError"
+    | "autosaveStatus"
+    | "onSelectSection"
+    | "onSelectNavSection"
+    | "rowNavigation"
+    | "onClose"
+    | "dialog"
+    | "dialogLabel"
+    | "status"
+    | "className"
+    | "sectionExample"
+    | "onRetry"
+    | "errorMessage"
+  > & {
+    readonly renderSection: (
+      section: SettingsNavSectionId,
+      onOpen: (section: Pane, row?: SettingsRowId) => void,
+    ) => ReactNode;
+    readonly navigation: ReturnType<typeof useSettingsNavigation>;
+  },
+) {
+  const { section, setSelection } = settings.navigation;
+  const gt = useGT();
+  const translate = useMessages();
+  const prefersReducedMotion = useExodusReducedMotion();
+  const {
+    onSelectSection,
+    onSelectNavSection,
+    onClose,
+    dialog = false,
+    dialogLabel,
+    status = "ready",
+  } = settings;
+
   const page = section === "extensions" ? undefined : settingsPageFor(section);
   const sectionTitle = page && ("pageTitle" in page ? page.pageTitle : page.title);
   const [localJump, setLocalJump] = useState<SettingsRowNavigation | undefined>();
@@ -554,6 +622,8 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     onSelectNavSection?.(next);
     onSelectSection?.(next);
   };
+  const scrollKey = page?.id ?? section;
+  const scrollOffsets = useRef(new Map<Pane, number>());
   const paneTransition = prefersReducedMotion ? INSTANT_TRANSITION : PAGE_ENTER;
 
   return (
@@ -604,7 +674,17 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                 {status === "ready" ? (
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
-                      key={page?.id ?? section}
+                      key={scrollKey}
+                      ref={(node) => {
+                        const scroll = node?.closest<HTMLElement>('[data-slot="settings-scroll"]');
+                        if (!scroll) return;
+                        if (!node?.querySelector("[data-settings-jump-active]")) {
+                          scroll.scrollTop = scrollOffsets.current.get(scrollKey) ?? 0;
+                        }
+                        return () => {
+                          scrollOffsets.current.set(scrollKey, scroll.scrollTop);
+                        };
+                      }}
                       initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={
@@ -674,7 +754,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                         ) : (
                           <>
                             {settings.sectionExample}
-                            <SettingsPane section={section} settings={settings} onOpen={select} />
+                            {settings.renderSection(section, select)}
                           </>
                         )}
                       </SettingsJumpContext>

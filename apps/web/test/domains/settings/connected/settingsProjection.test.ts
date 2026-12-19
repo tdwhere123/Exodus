@@ -4,7 +4,6 @@ import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
   ClientServerSettingsPatch,
-  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   type ServerProvider,
 } from "@exodus/contracts/host";
@@ -456,8 +455,8 @@ describe("settingsProjection", () => {
     const modelsData = mapModelsFromProviders({
       providers: [provider],
       runtimeVersion: "Pi 0.9.1",
-      clientSettings: {
-        ...DEFAULT_CLIENT_SETTINGS,
+      serverSettings: {
+        ...DEFAULT_SERVER_SETTINGS,
         favorites: [{ provider: provider.instanceId, model: "pi/sonnet" }],
         providerModelPreferences: {
           [provider.instanceId]: { hiddenModels: ["pi/hidden"], modelOrder: [] },
@@ -553,12 +552,8 @@ describe("settingsProjection", () => {
       slashCommands: [],
       skills: [],
     }));
-    const legacy = {
-      favorites: [{ provider: first, model }],
-      providerModelPreferences: { [second]: { hiddenModels: [model], modelOrder: [] } },
-    };
     const read = (serverSettings: typeof DEFAULT_SERVER_SETTINGS) =>
-      mapModelsFromProviders({ providers, serverSettings, clientSettings: legacy });
+      mapModelsFromProviders({ providers, serverSettings });
     const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       favorites: [],
       providerModelPreferences: {},
@@ -587,8 +582,8 @@ describe("settingsProjection", () => {
     expect(
       read(DEFAULT_SERVER_SETTINGS).providers.map((provider) => provider.models?.[0]),
     ).toMatchObject([
-      { instanceId: first, visible: true, favorite: true },
-      { instanceId: second, visible: false, favorite: false },
+      { instanceId: first, visible: true, favorite: false },
+      { instanceId: second, visible: true, favorite: false },
     ]);
   });
 

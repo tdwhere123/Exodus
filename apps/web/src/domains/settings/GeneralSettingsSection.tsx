@@ -14,11 +14,8 @@ import {
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
 import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
-import {
-  DEFAULT_GENERAL,
-  type GeneralSettingsData,
-  type SettingsSurfaceProps,
-} from "./settingsTypes";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
+import { DEFAULT_GENERAL, type GeneralSettingsData } from "./settingsTypes";
 
 const modKey = () =>
   typeof navigator !== "undefined" &&

@@ -487,7 +487,19 @@ export function ConnectedConversationHeader({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
-  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(
+    targetEnvironmentId,
+    [
+      "bots",
+      "botReadiness",
+      "grants",
+      "projectGrantRequests",
+      "conversations",
+      "bindings",
+      "currentBindings",
+    ],
+    botId,
+  );
   const allProjects = useProjects();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [grantBlocker, setGrantBlocker] = useState<ProjectGrantRequiredOutcome | null>(null);

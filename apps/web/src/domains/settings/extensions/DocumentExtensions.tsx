@@ -370,7 +370,7 @@ function HostPackages({
   capability,
 }: DocumentExtensionsProps) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, ["bots"]);
   const bots =
     projection.status === "ready"
       ? Object.values(projection.state.bots).filter(

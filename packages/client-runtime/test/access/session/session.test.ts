@@ -15,6 +15,7 @@ import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
   type PreparedConnection,
+  type SupervisorConnectionState,
 } from "../../../src/host/connection/model/model.ts";
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
@@ -24,6 +25,16 @@ import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
 } from "../../../src/access/session/session.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
+} from "../../../src/transport/rpc/runtime.ts";
+import {
+  EnvironmentQueryStore,
+  QueryPersistenceSubject,
+} from "../../../src/transport/rpc/queryPersistence.ts";
+import { persistPullRequestStats } from "../../../src/workspace/source-control/pull-request/state/pullRequestStatsPersistence.ts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -59,7 +70,10 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
   const transport = yield* SubscriptionRef.make(Option.some(rpcSession()));
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
-    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+      ...AVAILABLE_CONNECTION_STATE,
+      phase: "connected",
+    }),
     session: transport,
     prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
     connect: Effect.void,
@@ -70,12 +84,15 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
     _environmentId,
     stream,
   ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
+    Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
   const runtime = Atom.runtime(
     Layer.mergeAll(
       Layer.succeed(
         EnvironmentRegistry.EnvironmentRegistry,
         EnvironmentRegistry.EnvironmentRegistry.of({
           followStream,
+          run,
         } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
       ),
       RpcHttp.layerRemoteHttpClient(async () => reply(++requestCount)),
@@ -102,12 +119,109 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
       if (!result.waiting && result._tag !== "Initial") return result;
     }
   });
-  return { transport, nextSettled, verified: () => registry.get(verified) };
+  return { runtime, registry, transport, nextSettled, verified: () => registry.get(verified) };
 });
 
 const unreachable = () => Promise.reject(new TypeError("Network request failed"));
 
 describe("environment session state", () => {
+  it.effect("partitions row-based persisted reads without changing their query key codec", () =>
+    Effect.gen(function* () {
+      const records = new Map<string, string>();
+      const storage = {
+        load: (_id: EnvironmentId, key: string) =>
+          Effect.sync(() => Option.fromUndefinedOr(records.get(key))),
+        save: (_id: EnvironmentId, key: string, value: string) =>
+          Effect.sync(() => {
+            records.set(key, value);
+          }),
+      };
+      const cache = persistPullRequestStats();
+      const ref = { projectId: ProjectId.make("project"), repository: "owner/repo", number: 1 };
+      const stat = { ...ref, additions: 42, deletions: 3 };
+      const key = JSON.stringify(["stats", { refs: [ref] }]);
+      const asOwner = <A, E>(effect: Effect.Effect<A, E>, subject: string) =>
+        effect.pipe(
+          Effect.provideService(EnvironmentQueryStore, storage),
+          Effect.provideService(QueryPersistenceSubject, subject),
+        );
+      yield* asOwner(cache.save(TARGET.environmentId, key, { stats: [stat] }), "first");
+      expect(yield* asOwner(cache.load(TARGET.environmentId, key), "first")).toEqual(
+        Option.some({ stats: [stat] }),
+      );
+      expect(yield* asOwner(cache.load(TARGET.environmentId, key), "second")).toEqual(
+        Option.none(),
+      );
+      expect(
+        yield* cache
+          .load(TARGET.environmentId, key)
+          .pipe(Effect.provideService(EnvironmentQueryStore, storage)),
+      ).toEqual(Option.none());
+      expect(records.size).toBe(1);
+      expect(JSON.parse([...records.keys()][0]!)[0]).toBe("first");
+    }),
+  );
+  it.effect(
+    "quarantines queries, persisted caches and subscriptions until the new subject is verified",
+    () =>
+      Effect.gen(function* () {
+        const answer = Promise.withResolvers<Response>();
+        const harness = yield* makeHarness((count) => {
+          if (count === 1)
+            return Promise.resolve(Response.json({ ...SESSION, localSubjectId: "first" }));
+          if (count === 2) return answer.promise;
+          return Promise.resolve(Response.json({ ...SESSION, authenticated: false }));
+        });
+        const loaded: string[] = [];
+        let reads = 0;
+        const query = createEnvironmentQueryAtomFamily(harness.runtime, {
+          label: "subject-history",
+          execute: () => Effect.sync(() => ++reads),
+          persistence: {
+            load: (_id, key) =>
+              Effect.gen(function* () {
+                loaded.push(JSON.stringify([yield* QueryPersistenceSubject, key]));
+                return Option.none<number>();
+              }),
+            save: () => Effect.void,
+          },
+        })({ environmentId: TARGET.environmentId, input: {} });
+        let subscriptions = 0;
+        const subscription = createEnvironmentSubscriptionAtomFamily(harness.runtime, {
+          label: "subject-projection",
+          subscribe: () => Stream.succeed(++subscriptions),
+        })({ environmentId: TARGET.environmentId, input: {} });
+        harness.registry.mount(query);
+        harness.registry.mount(subscription);
+        yield* harness.nextSettled();
+        yield* TestClock.adjust(1);
+        expect(harness.registry.get(query)).toMatchObject({ _tag: "Success", value: 1 });
+        expect(harness.registry.get(subscription)).toMatchObject({ _tag: "Success", value: 1 });
+        yield* SubscriptionRef.set(harness.transport, Option.none());
+        yield* TestClock.adjust(1);
+        expect(harness.registry.get(query)._tag).toBe("Initial");
+        expect(harness.registry.get(subscription)._tag).toBe("Initial");
+        yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
+        yield* TestClock.adjust(1);
+        expect(harness.registry.get(query)._tag).toBe("Initial");
+        expect(reads).toBe(1);
+        answer.resolve(Response.json({ ...SESSION, localSubjectId: "second" }));
+        yield* harness.nextSettled();
+        yield* TestClock.adjust(1);
+        expect(harness.registry.get(query)).toMatchObject({ _tag: "Success", value: 2 });
+        expect(harness.registry.get(subscription)).toMatchObject({ _tag: "Success", value: 2 });
+        expect([...new Set(loaded.map((key) => JSON.parse(key)[0]))]).toEqual(["first", "second"]);
+        harness.registry.refresh(query);
+        yield* TestClock.adjust(1);
+        expect(harness.registry.get(query)).toMatchObject({ _tag: "Success", value: 3 });
+        yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
+        yield* harness.nextSettled();
+        yield* TestClock.adjust(1);
+        expect(harness.verified()).toBe("unauthenticated");
+        expect(harness.registry.get(query)._tag).toBe("Initial");
+        expect(harness.registry.get(subscription)._tag).toBe("Initial");
+      }),
+  );
   it.effect("hides the previous subject on disconnect, during reconnect and on revocation", () =>
     Effect.gen(function* () {
       const answer = Promise.withResolvers<Response>();

@@ -1,16 +1,17 @@
 import { paletteControls, presetPreferences } from "~/appearance/deskPalette";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { SETTINGS_SECTIONS } from "~/domains/settings/settingsTypes";
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type {
-  SettingsNavSectionId,
-  SettingsRowNavigation,
-  SettingsSurfaceProps,
-} from "~/domains/settings/settingsTypes";
+import {
+  SettingsLayout,
+  SettingsSurface,
+  type SettingsSurfaceProps,
+  useSettingsNavigation,
+} from "~/domains/settings/SettingsSurface";
+import type { SettingsNavSectionId, SettingsRowNavigation } from "~/domains/settings/settingsTypes";
 import "~/index.css";
 
 import { render } from "../../render";
@@ -451,6 +452,60 @@ it.each([
   },
 );
 
+it("mounts only the selected panel and releases its subscription when opening the library", async () => {
+  const active = new Set<string>();
+  const onSelect = vi.fn();
+  function Panel({ name }: { name: string }) {
+    useEffect(() => {
+      active.add(name);
+      return () => {
+        active.delete(name);
+      };
+    }, [name]);
+    return null;
+  }
+  function Host() {
+    const library = {
+      title: "Skills",
+      content: <Panel name="extensions" />,
+      initiallySelected: false,
+    };
+    const navigation = useSettingsNavigation(undefined, "account", library);
+    return (
+      <SettingsLayout
+        profile={settings.profile}
+        navigation={navigation}
+        onSelectNavSection={onSelect}
+        extensionLibrary={library}
+        onClose={() => {}}
+        renderSection={(section, open) => (
+          <>
+            <Panel name={section} />
+            <button type="button" onClick={() => open("extensions")}>
+              Open library
+            </button>
+          </>
+        )}
+      />
+    );
+  }
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div data-exodus-shell="" data-exodus-theme="ember" style={{ width: 980, height: 650 }}>
+        <Host />
+      </div>
+    </GTProvider>,
+    { router: false },
+  );
+  await expect.poll(() => [...active]).toEqual(["account"]);
+  await screen.getByRole("button", { name: "Open library" }).click();
+  await expect.poll(() => [...active]).toEqual(["extensions"]);
+  expect(onSelect).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Account", exact: true }).click();
+  await expect.poll(() => [...active]).toEqual(["account"]);
+  expect(onSelect).toHaveBeenCalledWith("account");
+});
+
 it("opens the usage tab directly from the profile", async () => {
   await using screen = await render(layout(980, 650, "profile"), { router: false });
   await screen.getByRole("button", { name: "View usage" }).click();
@@ -469,4 +524,19 @@ it("opens the editable account from the read-only profile", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Account", exact: true }))
     .toHaveAttribute("aria-current", "page");
+});
+
+it("restores the previous settings page scroll offset without moving focus from the rail", async () => {
+  await using screen = await render(layout(420, 370, "general"), { router: false });
+  const scroll = screen.container.querySelector<HTMLElement>('[data-slot="settings-scroll"]')!;
+  scroll.scrollTop = 96;
+  const saved = scroll.scrollTop;
+  expect(saved).toBeGreaterThan(0);
+  await screen.rerender(layout(420, 370, "backup"));
+  await expect.poll(() => scroll.scrollTop).toBe(0);
+  const backup = screen.getByRole("button", { name: "Data & Storage" });
+  (backup.element() as HTMLElement).focus();
+  await screen.rerender(layout(420, 370, "general"));
+  await expect.poll(() => scroll.scrollTop).toBe(saved);
+  await expect.element(backup).toHaveFocus();
 });

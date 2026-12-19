@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  markdownProseDirection,
-  textDirection,
-} from "~/domains/conversation/markdown/syntax/textDirection";
+import { markdownProseDirection, textDirection } from "@exodus/shared/textDirection";
 
 describe("textDirection", () => {
   it.each([

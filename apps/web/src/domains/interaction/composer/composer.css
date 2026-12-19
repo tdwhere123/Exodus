@@ -624,7 +624,7 @@
 }
 
 [data-slot="composer-model-option"]:hover,
-[data-slot="composer-model-option"][data-highlighted="true"] {
+[data-slot="composer-model-option"][data-highlighted] {
   background-color: var(--ex-hover-fill);
 }
 
@@ -634,7 +634,7 @@
 }
 
 [data-slot="composer-model-option"][aria-checked="true"]:hover,
-[data-slot="composer-model-option"][aria-checked="true"][data-highlighted="true"] {
+[data-slot="composer-model-option"][aria-checked="true"][data-highlighted] {
   background-color: var(--ex-hover-fill);
 }
 

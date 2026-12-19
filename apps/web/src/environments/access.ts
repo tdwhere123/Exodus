@@ -1,3 +1,4 @@
+import { createOrchestrationDispatch } from "@exodus/client-runtime/execution";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createAuthEnvironmentAtoms,
@@ -5,7 +6,6 @@ import {
   createPeerPairingCodeCommand,
 } from "@exodus/client-runtime/access";
 import {
-  createEnvironmentRpcCommand,
   type AtomCommand,
   type AtomCommandOptions,
   type AtomCommandResult,
@@ -18,7 +18,6 @@ import {
   type AuthEnvironmentScope,
   type AuthSessionState,
 } from "@exodus/contracts/access";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -54,33 +53,31 @@ export const environmentSessionStatesAtom = environmentAtomList(
   environmentSession.sessionStateAtom,
 );
 
-const EMPTY_SESSION_STATE_ATOM = Atom.make(AsyncResult.initial<AuthSessionState>());
+const scopeAtoms = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.family((scope: AuthEnvironmentScope) =>
+    Atom.make((get) => {
+      if (environmentId === null) return false;
+      const session = get(environmentSession.verifiedSessionAtom(environmentId));
+      return (
+        session !== null && session !== "unauthenticated" && sessionGrantsScope(session, scope)
+      );
+    }),
+  ),
+);
 
 export function useEnvironmentScope(
   environmentId: EnvironmentId | null,
   scope: AuthEnvironmentScope,
 ): boolean {
-  // Select the grant: every revalidation emits a new result, and most consumers are list rows.
-  return useAtomValue(
-    environmentId === null
-      ? EMPTY_SESSION_STATE_ATOM
-      : environmentSession.sessionStateAtom(environmentId),
-    (result) => sessionHasScope(result, scope),
-  );
+  return useAtomValue(scopeAtoms(environmentId)(scope));
 }
 
 export function useEnvironmentCanConfigureRelay(environmentId: EnvironmentId | null): boolean {
-  return useAtomValue(
-    environmentId === null
-      ? EMPTY_SESSION_STATE_ATOM
-      : environmentSession.sessionStateAtom(environmentId),
-    (result) => sessionHasScope(result, AuthRelayConfigureScope),
-  );
+  return useEnvironmentScope(environmentId, AuthRelayConfigureScope);
 }
 
 export function readEnvironmentCanConfigureRelay(environmentId: EnvironmentId): boolean {
-  const result = appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId));
-  return sessionHasScope(result, AuthRelayConfigureScope);
+  return readEnvironmentScope(environmentId, AuthRelayConfigureScope);
 }
 
 export function sessionHasScope(
@@ -88,17 +85,19 @@ export function sessionHasScope(
   scope: AuthEnvironmentScope,
 ): boolean {
   const session = AsyncResult.getOrElse(result, () => null);
-  return result._tag !== "Failure" && session !== null && sessionGrantsScope(session, scope);
+  return (
+    result._tag !== "Failure" &&
+    !result.waiting &&
+    session !== null &&
+    sessionGrantsScope(session, scope)
+  );
 }
 
 export function readEnvironmentScope(
   environmentId: EnvironmentId,
   scope: AuthEnvironmentScope,
 ): boolean {
-  return sessionHasScope(
-    appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId)),
-    scope,
-  );
+  return appAtomRegistry.get(scopeAtoms(environmentId)(scope));
 }
 
 const EMPTY_PREPARED_CONNECTION_ATOM = Atom.make(Option.none()).pipe(
@@ -120,10 +119,7 @@ export function readPreparedConnection(environmentId: EnvironmentId) {
 }
 
 /** One orchestration dispatch command for attention, the composer queue, and timeline requests. */
-export const dispatchOrchestrationCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "orchestration.dispatchCommand",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
+export const dispatchOrchestrationCommand = createOrchestrationDispatch(connectionAtomRuntime);
 
 const ORCHESTRATION_OPERATE_DENIED_MESSAGE = msg(
   "This connection cannot change threads or projects.",

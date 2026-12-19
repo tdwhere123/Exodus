@@ -7,7 +7,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import { scopeRequiredError } from "./client.ts";
 import { createEnvironmentSessionAtoms } from "../../access/session/session.ts";
@@ -24,11 +24,10 @@ function makeCommandPermissions<R, E>(
         if (environmentId === null) return false;
         const scopes = scopeKey.split(",").filter(Boolean) as AuthEnvironmentScope[];
         if (scopes.length === 0) return true;
-        const result = get(sessions.sessionStateAtom(environmentId));
-        const session = AsyncResult.getOrElse(result, () => null);
+        const session = get(sessions.verifiedSessionAtom(environmentId));
         return (
-          result._tag !== "Failure" &&
           session !== null &&
+          session !== "unauthenticated" &&
           scopes.every((scope) => sessionGrantsScope(session, scope))
         );
       }),
@@ -49,13 +48,18 @@ function makeCommandPermissions<R, E>(
         Effect.gen(function* () {
           yield* AtomRegistry.mount(registry, atom);
           const session = yield* AtomRegistry.getResult(registry, atom, {
-            suspendOnWaiting: false,
+            suspendOnWaiting: true,
           }).pipe(
             Effect.timeoutOption(6_000),
             Effect.orElseSucceed(() => Option.none<AuthSessionState>()),
           );
+          const verified = registry.get(sessions.verifiedSessionAtom(environmentId));
           const missing = scopes.find(
-            (scope) => Option.isNone(session) || !sessionGrantsScope(session.value, scope),
+            (scope) =>
+              Option.isNone(session) ||
+              verified === null ||
+              verified === "unauthenticated" ||
+              !sessionGrantsScope(verified, scope),
           );
           if (missing !== undefined) return yield* scopeRequiredError(missing);
         }),

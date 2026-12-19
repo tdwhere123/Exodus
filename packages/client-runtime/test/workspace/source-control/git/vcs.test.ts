@@ -853,12 +853,22 @@ describe("cached VCS refs", () => {
 });
 
 vi.mock("../../../../src/access/session/session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: grantedSessions }),
+  createEnvironmentSessionAtoms: () => ({
+    sessionStateAtom: grantedSessions,
+    verifiedSessionAtom: verifiedSessions,
+  }),
 }));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
 const grantedSessions = Atom.family((_id: EnvironmentId) =>
   Atom.make(
     AsyncResult.success({
       authenticated: true,
+      localSubjectId: "vcs-owner",
       auth: {
         policy: "remote-reachable",
         bootstrapMethods: [],

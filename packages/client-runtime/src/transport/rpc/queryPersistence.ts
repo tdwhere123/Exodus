@@ -23,13 +23,22 @@ export interface QueryPersistence<A> {
   readonly save: (environmentId: EnvironmentId, key: string, value: A) => Effect.Effect<void>;
 }
 
+/** Bound by the verified query/command entry, including direct cache consumers. */
+export class QueryPersistenceSubject extends Context.Reference<string | null>(
+  "@exodus/client-runtime/transport/rpc/QueryPersistenceSubject",
+  { defaultValue: () => null },
+) {}
+
+const subjectKey = (subject: string, key: string) => JSON.stringify([subject, key]);
+
 export function persistQuery<A, I>(schema: Schema.Codec<A, I>): QueryPersistence<A> {
   const codec = Schema.fromJsonString(Schema.toCodecJson(schema));
   return {
     load: Effect.fn("queryPersistence.load")(function* (environmentId, key) {
       const store = yield* EnvironmentQueryStore;
-      if (store === null) return Option.none<A>();
-      const stored = yield* store.load(environmentId, key);
+      const subject = yield* QueryPersistenceSubject;
+      if (store === null || subject === null) return Option.none<A>();
+      const stored = yield* store.load(environmentId, subjectKey(subject, key));
       if (Option.isNone(stored)) return Option.none<A>();
       return yield* Schema.decodeEffect(codec)(stored.value).pipe(
         Effect.asSome,
@@ -39,9 +48,10 @@ export function persistQuery<A, I>(schema: Schema.Codec<A, I>): QueryPersistence
     save: Effect.fn("queryPersistence.save")(
       function* (environmentId, key, value) {
         const store = yield* EnvironmentQueryStore;
-        if (store === null) return;
+        const subject = yield* QueryPersistenceSubject;
+        if (store === null || subject === null) return;
         const payload = yield* Schema.encodeEffect(codec)(value);
-        yield* store.save(environmentId, key, payload);
+        yield* store.save(environmentId, subjectKey(subject, key), payload);
       },
       Effect.catch(() => Effect.logWarning("Offline query cache save failed")),
     ),

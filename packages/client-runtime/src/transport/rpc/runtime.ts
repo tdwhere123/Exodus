@@ -1,6 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../../host/diagnostics/translatable.ts";
-import type { QueryPersistence } from "./queryPersistence.ts";
+import { QueryPersistenceSubject, type QueryPersistence } from "./queryPersistence.ts";
 import {
   refreshEveryUntilFinal,
   refreshOnSignalWhileRead,
@@ -8,6 +8,7 @@ import {
 } from "./queryRefresh.ts";
 export { revalidateOnMount } from "./queryRefresh.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
+import { createEnvironmentSessionAtoms } from "../../access/session/session.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
 import { reuseUnchanged } from "../../host/settings/server/serverConfigProjection.ts";
 export { runStreamInEnvironment, followStreamInEnvironment } from "./environmentStreams.ts";
@@ -156,11 +157,13 @@ function environmentRpcKey<Input>(target: {
 function parseEnvironmentRpcKey<Input>(key: string): {
   readonly environmentId: EnvironmentIdType;
   readonly input: Input;
+  readonly localSubjectId?: string;
 } {
-  const decoded = JSON.parse(key) as [EnvironmentIdType, Input];
+  const decoded = JSON.parse(key) as [EnvironmentIdType, Input, string?];
   return {
     environmentId: EnvironmentId.make(decoded[0]),
     input: decoded[1],
+    ...(decoded[2] === undefined ? {} : { localSubjectId: decoded[2] }),
   };
 }
 
@@ -308,6 +311,18 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         | EnvironmentRegistry.EnvironmentNotRegisteredError
         | EnvironmentRpcUnavailableError
       >((get) => {
+        const identity = get(sessions.verifiedSessionAtom(target.environmentId));
+        if (
+          identity === null ||
+          identity === "unauthenticated" ||
+          identity.localSubjectId !== target.localSubjectId
+        )
+          return Effect.fail(
+            new EnvironmentRpcUnavailableError({
+              environmentId: target.environmentId,
+              ...translatableMessage(msg("Verifying credentials…")),
+            }),
+          );
         const connection = AsyncResult.getOrElse(
           get(connectionAtom(target.environmentId)),
           () => null,
@@ -406,7 +421,10 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
                 Effect.map(share),
                 Effect.tap((value) => onAnswer(target, value, get.registry)),
               );
-        if (!options.persistence) return answer();
+        if (!options.persistence)
+          return answer().pipe(
+            Effect.provideService(QueryPersistenceSubject, target.localSubjectId ?? null),
+          );
         const persistence = options.persistence;
         const cacheKey = queryPersistenceKey(options.label, target.input);
         const previous = Option.flatMap(
@@ -431,7 +449,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
               persistence.save(target.environmentId, cacheKey, value).pipe(Effect.forkScoped),
             ),
           );
-        });
+        }).pipe(Effect.provideService(QueryPersistenceSubject, target.localSubjectId ?? null));
       })
       .pipe(Atom.setIdleTTL(idleTtlMs));
     const isFinal = (result: AsyncResult.AsyncResult<A, unknown>) =>
@@ -448,24 +466,39 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     ).pipe(Atom.setIdleTTL(idleTtlMs));
   });
   type QueryAtom = ReturnType<typeof cacheFamily>;
-  const membersByCache = new WeakMap<QueryAtom, Map<string | undefined, QueryAtom>>();
-  return (target, mountScope) => {
-    const key = environmentRpcKey(target);
-    const cache = cacheFamily(key);
-    let members = membersByCache.get(cache);
-    if (members === undefined) {
-      members = new Map();
-      membersByCache.set(cache, members);
-    }
-    const existing = members.get(mountScope);
-    if (existing !== undefined) return existing;
-    const member = cache.pipe(
+  const membersByCache = new WeakMap<QueryAtom, Map<string, QueryAtom>>();
+  const sessions = createEnvironmentSessionAtoms(runtime);
+  const visible = Atom.family((key: string) => {
+    const [environmentId, input] = JSON.parse(key) as [
+      EnvironmentIdType,
+      Input,
+      string | undefined,
+    ];
+    const caches = new Set<QueryAtom>();
+    const result: QueryAtom = Atom.readable(
+      (get) => {
+        const session = get(sessions.verifiedSessionAtom(environmentId));
+        if (session === null || session === "unauthenticated" || !session.localSubjectId)
+          return AsyncResult.initial<A, never>(true);
+        const cache = cacheFamily(JSON.stringify([environmentId, input, session.localSubjectId]));
+        caches.add(cache);
+        // Keep the public member reachable while its data survives the idle TTL.
+        let members = membersByCache.get(cache);
+        if (members === undefined) membersByCache.set(cache, (members = new Map()));
+        members.set(key, result);
+        return get(cache);
+      },
+      (refresh) => {
+        for (const cache of caches) refresh(cache);
+      },
+    ).pipe(
       revalidateOnMount(options.staleTimeMs ?? 30_000),
-      Atom.withLabel(`${options.label}:${key}${mountScope === undefined ? "" : `:${mountScope}`}`),
+      Atom.withLabel(`${options.label}:${key}`),
     );
-    members.set(mountScope, member);
-    return member;
-  };
+    return result;
+  });
+  return (target, mountScope) =>
+    visible(JSON.stringify([target.environmentId, target.input, mountScope]));
 }
 
 export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
@@ -478,24 +511,49 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
   >,
 ) {
   const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
+  const sessions = createEnvironmentSessionAtoms(runtime);
+  const visible = <Failure>(
+    source: (key: string) => Atom.Atom<AsyncResult.AsyncResult<A, Failure>>,
+  ) => {
+    const family = Atom.family((key: string) =>
+      Atom.make((get) => {
+        const target = parseEnvironmentRpcKey<Input>(key);
+        const session = get(sessions.verifiedSessionAtom(target.environmentId));
+        if (session === null || session === "unauthenticated" || !session.localSubjectId)
+          return AsyncResult.initial<A, Failure>(true);
+        return get(
+          source(JSON.stringify([target.environmentId, target.input, session.localSubjectId])),
+        );
+      }),
+    );
+    return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
+      family(environmentRpcKey(target));
+  };
   const label = (key: string) =>
     options.sensitiveInput
       ? `${options.label}:${parseEnvironmentRpcKey<Input>(key).environmentId}`
       : `${options.label}:${key}`;
   const live = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
+    const subscription = options.subscribe(target.input);
     return runtime
-      .atom(
-        Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
-        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream),
-      )
+      .atom((get) => {
+        const identity = get(sessions.verifiedSessionAtom(target.environmentId));
+        if (
+          identity === null ||
+          identity === "unauthenticated" ||
+          identity.localSubjectId !== target.localSubjectId
+        )
+          return Stream.never;
+        return Stream.suspend(() =>
+          followStreamInEnvironment(target.environmentId, subscription),
+        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream);
+      })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });
   const { completeWhen, completedTtlMs } = options;
   if (completeWhen === undefined || completedTtlMs === undefined) {
-    return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-      live(environmentRpcKey(target));
+    return visible(live);
   }
   const completed = Atom.family((key: string) =>
     Atom.make(Option.none<A>()).pipe(
@@ -515,8 +573,7 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
       return result;
     }).pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key))),
   );
-  return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-    family(environmentRpcKey(target));
+  return visible(family);
 }
 
 export function createEnvironmentCommand<R, ER, Input, A, E>(
@@ -528,6 +585,7 @@ export function createEnvironmentCommand<R, ER, Input, A, E>(
     EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry | R
   >,
 ) {
+  const sessions = createEnvironmentSessionAtoms(runtime);
   return createRuntimeCommand(runtime, {
     label: options.label,
     ...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
@@ -535,7 +593,16 @@ export function createEnvironmentCommand<R, ER, Input, A, E>(
     execute: (target, registry) =>
       runInEnvironment(
         target.environmentId,
-        options.execute(target.input, registry, target.environmentId),
+        Effect.suspend(() => {
+          const identity = registry.get(sessions.verifiedSessionAtom(target.environmentId));
+          const subject =
+            identity === null || identity === "unauthenticated"
+              ? null
+              : (identity.localSubjectId ?? null);
+          return options
+            .execute(target.input, registry, target.environmentId)
+            .pipe(Effect.provideService(QueryPersistenceSubject, subject));
+        }),
       ),
   });
 }

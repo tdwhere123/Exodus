@@ -115,7 +115,12 @@ function resolveActivationThreadId(
  */
 export function useOpenLocalWorkspace() {
   const localEnvironment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
-  const domainProjection = useExodusDomainProjection(localEnvironment?.environmentId ?? null);
+  const domainProjection = useExodusDomainProjection(localEnvironment?.environmentId ?? null, [
+    "bots",
+    "conversations",
+    "currentBindings",
+    "bindings",
+  ]);
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     label: "project unarchive",

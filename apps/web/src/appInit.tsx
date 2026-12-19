@@ -23,11 +23,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { startHostEnvironmentLookup } from "./environments/primaryEnvironment";
 import { primaryServerConfigAtom } from "./environments/server";
 import { startBrowserProfileReporting } from "./environments/settings/browserProfileReporter";
-import {
-  getClientSettings,
-  startModelPreferencesMigration,
-  subscribeClientSettings,
-} from "./environments/settings/clientSettings";
+import { getClientSettings, subscribeClientSettings } from "./environments/settings/clientSettings";
 
 function startDocumentTitle(): void {
   const write = () => {
@@ -85,7 +81,6 @@ export function startAppServices(): AppRouter {
   startDocumentTitle();
   startHostEnvironmentLookup();
   startBrowserChromeThemeSync(router);
-  startModelPreferencesMigration();
   startBrowserProfileReporting();
   startSshPasswordPromptQueue();
 

@@ -9,6 +9,19 @@ import { Input, type InputProps } from "../primitives/input";
 import { renderClosingPositioner } from "./popover";
 
 const Menu = MenuPrimitive.Root;
+// Native buttons preserve the existing control layout inside composite menus.
+export function MenuButton(props: MenuPrimitive.Item.Props) {
+  return <MenuPrimitive.Item nativeButton render={<button type="button" />} {...props} />;
+}
+
+export function MenuRadioButton(props: MenuPrimitive.RadioItem.Props) {
+  return <MenuPrimitive.RadioItem nativeButton render={<button type="button" />} {...props} />;
+}
+
+export function MenuSubButton(props: MenuPrimitive.SubmenuTrigger.Props) {
+  return <MenuPrimitive.SubmenuTrigger nativeButton render={<button type="button" />} {...props} />;
+}
+
 const MENU_ACTION_TYPE = "text-(length:--ex-text-ui) leading-(--ex-leading-ui)";
 
 function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Props) {
@@ -30,6 +43,7 @@ function MenuPopup({
   anchor,
   keepMounted = false,
   width = "default",
+  padding = "default",
   ...props
 }: MenuPrimitive.Popup.Props & {
   align?: MenuPrimitive.Positioner.Props["align"];
@@ -40,6 +54,7 @@ function MenuPopup({
   anchor?: MenuPrimitive.Positioner.Props["anchor"];
   keepMounted?: boolean;
   width?: "default" | "content";
+  padding?: "default" | "none";
 }) {
   return (
     <MenuPrimitive.Portal keepMounted={keepMounted}>
@@ -62,7 +77,11 @@ function MenuPopup({
           )}
           data-slot="menu-popup"
         >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+          {padding === "none" ? (
+            children
+          ) : (
+            <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
+          )}
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>

@@ -9,17 +9,14 @@ import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import {
-  newExodusRequestId,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-} from "~/environments/exodus";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
 import { environmentThreadDetails } from "~/environments/threads";
 import { InlineButton } from "~/ui/primitives/button";
 import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { CaretDown, DotsThree } from "~/ui/icons";
 import { Popover, PopoverTrigger, PopoverPopup } from "~/ui/overlays/popover";
 
+import { useRoomDeliveryProjection } from "./roomDeliveryProjection";
 import { selectRoomMessageDeliveries } from "./roomDeliverySource";
 import { RoomPendingApprovals } from "./RoomPendingApprovals";
 import { DeliveryRow, namedDeliveryStatus } from "../RoomDeliveryStrip";
@@ -198,7 +195,7 @@ export function RoomComposerActivity({
   environmentId,
   roomId,
 }: Pick<ConnectedRoomDeliveryStripProps, "environmentId" | "roomId">) {
-  const { state } = useExodusDomainProjection(environmentId);
+  const { state } = useRoomDeliveryProjection(environmentId, roomId);
   const gt = useGT();
   const groups = new Map<MessageId, RecipientDelivery[]>();
   const keys = new Set<string>();
@@ -324,7 +321,7 @@ export function ConnectedRoomDeliveryStrip({
   multiple,
 }: ConnectedRoomDeliveryStripProps) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useRoomDeliveryProjection(environmentId, roomId);
   const { state } = projection;
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const threadKeys = new Set<string>();

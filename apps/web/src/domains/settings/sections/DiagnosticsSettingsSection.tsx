@@ -5,7 +5,8 @@ import { FormRow } from "~/ui/form/FormRow";
 import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
 import { SettingsActionRow, SettingsGroup } from "../fields/SettingsFields";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
-import type { SettingsSurfaceProps } from "../settingsTypes";
+import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
+
 import { AboutUpdatesSection } from "./AboutUpdatesSection";
 import "../settings.css";
 

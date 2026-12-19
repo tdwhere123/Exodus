@@ -1,13 +1,12 @@
+import { createFileEditorCommands } from "@exodus/client-runtime/workspace";
 import { createFormatConversionCommands } from "@exodus/client-runtime/content";
 import {
-  createEnvironmentRpcCommand,
   environmentConnectionAtom,
   runAtomCommand,
   type AtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_OBSERVATION_QUERY_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -19,15 +18,7 @@ import { environmentProjects, projectEnvironment } from "~/environments/workspac
 import type { ProjectFileEditorIo } from "./editingTypes";
 
 // A preflight read needs its own RPC, even when a preview query is already in flight.
-const readCurrentFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "project-file-editor:read-current-file",
-  tag: WS_METHODS.projectsReadFile,
-});
-
-const currentFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "project-file-editor:disk-state",
-  tag: EXODUS_OBSERVATION_QUERY_METHODS.currentFile,
-});
+const { readCurrentFile, currentFile } = createFileEditorCommands(connectionAtomRuntime);
 
 const conversionCommands = createFormatConversionCommands(connectionAtomRuntime);
 

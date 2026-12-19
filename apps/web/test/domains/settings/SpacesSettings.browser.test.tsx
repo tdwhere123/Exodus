@@ -5,8 +5,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { mapSpacesFromStore } from "~/domains/settings/connected/settingsProjection";
 import { createSpacesController } from "~/domains/settings/connected/spacesController";
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type { SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
+import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
+
 import zh from "~/i18n/translations/zh.json";
 import { createSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";

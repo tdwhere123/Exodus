@@ -48,7 +48,9 @@ vi.mock("~/environments/exodus", () => ({
   exodusStreams: undefined,
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
-  useExodusDomainProjection: () => ({ status: "ready", state: mock.state, error: null }),
+}));
+vi.mock("~/domains/conversation/room/delivery/roomDeliveryProjection", () => ({
+  useRoomDeliveryProjection: () => ({ status: "ready", state: mock.state, error: null }),
 }));
 
 vi.mock("~/environments/threads", () => ({

@@ -159,7 +159,9 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 
 #### 本地正式 Web 复跑
 
-新增入口 `e7b0c8954`、`6393a5899`、`854a951e4`。**七项整窗均为 NOT_VERIFIED**。仅在 Node 26.13.1 验过脚本语法、回执拦截单测和 Main、Room 旧版数据库夹具初始化。上表结论不变。
+Node 26.13.1、pnpm 12.14.0、Pi 1.10.0，执行 `pnpm exec vp run --filter @exodus/server build` 后，以下七项在同一打包 Host、沙箱 Chromium 和隔离本地端点通过。首次复跑发现 Main 的回执拦截装得太晚，改在创建连接时注册监听并只为首次提交启用，刷新前后均核对冻结信封。日常文件首次创建期间权限原子被释放，视图现在保持订阅至卸载，权限变化仍使原草稿失效。这七项只覆盖表内操作。
+
+同一构建的另外十个入口 `main`、`main-reconnect`、`main-stop`、`room`、`room-coordinator`、`approval`、`approval-allow`、`rich`、`files`、`worker` 全部退出 0。覆盖 Main 历史分叉与返回、断线重连、停止与恢复、Room 定向与协调者投递、人工允许和拒绝、表格保存失败后的恢复、磁盘字节回读与 Worker 单次回报。共 17 个入口。桌面安装包、跨机或真实外网和内核切换后的同候选重验仍为 `NOT_VERIFIED`。
 
 协调者在同一候选准备好固定依赖、Pi、带沙箱的 Chromium 和含 Web 客户端的 Host 构建后，从仓库根目录逐项运行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。每项独用临时 HOME 和本地模型端点。按进程退出码记录结果，保留失败阶段和请求数。详见[运行器](../../.github/scripts/verify-conversation-journey.mjs)和[构建前提](../../.github/workflows/conversation-journey.yml)。
 

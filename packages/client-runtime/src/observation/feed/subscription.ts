@@ -92,8 +92,8 @@ export function subscribeObservationProjection(filter?: {
   readonly subscriptionId?: ObservationSubscriptionId;
   readonly botId?: BotId;
 }) {
+  const follower = observationFollower(filter);
   return Stream.suspend(() => {
-    const follower = observationFollower(filter);
     return subscribeDynamicMapped(
       EXODUS_OBSERVATION_QUERY_METHODS.subscribe,
       () => Effect.sync(follower.request),

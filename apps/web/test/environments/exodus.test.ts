@@ -27,12 +27,12 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const testState = vi.hoisted(() => ({
   atomOverrides: new Map<Atom.Atom<unknown>, AsyncResult.AsyncResult<unknown, unknown>>(),
-  observedAtoms: [] as Array<Atom.Atom<unknown>>,
+  projectionRegistry: null as AtomRegistry.AtomRegistry | null,
   runAtomCommand: vi.fn(),
 }));
 
@@ -48,11 +48,10 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
   useAtomValue: (atom: Atom.Atom<unknown>) => {
-    testState.observedAtoms.push(atom);
     if (testState.atomOverrides.has(atom)) {
       return testState.atomOverrides.get(atom);
     }
-    return registry.get(atom);
+    return (testState.projectionRegistry ?? registry).get(atom);
   },
 }));
 
@@ -78,6 +77,7 @@ import {
   mapAsyncResultToProjectionStatus,
   newExodusRequestId,
   useExodusDispatchCommand,
+  useBindingOwner,
   useExodusDomainProjection,
   useExodusHostResources,
   useExodusObservationProjection,
@@ -190,7 +190,8 @@ function makeTelemetryFixture(processCount = 2): ResourceTelemetrySnapshot {
 describe("apps/web/src/state/exodus", () => {
   beforeEach(() => {
     testState.atomOverrides.clear();
-    testState.observedAtoms.length = 0;
+    testState.projectionRegistry?.dispose();
+    testState.projectionRegistry = null;
     testState.runAtomCommand.mockReset();
   });
 
@@ -327,13 +328,25 @@ describe("apps/web/src/state/exodus", () => {
       ...emptyDomainProjectionState,
       cursor: ProjectionCursor.make({ streamId: "dom-1", sequence: 9 }),
     };
-    testState.atomOverrides.set(domainAtom, AsyncResult.success(domainReady, { timestamp: 1_000 }));
+    testState.projectionRegistry = AtomRegistry.make({
+      initialValues: [
+        [
+          domainAtom,
+          AsyncResult.success(domainReady, { timestamp: 1_000 }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
     expect(useExodusDomainProjection(ENV_PRIMARY)).toEqual({
       status: "ready",
       state: domainReady,
       error: null,
     });
-    expect(testState.observedAtoms).toContain(domainAtom);
+    expect(useExodusDomainProjection(ENV_PRIMARY, ["bots"]).state).toBe(domainReady);
+    expect(useBindingOwner(ENV_PRIMARY, BindingId.make("binding-missing"))).toStrictEqual({
+      binding: undefined,
+      bot: undefined,
+    });
 
     const obsAtomDefault = exodusStreams.observationProjection({
       environmentId: ENV_PRIMARY,

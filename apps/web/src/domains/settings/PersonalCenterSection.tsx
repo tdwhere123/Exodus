@@ -20,6 +20,7 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { ProfileShareDialog } from "./profile-share/ProfileShareDialog";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import {
   formatCountValue,
   formatHandle,
@@ -27,7 +28,6 @@ import {
   resolveInitials,
   UNKNOWN_METRIC,
   type ReplyStylePreference,
-  type SettingsSurfaceProps,
 } from "./settingsTypes";
 import "./settings.css";
 

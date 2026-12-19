@@ -26,7 +26,10 @@ export function IssueRelationships({
     open ? issueEnvironment.linkedThreads({ environmentId, input: reference }) : null,
     resolve,
   );
-  const projection = useExodusDomainProjection(open ? environmentId : null);
+  const projection = useExodusDomainProjection(open ? environmentId : null, [
+    "bindings",
+    "conversations",
+  ]);
   const links = relationships.isSuccess ? (relationships.data?.threads ?? []) : [];
 
   return (

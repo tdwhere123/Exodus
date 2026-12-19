@@ -136,7 +136,9 @@ vi.mock("~/environments/access", () => ({
 vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("user-action"),
   useExodusDispatchCommand: () => vi.fn(),
-  useExodusDomainProjection: () => ({ status: "ready", state: state.domain, error: null }),
+}));
+vi.mock("~/domains/conversation/room/delivery/roomDeliveryProjection", () => ({
+  useRoomDeliveryProjection: () => ({ status: "ready", state: state.domain, error: null }),
 }));
 vi.mock("~/environments/threads", () => ({
   environmentThreadDetails: {

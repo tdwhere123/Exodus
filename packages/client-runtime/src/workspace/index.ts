@@ -18,3 +18,4 @@ export * from "./preview/preview.ts";
 export * from "./preview/previewTunnel.ts";
 
 export * from "./files/fileDrafts.ts";
+export { createFileEditorCommands } from "./files/editorCommands.ts";

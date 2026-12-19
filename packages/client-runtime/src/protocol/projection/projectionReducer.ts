@@ -767,3 +767,22 @@ function versionOf(entity: { readonly version: number }): number {
 function watermarkKey(entity: string, id: string): string {
   return `${entity}:${id}`;
 }
+
+// Presentation subscribers do not consume the transport cursor or tombstone versions.
+// A resync must still invalidate even a view that only observes a single table.
+const presentationFields = (
+  Object.keys(emptyDomainProjectionState) as (keyof DomainProjectionState)[]
+).filter((key) => key !== "cursor" && key !== "watermarks");
+
+export function sameDomainRecords(
+  previous: DomainProjectionState,
+  next: DomainProjectionState,
+  fields: readonly (keyof DomainProjectionState)[] = presentationFields,
+) {
+  return (
+    previous === next ||
+    (previous.resync === next.resync &&
+      previous.pendingSnapshot === next.pendingSnapshot &&
+      fields.every((key) => previous[key] === next[key]))
+  );
+}

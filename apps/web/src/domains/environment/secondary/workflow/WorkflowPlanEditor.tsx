@@ -37,7 +37,7 @@ export function WorkflowPlanEditor({
   onSave: (name: string, source: string) => void;
 }) {
   const gt = useGT();
-  const state = useExodusDomainProjection(environmentId).state;
+  const state = useExodusDomainProjection(environmentId, ["bots", "conversations"]).state;
   const bots = selectActiveBots(state);
   const [request, setRequest] = useState("");
   const [plan, setPlan] = useState<WorkflowPlan>(

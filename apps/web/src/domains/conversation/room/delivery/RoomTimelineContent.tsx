@@ -22,7 +22,7 @@ import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "r
 import { environmentThreadDetails } from "~/environments/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
-import { TimelineMessageAttachments } from "../../timeline/TimelineMessageAttachments";
+import { TimelineMessageAttachments } from "../../timeline/message/TimelineMessageAttachments";
 import { TimelinePrivateRequestCard } from "../../timeline/requests/TimelinePrivateRequestCard";
 import type { TimelineQueries } from "../../timeline/timelineQueries";
 

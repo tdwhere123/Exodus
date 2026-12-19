@@ -125,7 +125,16 @@ function FloatingEditor({
   const gt = useGT();
   const slot = useSavedComposer();
   const activeTarget = useActiveInteractionTarget();
-  const domainState = useExodusDomainProjection(environmentId).state;
+  const domainState = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "currentBindings",
+    "bindings",
+    "rooms",
+    "roomMembers",
+    "grants",
+    "forks",
+  ]).state;
   const environment = useEnvironment(environmentId);
   const projects = useProjects();
   const [targetsOpen, setTargetsOpen] = useState(false);

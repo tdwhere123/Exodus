@@ -13,11 +13,8 @@ import {
   SettingsSwitchRow,
 } from "../fields/SettingsFields";
 import { StatusIndicator } from "../providers/ProviderModelsAccordion";
-import type {
-  BackgroundActivityProfilePreference,
-  HostConnectionStatus,
-  SettingsSurfaceProps,
-} from "../settingsTypes";
+import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
+import type { BackgroundActivityProfilePreference, HostConnectionStatus } from "../settingsTypes";
 import {
   localWindowsBackendPort,
   WindowsBackendSettingsConnection,

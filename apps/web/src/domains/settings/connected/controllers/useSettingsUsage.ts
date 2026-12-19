@@ -39,9 +39,11 @@ interface EnvironmentUsageStatus {
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
-    const input = JSON.parse(windowKey) as UsageSummaryInput;
+    const [target, input] = JSON.parse(windowKey) as [EnvironmentId | null, UsageSummaryInput];
+    if (!target) return [];
     const statuses: EnvironmentUsageStatus[] = [];
     for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
+      if (environmentId !== target) continue;
       const isConnected = presentation.connection.phase === "connected";
       const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
       const access = resolveUsageAccess({
@@ -83,23 +85,10 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
   }).pipe(Atom.withLabel(`web-usage:window:${windowKey}`)),
 );
 
-export function useUsage(
-  input: UsageSummaryInput,
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
-) {
-  const windowKey = JSON.stringify({
-    sinceDay: input.sinceDay,
-    untilDay: input.untilDay,
-    timeZone: input.timeZone,
-    resolution: input.resolution,
-    sinceTime: input.sinceTime,
-    untilTime: input.untilTime,
-  });
-  const environments = useAtomValue(usageByWindowAtom(windowKey));
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((e) => selectedEnvironmentIds.has(e.environmentId));
+export function useUsage(input: UsageSummaryInput, environmentId: EnvironmentId | null) {
+  const selectedEnvironments = useAtomValue(
+    usageByWindowAtom(JSON.stringify([environmentId, input])),
+  );
   const answered = selectedEnvironments.filter((e) => e.summary !== null).length;
   const stillReporting = selectedEnvironments.filter(
     (e) => e.summary === null && e.error === null,
@@ -121,7 +110,7 @@ export function useUsage(
               readEnvironmentScope(e.environmentId, AuthDiagnosticsReadScope),
           )
           .map(({ environmentId }) => environmentId),
-        input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+        input: nextInput ?? input,
       }),
   };
 }

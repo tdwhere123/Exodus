@@ -445,7 +445,7 @@ function WorkflowStartForm({
   const resolve = useMessages();
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const start = useAtomCommand(serverEnvironment.startWorkflow, { reportFailure: false });
-  const bots = selectActiveBots(useExodusDomainProjection(environmentId).state);
+  const bots = selectActiveBots(useExodusDomainProjection(environmentId, ["bots"]).state);
   const projects = useProjects().filter(
     (project) => project.environmentId === environmentId && project.isScratch !== true,
   );

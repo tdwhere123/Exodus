@@ -1,10 +1,9 @@
+import { createExternalMcpCommands } from "@exodus/client-runtime/observation";
 import { useAtomValue } from "@effect/atom-react";
 import { configuredSecretSources, type SecretRequestSource } from "@exodus/client-runtime/access";
 import { selectActiveBots } from "@exodus/client-runtime/bot";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import { RequestId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ExternalMcpChange, ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
-import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
 import { T, msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
@@ -25,14 +24,7 @@ import { ExternalMcpForm } from "./ExternalMcpForm";
 import { ExternalMcpSetup } from "./ExternalMcpSetup";
 import { useProjects } from "~/environments/entities";
 
-const listServers = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "external-mcp-list",
-  tag: EXODUS_EXTERNAL_MCP_METHODS.list,
-});
-const changeServer = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "external-mcp-change",
-  tag: EXODUS_EXTERNAL_MCP_METHODS.change,
-});
+const { listServers, changeServer } = createExternalMcpCommands(connectionAtomRuntime);
 
 type Bot = { readonly botId: BotId; readonly name: string };
 type Edit = (
@@ -234,7 +226,7 @@ function ExternalMcpManagement({
   const t = useMessages();
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const sources = config ? configuredSecretSources(config.settings.secretProviders, t) : [];
-  const bots = selectActiveBots(useExodusDomainProjection(environmentId).state).filter(
+  const bots = selectActiveBots(useExodusDomainProjection(environmentId, ["bots"]).state).filter(
     (bot) => bot.deletionBarrierAt === null,
   );
   return <ExternalMcpSection {...section} bots={bots} sources={sources} />;

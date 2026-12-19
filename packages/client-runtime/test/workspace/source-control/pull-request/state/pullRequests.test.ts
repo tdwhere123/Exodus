@@ -1240,7 +1240,9 @@ it.effect("shows an action's reply in loaded readers and moves list rows without
       "environment-data:pull-requests:linked-summary",
       actionReference,
     );
-    expect(JSON.parse(saved.get(summaryKey) ?? "null")).toMatchObject({ state: "merged" });
+    expect(
+      JSON.parse(saved.get(JSON.stringify(["project-owner", summaryKey])) ?? "null"),
+    ).toMatchObject({ state: "merged" });
     // Snapshot writers see the patched rows the way they see an answer.
     expect(listAnswers).toContainEqual([expect.objectContaining({ state: "merged" })]);
     // Only a read can place a row the listing did not hold.
@@ -2206,15 +2208,23 @@ it.effect("updates cached labels after successful edits without rereading the ho
 
 vi.mock("../../../../../src/access/session/session.ts", () => ({
   createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: verifiedSessions,
     sessionStateAtom: grantedSessions,
     initialConfigValueAtom: initialConfigs,
   }),
 }));
 const initialConfigs = Atom.family((_id: EnvironmentId) => Atom.make<unknown>(null));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
 const grantedSessions = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(
     AsyncResult.success({
       authenticated: true,
+      localSubjectId: "project-owner",
       auth: {
         policy: "remote-reachable" as const,
         bootstrapMethods: [],
@@ -2246,6 +2256,7 @@ it.effect("denies a routed write when only the origin has source-control permiss
       grantedSessions(local),
       AsyncResult.success({
         authenticated: true,
+        localSubjectId: "project-owner",
         scopes: [],
         auth: {
           policy: "remote-reachable" as const,

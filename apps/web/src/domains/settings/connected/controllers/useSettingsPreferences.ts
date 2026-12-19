@@ -52,7 +52,7 @@ import {
   feedbackForSignInTimeout,
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
-} from "../googleSignInFeedback";
+} from "./googleSignInFeedback";
 
 export interface StatusCallbacks {
   readonly setSaving: () => void;

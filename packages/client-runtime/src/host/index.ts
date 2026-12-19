@@ -8,3 +8,7 @@ export * from "./settings/formatting/clock.ts";
 export * from "./settings/formatting/delayedStatus.ts";
 export * from "./settings/formatting/listFormat.ts";
 export * from "./settings/formatting/contractLabels.ts";
+export {
+  createClientSettingsStore,
+  type ClientSettingsHydrationStatus,
+} from "./settings/clientSettings.ts";

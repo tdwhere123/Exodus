@@ -33,9 +33,18 @@ import { createProjectEnvironmentAtoms } from "../../../../src/workspace/project
 const decodeReadFileInput = Schema.decodeUnknownSync(ProjectReadFileInput);
 const decodeReadFileResult = Schema.decodeUnknownSync(ProjectReadFileResult);
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
-vi.mock("../../../src/access/session/session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: sessions }),
+vi.mock("../../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: verifiedSessions,
+    sessionStateAtom: sessions,
+  }),
 }));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(sessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
 const sessions = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.initial()),
 );
@@ -129,10 +138,13 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   });
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  const stopSession = registry.mount(sessions(ENVIRONMENT_ID));
+  yield* Effect.addFinalizer(() => Effect.sync(stopSession));
   registry.set(
     sessions(ENVIRONMENT_ID),
     AsyncResult.success({
       authenticated: true,
+      localSubjectId: "project-owner",
       auth: {
         policy: "remote-reachable" as const,
         bootstrapMethods: [],

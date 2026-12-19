@@ -91,7 +91,11 @@ export function useGitWorkspace(options: UseGitWorkbenchOptions) {
   const mainCwd = projectScope.status === "ready" ? projectScope.cwd : null;
   const projectId = projectScope.status === "ready" ? projectScope.project.id : null;
 
-  const domainProjection = useExodusDomainProjection(readyEnvId);
+  const domainProjection = useExodusDomainProjection(readyEnvId, [
+    "workItems",
+    "workAttempts",
+    "bindings",
+  ]);
   const projectThreads =
     projectId === null
       ? []

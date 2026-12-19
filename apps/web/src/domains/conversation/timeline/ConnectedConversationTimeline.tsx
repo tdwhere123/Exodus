@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
+  sameRoomTimelineRecords,
   selectActiveRoomMembers,
   selectChapterAnchorsForConversation,
   selectConversationReadState,
@@ -106,12 +107,18 @@ function selectTimelineDomain(
     chapterAnchors: selectChapterAnchorsForConversation(state, conversationId),
     mainBot: conversation?.kind === "main" ? selectBotById(state, conversation.botId) : undefined,
     forkBot: conversation?.kind === "fork" ? selectBotById(state, conversation.botId) : undefined,
-    // Room timelines render deliveries, members and names from the whole projection.
-    roomState: conversation?.kind === "room" ? state : null,
+    roomProjection: conversation?.kind === "room" ? { state, roomId: conversation.roomId } : null,
   };
 }
 
-const timelineDomain = makeConversationDomainSlice("timeline-domain", selectTimelineDomain);
+const timelineDomain = makeConversationDomainSlice("timeline-domain", selectTimelineDomain, {
+  roomProjection: (a, b) =>
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.roomId === b.roomId &&
+      sameRoomTimelineRecords(a.state, b.state, a.roomId)),
+});
 
 export function ConnectedConversationTimeline({
   conversationId,
@@ -130,8 +137,9 @@ export function ConnectedConversationTimeline({
     chapterAnchors,
     mainBot,
     forkBot,
-    roomState,
+    roomProjection,
   } = useAtomValue(timelineDomain(environmentId, conversationId));
+  const roomState = roomProjection?.state;
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const queries = useTimelineQueries(environmentId, conversationId);
   const responder = useTimelineRuntimeRequestResponder(environmentId);

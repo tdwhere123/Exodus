@@ -23,6 +23,7 @@ import {
   StatusIndicator,
   useProviderDisclosures,
 } from "./providers/ProviderModelsAccordion";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import type {
   ModelOption,
   ModelProviderItem,
@@ -30,7 +31,6 @@ import type {
   ProviderModelEntry,
   ModelPreferenceSlot,
   RuntimeHealthStatus,
-  SettingsSurfaceProps,
 } from "./settingsTypes";
 import "./settings.css";
 

@@ -75,8 +75,10 @@ export function followDomainProjection<E, R>(
 }
 
 export function subscribeDomainProjection() {
+  // The subscription belongs to one verified subject partition. Retain its cursor
+  // when identity verification pauses and resumes the transport stream.
+  const follower = projectionFollower();
   return Stream.suspend(() => {
-    const follower = projectionFollower();
     return subscribeDynamicMapped(
       EXODUS_WS_METHODS.subscribeProjection,
       () => Effect.sync(follower.request),

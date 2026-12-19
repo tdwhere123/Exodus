@@ -7,12 +7,8 @@ import {
   SettingsSelectRow,
   SettingsSwitchRow,
 } from "../fields/SettingsFields";
-import type {
-  ProjectPreferences,
-  SettingsSurfaceProps,
-  WorktreeDefaults,
-  WorktreeDefaultsPatch,
-} from "../settingsTypes";
+import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
+import type { ProjectPreferences, WorktreeDefaults, WorktreeDefaultsPatch } from "../settingsTypes";
 
 function retentionOptions(current: number | null, settled: boolean) {
   const days = new Set([1, 7, 14, 30, 60]);

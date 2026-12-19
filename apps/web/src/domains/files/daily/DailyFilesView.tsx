@@ -1,3 +1,4 @@
+import { useAtomMount } from "@effect/atom-react";
 import { selectActiveBots, selectMainBot } from "@exodus/client-runtime/bot";
 import {
   AuthFilesystemReadScope,
@@ -30,8 +31,9 @@ const draftScopes = [
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
 ] as const;
-const dailyDraftAccess = Atom.family((environmentId: EnvironmentId) =>
+const dailyDraftAccess = Atom.family((environmentId: EnvironmentId | null) =>
   Atom.make((get): { subject: string | null } | null => {
+    if (!environmentId) return null;
     const prior = Option.getOrNull(get.self<{ subject: string | null } | null>());
     const session = get(environmentSession.sessionStateAtom(environmentId));
     if (draftScopes.some((scope) => sessionDeniesScope(session, scope))) return null;
@@ -46,13 +48,16 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
   const store = useContext(SpaceStoreContext);
   const { enabled: filesEnabled } = useViewAvailability("file");
   const environmentId = usePrimaryEnvironmentId();
-  const { state } = useExodusDomainProjection(environmentId);
+  const { state } = useExodusDomainProjection(environmentId, ["bots"]);
   const files = useFilesystemReadAccess(environmentId);
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const projects = useProjects();
   const command = useAtomCommand(projectEnvironment.workbenchDocuments);
+  // Keep the authority alive across the first read/create RPC, before a draft can subscribe.
+  const authority = dailyDraftAccess(environmentId);
+  useAtomMount(authority);
   if (!environmentId || files.isPending)
     return (
       <p role="status">
@@ -65,7 +70,6 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
         <T>This connection cannot read documents.</T>
       </p>
     );
-  const authority = dailyDraftAccess(environmentId);
   const main = selectMainBot(state);
   const bots = selectActiveBots(state)
     .filter((b) => b.deletionBarrierAt === null)

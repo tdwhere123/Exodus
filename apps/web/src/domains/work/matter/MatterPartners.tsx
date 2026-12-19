@@ -29,7 +29,7 @@ interface Props {
 
 export function MatterPartners({ environmentId, matter, canEdit, busy, onChange }: Props) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, ["bots"]);
   const [expanded, setExpanded] = useState(false);
   const [selected, select] = useState<BotId | null>(null);
   const shares = new Map(matter.shares.map((s) => [s.botId, s]));

@@ -85,6 +85,7 @@ vi.mock("~/environments/server", () => ({
   serverEnvironment: { configValueAtom: vi.fn(), answerSecretRequest: {} },
 }));
 vi.mock("~/environments/exodus", () => ({
+  exodusStreams: {},
   makeConversationDomainSlice:
     (_label: string, select: (p: unknown, id: unknown) => unknown) =>
     (_environmentId: unknown, conversationId: unknown) => ({

@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   EnvironmentQueryStore,
+  QueryPersistenceSubject,
   persistQuery,
 } from "../../../src/transport/rpc/queryPersistence.ts";
 
@@ -32,7 +33,10 @@ describe("query persistence", () => {
       expect(yield* persisted.load(env, "open")).toEqual(Option.some({ title: "saved" }));
       expect(yield* persisted.load(other, "open")).toEqual(Option.none());
       expect(yield* persisted.load(env, "closed")).toEqual(Option.none());
-    }).pipe(Effect.provideService(EnvironmentQueryStore, store())),
+    }).pipe(
+      Effect.provideService(EnvironmentQueryStore, store()),
+      Effect.provideService(QueryPersistenceSubject, "owner"),
+    ),
   );
 
   it.effect("ignores corrupt or incompatible records", () =>
@@ -40,12 +44,13 @@ describe("query persistence", () => {
       expect(yield* persisted.load(env, "broken")).toEqual(Option.none());
       expect(yield* persisted.load(env, "incompatible")).toEqual(Option.none());
     }).pipe(
+      Effect.provideService(QueryPersistenceSubject, "owner"),
       Effect.provideService(
         EnvironmentQueryStore,
         store(
           new Map([
-            ["one:broken", "not json"],
-            ["one:incompatible", '{"title":42}'],
+            ['one:["owner","broken"]', "not json"],
+            ['one:["owner","incompatible"]', '{"title":42}'],
           ]),
         ),
       ),
@@ -63,5 +68,8 @@ it.effect("restores line counts when visible PR batches change", () =>
     const key = JSON.stringify(["stats", { refs: [first] }]);
     expect(yield* cache.load(env, key)).toEqual(Option.some({ stats: [stat] }));
     expect(yield* cache.load(other, key)).toEqual(Option.none());
-  }).pipe(Effect.provideService(EnvironmentQueryStore, store())),
+  }).pipe(
+    Effect.provideService(EnvironmentQueryStore, store()),
+    Effect.provideService(QueryPersistenceSubject, "owner"),
+  ),
 );

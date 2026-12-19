@@ -8,7 +8,10 @@ import type {
 } from "@exodus/contracts/conversation";
 
 import {
+  currentBindingKey,
+  grantKey,
   roomMemberKey,
+  sameDomainRecords,
   type DomainProjectionState,
 } from "../../protocol/projection/projectionReducer.ts";
 
@@ -97,6 +100,107 @@ export function selectRoomTimelineMessages(
   return Object.values(state.roomMessages)
     .filter((message) => message.roomId === roomId)
     .sort(compareRoomMessages);
+}
+
+// Check both sides so insertions, removals and moves between rooms are visible.
+function sameRows<T>(
+  previous: Readonly<Record<string, T>>,
+  next: Readonly<Record<string, T>>,
+  belongs: (row: T) => boolean,
+) {
+  if (previous === next) return true;
+  for (const key of Object.keys(previous)) {
+    const row = previous[key]!;
+    if (row !== next[key] && belongs(row)) return false;
+  }
+  for (const key of Object.keys(next)) {
+    const row = next[key]!;
+    if (row !== previous[key] && belongs(row)) return false;
+  }
+  return true;
+}
+
+// Compare immutable records without constructing a partial DomainProjectionState.
+// A delivery can refer to a historical binding or a Bot no longer in the room.
+export function sameRoomTimelineRecords(
+  previous: DomainProjectionState,
+  next: DomainProjectionState,
+  roomId: RoomId,
+): boolean {
+  const room = previous.rooms[roomId];
+  if (
+    room !== next.rooms[roomId] ||
+    previous.resync !== next.resync ||
+    previous.pendingSnapshot !== next.pendingSnapshot
+  )
+    return false;
+  if (
+    !sameRows(previous.roomMembers, next.roomMembers, (member) => member.roomId === roomId) ||
+    !sameRows(previous.roomMessages, next.roomMessages, (message) => message.roomId === roomId) ||
+    !sameRows(
+      previous.recipientDeliveries,
+      next.recipientDeliveries,
+      (delivery) => previous.roomMessages[delivery.messageId]?.roomId === roomId,
+    ) ||
+    (room &&
+      !sameRows(
+        previous.bindings,
+        next.bindings,
+        (binding) =>
+          binding.kind === "room_member" && binding.conversationId === room.conversationId,
+      ))
+  )
+    return false;
+
+  if (previous.roomMessages !== next.roomMessages) {
+    // The invitation guard reads the parent by id before checking its room.
+    for (const message of Object.values(previous.roomMessages)) {
+      const parent = message.replyToMessageId;
+      if (
+        message.roomId === roomId &&
+        parent !== null &&
+        previous.roomMessages[parent] !== next.roomMessages[parent]
+      )
+        return false;
+    }
+  }
+  if (sameDomainRecords(previous, next, ["bots", "bindings", "grants", "currentBindings"]))
+    return true;
+
+  const bots = new Set<BotId>();
+  for (const member of Object.values(previous.roomMembers)) {
+    if (member.roomId === roomId && member.status === "active") bots.add(member.botId);
+  }
+  for (const message of Object.values(previous.roomMessages)) {
+    if (message.roomId !== roomId) continue;
+    if (message.author.kind === "bot") bots.add(message.author.botId);
+    for (const mention of message.mentions) if (mention.kind === "bot") bots.add(mention.botId);
+  }
+  for (const delivery of Object.values(previous.recipientDeliveries)) {
+    if (previous.roomMessages[delivery.messageId]?.roomId !== roomId) continue;
+    if (previous.bindings[delivery.bindingId] !== next.bindings[delivery.bindingId]) return false;
+    const botId = resolveDeliveryBotId(previous, delivery);
+    if (botId !== undefined) bots.add(botId);
+  }
+  for (const botId of bots) {
+    if (previous.bots[botId] !== next.bots[botId]) return false;
+    if (!room) continue;
+    if (room.projectId !== null) {
+      const key = grantKey(botId, room.projectId);
+      if (previous.grants[key] !== next.grants[key]) return false;
+    }
+    const key = currentBindingKey({
+      kind: "room_member",
+      roomId,
+      botId,
+      scopeProjectId: room.projectId,
+    });
+    const pointer = previous.currentBindings[key];
+    if (pointer !== next.currentBindings[key]) return false;
+    if (pointer && previous.bindings[pointer.bindingId] !== next.bindings[pointer.bindingId])
+      return false;
+  }
+  return true;
 }
 
 interface RoomContactSummary {

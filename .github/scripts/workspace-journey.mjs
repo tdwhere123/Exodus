@@ -66,14 +66,18 @@ export async function exerciseInbox({ page, prompt, markStage }) {
   NodeAssert.equal(await composer(page).inputValue(), prompt);
 }
 
-async function openDailyFiles(page, bot) {
+async function openDailyFiles(page, bot, markStage) {
+  markStage("daily-project-settings");
   await page.getByTestId("shell-cluster-settings").click();
   await page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
   const folder = page.locator('[data-slot="partner-folder-trigger"]').filter({ hasText: bot.name });
+  markStage("daily-partner-folder");
   await folder.waitFor();
   if ((await folder.getAttribute("aria-expanded")) === "false") await folder.click();
+  markStage("daily-open-partner-files");
   await button(page, "Organize in Daily files").click();
   const daily = page.locator('[data-slot="daily-files"]:visible');
+  markStage("daily-show-panel");
   await daily.waitFor();
   return daily;
 }
@@ -81,11 +85,19 @@ async function openDailyFiles(page, bot) {
 export async function exerciseDailyFiles({ app, bot, prompt, reopen, markStage }) {
   markStage("daily-create-without-project");
   await composer(app.page).fill(prompt);
-  const daily = await openDailyFiles(app.page, bot);
+  const daily = await openDailyFiles(app.page, bot, markStage);
+  markStage("daily-new-document");
   await button(daily, "New document").click();
   await daily.getByRole("textbox", { name: "Document name" }).fill("Journey");
+  markStage("daily-create-document");
   await button(daily, "Create").click();
   const editor = (root) => root.getByRole("textbox", { name: "Journey.md", exact: true });
+  markStage("daily-create-result");
+  const document = daily.locator('[data-slot="daily-document"]');
+  await document.or(daily.getByRole("alert")).first().waitFor();
+  markStage("daily-create-confirmed");
+  NodeAssert.ok(await document.isVisible());
+  markStage("daily-open-editor");
   await editor(daily).click();
   await app.page.keyboard.insertText(prompt);
   markStage("daily-save");
@@ -116,7 +128,7 @@ export async function exerciseDailyFiles({ app, bot, prompt, reopen, markStage }
 
   markStage("daily-restart-readback");
   const fresh = await reopen();
-  const files = await openDailyFiles(fresh.page, bot);
+  const files = await openDailyFiles(fresh.page, bot, markStage);
   await files.getByRole("button", { name: /Journey\.md/ }).click();
   await editor(files).waitFor();
   NodeAssert.equal((await editor(files).innerText()).trim(), prompt);

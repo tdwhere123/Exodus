@@ -29,7 +29,8 @@ import {
   VoiceDictationControl,
   type VoiceDictationControlProps,
 } from "../voice/VoiceDictationControl";
-import { ComposerModelPicker, ComposerStopButton } from "./ComposerControls";
+import { ComposerModelPicker } from "../controls/model/ComposerModelPicker";
+import { ComposerStopButton } from "./ComposerControls";
 import { insertComposerDraftTranscript } from "./composerSendState";
 import type {
   ComposerEffortDisplayMode,

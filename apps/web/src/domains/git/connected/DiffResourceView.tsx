@@ -1,8 +1,7 @@
+import { createTurnDiffQuery } from "@exodus/client-runtime/execution";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
-import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { DiffScope } from "@exodus/contracts/protocol/resource-ref";
 
@@ -36,10 +35,7 @@ import { mapReviewSourceToDiffFiles, mapTurnDiffToDiffFiles } from "./gitDiffMap
 
 const NARROW_NAVIGATION_BREAKPOINT_PX = 620;
 
-const turnDiffQueryAtom = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:execution:turn-diff",
-  tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
-});
+const turnDiffQueryAtom = createTurnDiffQuery(connectionAtomRuntime);
 
 export interface ConnectedDiffViewProps extends ViewProps<"diff"> {
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -129,7 +125,9 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
     fileId: string;
   } | null>(null);
 
-  const domainProjection = useExodusDomainProjection(isTurnRangeScope ? readyEnvId : null);
+  const domainProjection = useExodusDomainProjection(isTurnRangeScope ? readyEnvId : null, [
+    "bindings",
+  ]);
 
   const [containerElement, setContainerElement] = useState<HTMLDivElement | null>(null);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);

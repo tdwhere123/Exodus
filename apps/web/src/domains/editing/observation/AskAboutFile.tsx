@@ -37,7 +37,7 @@ export function AskAboutFile({
   readonly diagnostics: boolean;
 }) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, ["bots", "grants"]);
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const [recipient, setRecipient] = useState("");
   const [name, setName] = useState(false);

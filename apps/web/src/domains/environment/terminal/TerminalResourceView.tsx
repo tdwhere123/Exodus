@@ -472,7 +472,15 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const registry = useContext(RegistryContext) ?? appAtomRegistry;
   const environmentId = usePrimaryEnvironmentId();
   const knownSessions = useKnownTerminalSessions({ environmentId, threadId: null });
-  const domainProjection = useExodusDomainProjection(environmentId);
+  const domainProjection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "forks",
+  ]);
   const activeTarget = useActiveInteractionTarget();
   const quietThreadShells = useQuietThreadShells();
   const projects = useProjects();

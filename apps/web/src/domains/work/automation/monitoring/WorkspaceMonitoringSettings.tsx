@@ -1,4 +1,4 @@
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
+import { createWorkspaceMonitoringCommands } from "@exodus/client-runtime/observation";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
@@ -6,7 +6,6 @@ import {
 } from "@exodus/contracts/access";
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_OBSERVATION_QUERY_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { T, msg, useMessages } from "gt-react";
 import { useContext } from "react";
 
@@ -29,18 +28,8 @@ import { LocalWorkspaceMonitoring } from "./LocalWorkspaceMonitoring";
 import { HostMonitoringTrend } from "./HostMonitoringTrend";
 import { hostWatchSample, type WorkspaceWatchPorts } from "./workspaceWatchModel";
 
-const listFolders = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "local-workspace-monitoring:folders",
-  tag: WS_METHODS.workspaceListFolders,
-});
-const preview = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "local-workspace-monitoring:preview",
-  tag: EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview,
-});
-const watchStatus = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "local-workspace-monitoring:status",
-  tag: EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus,
-});
+const { listFolders, preview, watchStatus } =
+  createWorkspaceMonitoringCommands(connectionAtomRuntime);
 
 const SILENT = { reportFailure: false, reportDefect: false } as const;
 

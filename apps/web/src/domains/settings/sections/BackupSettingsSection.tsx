@@ -1,16 +1,21 @@
 import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import { SettingsDisclosure, SettingsSwitchRow } from "../fields/SettingsFields";
 import { BackupLibrary } from "./storage/BackupLibrary";
-import type { BackupSettingsActions } from "./storage/backupActions";
-import type { SettingsSurfaceProps } from "../settingsTypes";
+import { BackupManifest, RestorePreview } from "./storage/BackupPreview";
+import {
+  createArchivePath,
+  isAbsoluteBackupPath,
+  type BackupSettingsActions,
+} from "./storage/backupActions";
+import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
+
 import type {
   BackupManageRequest,
   BackupManageResult,
   BackupCreateResult,
-  BackupManifestSummary,
   BackupVerifyResult,
 } from "@exodus/contracts/host";
-import { T, Var, useGT, useLocale } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
@@ -22,17 +27,12 @@ import {
   type ReactNode,
 } from "react";
 
-import { randomUUID } from "~/host/identity/clientIds";
 import { ArrowCounterClockwise, DownloadSimple, CaretRight } from "~/ui/icons";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { FormSection } from "~/ui/form/FormSection";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { withUiCleanup } from "~/ui/withUiCleanup";
-
-const isAbs = (p: string) => p.startsWith("/") || /^[a-z]:[\\/]|^\\\\[^\\]/iu.test(p);
-const archivePath = (dir: string) =>
-  `${dir.replace(/[\\/]+$/u, "")}${dir.startsWith("/") ? "/" : "\\"}Exodus-${randomUUID()}.exodus-backup.tar.gz`;
 
 const Fld = ({
   id,
@@ -63,110 +63,6 @@ const Chk = (p: {
     {p.children}
   </label>
 );
-
-function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
-  const locale = useLocale();
-  const ts = manifest.createdAt === undefined ? NaN : Date.parse(manifest.createdAt);
-  const date = Number.isFinite(ts)
-    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(ts)
-    : "-";
-  const row = (label: ReactNode, val: ReactNode) => (
-    <>
-      <dt>{label}</dt>
-      <dd>{val}</dd>
-    </>
-  );
-  return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-(length:--ex-text-ui)">
-      {row(
-        <T>Backup date</T>,
-        Number.isFinite(ts) ? <time dateTime={manifest.createdAt}>{date}</time> : "-",
-      )}
-      {row(<T>Archive format</T>, manifest.formatVersion)}
-      {row(<T>Package encryption</T>, manifest.encrypted ? <T>Encrypted</T> : <T>Unencrypted</T>)}
-      {row(<T>Database migration</T>, manifest.databaseMigrationHead)}
-      {row(<T>Files</T>, manifest.fileCount)}
-      {row(
-        <T>Credentials</T>,
-        manifest.credentialsIncluded ? (
-          <T>Encrypted in this archive</T>
-        ) : (
-          <T>Not in this archive</T>
-        ),
-      )}
-    </dl>
-  );
-}
-
-function Preview({ preview }: { readonly preview: BackupVerifyResult["restorePreview"] }) {
-  if (
-    !preview ||
-    !preview.databasePresent ||
-    (preview.projects.length === 0 && !preview.missingReferences?.length)
-  )
-    return (
-      <p>
-        {!preview ? (
-          <T>
-            This host did not return a folder preview. Check the destination folders yourself before
-            restoring.
-          </T>
-        ) : !preview.databasePresent ? (
-          <T>This archive does not contain a database to check for project folders.</T>
-        ) : (
-          <T>No project folders are recorded in this archive.</T>
-        )}
-      </p>
-    );
-  const statusLabel = (st: string) =>
-    st === "present" ? (
-      <T>Folder exists</T>
-    ) : st === "missing" ? (
-      <T>Folder missing; add a path mapping</T>
-    ) : st === "conflict" ? (
-      <T>Two original folders point to this destination</T>
-    ) : (
-      <T>Folder unavailable for a local check</T>
-    );
-  return (
-    <div className="space-y-2">
-      <h3 className="text-(length:--ex-text-ui) font-medium">
-        <T>Project folders on the selected host</T>
-      </h3>
-      {preview.truncated ? (
-        <p>
-          <T>All project folders were checked; only the first 500 are shown.</T>
-        </p>
-      ) : null}
-      <ul className="max-h-48 space-y-2 overflow-auto text-(length:--ex-text-ui)">
-        {preview.projects.map((p) => (
-          <li key={p.projectId} className="space-y-1">
-            <p className="break-all">
-              <code>{p.originalPath}</code>
-              {p.targetPath !== p.originalPath ? (
-                <>
-                  {" "}
-                  → <code>{p.targetPath}</code>
-                </>
-              ) : null}
-            </p>
-            <p>{statusLabel(p.status)}</p>
-          </li>
-        ))}
-        {preview.missingReferences?.length ? (
-          <li className="space-y-1">
-            <T>Other folders to map or reconnect</T>
-            {preview.missingReferences.map((reference) => (
-              <p key={reference.kind + ":" + reference.targetPath} className="break-all">
-                <code>{reference.targetPath}</code>
-              </p>
-            ))}
-          </li>
-        ) : null}
-      </ul>
-    </div>
-  );
-}
 
 const SecBtn = (bp: ComponentProps<typeof Button>) => (
   <Button type="button" variant="secondary" {...bp} />
@@ -303,7 +199,7 @@ export function BackupSettingsSection({
   const create = () =>
     runTask(
       "create",
-      !isAbs(s.folder.trim())
+      !isAbsoluteBackupPath(s.folder.trim())
         ? gt("Enter an absolute folder path on the selected host.")
         : s.encrypt && s.exportPassphrase.trim().length < 12
           ? gt("Use a passphrase with at least 12 non-padding characters.")
@@ -314,7 +210,7 @@ export function BackupSettingsSection({
         patch({
           created: await actions!.create({
             confirmed: true,
-            outputPath: archivePath(s.folder.trim()),
+            outputPath: createArchivePath(s.folder.trim()),
             includePiAgent: s.includePi,
             includeSecrets: s.includeSecrets,
             ...(s.encrypt ? { encryptArchive: true, passphrase: s.exportPassphrase } : {}),
@@ -331,7 +227,7 @@ export function BackupSettingsSection({
   const verify = () =>
     runTask(
       "verify",
-      isAbs(s.archive.trim())
+      isAbsoluteBackupPath(s.archive.trim())
         ? null
         : gt("Enter the absolute path to the backup archive on the selected host."),
       async () =>
@@ -373,8 +269,8 @@ export function BackupSettingsSection({
     .join(" ");
   const canRemap =
     s.task === null &&
-    isAbs(s.oldPath.trim()) &&
-    isAbs(s.newPath.trim()) &&
+    isAbsoluteBackupPath(s.oldPath.trim()) &&
+    isAbsoluteBackupPath(s.newPath.trim()) &&
     ![s.oldPath, s.newPath].some((p) => /[=\0\r\n]|::/u.test(p));
 
   const statusP = (kind: "create" | "verify", activeLabel: ReactNode) => (
@@ -536,7 +432,7 @@ export function BackupSettingsSection({
                 <p>
                   <T>Backup saved at:</T> <code className="break-all">{s.created.archivePath}</code>
                 </p>
-                <Manifest manifest={s.created.manifest} />
+                <BackupManifest manifest={s.created.manifest} />
               </div>
             ) : null}
           </div>
@@ -597,7 +493,7 @@ export function BackupSettingsSection({
                     <p role="status">
                       <T>Archive verified. No data was restored.</T>
                     </p>
-                    <Manifest manifest={s.verified.manifest} />
+                    <BackupManifest manifest={s.verified.manifest} />
                     {!s.verified.manifest.credentialsIncluded ? (
                       <p>
                         <T>
@@ -631,7 +527,7 @@ export function BackupSettingsSection({
                     )}
                   </p>
                   {cur ? (
-                    <Preview preview={vp} />
+                    <RestorePreview preview={vp} />
                   ) : (
                     <p role="status">
                       <T>Verify the archive again to check the current folder mappings.</T>

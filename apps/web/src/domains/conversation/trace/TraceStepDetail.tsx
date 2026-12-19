@@ -1,8 +1,7 @@
+import { createTraceDetailQuery } from "@exodus/client-runtime/conversation/timeline";
 import { useConversationClock } from "../history/useConversationClock";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { turnItemOutputText } from "@exodus/client-runtime/execution/work-log";
-import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import { T, useGT, useMessages } from "gt-react";
@@ -15,12 +14,7 @@ import { formatToolArguments } from "./traceRichStepMapping";
 import { mapHistoryTrace } from "./historyTraceMapping";
 import type { HistoryTraceCitation, ToolTraceStep } from "./traceTypes";
 
-const toolDetail = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "conversation-trace:turn-item",
-  tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
-  staleTimeMs: 60_000,
-  idleTtlMs: 60_000,
-});
+const toolDetail = createTraceDetailQuery(connectionAtomRuntime);
 
 function HistoryCitations({
   citations,

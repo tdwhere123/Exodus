@@ -9,7 +9,7 @@ import {
   feedbackForSignInStart,
   feedbackForSignInTimeout,
   feedbackForWaitPollFailure,
-} from "~/domains/settings/connected/googleSignInFeedback";
+} from "~/domains/settings/connected/controllers/googleSignInFeedback";
 import zh from "~/i18n/translations/zh.json";
 
 initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: async () => ({}) });

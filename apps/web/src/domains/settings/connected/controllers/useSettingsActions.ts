@@ -34,11 +34,8 @@ import { projectEnvironment } from "~/environments/workspace/projects";
 import { ensureLocalApi } from "~/host/localApi";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import type {
-  ModelPreferenceSlot,
-  SettingsSurfaceProps,
-  UserProfilePatch,
-} from "../../settingsTypes";
+import type { SettingsSurfaceProps } from "../../settingsSurfaceProps";
+import type { ModelPreferenceSlot, UserProfilePatch } from "../../settingsTypes";
 import type {
   IssuedPairingCredential,
   ProviderInstanceCompactionOverride,
@@ -49,7 +46,7 @@ import {
   readCustomModelsFromInstance,
 } from "../settingsProjection";
 import type { ProviderModelTarget } from "../../providers/providerAuthModel";
-import { resolvePrimaryPiProvider } from "./useProviderAuthController";
+import { resolvePrimaryPiProvider } from "../useProviderAuthController";
 import { errorFromCause, saveEnvPatch, type StatusCallbacks } from "./useSettingsPreferences";
 
 export type SettingsDispatchCommand = (

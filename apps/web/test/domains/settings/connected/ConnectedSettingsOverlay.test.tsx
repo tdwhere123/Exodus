@@ -22,13 +22,12 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { DEFAULT_EXODUS_THEME_ID, EXODUS_THEME_IDS } from "~/ui/theme";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
+import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
 import {
   SETTINGS_SECTION_IDS,
   UNKNOWN_METRIC,
   type AppearanceSettingsData,
   type SettingsSectionId,
-  type SettingsSurfaceProps,
 } from "~/domains/settings/settingsTypes";
 
 const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettingsData = {

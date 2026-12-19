@@ -38,6 +38,7 @@ import {
   foldDomainProjectionStream,
   grantKey,
   roomMemberKey,
+  sameDomainRecords,
   skillConfigKey,
 } from "../../../src/protocol/projection/projectionReducer.ts";
 
@@ -1401,4 +1402,13 @@ it("applies snapshots, upserts, and removals for projectGrantRequests and automa
   expect(state.watermarks["project_grant_request:grant-req-1"]).toBe(2);
   expect(state.automationReports["report-1"]).toBeUndefined();
   expect(state.watermarks["automation_report:report-1"]).toBe(2);
+});
+
+it("keeps bot readers quiet across unrelated records but invalidates on resync", () => {
+  const before = emptyDomainProjectionState;
+  const after = { ...before, workItems: {}, watermarks: { item: 1 } };
+  expect(sameDomainRecords(before, after, ["bots"])).toBe(true);
+  expect(sameDomainRecords(before, after)).toBe(false);
+  expect(sameDomainRecords(before, { ...before, bots: {} }, ["bots"])).toBe(false);
+  expect(sameDomainRecords(before, { ...before, resync: { reason: "gap" } }, ["bots"])).toBe(false);
 });

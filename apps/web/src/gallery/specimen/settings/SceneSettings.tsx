@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type { SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
+import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
+
 import { GlobalAutomationsList } from "~/domains/work/automation/GlobalAutomationsList";
 import { countResourceViews } from "~/space/spaceLayout";
 import {

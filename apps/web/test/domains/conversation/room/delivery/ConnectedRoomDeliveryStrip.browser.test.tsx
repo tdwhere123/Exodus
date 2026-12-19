@@ -18,7 +18,9 @@ const calls = vi.hoisted(() => ({
 vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => "req-cancel",
   useExodusDispatchCommand: () => calls.dispatch,
-  useExodusDomainProjection: () => ({
+}));
+vi.mock("~/domains/conversation/room/delivery/roomDeliveryProjection", () => ({
+  useRoomDeliveryProjection: () => ({
     status: "ready" as const,
     state: makeRoomState([makeDelivery(renId, "accepted")]),
     error: null,

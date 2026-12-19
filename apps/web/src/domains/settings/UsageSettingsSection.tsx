@@ -14,11 +14,11 @@ import { SettingsGroup, settingsPage, SettingsPager } from "./fields/SettingsFie
 import { BudgetEditor } from "./sections/UsageBudgetEditor";
 import { UsagePreferencesSection } from "./fields/UsagePreferencesSection";
 import { BotUsageTrend, UsageTrend } from "./sections/MeasuredSparkline";
+import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import {
   formatCountValue,
   formatTokenCount,
   UNKNOWN_METRIC,
-  type SettingsSurfaceProps,
   type UsageBreakdownRow,
   type UsageBudgetReminder,
   type UsageProviderQuota,

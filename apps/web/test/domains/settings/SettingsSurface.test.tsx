@@ -11,7 +11,7 @@ import {
   AccountSettingsSection,
   PersonalCenterSection,
 } from "~/domains/settings/PersonalCenterSection";
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
+import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
 import {
   buildHeatmapMonthMarkers,
   buildHeatmapWeeks,
@@ -22,7 +22,6 @@ import {
   SETTINGS_SECTION_IDS,
   UNKNOWN_METRIC,
   type ActivityHeatmapDay,
-  type SettingsSurfaceProps,
 } from "~/domains/settings/settingsTypes";
 
 initializeGT({

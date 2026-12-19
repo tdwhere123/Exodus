@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Client identity, settings and delivery views
+
+Verified local subjects partition retained queries, live subscriptions and
+offline records. Client-runtime owns settings state and paginated matter
+queries. Web binds storage, mounts settings sections on demand and selects
+the current conversation and Bot for hot timeline views.
+
 ### Scheduled workflows and extension grants
 
 Workflow definitions register schedule subscriptions. Automation owns the due

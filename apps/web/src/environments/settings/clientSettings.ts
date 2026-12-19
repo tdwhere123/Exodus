@@ -20,30 +20,25 @@ import {
   type ClientSettings,
   type UnifiedSettings,
 } from "@exodus/contracts/host/settings";
-import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
 import {
   isAtomCommandInterrupted,
-  runAtomCommand,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
 import {
+  createClientSettingsStore,
+  type ClientSettingsHydrationStatus,
   filterSharedServerPatch,
   splitSharedServerPatch,
   supportsSharedSettingsSync,
 } from "@exodus/client-runtime/host";
 import { ensureLocalApi } from "~/host/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/host/clientPersistenceStorage";
-import {
-  modelPreferencesMigrationPatch,
-  resolveModelPreferences,
-} from "@exodus/shared/serverSettings";
+import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
-import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toastManager } from "~/ui/layout/toast";
 import { isHostedStaticApp } from "~/host/hostedPairing";
-import { environmentCatalog } from "~/connection/catalog";
 import { primaryServerSettingsAtom, serverEnvironment } from "../server";
 import { useEnvironments, usePrimaryEnvironment } from "../environments";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -58,207 +53,23 @@ import {
 } from "../access";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
-
 type UnifiedSettingsPatch = ServerSettingsPatch & ClientSettingsPatch;
-
-const clientSettingsListeners = new Set<() => void>();
-const clientSettingsHydrationListeners = new Set<() => void>();
-type ClientSettingsHydrationStatus = "pending" | "ready" | "failed" | "retrying";
-let clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
-let clientSettingsHydrationStatus: ClientSettingsHydrationStatus = "pending";
-let clientSettingsHydrationPromise: Promise<void> | null = null;
-let clientSettingsHydrationGeneration = 0;
-let clientSettingsPersistenceQueue: Promise<void> = Promise.resolve();
-let deferredClientSettingsPatchCount = 0;
-let unsubscribeOtherTabClientSettings: (() => void) | null = null;
-
-function emitClientSettingsChange() {
-  for (const listener of clientSettingsListeners) {
-    listener();
-  }
-}
-
-function emitClientSettingsHydrationChange() {
-  for (const listener of clientSettingsHydrationListeners) {
-    listener();
-  }
-}
-
-function getClientSettingsSnapshot(): ClientSettings {
-  return clientSettingsSnapshot;
-}
-
-function replaceClientSettingsSnapshot(settings: ClientSettings): void {
-  clientSettingsSnapshot = settings;
-  emitClientSettingsChange();
-}
-
-function setClientSettingsHydrationStatus(nextStatus: ClientSettingsHydrationStatus): void {
-  if (clientSettingsHydrationStatus === nextStatus) {
-    return;
-  }
-  clientSettingsHydrationStatus = nextStatus;
-  emitClientSettingsHydrationChange();
-}
-
-export function subscribeClientSettings(listener: () => void): () => void {
-  clientSettingsListeners.add(listener);
-  void hydrateClientSettings().catch(() => undefined);
-  return () => {
-    clientSettingsListeners.delete(listener);
-  };
-}
-
-export function getClientSettingsHydratedSnapshot(): boolean {
-  return clientSettingsHydrationStatus === "ready";
-}
-
-function getClientSettingsHydrationStatusSnapshot(): ClientSettingsHydrationStatus {
-  return clientSettingsHydrationStatus;
-}
-
-export function subscribeClientSettingsHydration(listener: () => void): () => void {
-  clientSettingsHydrationListeners.add(listener);
-  void hydrateClientSettings().catch(() => undefined);
-  return () => {
-    clientSettingsHydrationListeners.delete(listener);
-  };
-}
-
-async function hydrateClientSettings(): Promise<void> {
-  if (clientSettingsHydrationStatus === "ready") {
-    return;
-  }
-  if (clientSettingsHydrationPromise) {
-    return clientSettingsHydrationPromise;
-  }
-
-  const hydrationGeneration = clientSettingsHydrationGeneration;
-  setClientSettingsHydrationStatus(
-    clientSettingsHydrationStatus === "failed" || clientSettingsHydrationStatus === "retrying"
-      ? "retrying"
-      : "pending",
-  );
-  const nextHydration = (async () => {
-    try {
-      const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
-      if (hydrationGeneration !== clientSettingsHydrationGeneration) {
-        return;
-      }
-      if (persistedSettings) {
-        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
-      }
-      unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
-        refreshClientSettingsFromOtherTab,
-      );
-      setClientSettingsHydrationStatus("ready");
-    } catch (error) {
-      if (hydrationGeneration === clientSettingsHydrationGeneration) {
-        setClientSettingsHydrationStatus("failed");
-      }
-      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} hydrate failed`, {
-        operation: "hydrate",
-        ...safeErrorLogAttributes(error),
-      });
-      throw error;
-    }
-  })();
-
-  const hydrationPromise = nextHydration.finally(() => {
-    if (clientSettingsHydrationPromise === hydrationPromise) {
-      clientSettingsHydrationPromise = null;
-    }
-  });
-  clientSettingsHydrationPromise = hydrationPromise;
-
-  return clientSettingsHydrationPromise;
-}
-
-function refreshClientSettingsFromOtherTab(): void {
-  void enqueueClientSettingsPersistence(async () => {
-    const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
-    if (persistedSettings) {
-      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
-    }
-  }).catch((error) => {
-    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} refresh failed`, {
-      operation: "refresh",
-      ...safeErrorLogAttributes(error),
-    });
-  });
-}
-
-const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<void> =>
-  ensureLocalApi().persistence.setClientSettings(settings);
-
-function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A> {
-  const result = clientSettingsPersistenceQueue.then(work);
-  clientSettingsPersistenceQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
-}
-
-export function persistClientSettingsPatch(
-  patch: ClientSettingsPatch,
-  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
-): Promise<void> {
-  // Patches queued before hydration must publish before newer optimistic patches.
-  const deferPatch =
-    clientSettingsHydrationStatus !== "ready" || deferredClientSettingsPatchCount > 0;
-  if (deferPatch) {
-    deferredClientSettingsPatchCount += 1;
-  } else {
-    replaceClientSettingsSnapshot({ ...getClientSettingsSnapshot(), ...patch });
-  }
-  return enqueueClientSettingsPersistence(async () => {
-    if (deferPatch) {
-      try {
-        if (clientSettingsHydrationStatus !== "ready") {
-          await hydrateClientSettings();
-        }
-      } finally {
-        deferredClientSettingsPatchCount -= 1;
-      }
-    }
-    // Also reapplies an optimistic patch that a refresh from another tab replaced.
-    const current = getClientSettingsSnapshot();
-    if (
-      !Object.entries(patch).every(([key, value]) => current[key as keyof ClientSettings] === value)
-    ) {
-      replaceClientSettingsSnapshot({ ...current, ...patch });
-    }
-    await persist(getClientSettingsSnapshot());
-  }).catch((error) => {
-    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
-      operation: "persist",
-      ...safeErrorLogAttributes(error),
-    });
-  });
-}
-
-/** Reapply to newer snapshots after pending writes to avoid losing concurrent changes. */
-export async function persistClientSettingsUpdate(
-  update: (current: ClientSettings) => ClientSettings,
-  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
-): Promise<ClientSettings> {
-  return enqueueClientSettingsPersistence(async () => {
-    if (clientSettingsHydrationStatus !== "ready") {
-      await hydrateClientSettings();
-    }
-    for (;;) {
-      const current = getClientSettingsSnapshot();
-      const next = update(current);
-      await persist(next);
-      if (getClientSettingsSnapshot() === current) {
-        replaceClientSettingsSnapshot(next);
-        return next;
-      }
-    }
-  });
-}
+const {
+  getClientSettingsHydrationStatusSnapshot,
+  subscribeClientSettings,
+  getClientSettingsHydratedSnapshot,
+  subscribeClientSettingsHydration,
+  persistClientSettingsPatch,
+  persistClientSettingsUpdate,
+  getClientSettings,
+  ensureClientSettingsHydrated,
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} = createClientSettingsStore({
+  getClientSettings: () => ensureLocalApi().persistence.getClientSettings(),
+  setClientSettings: (settings) => ensureLocalApi().persistence.setClientSettings(settings),
+  subscribe: (listener) => subscribeBrowserClientSettingsWrites(listener),
+});
 
 // Command-only updates (for example a single project preference) have no read-model key.
 const SERVER_PATCH_KEYS = new Set<string>(Struct.keys(ServerSettingsPatch.fields));
@@ -280,15 +91,6 @@ function splitPatch(patch: UnifiedSettingsPatch): {
     serverPatch: serverPatch as ServerSettingsPatch,
     clientPatch: clientPatch as ClientSettingsPatch,
   };
-}
-
-export function getClientSettings(): ClientSettings {
-  return getClientSettingsSnapshot();
-}
-
-/** Failed reads reject and remain retryable so defaults cannot overwrite saved preferences. */
-export function ensureClientSettingsHydrated(): Promise<void> {
-  return hydrateClientSettings();
 }
 
 export function useClientSettingsHydrated(): boolean {
@@ -316,7 +118,7 @@ export function useClientSettings<T = ClientSettings>(
 ): T {
   return useSyncExternalStoreWithSelector(
     subscribeClientSettings,
-    getClientSettingsSnapshot,
+    getClientSettings,
     getDefaultClientSettings,
     selector ?? (selectWholeClientSettings as (settings: ClientSettings) => T),
     Equal.equals,
@@ -331,62 +133,7 @@ export function mergeEnvironmentSettings(
   return {
     ...clientSettings,
     ...serverSettings,
-    ...resolveModelPreferences(serverSettings, clientSettings),
-  };
-}
-
-const selectLegacyModelPreferences = (settings: ClientSettings) => ({
-  favorites: settings.favorites,
-  providerModelPreferences: settings.providerModelPreferences,
-});
-
-// Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
-const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
-
-const modelPreferencesMigrationTargetsAtom = Atom.make((get) =>
-  [...get(environmentCatalog.catalogValueAtom).entries.keys()].flatMap((environmentId) => {
-    const generation = Option.match(
-      AsyncResult.value(get(environmentCatalog.stateAtom(environmentId))),
-      {
-        onNone: () => null,
-        onSome: (connection) => (connection.phase === "connected" ? connection.generation : null),
-      },
-    );
-    const settings = get(serverEnvironment.settingsValueAtom(environmentId));
-    return generation === null || settings === null
-      ? []
-      : [{ environmentId, generation, settings }];
-  }),
-).pipe(Atom.withLabel("web-model-preferences-migration-targets"));
-
-function migrateModelPreferences(): void {
-  if (clientSettingsHydrationStatus !== "ready") return;
-  for (const { environmentId, generation, settings } of appAtomRegistry.get(
-    modelPreferencesMigrationTargetsAtom,
-  )) {
-    if (attemptedMigrationGenerations.get(environmentId) === generation) continue;
-    const patch = modelPreferencesMigrationPatch(settings, clientSettingsSnapshot);
-    if (!patch) continue;
-    attemptedMigrationGenerations.set(environmentId, generation);
-    void runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.updateSettings,
-      { environmentId, input: { patch } },
-      { reportFailure: false },
-    );
-  }
-}
-
-/** Moves this client's legacy model preferences onto each server, once per connection. */
-export function startModelPreferencesMigration(): () => void {
-  const unsubscribes = [
-    appAtomRegistry.subscribe(modelPreferencesMigrationTargetsAtom, migrateModelPreferences),
-    subscribeClientSettings(migrateModelPreferences),
-    subscribeClientSettingsHydration(migrateModelPreferences),
-  ];
-  migrateModelPreferences();
-  return () => {
-    for (const unsubscribe of unsubscribes) unsubscribe();
+    ...resolveModelPreferences(serverSettings),
   };
 }
 
@@ -400,16 +147,6 @@ export function useMergedSettings<T = UnifiedSettings>(
   });
 }
 
-export async function prepareModelPreferencesPatch(
-  settings: ServerSettings,
-  patch: ServerSettingsPatch,
-): Promise<ServerSettingsPatch> {
-  if (settings.favorites === null || settings.providerModelPreferences === null) {
-    await ensureClientSettingsHydrated();
-  }
-  return { ...modelPreferencesMigrationPatch(settings, getClientSettings()), ...patch };
-}
-
 export function useUpdateEnvironmentModelPreferences(environmentId: EnvironmentId | null) {
   const settings = useAtomValue(
     environmentId ? serverEnvironment.settingsValueAtom(environmentId) : noEnvironmentSettingsAtom,
@@ -417,18 +154,7 @@ export function useUpdateEnvironmentModelPreferences(environmentId: EnvironmentI
   const save = useAtomCommand(serverEnvironment.updateSettings, "model preferences update");
   return async (patch: ServerSettingsPatch) => {
     if (!environmentId || !settings) return;
-    let prepared: ServerSettingsPatch;
-    try {
-      prepared = await prepareModelPreferencesPatch(settings, patch);
-    } catch {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Model preferences not saved")),
-        description: m(msg("Could not load saved model preferences. Try again.")),
-      });
-      return;
-    }
-    return save({ environmentId, input: { patch: prepared } });
+    return save({ environmentId, input: { patch } });
   };
 }
 
@@ -444,20 +170,8 @@ export function useToggleEnvironmentModelFavorite(environmentId: EnvironmentId |
     const settingsAtom = serverEnvironment.settingsValueAtom(environmentId);
     const settings = registry.get(settingsAtom);
     if (!settings) return;
-    if (settings.favorites === null) {
-      try {
-        await ensureClientSettingsHydrated();
-      } catch {
-        toastManager.add({
-          type: "error",
-          title: m(msg("Favorites not saved")),
-          description: m(msg("Could not load saved model preferences. Try again.")),
-        });
-        return;
-      }
-    }
-    const currentSettings = registry.get(settingsAtom) ?? settings;
-    const favorites = resolveModelPreferences(currentSettings, getClientSettings()).favorites;
+    const currentSettings = settings;
+    const favorites = resolveModelPreferences(currentSettings).favorites;
     const key = JSON.stringify([environmentId, provider, model]);
     const previous = pendingFavorites.current.get(key);
     // Keep the acknowledged choice until the config stream catches up with the RPC reply.
@@ -501,8 +215,7 @@ export function useEnvironmentModelPreferences(environmentId: EnvironmentId | nu
   const settings = useAtomValue(
     environmentId ? serverEnvironment.settingsValueAtom(environmentId) : noEnvironmentSettingsAtom,
   );
-  const legacy = useClientSettings(selectLegacyModelPreferences);
-  return resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, legacy);
+  return resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS);
 }
 
 export function useEnvironmentSettings<T = UnifiedSettings>(
@@ -769,22 +482,14 @@ export function updateClientSettings(patch: ClientSettingsPatch): Promise<void> 
   return persistClientSettingsPatch(patch);
 }
 
-export function __resetClientSettingsPersistenceForTests(): void {
-  clientSettingsHydrationGeneration += 1;
-  clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
-  clientSettingsHydrationStatus = "pending";
-  clientSettingsHydrationPromise = null;
-  clientSettingsPersistenceQueue = Promise.resolve();
-  deferredClientSettingsPatchCount = 0;
-  unsubscribeOtherTabClientSettings?.();
-  unsubscribeOtherTabClientSettings = null;
-  clientSettingsListeners.clear();
-  clientSettingsHydrationListeners.clear();
-}
-
-export function __setClientSettingsForTests(settings: ClientSettings): void {
-  clientSettingsHydrationGeneration += 1;
-  clientSettingsSnapshot = settings;
-  clientSettingsHydrationStatus = "ready";
-  clientSettingsHydrationPromise = null;
-}
+export {
+  subscribeClientSettings,
+  getClientSettingsHydratedSnapshot,
+  subscribeClientSettingsHydration,
+  persistClientSettingsPatch,
+  persistClientSettingsUpdate,
+  getClientSettings,
+  ensureClientSettingsHydrated,
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+};

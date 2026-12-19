@@ -52,6 +52,18 @@ const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://query.example.test",
 });
 
+// Transport lifecycle fixtures use one confirmed subject; real HTTP verification is
+// covered by access/session/session.test.ts.
+vi.mock("../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({ verifiedSessionAtom: confirmedSubjects }),
+}));
+const confirmedSubjects = Atom.family((_id: EnvironmentId) =>
+  Atom.make({
+    authenticated: true as const,
+    localSubjectId: "query-owner",
+  }),
+);
+
 const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
 
 const QUERY_RPC_SESSION = {} as RpcSession.RpcSession;

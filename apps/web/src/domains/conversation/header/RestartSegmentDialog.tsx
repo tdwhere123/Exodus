@@ -235,7 +235,14 @@ function ConnectedRestartSummaryConfirmationCard({
 }) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const domainProjection = useExodusDomainProjection(environmentId);
+  const domainProjection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "grants",
+    "projectGrantRequests",
+  ]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);

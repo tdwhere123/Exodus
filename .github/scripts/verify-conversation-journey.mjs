@@ -478,6 +478,7 @@ async function openPairedWindow(link, observePage) {
   observePage?.(page, link.origin);
   if (!roomMode && !filesMode) observeMainRpc(page, link.origin);
   if (reconnectMode || roomReconnect) await addReconnectSocketWitness(page, link.origin);
+  if (retryMode) await page.addInitScript(interruptReceipt, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -923,13 +924,17 @@ try {
       await input.fill(prompt);
       composerSamples.afterFill = await composerSnapshot();
       stage = "composer-click";
-      if (retryMode) await app.page.evaluate(interruptReceipt, prompt);
+      if (retryMode)
+        await app.page.evaluate((text) => {
+          globalThis[Symbol.for("exodus-test:interrupt-prompt")] = text;
+        }, prompt);
       await send.click();
       composerSamples.afterClick = await composerSnapshot();
       if (retryMode) {
         stage = "main-retry-lost-receipt";
         const committed = await waitForProjection(persistedExchange);
         await retryAfterReload({
+          markStage,
           page: app.page,
           selectJourneyBot,
           requests: retryRequests,

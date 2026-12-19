@@ -260,7 +260,12 @@ function LiveConversationBranchHistory({
 }: Omit<ComponentProps<typeof ConversationBranchHistory>, "projectionState"> & {
   readonly environmentId: EnvironmentId;
 }) {
-  const projection = useExodusDomainProjection(environmentId);
+  const projection = useExodusDomainProjection(environmentId, [
+    "conversations",
+    "bindings",
+    "chapterAnchors",
+    "forks",
+  ]);
   return <ConversationBranchHistory {...props} projectionState={projection.state} />;
 }
 

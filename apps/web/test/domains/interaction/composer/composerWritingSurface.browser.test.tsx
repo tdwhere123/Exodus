@@ -7,7 +7,7 @@ import "~/ui/crate.css";
 import "~/shell/workspaceAppearance.css";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
-import { ComposerModelPicker } from "~/domains/interaction/composer/ComposerControls";
+import { ComposerModelPicker } from "~/domains/interaction/controls/model/ComposerModelPicker";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { render } from "../../../render";
@@ -218,7 +218,7 @@ it.each(["ember", "dark"] as const)(
     const trigger = screen.getByRole("button", { name: "Choose model and effort" });
     await trigger.click();
     const content = document.querySelector('[data-slot="composer-model-popover"]');
-    const popup = content?.closest('[data-slot="popover-popup"]');
+    const popup = content?.closest('[data-slot="menu-popup"]');
     if (!popup) throw new Error("Expected the actual model popup");
     const style = getComputedStyle(popup);
     expect(rgba(style.backgroundColor)[3]).toBe(255);

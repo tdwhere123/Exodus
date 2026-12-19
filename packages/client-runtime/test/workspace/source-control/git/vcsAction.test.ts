@@ -585,12 +585,22 @@ describe("vcsActionState", () => {
 });
 
 vi.mock("../../../../src/access/session/session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: grantedSessions }),
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: verifiedSessions,
+    sessionStateAtom: grantedSessions,
+  }),
 }));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
 const grantedSessions = Atom.family((_id: EnvironmentId) =>
   Atom.make(
     AsyncResult.success({
       authenticated: true,
+      localSubjectId: "project-owner",
       auth: {
         policy: "remote-reachable",
         bootstrapMethods: [],

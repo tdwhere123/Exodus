@@ -1,4 +1,4 @@
-import { LETTER, RTL_LETTER, textDirection } from "../syntax/textDirection";
+import { LETTER, RTL_LETTER, textDirection } from "@exodus/shared/textDirection";
 
 type HastNode = {
   type?: string;

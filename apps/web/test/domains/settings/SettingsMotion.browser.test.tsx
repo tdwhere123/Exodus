@@ -2,8 +2,8 @@ import "~/index.css";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
 
-import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type { SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
+import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
+
 import { act, render } from "../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });

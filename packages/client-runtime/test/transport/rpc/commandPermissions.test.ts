@@ -49,15 +49,27 @@ import {
 import { createPeerLinkEnvironmentAtoms } from "../../../src/host/connection/peer/peerLinks.ts";
 
 vi.mock("../../../src/access/session/session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: sessions }),
+  createEnvironmentSessionAtoms: () => ({
+    sessionStateAtom: sessions,
+    verifiedSessionAtom: verifiedSessions,
+  }),
 }));
 const sessions = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState, string>>(AsyncResult.initial()),
+);
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(sessions(id));
+    return result._tag === "Success" && !result.waiting && result.value.authenticated
+      ? result.value
+      : null;
+  }),
 );
 const env = EnvironmentId.make("target");
 const other = EnvironmentId.make("other");
 const grant = (allowed: boolean): AuthSessionState => ({
   authenticated: true,
+  localSubjectId: "command-owner",
   auth: {
     policy: "remote-reachable",
     bootstrapMethods: [],
@@ -418,22 +430,26 @@ describe("command permissions", () => {
       yield* Fiber.join(fiber);
     }),
   );
-  it.effect(
-    "denies failed and unauthenticated sessions, but accepts a cached refreshing grant",
-    () =>
-      Effect.gen(function* () {
-        const registry = yield* setup;
-        registry.set(sessions(env), AsyncResult.failure(Cause.fail("offline")));
-        expect((yield* permissions.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
-          "EnvironmentAuthorizationError",
-        );
-        registry.set(sessions(env), AsyncResult.success({ ...grant(true), authenticated: false }));
-        expect((yield* permissions.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
-          "EnvironmentAuthorizationError",
-        );
-        registry.set(sessions(env), AsyncResult.waiting(AsyncResult.success(grant(true))));
-        yield* permissions.authorize(registry, env);
-      }),
+  it.effect("denies failed and unauthenticated sessions and waits for a refreshing grant", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      registry.set(sessions(env), AsyncResult.failure(Cause.fail("offline")));
+      expect((yield* permissions.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+      registry.set(sessions(env), AsyncResult.success({ ...grant(true), authenticated: false }));
+      expect((yield* permissions.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+      registry.set(sessions(env), AsyncResult.waiting(AsyncResult.success(grant(true))));
+      expect(registry.get(permissions.permissionAtom(env))).toBe(false);
+      const pending = yield* permissions.authorize(registry, env).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      registry.set(sessions(env), AsyncResult.success(grant(false)));
+      expect((yield* Fiber.join(pending).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+    }),
   );
   it("rechecks permission after waiting in a serial command lane", async () => {
     const registry = AtomRegistry.make();

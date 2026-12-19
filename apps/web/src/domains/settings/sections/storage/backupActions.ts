@@ -1,3 +1,4 @@
+import { randomUUID } from "~/host/identity/clientIds";
 import type {
   BackupCreateRequest,
   BackupManageRequest,
@@ -15,3 +16,7 @@ export interface BackupSettingsActions {
   readonly create: (request: BackupCreateRequest) => Promise<BackupCreateResult>;
   readonly verify: (request: BackupVerifyRequest) => Promise<BackupVerifyResult>;
 }
+export const isAbsoluteBackupPath = (p: string) =>
+  p.startsWith("/") || /^[a-z]:[\\/]|^\\\\[^\\]/iu.test(p);
+export const createArchivePath = (dir: string) =>
+  `${dir.replace(/[\\/]+$/u, "")}${dir.startsWith("/") ? "/" : "\\"}Exodus-${randomUUID()}.exodus-backup.tar.gz`;

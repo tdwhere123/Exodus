@@ -1,10 +1,10 @@
+import { createTimelineCommands } from "@exodus/client-runtime/conversation/timeline";
 import {
   createTimelineQueryInvoker,
   makeTimelineRulerRequest,
   makeTimelineWindowAroundTurnItemRequest,
   type TimelineQueryTransport,
 } from "@exodus/client-runtime/conversation/timeline";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import type {
   TimelineRulerRequest,
   TimelineRulerResponse,
@@ -33,20 +33,7 @@ export class TimelineQueryTransportError extends Schema.TaggedError<TimelineQuer
   }
 }
 
-const readRuler = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation-timeline-ruler",
-  tag: methods.ruler,
-});
-
-const readWindow = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation-timeline-window",
-  tag: methods.windowAround,
-});
-
-const readSearch = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation-timeline-search",
-  tag: methods.search,
-});
+const { readRuler, readWindow, readSearch } = createTimelineCommands(connectionAtomRuntime);
 
 export { readSearch as readTimelineSearch };
 

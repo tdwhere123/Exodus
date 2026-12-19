@@ -1,21 +1,14 @@
-import {
-  createEnvironmentRpcCommand,
-  createEnvironmentQueryAtomFamily,
-  environmentSessionGenerationAtom,
-} from "@exodus/client-runtime/transport/rpc";
+import { createInboxArchiveQueries } from "@exodus/client-runtime/observation";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   type InboxNotificationArchiveEntry,
-  type InboxNotificationArchiveListRequest,
   type InboxNotificationArchiveTarget,
   type InboxNotificationReference,
 } from "@exodus/contracts/observation";
 import type { EnvironmentId, ObservationDeliveryId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_INBOX_NOTIFICATION_METHODS } from "@exodus/contracts/protocol/rpc";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useContext } from "react";
 
@@ -28,7 +21,6 @@ import type { InboxActivityEntry } from "./inboxTypes";
 import { hasExactObservation } from "./sources/inboxSourceAccess";
 
 const idleGeneration = Atom.make(0);
-const archiveRevision = Atom.family((_ownerScope: string) => Atom.make(0));
 const recentReceipts = Atom.family((_ownerScope: string) =>
   Atom.make<ReadonlyMap<ObservationDeliveryId, InboxNotificationArchiveEntry>>(new Map()),
 );
@@ -65,66 +57,8 @@ function reconcileReceipt(
     : entry;
 }
 
-const readArchive = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: EXODUS_INBOX_NOTIFICATION_METHODS.list,
-  label: "observation:inbox-archive-read",
-});
-
-const setArchived = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: EXODUS_INBOX_NOTIFICATION_METHODS.setArchived,
-  label: "observation:inbox-archive-update",
-});
-
-interface ArchiveReadTarget {
-  readonly environmentId: EnvironmentId;
-  readonly generation: number;
-  readonly input: InboxNotificationArchiveListRequest;
-}
-
-function ownerScope(environmentId: EnvironmentId | null, generation: number): string {
-  return JSON.stringify([environmentId, generation]);
-}
-
-const readArchivePage = Effect.fn("InboxArchive.list")(function* ({
-  environmentId,
-  input,
-}: ArchiveReadTarget) {
-  const registry = yield* AtomRegistry.AtomRegistry;
-  if (input.kind !== "visible") return yield* readArchive.run(registry, { environmentId, input });
-  const pages = yield* Effect.forEach(
-    Array.from({ length: Math.ceil(input.targets.length / 128) }, (_, i) =>
-      input.targets.slice(i * 128, (i + 1) * 128),
-    ),
-    (targets) =>
-      readArchive.run(registry, { environmentId, input: { kind: "visible", targets } }).pipe(
-        Effect.result,
-        Effect.map((page) => ({ page, targets })),
-      ),
-    { concurrency: 2 },
-  );
-  const entries: InboxNotificationArchiveEntry[] = [];
-  const unverified = new Set<ObservationDeliveryId>();
-  for (const { page, targets } of pages) {
-    if (Result.isSuccess(page) && page.success.kind === "visible")
-      entries.push(...page.success.entries);
-    else for (const target of targets) unverified.add(target.deliveryId);
-  }
-  return { kind: "visible" as const, entries, nextCursor: null, unverified };
-});
-
-// Archived observations are a guarded read; do not reuse a previous session's query or receipts.
-const guardedArchiveList = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
-  label: "observation:inbox-archive",
-  execute: (input: ArchiveReadTarget) => readArchivePage(input),
-  refreshTrigger: ({ environmentId, input }) =>
-    archiveRevision(ownerScope(environmentId, input.generation)),
-  idleTtlMs: 0,
-});
-
-function archiveList(target: ArchiveReadTarget) {
-  return guardedArchiveList({ environmentId: target.environmentId, input: target });
-}
-
+const { archiveRevision, archiveList, setArchived, ownerScope } =
+  createInboxArchiveQueries(connectionAtomRuntime);
 function insertReceipt(
   current: ReadonlyMap<ObservationDeliveryId, InboxNotificationArchiveEntry>,
   entry: InboxNotificationArchiveEntry,

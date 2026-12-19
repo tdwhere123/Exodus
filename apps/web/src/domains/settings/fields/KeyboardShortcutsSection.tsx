@@ -6,7 +6,8 @@ import { CaretRight } from "~/ui/icons";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import type { SettingsKeybindingRow, SettingsSurfaceProps } from "../settingsTypes";
+import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
+import type { SettingsKeybindingRow } from "../settingsTypes";
 import {
   SHORTCUT_GROUPS,
   shortcutGroup,

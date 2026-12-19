@@ -105,7 +105,7 @@ function LiveConnectedForkAnchorCard({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
-  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(targetEnvironmentId, ["bots", "forks"]);
 
   return <ForkAnchorCardContent {...props} domainState={domain.state} />;
 }

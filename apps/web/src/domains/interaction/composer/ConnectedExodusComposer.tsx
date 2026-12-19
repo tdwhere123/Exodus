@@ -192,7 +192,22 @@ function ConnectedExodusComposerLive({
   const allProjects = useProjects();
   const environment = useEnvironment(resolvedEnvironmentId);
   const providersByEnvironment = useEnvironmentProviders();
-  const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
+  const domainProjection = useExodusDomainProjection(resolvedEnvironmentId, [
+    "bots",
+    "botReadiness",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "grants",
+    "projectGrantRequests",
+    "rooms",
+    "roomMembers",
+    "forks",
+    "managedSkills",
+    "skillConfigs",
+    "roomMessages",
+    "recipientDeliveries",
+  ]);
   const domainState = domainProjection.state;
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {

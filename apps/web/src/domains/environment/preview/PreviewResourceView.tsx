@@ -67,7 +67,15 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const gt = useGT();
   const registry = useContext(RegistryContext) ?? appAtomRegistry;
   const environmentId = usePrimaryEnvironmentId();
-  const domainProjection = useExodusDomainProjection(environmentId);
+  const domainProjection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "forks",
+  ]);
   const activeTarget = useActiveInteractionTarget();
   const quietThreadShells = useQuietThreadShells();
 

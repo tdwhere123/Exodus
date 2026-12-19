@@ -6,7 +6,8 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { formatBytes } from "~/ui/formatBytes";
 import { SettingsDisclosure, SettingsSelect } from "../../fields/SettingsFields";
-import type { SettingsSurfaceProps } from "../../settingsTypes";
+import type { SettingsSurfaceProps } from "../../settingsSurfaceProps";
+
 import type { BackupSettingsActions } from "./backupActions";
 import { StorageBreakdown } from "./StorageBreakdown";
 
