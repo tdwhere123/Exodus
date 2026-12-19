@@ -126,7 +126,8 @@ export interface McpInvocationScope {
   readonly client: McpClientCaller | undefined;
   readonly executionToolIds?: ReadonlySet<string>;
   readonly executionKind?: ExecutionCallerContext["kind"];
-  /** False while the Linked environments beta is off here; `/mcp` reads it per request. */
+  /** Stable protocol identity for retrying one provider tool invocation. */
+  readonly toolCallId?: string;
   readonly linkedEnvironments?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot

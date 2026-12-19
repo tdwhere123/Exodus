@@ -239,8 +239,13 @@ function createMcpClient(endpoint: string, token: string) {
       } while (cursor);
       return { tools, directTools: directToolsFromResponse };
     },
-    async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-      return request("tools/call", { name, arguments: args }, signal);
+    async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal, toolCallId?: string) {
+      return request(
+        "tools/call",
+        { name, arguments: args },
+        signal,
+        toolCallId === undefined ? undefined : { "t3-tool-call-id": toolCallId },
+      );
     },
   };
 }
@@ -617,11 +622,11 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         parameters: jsonSchemaToTypebox(tool.inputSchema),
         ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
         ...(supportsExposure ? { exposure } : {}),
-        async execute(_toolCallId, params, signal) {
+        async execute(toolCallId, params, signal) {
           if (bridgeOnly && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredConversationTools)))
             throw new Error(CAPABILITY_NOTE);
           const args = (params ?? {}) as Record<string, unknown>;
-          const result = await client.callTool(name, args, signal);
+          const result = await client.callTool(name, args, signal, toolCallId);
           const content = mcpModelContent(result);
           if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
             content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });

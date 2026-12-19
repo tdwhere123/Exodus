@@ -62,7 +62,10 @@ import {
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
-import { formatRichViewWriteFailure } from "../../../content/rich/richContentValidation.ts";
+import {
+  formatRichViewWriteFailure,
+  validateRichViewWriteInput,
+} from "../../../content/rich/richContentValidation.ts";
 import {
   collectRichUiNodes,
   isRichUiContainerKind,
@@ -91,6 +94,7 @@ const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isCreateViewError = Schema.is(RichViewCreateError);
 const decodeWorkerReceipt = Schema.decodeUnknownEffect(StartWorkerCommandResult);
 const isTooLarge = Schema.is(PersonaDocumentTooLargeError);
+const encodeCreateRichViewResult = Schema.decodeUnknownEffect(Schema.Json);
 const failWrite = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
 
@@ -252,11 +256,40 @@ const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   readonly pinned?: boolean;
   readonly reusable?: boolean;
 }) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
   const credential = yield* requireExecutionCredential(ExodusUiToolName, uiDenied);
   const rich = yield* Effect.serviceOption(RichContentService);
   if (Option.isNone(rich)) return yield* failWrite("Structured views are unavailable.");
-  const created = yield* rich.value.createView({ ...input, credential });
-  return buildUiViewReceipt(created);
+  const validated = validateRichViewWriteInput(input);
+  if (!validated.ok && validated.error._tag === "invalid_view") {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: formatRichViewWriteFailure(input.nodes, validated.error.reason),
+    });
+  }
+  yield* rich.value.authorizeCreateView(credential);
+  const admission = yield* Effect.serviceOption(CommandAdmission);
+  if (Option.isNone(admission) || scope.toolCallId === undefined) {
+    const created = yield* rich.value.createView({ ...input, credential });
+    return buildUiViewReceipt(created);
+  }
+  const requestId = WorkRequestId.make(
+    `rich-view:${encodeURIComponent(scope.requestNamespace)}:${encodeURIComponent(scope.toolCallId)}`,
+  );
+  const receipt = yield* admission.value.admitInternal<CreateRichViewResult>(
+    {
+      requestId,
+      command: "rich_view.create",
+      payload: input,
+      encodeValue: encodeCreateRichViewResult,
+    },
+    rich.value.createView({ ...input, credential }).pipe(
+      Effect.map((created) => ({ value: created, changes: [], effects: [] as const })),
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    ),
+  );
+  if (receipt.outcome.kind === "error") return yield* failWrite("Structured view creation failed.");
+  return buildUiViewReceipt(receipt.outcome.value as unknown as CreateRichViewResult);
 });
 
 const historyDenied = new OrchestratorMcpFailure({
@@ -539,7 +572,13 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     }).pipe(
       Effect.mapError((error) => {
         if (isMcpFailure(error)) return error;
-        if (error._tag === "permission_denied") return uiDenied;
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "_tag" in error &&
+          (error._tag === "permission_denied" || error._tag === "binding_invalidated")
+        )
+          return uiDenied;
         if (isCreateViewError(error) && error._tag === "invalid_view") {
           return new OrchestratorMcpFailure({
             code: "invalid_request",

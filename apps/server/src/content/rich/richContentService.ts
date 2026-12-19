@@ -630,6 +630,15 @@ const make = Effect.gen(function* () {
     );
 
   return {
+    authorizeCreateView: (
+      credential: ToolExecutionCredential,
+    ): Effect.Effect<void, CreateViewFailure> =>
+      resolveViewAuthor({ credential, nodes: [] }, sourceAuth).pipe(
+        Effect.asVoid,
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(RichContentSources, sources),
+        Effect.mapError(mapCreateFailure),
+      ),
     createView: (input: CreateRichViewInput) =>
       runCreateView(input, sourceAuth).pipe(
         provideSql,
@@ -712,6 +721,9 @@ const make = Effect.gen(function* () {
 export class RichContentService extends Context.Service<
   RichContentService,
   {
+    readonly authorizeCreateView: (
+      credential: ToolExecutionCredential,
+    ) => Effect.Effect<void, CreateViewFailure>;
     readonly createView: (
       input: CreateRichViewInput,
     ) => Effect.Effect<CreateRichViewResult, CreateViewFailure>;

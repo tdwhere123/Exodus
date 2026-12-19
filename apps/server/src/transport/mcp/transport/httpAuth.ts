@@ -366,6 +366,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(request.headers["t3-tool-call-id"] === undefined
+        ? {}
+        : { toolCallId: request.headers["t3-tool-call-id"] }),
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
