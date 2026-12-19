@@ -21,6 +21,7 @@ export function mockWorkThreadCommands(commands: Partial<ThreadManagementService
       dispatch: () => Effect.die("Work writes must go through the kernel"),
     }),
     Layer.mock(BindingExecution)({
+      reconcileWorkerCompletion: commands.recoverDelegatedTask ?? (() => Effect.void),
       stopExecution: write,
       delegateWorker: (command, snapshotId) =>
         (

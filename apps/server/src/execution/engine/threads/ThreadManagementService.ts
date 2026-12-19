@@ -19,10 +19,7 @@ import { makeThreadDispatch } from "./management/threadDispatch.ts";
 import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts";
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
 import { makeThreadBackgroundTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
-import {
-  makeThreadDelegation,
-  ThreadManagementDelegatedTaskError,
-} from "./management/threadDelegation.ts";
+import { withDelegatedTaskWakePolicy } from "./management/threadDelegation.ts";
 export {
   type ThreadManagementSendMode,
   type ThreadManagementProvenance,
@@ -56,7 +53,6 @@ export {
   latestRun,
   latestActiveRun,
 } from "./management/threadManagementProjection.ts";
-export { ThreadManagementDelegatedTaskError };
 
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
@@ -148,17 +144,10 @@ const make = Effect.gen(function* () {
     sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
-  const { cancelAppOwnedDelegatedTask, waitForDelegatedTask } = makeThreadDelegation({
-    dispatch,
-    orchestrator: {
-      getThreadRecords,
-      getThreadShell,
-      listAppOwnedChildThreadIds,
-      cancelDelegatedTask: orchestrator.cancelDelegatedTask,
-    },
-    loadDelegatedTaskView,
-    waitForDelegatedTask: waitDelegatedQuery,
-  });
+  const waitForDelegatedTask = withDelegatedTaskWakePolicy(
+    { dispatch, orchestrator: { getThreadRecords } },
+    waitDelegatedQuery,
+  );
   return ThreadManagementService.of({
     dispatch,
     mutateRemoteTask: orchestrator.mutateRemoteTask,
@@ -184,7 +173,6 @@ const make = Effect.gen(function* () {
     loadDelegatedTaskView,
     waitForDelegatedTask,
     requestDelegatedTask,
-    cancelAppOwnedDelegatedTask,
     createSiblingThread,
     stopThread,
     sendToThread,

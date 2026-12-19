@@ -19,10 +19,7 @@ import {
   makeThreadListPage,
   makeThreadReadQueries,
 } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import {
-  makeCancelAppOwnedDelegatedTask,
-  withDelegatedTaskWakePolicy,
-} from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
+import { withDelegatedTaskWakePolicy } from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -204,24 +201,6 @@ export const withThreadOwnerQueries = (
           listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
           getShellSnapshot: impl.getShellSnapshot,
         });
-  const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
-  const cancelAppOwnedDelegatedTask =
-    impl.cancelAppOwnedDelegatedTask ??
-    (impl.dispatch === undefined ||
-    loadDelegatedTaskView === undefined ||
-    impl.getThreadRecords === undefined
-      ? undefined
-      : makeCancelAppOwnedDelegatedTask({
-          dispatch: impl.dispatch,
-          orchestrator: {
-            getThreadRecords: impl.getThreadRecords,
-            getThreadShell: impl.getThreadShell ?? getThreadShell ?? (() => Effect.succeed(null)),
-            listAppOwnedChildThreadIds:
-              impl.listAppOwnedChildThreadIds ?? (() => Effect.succeed([])),
-            cancelDelegatedTask: impl.cancelDelegatedTask ?? (() => Effect.void),
-          },
-          loadDelegatedTaskView,
-        }));
   const wait = impl.waitForDelegatedTask ?? reads?.waitForDelegatedTask;
   const waitForDelegatedTask =
     wait === undefined || impl.dispatch === undefined || impl.getThreadRecords === undefined
@@ -237,7 +216,6 @@ export const withThreadOwnerQueries = (
     ...impl,
     ...listPage,
     ...reads,
-    ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
     ...(waitForDelegatedTask === undefined ? {} : { waitForDelegatedTask }),
   };
 };

@@ -1,4 +1,4 @@
-import type { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { MessageId, ThreadId, NodeId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DelegatedCompletionCohort,
@@ -10,10 +10,8 @@ import type {
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { checkWorkerWakeBudget, isWorkerDelegationId } from "../../../binding/workerCausality.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { mapDelegatedCompletionError, type OrchestratorDispatchError } from "../router/errors.ts";
@@ -98,7 +96,22 @@ export function updatedWakeMessage(
   };
 }
 
-function shareableWorkerDelivery(
+// Losing access to one target must not discard siblings or replay the denied
+// task on restart. Only closure of the origin retires the whole cohort.
+export function dismissWorkerCompletion(
+  cohort: OrchestrationV2DelegatedCompletionCohort | undefined,
+  taskId: NodeId,
+  closed: boolean,
+): OrchestrationV2DelegatedCompletionCohort {
+  return {
+    disposition: closed ? "disposed" : "open",
+    nextGeneration: cohort?.nextGeneration ?? 1,
+    delivery: closed ? null : (cohort?.delivery ?? null),
+    dismissedTaskIds: [...(cohort?.dismissedTaskIds ?? []), taskId],
+  };
+}
+
+export function shareableWorkerDelivery(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ) {
   return projection.runs.find((run) => {
@@ -130,7 +143,7 @@ export function allocateDeliveryMessage(
   );
 }
 
-function contributingTaskIds(
+export function contributingTaskIds(
   runs: ReadonlyArray<OrchestrationV2Run>,
   messageId: MessageId,
   taskIds: OrchestrationV2DelegatedCompletionDelivery["taskIds"],
@@ -143,20 +156,10 @@ function contributingTaskIds(
   ];
 }
 
-function selectCompletionDelivery(
-  cohort: OrchestrationV2DelegatedCompletionCohort | undefined,
-  task: OrchestrationV2Subagent,
-  parentProjection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
-) {
+function selectCompletionDelivery(cohort: OrchestrationV2DelegatedCompletionCohort | undefined) {
   const owned = cohort?.delivery ?? null;
-  const shared =
-    owned === null && isWorkerDelegationId(task.id)
-      ? shareableWorkerDelivery(parentProjection)
-      : undefined;
   const generation = owned?.generation ?? cohort?.nextGeneration ?? 1;
-  const delivery =
-    owned ?? (shared == null ? null : { generation, messageId: shared.messageId, taskIds: [] });
-  return { owned, generation, delivery };
+  return { owned, generation, delivery: owned };
 }
 
 export const makeCompletionWakePlan = (
@@ -173,6 +176,8 @@ export const makeCompletionWakePlan = (
     readonly updatedTask: OrchestrationV2Subagent;
     readonly now: DateTime.Utc;
   }) {
+    // Product Worker completion is owned by WorkAttempt and the persistent Run cohort.
+    if (isWorkerDelegationId(input.task.id)) return skipCompletionDelivery(input.updatedTask);
     if (input.task.completionWake === "never") return discardCompletion(input.updatedTask);
     if (isSettledCompletionDelivery(input.updatedTask))
       return skipCompletionDelivery(input.updatedTask);
@@ -202,31 +207,12 @@ export const makeCompletionWakePlan = (
       offer,
     });
 
-    const { owned, generation, delivery } = selectCompletionDelivery(
-      cohort,
-      input.task,
-      input.parentProjection,
-    );
+    const { owned, generation, delivery } = selectCompletionDelivery(cohort);
     const { message, run: deliveryRun } = deliveryTargets(input.parentProjection, delivery);
     if (delivery !== null) {
-      if (deliveryRun?.status === "queued" && isWorkerDelegationId(input.task.id)) {
-        const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-        if (Option.isNone(sql)) return discardCompletion(input.updatedTask);
-        const causal = yield* mapDelegatedCompletionError(
-          checkWorkerWakeBudget(
-            input.parentProjection.thread.id,
-            delivery.messageId,
-            [input.task.id],
-            "completion",
-            input.updatedTask.status === "cancelled" || input.updatedTask.status === "interrupted"
-              ? input.updatedTask.id
-              : null,
-          ).pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
-        );
-        if (!causal.allowed) return discardCompletion(input.updatedTask);
-      }
       const taskIds = Array.from(new Set([...delivery.taskIds, input.task.id]));
       const nextCohort = {
+        ...cohort,
         disposition: "open" as const,
         nextGeneration: owned === null ? generation + 1 : cohort!.nextGeneration,
         delivery: { ...delivery, taskIds },
@@ -270,6 +256,7 @@ export const makeCompletionWakePlan = (
     );
     return claimed(
       {
+        ...cohort,
         disposition: "open" as const,
         nextGeneration: generation + 1,
         delivery: { generation, messageId, taskIds: [input.task.id] },

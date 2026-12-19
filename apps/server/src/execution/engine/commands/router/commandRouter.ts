@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as Ref from "effect/Ref";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { ServerSettingsService } from "../../../../host/settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderStore.ts";
@@ -213,6 +214,7 @@ const makeRuntimeRequestPlanner = ({
   });
 
 export function makeCommandRouter({
+  executionSql,
   workspaceIsHeld,
   commandPolicy,
   contextHandoffService,
@@ -235,6 +237,7 @@ export function makeCommandRouter({
   dispatchWithReceiptEffect,
   dispatchWithReceipt,
 }: {
+  readonly executionSql?: SqlClient.SqlClient;
   readonly workspaceIsHeld: ContextTransferCommandDeps["workspaceIsHeld"];
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
@@ -322,14 +325,8 @@ export function makeCommandRouter({
     offerDelegatedCompletionDeliveries,
     offerChildTaskDeliveries,
   } = makeDelegatedDeliveryOffers({ projectionStore, continuationRequests });
-  const {
-    planDelegatedCompletionDelivery,
-    acceptDelegatedCompletionDelivery,
-    dispatchDelegatedTaskCompletionDeliveryResolution,
-    disposeDelegatedCompletionCohort,
-    disposeAllDelegatedCompletionCohorts,
-    finalizeDelegatedCompletionDelivery,
-  } = makeCompletionCohort({
+  const completions = makeCompletionCohort({
+    ...(executionSql === undefined ? {} : { executionSql }),
     projectionStore,
     idAllocator,
     writeSystemEvents,
@@ -343,7 +340,7 @@ export function makeCommandRouter({
       effectOutbox,
       threadDispatch,
       writeSystemEvents,
-      planDelegatedCompletionDelivery,
+      planDelegatedCompletionDelivery: completions.planDelegatedCompletionDelivery,
       offerDelegatedCompletionDelivery,
       dispatchWithReceiptEffect,
       dispatchWithReceipt,
@@ -362,7 +359,7 @@ export function makeCommandRouter({
     projectionStore,
     providerSessions,
     commandPolicy,
-    disposeDelegatedCompletionCohort,
+    disposeDelegatedCompletionCohort: completions.disposeDelegatedCompletionCohort,
     writeAppOwnedTask: (input) => writeAppOwnedTask(idAllocator, input),
     awaitsRestartContinuation,
     dispatchQueuedRunCancel: (...args) => dispatchQueuedRunCancel(...args),
@@ -393,7 +390,7 @@ export function makeCommandRouter({
     notificationTasks,
     readHandoffItems,
     providerSessionIdFor,
-    acceptDelegatedCompletionDelivery,
+    acceptDelegatedCompletionDelivery: completions.acceptDelegatedCompletionDelivery,
   });
   const {
     releaseUserStopPause,
@@ -443,7 +440,7 @@ export function makeCommandRouter({
           : { idleCompaction: queuedMessage.idleCompaction }),
         forceRestart: false,
       }),
-    disposeDelegatedCompletionCohort,
+    disposeDelegatedCompletionCohort: completions.disposeDelegatedCompletionCohort,
     emitQueuedRunCancellation,
   });
   const { dispatchMessage } = makeMessageDispatchCommands({
@@ -481,7 +478,7 @@ export function makeCommandRouter({
       providerAdapters,
       stopReachedRun,
       dispatchMessage,
-      planDelegatedCompletionDelivery,
+      planDelegatedCompletionDelivery: completions.planDelegatedCompletionDelivery,
     });
   const {
     dispatchRemoteDelegatedTaskRequest,
@@ -491,7 +488,7 @@ export function makeCommandRouter({
     projectionStore,
     idAllocator,
     stopReachedRun,
-    planDelegatedCompletionDelivery,
+    planDelegatedCompletionDelivery: completions.planDelegatedCompletionDelivery,
   });
   const { dispatchProviderSessionDetach, dispatchThreadMetadataMutation } =
     makeThreadMetadataCommands({
@@ -508,7 +505,7 @@ export function makeCommandRouter({
       idAllocator,
       threadForkService,
       contextHandoffService,
-      acceptDelegatedCompletionDelivery,
+      acceptDelegatedCompletionDelivery: completions.acceptDelegatedCompletionDelivery,
     });
   const {
     dispatchCreatedThreadRecord,
@@ -667,7 +664,7 @@ export function makeCommandRouter({
       case "delegated_task.completion-delivery.acknowledge":
       case "delegated_task.completion-delivery.dispose":
         updateDelegatedCompletionOnlyRunId =
-          yield* dispatchDelegatedTaskCompletionDeliveryResolution(command, events);
+          yield* completions.dispatchDelegatedTaskCompletionDeliveryResolution(command, events);
         break;
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
@@ -713,7 +710,10 @@ export function makeCommandRouter({
   );
   return {
     planRemoteTaskMutation,
-    retentionParticipants: { closePendingLinkRequests, disposeAllDelegatedCompletionCohorts },
+    retentionParticipants: {
+      closePendingLinkRequests,
+      disposeAllDelegatedCompletionCohorts: completions.disposeAllDelegatedCompletionCohorts,
+    },
     planAccessRequestRecord,
     planRunControl,
     plan: (command: OrchestrationV2ServerCommand, opening: Parameters<typeof planMessage>[1]) =>
@@ -733,7 +733,8 @@ export function makeCommandRouter({
     awaitsRestartContinuation,
     childAwaitsRestartContinuation,
     finalizeAppOwnedSubagent,
-    finalizeDelegatedCompletionDelivery,
+    finalizeDelegatedCompletionDelivery: completions.finalizeDelegatedCompletionDelivery,
+    reserveWorkerCompletions: completions.reserveWorkerCompletions,
     offerDelegatedCompletionDelivery,
     offerDelegatedCompletionDeliveries,
     offerChildTaskDeliveries,

@@ -5,14 +5,14 @@ import { useRef, useState } from "react";
 
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
-import { useProjects, useQuietThreadShells } from "~/environments/entities";
+import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 
 import { ConnectedRoomCompanionCard } from "./ConnectedRoomCompanionCard";
 import { RoomManageDialog } from "./RoomManageDialog";
-import { projectRoomManagementState } from "./roomManagementController";
-import { deriveRoomMemberThreadsFromShells } from "./roomManagementProjection";
+import { projectRoomHeader } from "./roomManagementProjection";
+import { useRoomMemberThreads } from "./useRoomMemberThreads";
 import type {
   AnyRoomManagementEnvelope,
   RoomManageIntent,
@@ -53,9 +53,7 @@ export function ConnectedRoomHeader({
 }: ConnectedRoomHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
-  const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
-  const storeProjects = useProjects();
-  const allThreadShells = useQuietThreadShells();
+  const storeProjects = useProjects(projectsOverride === undefined);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -64,32 +62,34 @@ export function ConnectedRoomHeader({
   const [manageTargetBotId, setManageTargetBotId] = useState<BotId | null>(null);
 
   const companionAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const isCompanionOpen = controlledCompanionOpen ?? uncontrolledOpen;
+  const needsManagement = manageDialogOpen || (renderInlineCompanion && isCompanionOpen);
+  const domainStatus = useExodusDomainProjection(
+    stateOverride === undefined ? resolvedEnvironmentId : null,
+    needsManagement ? undefined : ["rooms", "roomMembers", "bots"],
+  );
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
   const resolvedProjects = projectsOverride ?? storeProjects;
-  const envThreadShells =
-    resolvedEnvironmentId === null
-      ? []
-      : allThreadShells.filter((shell) => shell.environmentId === resolvedEnvironmentId);
-  const memberThreads =
-    memberThreadsOverride ??
-    deriveRoomMemberThreadsFromShells(resolvedState, roomId, envThreadShells);
+  const memberThreads = useRoomMemberThreads(
+    resolvedEnvironmentId,
+    needsManagement ? resolvedState : null,
+    roomId,
+    memberThreadsOverride,
+  );
   const defaultDispatch = (envelope: AnyRoomManagementEnvelope) =>
     resolvedEnvironmentId
       ? dispatchCommand(resolvedEnvironmentId, envelope)
       : Promise.resolve(undefined);
   const handleDispatch = onDispatchCommand ?? defaultDispatch;
   const projected = resolvedState
-    ? projectRoomManagementState(resolvedState, roomId, resolvedProjects, memberThreads)
+    ? projectRoomHeader(resolvedState, roomId, resolvedProjects)
     : null;
 
   if (!resolvedState || !projected) {
     return null;
   }
-
-  const isCompanionOpen =
-    controlledCompanionOpen !== undefined ? controlledCompanionOpen : uncontrolledOpen;
 
   function setCompanionOpen(nextOpen: boolean) {
     if (controlledCompanionOpen === undefined) {

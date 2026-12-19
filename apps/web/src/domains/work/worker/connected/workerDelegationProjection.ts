@@ -61,6 +61,7 @@ export interface WorkerThreadDetailInput {
 }
 
 export interface ProjectWorkerDelegationsInput {
+  readonly workItemIds?: ReadonlySet<WorkItemId> | undefined;
   readonly domainState: DomainProjectionState;
   readonly conversationId?: ConversationId | undefined;
   readonly bindingId?: BindingId | undefined;
@@ -369,6 +370,7 @@ export function projectWorkerDelegations(
   });
 
   return rows.flatMap((row): ProjectedWorkerDelegation[] => {
+    if (input.workItemIds && !input.workItemIds.has(row.workItemId)) return [];
     const workItem = input.domainState.workItems[row.workItemId];
     if (!workItem) return [];
 

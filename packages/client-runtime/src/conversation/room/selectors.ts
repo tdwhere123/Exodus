@@ -66,6 +66,18 @@ export function selectActiveRoomMembers(
     );
 }
 
+// A previous binding may still have a running turn during a segment change.
+export function selectActiveRoomMemberBindings(state: DomainProjectionState, roomId: RoomId) {
+  const room = state.rooms[roomId];
+  if (!room) return [];
+  return Object.values(state.bindings).filter(
+    (binding) =>
+      binding.kind === "room_member" &&
+      binding.conversationId === room.conversationId &&
+      state.roomMembers[roomMemberKey(roomId, binding.botId)]?.status === "active",
+  );
+}
+
 export function selectRoomCoordinator(
   state: DomainProjectionState,
   roomId: RoomId,

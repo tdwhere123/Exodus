@@ -102,12 +102,21 @@ export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function*
 // use the binding intake path with no permission to open a missing thread.
 export function bindingPorts(
   projectionStore: ProjectionStoreV2["Service"],
-  dispatchWithReceipt: (
-    command: OrchestrationV2ServerCommand,
-  ) => Effect.Effect<unknown, OrchestratorV2Error>,
+  controls: {
+    readonly dispatch: (
+      command:
+        | Parameters<BindingExecution["Service"]["dispatchBindingControl"]>[0]
+        | Parameters<BindingExecution["Service"]["stopExecution"]>[0]
+        | Extract<OrchestrationV2ServerCommand, { type: "thread.fork" | "thread.create" }>,
+    ) => Effect.Effect<unknown, OrchestratorV2Error>;
+    readonly requestDelegatedTask: (
+      ...input: Parameters<BindingExecution["Service"]["delegateWorker"]>
+    ) => Effect.Effect<unknown, OrchestratorV2Error>;
+  },
   sendMessage: Parameters<typeof makeBindingSend>[0],
-  delegateWorker: BindingExecution["Service"]["delegateWorker"],
+  reconcileWorkerCompletion: BindingExecution["Service"]["reconcileWorkerCompletion"],
 ) {
+  const { dispatch: dispatchWithReceipt, requestDelegatedTask } = controls;
   const send = makeBindingSend(sendMessage);
   const bindingWrite = (write: Effect.Effect<unknown, OrchestratorV2Error>) =>
     write.pipe(
@@ -132,7 +141,8 @@ export function bindingPorts(
         dispatchWithReceipt(command).pipe(Effect.provideService(StrictNativeForkRequested, true)),
       ),
     (command) => bindingWrite(dispatchWithReceipt(command)),
-    delegateWorker,
+    (command, snapshotId) => requestDelegatedTask(command, snapshotId).pipe(Effect.asVoid),
+    reconcileWorkerCompletion,
   );
   return Context.make(BindingSend, send).pipe(
     Context.add(BindingExecution, bindings),

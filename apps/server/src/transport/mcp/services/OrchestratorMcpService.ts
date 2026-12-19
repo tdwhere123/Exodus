@@ -1,3 +1,4 @@
+import { WorkerTaskQuery } from "../../../work/item/workerTaskQuery.ts";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
@@ -144,7 +145,9 @@ const make = Effect.gen(function* () {
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
+  const productWorkers = yield* Effect.serviceOption(WorkerTaskQuery);
   const { taskStatus, acknowledgeReadTaskResults } = makeWorkerTaskStatus({
+    ...(Option.isSome(productWorkers) ? { productWorkers: productWorkers.value } : {}),
     threadManagement,
     callerContext,
     remoteDelegation,

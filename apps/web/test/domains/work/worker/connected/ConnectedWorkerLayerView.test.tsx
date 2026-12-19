@@ -27,6 +27,7 @@ import { createInteractionTargetStore } from "~/domains/interaction/target/inter
 import type { WorkerDelegationStack } from "~/domains/work/worker/WorkerDelegationStack";
 import type { WorkerReadOnlyView } from "~/domains/work/worker/WorkerReadOnlyView";
 import {
+  BIND_MAIN,
   BOT_LIN,
   CONV_MAIN,
   TEST_ISO_TS,
@@ -101,6 +102,42 @@ beforeEach(() => {
 });
 
 describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
+  it("limits each Main row to its dispatch anchors even when turns share a binding", () => {
+    const first = WorkItemId.make("first-worker");
+    const second = WorkItemId.make("second-worker");
+    const domainState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: {
+        [first]: makeWorkerItem({ workItemId: first, title: "First task" }),
+        [second]: makeWorkerItem({ workItemId: second, title: "Second task" }),
+      },
+      workAttempts: {
+        [`att-${first}`]: makeWorkerAttempt(first),
+        [`att-${second}`]: makeWorkerAttempt(second),
+      },
+    };
+    const renderRow = (...ids: WorkItemId[]) =>
+      render(
+        <WorkerDelegationSurface
+          domainState={domainState}
+          conversationId={CONV_MAIN}
+          bindingId={BIND_MAIN}
+          anchors={ids.map((workItemId) => ({ workItemId }))}
+        />,
+      );
+
+    const firstRow = renderRow(first);
+    expect(firstRow).toContain("First task");
+    expect(firstRow).not.toContain("Second task");
+    expect(firstRow).not.toContain("worker-stack-trigger");
+    const secondRow = renderRow(second);
+    expect(secondRow).toContain("Second task");
+    expect(secondRow).not.toContain("First task");
+    expect(secondRow).not.toContain("worker-stack-trigger");
+    expect(renderRow(first, second)).toContain("worker-stack-trigger");
+    expect(renderRow()).toBe("");
+  });
+
   it("requires an exact live delivery instead of the same-named file in the main copy", async () => {
     const workItemId = WorkItemId.make("isolated-worker");
     const artifact = {

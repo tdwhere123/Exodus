@@ -58,13 +58,6 @@ export class ProviderHost extends Context.Service<
     /** Absolute attachment path, or null if the ID does not resolve inside attachmentsDir. */
     readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
-    /**
-     * Counts a running agent for local server discovery, so listeners carrying its
-     * EXODUS_THREAD_ID show under its thread. Call the returned function when it stops.
-     */
-    readonly trackAgent?: () => () => void;
-    /** Optional, nonessential telemetry; returns an idempotent release for this exact launch. */
-    readonly trackLocalPiRoot?: (root: LocalPiRootIdentity) => Effect.Effect<Effect.Effect<void>>;
     readonly credentials: (
       namespace: string,
       bindingId: string,

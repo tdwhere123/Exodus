@@ -20,7 +20,7 @@ import {
   ThreadId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import { StartWorkerResult } from "@exodus/contracts/work";
+import { StartWorkerResult, WorkCancelCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -40,7 +40,10 @@ import { runDaemonWithOptions } from "../../../src/execution/engine/effects/Effe
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
-import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
+import {
+  readWorkAttemptByChildThreadInTx,
+  readWorkItemInTx,
+} from "../../../src/work/item/workStore.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -281,6 +284,7 @@ const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(
 const wakeScenarios = [
   "single",
   "coalesced",
+  "coalesced with a revoked sibling",
   "clear",
   "resume",
   "room resume",
@@ -292,6 +296,11 @@ const wakeScenarios = [
   "switched Main segment",
   "projectless origin",
   "revoked cross-project grant",
+  "without task projection",
+  "coalesced without task projection",
+  "clear without task projection",
+  "revoked grant without task projection",
+  "cancel without task projection",
 ] as const;
 
 const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* (
@@ -302,14 +311,23 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   releaseParent: () => void,
   releaseWorkers: () => void,
 ) {
+  const mixed = scenario === "coalesced with a revoked sibling";
   const projectless =
-    scenario === "projectless origin" || scenario === "revoked cross-project grant";
+    mixed || scenario === "projectless origin" || scenario === "revoked cross-project grant";
   const paused =
     scenario === "clear" ||
     scenario === "resume" ||
     scenario === "room resume" ||
-    scenario === "room clear";
-  const clears = scenario === "clear" || scenario === "room clear";
+    scenario === "room clear" ||
+    scenario === "clear without task projection";
+  const clears =
+    scenario === "clear" ||
+    scenario === "room clear" ||
+    scenario === "clear without task projection";
+  const withoutTaskProjection = scenario.includes("without task projection");
+  const revoked =
+    scenario === "revoked cross-project grant" ||
+    scenario === "revoked grant without task projection";
   const { bot, room } = yield* startParent(pi, projectless, scenario.startsWith("room "));
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
@@ -326,7 +344,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   if (scenario === "automation") {
     children.push((yield* admitAutomationWorker(bot.botId)).childThreadId);
   } else {
-    for (const index of scenario === "coalesced" ? [1, 2] : [1]) {
+    for (const index of scenario.startsWith("coalesced") ? [1, 2] : [1]) {
       const receipt = yield* work.startWorker(
         {
           requestId: RequestId.make(`wake-worker-${index}`),
@@ -342,7 +360,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
                   : { kind: "room", roomId: room.roomId },
             },
             responsibleBotId: bot.botId,
-            projectId,
+            projectId: mixed && index === 2 ? null : projectId,
             goal: `Worker ${index}`,
             completionCondition: "Provide a result",
             prompt: `Report Worker result ${index}`,
@@ -355,6 +373,20 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     }
   }
   yield* Effect.promise(() => workersEntered).pipe(Effect.timeout("15 seconds"));
+  if (withoutTaskProjection) {
+    yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}`;
+  }
+  if (scenario === "cancel without task projection") {
+    const attempt = yield* readWorkAttemptByChildThreadInTx(children[0]!);
+    const item = attempt === undefined ? undefined : yield* readWorkItemInTx(attempt.workItemId);
+    if (item === undefined) return yield* Effect.die("Expected admitted Worker");
+    const cancelled = yield* work.dispatch({
+      command: WorkCancelCommand,
+      requestId: RequestId.make("cancel-completion-worker"),
+      payload: { workItemId: item.workItemId, expectedVersion: item.version },
+    });
+    expect(cancelled.outcome.kind).toBe("success");
+  }
   if (paused) {
     yield* orchestration.dispatch({
       type: "thread.stop",
@@ -389,7 +421,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       WHERE binding_id = ${bindingId}
     `;
   }
-  if (scenario === "revoked cross-project grant") {
+  if (revoked || mixed) {
     yield* sql`
       UPDATE exodus_bot_project_grants SET status = 'revoked', revision = revision + 1
       WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
@@ -402,7 +434,11 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   releaseWorkers();
   for (const child of children) {
     yield* waitForWork(child);
-    if (scenario !== "revoked cross-project grant") {
+    if (
+      !revoked &&
+      !(mixed && child === children[0]) &&
+      scenario !== "cancel without task projection"
+    ) {
       const attempt = yield* readWorkAttemptByChildThreadInTx(child);
       if (attempt?.result === null || attempt === undefined)
         return yield* Effect.die("Expected result");
@@ -420,11 +456,28 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
   const wakes = (state: Effect.Success<typeof readParent>) =>
     state.messages.filter((message) => message.delegatedCompletion !== undefined);
-  const disposed = archived || scenario === "revoked cross-project grant";
-  if (disposed || scenario === "automation") {
+  if (revoked || mixed) {
+    const denied = yield* readWorkAttemptByChildThreadInTx(children[0]!);
+    const taskId = denied?.delegatedTaskId;
+    if (taskId == null) return yield* Effect.die("Expected denied Worker identity");
+    const dismissed = yield* waitForParent(
+      (state) =>
+        state.runs
+          .find((run) => run.id === parent.id)
+          ?.delegatedCompletion?.dismissedTaskIds?.includes(taskId) === true,
+    );
+    const cohort = dismissed.runs.find((run) => run.id === parent.id)?.delegatedCompletion;
+    expect(cohort?.disposition).toBe("open");
+    expect(cohort?.dismissedTaskIds).toEqual([taskId]);
+    yield* orchestration.recoverDelegatedTasks;
+  }
+  const disposed = archived;
+  if (disposed || revoked || scenario === "automation") {
     const terminal = disposed
       ? yield* waitForParent(
-          (state) => state.subagents[0]?.completionDelivery?.state === "disposed",
+          (state) =>
+            state.runs.find((run) => run.id === parent.id)?.delegatedCompletion?.disposition ===
+            "disposed",
         )
       : yield* readParent;
     expect(wakes(terminal)).toHaveLength(0);
@@ -436,10 +489,17 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
 
   const queued = yield* waitForParent(
-    (state) => wakes(state)[0]?.delegatedCompletion?.taskIds.length === children.length,
+    (state) =>
+      wakes(state)[0]?.delegatedCompletion?.taskIds.length === (mixed ? 1 : children.length),
   );
   expect(wakes(queued)).toHaveLength(1);
-  expect(queued.subagents.map((task) => task.completionWake)).toEqual(children.map(() => "always"));
+  if (mixed) {
+    const allowed = yield* readWorkAttemptByChildThreadInTx(children[1]!);
+    expect(wakes(queued)[0]?.delegatedCompletion?.taskIds).toEqual([allowed?.delegatedTaskId]);
+  }
+  if (withoutTaskProjection) expect(queued.subagents).toEqual([]);
+  yield* orchestration.recoverDelegatedTasks;
+  expect(wakes(yield* readParent)).toHaveLength(1);
   const wakeId = wakes(queued)[0]!.id;
   if (scenario !== "finished parent") {
     expect(queued.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("queued");
@@ -470,7 +530,11 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
         state.runs.some((run) => run.userMessageId === wakeId && run.status === "cancelled"),
       );
       expect(cleared.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("cancelled");
-      expect(cleared.subagents[0]?.completionDelivery?.state).toBe("disposed");
+      expect(
+        cleared.runs.find((run) => run.id === parent.id)?.delegatedCompletion?.delivery,
+      ).toBeNull();
+      yield* orchestration.recoverDelegatedTasks;
+      expect(wakes(yield* readParent)).toHaveLength(1);
       expect(pi.endpoint.requests).toHaveLength(children.length + 1);
       return;
     }
@@ -479,6 +543,10 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     state.runs.some((run) => run.userMessageId === wakeId && run.status === "completed"),
   );
   expect(wakes(finished)).toHaveLength(1);
+  // Startup and duplicate post-commit repair must consume the same durable ownership.
+  yield* orchestration.recoverDelegatedTasks;
+  for (const child of children) yield* orchestration.recoverDelegatedTask(child);
+  expect(wakes(yield* readParent)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
   if (room !== null) {
     yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
@@ -504,7 +572,7 @@ it.live.each(wakeScenarios)("delivers Worker completion through native Pi for %s
     const workersEntered = Promise.withResolvers<void>();
     const parent = Promise.withResolvers<void>();
     const workers = Promise.withResolvers<void>();
-    const workerCount = scenario === "coalesced" ? 2 : 1;
+    const workerCount = scenario.startsWith("coalesced") ? 2 : 1;
     let requestsEntered = 0;
     const workerReply = {
       chunks: [{ text: "Worker finished." }],

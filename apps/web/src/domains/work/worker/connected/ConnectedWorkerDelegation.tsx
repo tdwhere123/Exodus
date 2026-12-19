@@ -1,5 +1,6 @@
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { WorkerDispatchAnchorL1 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   BindingId,
@@ -43,6 +44,7 @@ export type DispatchWorkerCommand = (
 ) => Promise<boolean> | boolean | void;
 
 export interface WorkerDelegationSurfaceProps {
+  readonly anchors?: readonly Pick<WorkerDispatchAnchorL1, "workItemId">[];
   readonly domainState: DomainProjectionState;
   readonly conversationId?: ConversationId | undefined;
   readonly bindingId?: BindingId | undefined;
@@ -86,6 +88,7 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
 
   const delegations = projectWorkerDelegations({
     domainState: props.domainState,
+    workItemIds: props.anchors && new Set(props.anchors.map((anchor) => anchor.workItemId)),
     ...(props.conversationId === undefined ? {} : { conversationId: props.conversationId }),
     ...(props.bindingId === undefined ? {} : { bindingId: props.bindingId }),
     physicalResourceWait: props.physicalResourceWait,
@@ -185,6 +188,7 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
 }
 
 export interface ConnectedWorkerDelegationProps {
+  readonly anchors: readonly WorkerDispatchAnchorL1[];
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly conversationId?: ConversationId | undefined;
   readonly bindingId?: BindingId | undefined;
@@ -231,6 +235,7 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
     <WorkerDelegationSurface
       key={environmentId ?? "unbound"}
       domainState={domain.state}
+      anchors={props.anchors}
       conversationId={props.conversationId}
       bindingId={props.bindingId}
       physicalResourceWait={physicalResource.waitSummary}

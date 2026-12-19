@@ -25,10 +25,68 @@ import {
 } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
+import type { WorkerTaskView } from "../../../work/item/workerTaskQuery.ts";
 import { runExecutedModel } from "./threadTimeline.ts";
 
 const MAX_LISTED_TASKS = 10;
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
+
+export function projectProductWorkerTask(
+  scope: McpThreadInvocationScope,
+  taskId: NodeId,
+  view: WorkerTaskView,
+): OrchestratorMcpDelegateTaskResult {
+  const { attempt, run, modelSelection, summary } = view;
+  const outcome =
+    view.workStatus === "cancelled"
+      ? "cancelled"
+      : attempt.phase === "result_committed"
+        ? attempt.terminalOutcome
+        : null;
+  const status =
+    outcome === "unknown" ||
+    attempt.phase === "dispatch_unknown" ||
+    (outcome === null && view.hasPendingQuestion)
+      ? "waiting"
+      : outcome === "completed" ||
+          outcome === "failed" ||
+          outcome === "cancelled" ||
+          outcome === "interrupted"
+        ? outcome
+        : run === undefined
+          ? "queued"
+          : run.status === "rolled_back"
+            ? "cancelled"
+            : run.status === "preparing"
+              ? "starting"
+              : run.status;
+  const terminal = isTerminalTaskStatus(status);
+  const result: OrchestratorMcpDelegateTaskResult = {
+    taskId,
+    childThreadId: attempt.childThreadId,
+    link: formatThreadLink({ environmentId: scope.environmentId, threadId: attempt.childThreadId }),
+    childRunId: run?.id ?? null,
+    childNodeId: taskId,
+    status,
+    workState: summary !== null ? "result_available" : "working",
+    hasPendingChildRuns: false,
+    providerInstanceId: modelSelection.instanceId,
+    model: modelSelection.model,
+    executedModel: null,
+    summary,
+    resultContextTransferId: null,
+    latestTerminalRunId: terminal ? (run?.id ?? null) : null,
+    latestTerminalStatus: terminal ? status : null,
+    latestTerminalSummary: null,
+    latestTerminalResultContextTransferId: null,
+    hasPendingQuestion: view.hasPendingQuestion,
+    pendingApproval: null,
+    waitTimedOut: false,
+  };
+  return terminal || status === "waiting"
+    ? result
+    : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+}
 
 export type TerminalTaskStatus = Extract<
   OrchestratorMcpDelegateTaskResult["status"],

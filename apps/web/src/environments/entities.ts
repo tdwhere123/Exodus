@@ -4,7 +4,9 @@ import type {
   EnvironmentThreadShell,
   EnvironmentThreadStructure,
 } from "@exodus/client-runtime/execution";
+import { arrayElementsEqual } from "@exodus/client-runtime/protocol/identity";
 import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
@@ -30,8 +32,10 @@ const EMPTY_ASSISTANT_MESSAGE_TEXT_ATOM = Atom.make<string | null>(null).pipe(
   Atom.withLabel("web-assistant-message-text:empty"),
 );
 
-export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+const EMPTY_PROJECTS_ATOM = Atom.make<ReadonlyArray<EnvironmentProject>>(Object.freeze([]));
+
+export function useProjects(enabled = true): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(enabled ? environmentProjects.projectsAtom : EMPTY_PROJECTS_ATOM);
 }
 
 export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
@@ -48,9 +52,33 @@ export function useThreadShellsForProjectRefs(
   return useAtomValue(threadShellsForProjectRefsAtom(refs));
 }
 
-/** Every thread shell, held through streaming ticks while a run is active. */
-export function useQuietThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(quietThreadShellsAtom);
+const scopedQuietShells = Atom.family((key: string) => {
+  const [environmentId, ids] = JSON.parse(key) as [EnvironmentId, ThreadId[]];
+  const threads = new Set(ids);
+  return Atom.make((get): ReadonlyArray<EnvironmentThreadShell> =>
+    get(quietThreadShellsAtom).filter(
+      (shell) => shell.environmentId === environmentId && threads.has(shell.id),
+    ),
+  ).pipe(
+    Atom.withEquality<ReadonlyArray<EnvironmentThreadShell>>(arrayElementsEqual),
+    Atom.setIdleTTL(0),
+  );
+});
+
+/** Omit scope for all shells. A null or empty scope has no live subscription. */
+export function useQuietThreadShells(
+  scope?: {
+    readonly environmentId: EnvironmentId;
+    readonly threadIds: ReadonlyArray<ThreadId>;
+  } | null,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    scope === undefined
+      ? quietThreadShellsAtom
+      : scope === null || scope.threadIds.length === 0
+        ? EMPTY_THREAD_SHELLS_ATOM
+        : scopedQuietShells(JSON.stringify([scope.environmentId, scope.threadIds])),
+  );
 }
 
 /** The thread's structure, held through streamed assistant and reasoning text; see ThreadStructure. */

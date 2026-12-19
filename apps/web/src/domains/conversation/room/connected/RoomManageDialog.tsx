@@ -491,16 +491,19 @@ export function RoomManageDialog({
 }: RoomManageDialogProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
-  const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
-  const storeProjects = useProjects();
+  const domainStatus = useExodusDomainProjection(
+    open && stateOverride === undefined ? resolvedEnvironmentId : null,
+  );
+  const storeProjects = useProjects(open && projectsOverride === undefined);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
   const resolvedProjects = projectsOverride ?? storeProjects;
-  const projected = resolvedState
-    ? projectRoomManagementState(resolvedState, roomId, resolvedProjects, memberThreads)
-    : null;
+  const projected =
+    open && resolvedState
+      ? projectRoomManagementState(resolvedState, roomId, resolvedProjects, memberThreads)
+      : null;
 
   const defaultDispatch = (envelope: AnyRoomManagementEnvelope) =>
     resolvedEnvironmentId

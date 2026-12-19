@@ -1,3 +1,4 @@
+import * as WorkerTaskQuery from "../../work/item/workerTaskQuery.ts";
 import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
@@ -572,6 +573,7 @@ export const makeServerRoutes = () =>
       speechStreamRouteLayer,
     ),
     McpHttpServer.layer.pipe(
+      Layer.provide(WorkerTaskQuery.layer),
       Layer.provide(PullRequestMcpService.layer),
       Layer.provide(ThreadIssueService.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
       Layer.provide(RuntimeLayer.layerPersonaDocuments),

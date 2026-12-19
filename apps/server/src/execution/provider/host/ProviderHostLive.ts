@@ -97,9 +97,6 @@ export const layer = Layer.effect(
     const lifecycleEvents = yield* Effect.serviceOption(
       ServerLifecycleEvents.ServerLifecycleEvents,
     );
-    // Optional so hosts built without the preview layer still construct.
-    const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
-    const localPi = yield* Effect.serviceOption(LocalPiProcessResources.LocalPiProcessResources);
     // Optional like the services above; without it the bundled policy still applies.
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
     const currentManifest = Option.match(manifest, {
@@ -127,14 +124,6 @@ export const layer = Layer.effect(
       ...Option.match(lifecycleEvents, {
         onNone: () => ({}),
         onSome: (events) => ({ awaitServerReady: events.awaitReady }),
-      }),
-      ...Option.match(portDiscovery, {
-        onNone: () => ({}),
-        onSome: (discovery) => ({ trackAgent: discovery.trackAgent }),
-      }),
-      ...Option.match(localPi, {
-        onNone: () => ({}),
-        onSome: (resources) => ({ trackLocalPiRoot: resources.acquire }),
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),

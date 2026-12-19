@@ -243,20 +243,13 @@ export function makeSubagentFinalization({
   const readDelegatedCompletionPlanRecords =
     /* The delegated task operation that calls this owns the span. */
     Effect.fnUntraced(function* (parentThreadId: ThreadId, task: OrchestrationV2Subagent) {
-      const workerWake = task.completionWake === "always" && isWorkerDelegationId(task.id);
-      const { thread, runs } = yield* projectionStore.getThreadRecords(
-        parentThreadId,
-        ["runs"],
-        workerWake ? undefined : { runIds: task.runId === null ? [] : [task.runId] },
-      );
+      const { thread, runs } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
+        runIds: task.runId === null ? [] : [task.runId],
+      });
       const parentRun = runs.find((run) => run.id === task.runId);
       const delivery =
         task.completionWake === "never" ? null : parentRun?.delegatedCompletion?.delivery;
-      const openDeliveries = workerWake
-        ? runs.flatMap((run) => run.delegatedCompletion?.delivery ?? [])
-        : delivery == null
-          ? []
-          : [delivery];
+      const openDeliveries = delivery == null ? [] : [delivery];
       if (openDeliveries.length === 0) {
         return { thread, parentRun, runs: [], messages: [], subagents: [] };
       }
@@ -272,7 +265,7 @@ export function makeSubagentFinalization({
           subagentIds: [...new Set([...openDeliveries.flatMap((open) => open.taskIds), task.id])],
         },
       );
-      return { thread, parentRun, runs: workerWake ? runs : deliveryRuns, messages, subagents };
+      return { thread, parentRun, runs: deliveryRuns, messages, subagents };
     });
 
   const readAllDelegatedChildControls = (childThreadId: ThreadId) =>
@@ -660,6 +653,8 @@ export function makeSubagentFinalization({
     const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
     const parentThreadId = child.thread.lineage.parentThreadId;
     const forkedFrom = child.thread.forkedFrom;
+    // WorkAttempt settlement reserves product completion from durable execution evidence.
+    if (forkedFrom?.type === "node" && isWorkerDelegationId(forkedFrom.nodeId)) return;
     if (
       child.thread.lineage.relationshipToParent !== "subagent" ||
       parentThreadId === null ||

@@ -4,7 +4,7 @@ T3 Code snapshot: `pingdotgg/t3code@b9c310971001a4b0ca3010ddb13af4d028c60acc`.
 Upstream is not tracked. Every T3/Pi core change lands in the ledger below.
 
 Toolchain pins: [`pins.json`](../../pins.json) (Node `26.13.1`, pnpm
-`12.14.0`, Pi `1.9.0` from `earendil-works/pi@1a6ac0bd5f435e21e35f1f9314ac24765664820d`,
+`12.14.0`, Pi `1.10.0` from `earendil-works/pi@23b38e60d3506a7fefc2b31db65e680f4d7a8350`,
 Linux x64 CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`).
 
 T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
@@ -32,6 +32,16 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | `scripts/`                       | Dev runner, installers, desktop packaging, license sync                                          |
 
 ## Change ledger
+
+### Local Worker completion and status
+
+The work reconciler settles the current attempt before the parent thread can
+reserve a completion. Recovery finds committed results after a restart. Shared
+queued notifications retain their other owners when one result is observed.
+The status tool checks the live caller and the admitted prompt against the
+frozen binding, then reads the published source through WorkReconciler.
+Cancellation requires terminal evidence before it can wake the parent.
+Pi resource tracking now uses only ResourceTrackerPort.
 
 ### Message search
 

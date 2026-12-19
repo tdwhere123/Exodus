@@ -361,40 +361,28 @@ it.effect(
         }),
       );
       yield* bindChildRun(attempt, childRunId);
-      yield* sql`
-      INSERT INTO orchestration_v2_projection_subagents
-        (subagent_id, thread_id, run_id, parent_node_id, provider,
-          child_thread_id, origin, status, updated_at, payload_json)
-      VALUES (${taskId}, ${threadId}, ${root}, 'root', 'pi',
-        ${attempt.childThreadId}, 'app_owned', 'running', ${now}, '{"completionWake":"always"}')
-    `;
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* cancelWorkItemInTx({ workItemId, expectedVersion: null, now });
           yield* invalidateWorkerBindingInTx(attempt.bindingId);
         }),
       );
-      const check = (kind: "question" | "completion", terminalCancellationTaskId?: string) =>
-        checkWorkerWakeBudget(
-          threadId,
-          "native-completion",
-          [taskId],
-          kind,
-          terminalCancellationTaskId,
-        );
+      const check = (kind: "question" | "completion") =>
+        checkWorkerWakeBudget(threadId, "native-completion", [taskId], kind);
       const allowed = { allowed: true, roots: [{ rootId: root, depth: 1 }] };
       const denied = { allowed: false };
 
       // A cancellation notice does not mean that the native child has stopped.
       expect(yield* check("completion")).toMatchObject(denied);
-      // The coalescing planner has just derived terminal status but has not projected it yet.
-      expect(yield* check("completion", taskId)).toEqual(allowed);
-      expect(yield* check("question", taskId)).toMatchObject(denied);
-
-      yield* sql`
-      UPDATE orchestration_v2_projection_subagents SET status = 'interrupted'
-      WHERE subagent_id = ${taskId}
-    `;
+      expect(yield* check("question")).toMatchObject(denied);
+      yield* sql.withTransaction(
+        recordAttemptTerminalInTx({
+          attemptId: attempt.attemptId,
+          outcome: "interrupted",
+          result: null,
+          now,
+        }),
+      );
       expect(yield* check("completion")).toEqual(allowed);
       expect(yield* check("question")).toMatchObject(denied);
       expect(
@@ -406,15 +394,6 @@ it.effect(
         ),
       ).toMatchObject(denied);
 
-      yield* sql`
-      UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'disposed'
-      WHERE subagent_id = ${taskId}
-    `;
-      expect(yield* check("completion")).toMatchObject(denied);
-      yield* sql`
-      UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'claimed'
-      WHERE subagent_id = ${taskId}
-    `;
       yield* sql`
       UPDATE exodus_work_items SET current_attempt_id = NULL WHERE work_item_id = ${workItemId}
     `;
@@ -442,6 +421,9 @@ it.effect(
       VALUES (${botId}, ${projectId}, 'active', 1, ${now}, ${now})
     `;
       expect(yield* check("completion")).toEqual(allowed);
+      yield* sql`UPDATE exodus_work_deliveries SET observed_by_run_id = ${root}, observed_at = ${now}
+        WHERE attempt_id = ${attempt.attemptId} AND kind = 'cancelled_notice'`;
+      expect(yield* check("completion")).toMatchObject(denied);
       yield* sql`
       DELETE FROM exodus_work_deliveries WHERE attempt_id = ${attempt.attemptId}
         AND kind = 'cancelled_notice'

@@ -72,7 +72,7 @@ export const deriveProviderInstanceConfigMap = (
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
 
-// A host built earlier (for the ACP registry) lacks PortDiscovery; build this one fresh.
+// Ports built earlier (for the ACP registry) lack PortDiscovery; build them fresh.
 export const providerHostLayer = Layer.fresh(
   Layer.mergeAll(ProviderHostLive.layer, ProviderHostLive.layerHostPorts),
 );

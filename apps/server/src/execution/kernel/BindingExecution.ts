@@ -64,6 +64,7 @@ export class BindingExecution extends Context.Service<
     ) => Effect.Effect<ControlState, { readonly _tag: "BindingMissing" | "BindingReadFailed" }>;
     readonly dispatchBindingControl: (command: BindingControlCommand) => Write;
     readonly stopExecution: (command: ExecutionStop) => Write;
+    readonly reconcileWorkerCompletion: (childThreadId: ThreadId) => Effect.Effect<void, Error>;
     readonly delegateWorker: (
       command: Extract<
         OrchestrationV2ServerCommand,
@@ -84,12 +85,14 @@ export function makeBindingExecution(
   fork: (command: Extract<OrchestrationV2ServerCommand, { type: "thread.fork" }>) => Write,
   open: (command: OpenSegment) => Write,
   delegateWorker: BindingExecution["Service"]["delegateWorker"],
+  reconcileWorkerCompletion: BindingExecution["Service"]["reconcileWorkerCompletion"],
 ) {
   return BindingExecution.of({
     readControlState,
     dispatchBindingControl: control,
     stopExecution: control,
     delegateWorker,
+    reconcileWorkerCompletion,
     forkAtRun: Effect.fn("BindingExecution.forkAtRun")(({ runId, ...input }) =>
       fork({
         ...input,

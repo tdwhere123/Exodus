@@ -14,7 +14,7 @@ import { SecretProviderId } from "@exodus/contracts/access";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import { ResourceTrackerPort } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import type { ProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/snapshotProbe";
@@ -200,36 +200,49 @@ describe("providerHostLayer", () => {
   );
 
   effectIt.effect(
-    "gives drivers trackAgent when a host without PortDiscovery was built first",
+    "gives drivers fresh resource tracking when ports without PortDiscovery were built first",
     () =>
       Effect.gen(function* () {
-        const seen = new Map<string, ProviderHost.ProviderHost["Service"]>();
+        const seen = new Map<string, ResourceTrackerPort["Service"]>();
+        let activeAgents = 0;
         const capture = (label: string) =>
           Layer.effectDiscard(
-            Effect.map(ProviderHost.ProviderHost, (host) => {
-              seen.set(label, host);
+            Effect.map(ResourceTrackerPort, (tracker) => {
+              seen.set(label, tracker);
             }),
           );
-        // Like server.ts: the ACP registry builds ProviderHostLive.layer before PortDiscovery exists.
+        // Like server.ts: the ACP registry builds host ports before PortDiscovery exists.
         const early = capture("early").pipe(
-          Layer.provide(ProviderHostLive.layer),
+          Layer.provide(ProviderHostLive.layerHostPorts),
           Layer.provide(layerHostDeps),
         );
         const hydrated = capture("hydrated").pipe(
           Layer.provide(providerHostLayer),
           Layer.provide(
-            Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
+            Layer.mock(PortScanner.PortDiscovery)({
+              trackAgent: () => {
+                activeAgents++;
+                return () => {
+                  activeAgents--;
+                };
+              },
+            }),
           ),
           Layer.provide(layerHostDeps),
         );
-        // Build in order on one memo map, so a reused early host would fail the hydrated check.
+        // Build on one memo map so reusing the early ports fails the tracking check.
         const memoMap = yield* Layer.makeMemoMap;
         const scope = yield* Effect.scope;
         yield* Layer.buildWithMemoMap(early, memoMap, scope);
         yield* Layer.buildWithMemoMap(hydrated, memoMap, scope);
         expect(seen.size).toBe(2);
-        expect(seen.get("early")?.trackAgent).toBeUndefined();
-        expect(seen.get("hydrated")?.trackAgent).toBeTypeOf("function");
+        const releaseEarly = seen.get("early")!.trackAgent();
+        expect(activeAgents).toBe(0);
+        const releaseHydrated = seen.get("hydrated")!.trackAgent();
+        expect(activeAgents).toBe(1);
+        releaseHydrated();
+        releaseEarly();
+        expect(activeAgents).toBe(0);
       }),
   );
 });

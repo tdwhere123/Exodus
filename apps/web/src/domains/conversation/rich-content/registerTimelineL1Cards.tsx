@@ -84,6 +84,7 @@ const workerGroupRegistration: RichL1CardRegistration<WorkerGroupCardL1> = {
     if (!conversationId) return null;
     return (
       <ConnectedWorkerDelegation
+        anchors={card.anchors}
         environmentId={context.environmentId}
         conversationId={conversationId}
         bindingId={card.bindingId}

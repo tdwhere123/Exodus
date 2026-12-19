@@ -2,14 +2,23 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeCrypto from "node:crypto";
 import * as NodeSqlite from "node:sqlite";
 
-const title = "Journey local Worker";
-const brief = "Worker exercise exactly: return 42 as test text; do not call tools or touch files.";
-const workerText = "Journey Worker computed 42.";
-const ack = "Journey Main dispatched Worker.";
-const returned = "Journey Main received Worker value 42.";
-
 export async function startWorkerModelFixture(startEndpoint, userPrompt) {
-  const route = [];
+  const jobs = [
+    { prompt: userPrompt, title: "Journey local Worker", value: 42 },
+    {
+      prompt: `Ask a local Worker to calculate seven times eight and report it. Test ${NodeCrypto.randomUUID()}.`,
+      title: "Journey second Worker",
+      value: 56,
+    },
+  ].map(({ prompt, title, value }) => ({
+    prompt,
+    title,
+    value,
+    brief: `Worker exercise exactly: return ${value} as test text; do not call tools or touch files.`,
+    workerText: `Journey Worker computed ${value}.`,
+    returned: `Journey Main received Worker value ${value}.`,
+    route: [],
+  }));
   const toolCall = (id, name, args) => ({ toolCalls: [{ id, name, arguments: args }] });
   const hasText = (message, fixture) => JSON.stringify(message?.content ?? "").includes(fixture);
   const startWorker = "mcp__exodus__exodus_start_worker";
@@ -23,11 +32,23 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
     const wake = JSON.stringify(user?.content ?? "").match(
       /Worker (\S{1,512}) reached a terminal state/,
     );
-    const status = history.findLast(
-      (message) => message.role === "tool" && message.tool_call_id === "worker-status",
+    // Main retains prior tool results across turns. Bind each wake to the most recent
+    // dispatch prompt and only consume its own status receipt after that wake.
+    const dispatch = history.findLast(
+      (message) => message.role === "user" && jobs.some((job) => hasText(message, job.prompt)),
     );
-    if (status) {
-      NodeAssert.ok(hasText(status, workerText));
+    const job = dispatch
+      ? jobs.find((candidate) => hasText(dispatch, candidate.prompt))
+      : jobs.find((candidate) => hasText(user, candidate.brief));
+    NodeAssert.ok(job, "Unclassified synthetic Worker request");
+    const { route, brief, workerText, title, returned, value } = job;
+    if (!dispatch) {
+      route.push("worker-replied");
+      return { text: workerText }; // Text only, without tools or outbound actions.
+    }
+    const statusId = `worker-status-${value}`;
+    if (wake && last?.role === "tool" && last.tool_call_id === statusId) {
+      NodeAssert.ok(hasText(last, workerText));
       route.push("main-read-worker-result");
       return { text: returned };
     }
@@ -35,31 +56,24 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
       if (!tools.includes(readStatus)) {
         NodeAssert.ok(!route.includes("main-discover-status"));
         route.push("main-discover-status");
-        return toolCall("worker-status-search", "tool_search", { query: "task_status" });
+        return toolCall(`worker-status-search-${value}`, "tool_search", { query: "task_status" });
       }
       route.push("main-read-terminal-status");
-      return toolCall("worker-status", readStatus, { taskId: wake[1] });
+      return toolCall(statusId, readStatus, { taskId: wake[1] });
     }
-    if (
-      hasText(user, brief) &&
-      !history.some((message) => message.role === "user" && hasText(message, userPrompt))
-    ) {
-      route.push("worker-replied");
-      return { text: workerText }; // Deliberately text-only: no files, shell, or outbound actions.
-    }
-    if (last?.role === "tool" && last.tool_call_id === "worker-start") {
+    if (last?.role === "tool" && last.tool_call_id === `worker-start-${value}`) {
       if (!hasText(last, "childThreadId")) {
         route.push("main-no-worker-dispatch");
         return { text: "Worker start denied in test." };
       }
       route.push("main-acknowledged-dispatch");
-      return { text: ack };
+      return { text: "Journey Main dispatched Worker." };
     }
-    if (last?.role === "tool" && last.tool_call_id === "worker-search") {
+    if (last?.role === "tool" && last.tool_call_id === `worker-search-${value}`) {
       NodeAssert.ok(tools.includes(startWorker));
       route.push("main-started-Worker");
-      return toolCall("worker-start", startWorker, {
-        requestId: "journey-local-worker-dispatch",
+      return toolCall(`worker-start-${value}`, startWorker, {
+        requestId: `journey-local-worker-dispatch-${value}`,
         projectId: null,
         title,
         goal: "Compute a no-side-effect numerical result",
@@ -67,9 +81,9 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
         prompt: brief,
       });
     }
-    if (last?.role === "user" && hasText(last, userPrompt)) {
+    if (last?.role === "user" && hasText(last, job.prompt)) {
       route.push("main-discovered-dispatch");
-      return toolCall("worker-search", "tool_search", { query: "exodus_start_worker" });
+      return toolCall(`worker-search-${value}`, "tool_search", { query: "exodus_start_worker" });
     }
     route.push("unexpected-model-request");
     throw new Error("Unclassified synthetic Worker request");
@@ -78,7 +92,7 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
   // Match on actual messages, not request order: Main's tool receipt and the child
   // request can reach the socket in either order. The fixture runs its synchronous
   // callback immediately after recording each request; it never inspects any private data.
-  const replies = Array.from({ length: 8 }, () => {
+  const replies = Array.from({ length: 8 * jobs.length }, () => {
     const chunks = [];
     return { chunks, beforeReply: () => chunks.push(replyTo(endpoint.requests.at(-1).body)) };
   });
@@ -88,19 +102,20 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
     get requestCount() {
       return endpoint.requestCount;
     },
-    route,
+    jobs,
     [Symbol.asyncDispose]: () => endpoint[Symbol.asyncDispose](),
   };
 }
 
-async function exerciseWorkerInbox({ page, timeline }, worker, draft, markStage) {
+async function exerciseWorkerInbox({ page, timeline }, worker, jobs, draft, markStage) {
+  const [{ title, workerText }, latest] = jobs;
   const button = (root, name) => root.getByRole("button", { name, exact: true });
-  const back = button(worker.locator('[data-slot="worker-view-header"]'), "Back to origin");
+  const back = (view) => button(view.locator('[data-slot="worker-view-header"]'), "Back to origin");
   const input = page.locator('[data-slot="composer-input"]:visible');
   const chip = page.locator('[data-slot="composer-selection-chip"]:visible');
-  const origin = timeline.getByText(returned, { exact: true });
+  const origin = timeline.getByText(latest.returned, { exact: true });
   markStage("worker-inbox-origin-draft");
-  await back.click();
+  await back(worker).click();
   await origin.waitFor();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await input.fill(draft);
@@ -109,58 +124,97 @@ async function exerciseWorkerInbox({ page, timeline }, worker, draft, markStage)
   markStage("worker-inbox-card-detail");
   const inbox = page.locator('[data-slot="navigation-inbox"]');
   await inbox.locator('[data-slot="navigation-inbox-toggle"]').click();
-  const notice = inbox.locator('[data-inbox-page="cards"] [data-inbox-kind="bot"]').filter({
-    has: page.getByText(title, { exact: true }),
+  const deck = inbox.locator('[data-inbox-page="cards"] [data-inbox-deck]').filter({
+    has: page.getByText(latest.title, { exact: true }),
   });
-  await button(notice, `Expand message: ${title}`).click();
-  const source = button(notice, "Go to source");
-  await source.waitFor();
-  await button(notice, `Collapse message: ${title}`).click();
-  await source.waitFor({ state: "hidden" });
+  const tucked = deck.locator('[data-peek="1"][inert][aria-hidden="true"]');
+  const expand = button(deck, "Expand group · 2 items");
+  await expand.waitFor();
+  await tucked.getByText(title, { exact: true }).waitFor({ state: "attached" });
+  await expand.click();
+  const collapse = button(deck, "Collapse group");
+  await collapse.waitFor();
+  await tucked.waitFor({ state: "detached" });
+  NodeAssert.equal(
+    await deck.evaluate((list) =>
+      [...list.children].every((card) => card.getAnimations().length === 0),
+    ),
+    true,
+    "Reduced motion should disable card movement",
+  );
+  const notices = deck.locator('[data-inbox-kind="bot"]:not([inert])');
+  NodeAssert.equal(await notices.count(), jobs.length);
+  for (const job of jobs) {
+    const notice = notices.filter({ has: page.getByText(job.title, { exact: true }) });
+    await button(notice, `Expand message: ${job.title}`).click();
+    const source = button(notice, "Go to source");
+    await source.waitFor();
+    NodeAssert.equal(await button(deck, "Go to source").count(), 1);
+    await button(notice, `Collapse message: ${job.title}`).click();
+    await source.waitFor({ state: "hidden" });
+  }
+  markStage("worker-inbox-collapse-group");
+  await collapse.click();
+  await expand.waitFor();
+  await tucked.getByText(title, { exact: true }).waitFor({ state: "attached" });
+  NodeAssert.equal(await input.inputValue(), draft);
 
   markStage("worker-inbox-timeline");
   await button(inbox, "Timeline").click();
   markStage("worker-inbox-timeline-row");
-  await inbox.locator("[data-inbox-timeline]").waitFor();
-  await inbox.locator("[data-inbox-timeline]").getByText(title, { exact: true }).click();
-  markStage("worker-inbox-detail-heading");
+  const history = inbox.locator("[data-inbox-timeline]");
+  await history.waitFor();
+  // Same-day deliveries close together appear in a collapsed source batch.
+  const batch = history.locator("[data-inbox-batch]");
+  if (await batch.isVisible()) await batch.click();
   const detail = page.locator('[data-slot="navigation-inbox-detail"]');
-  await detail.getByRole("heading", { name: title, exact: true }).waitFor();
-  markStage("worker-inbox-detail-close");
-  await button(detail, "Close").click();
-  markStage("worker-inbox-detail-dismissed");
-  await detail.waitFor({ state: "hidden" });
+  for (const job of jobs) {
+    await history.getByText(job.title, { exact: true }).click();
+    markStage("worker-inbox-detail-heading");
+    await detail.getByRole("heading", { name: job.title, exact: true }).waitFor();
+    markStage("worker-inbox-detail-close");
+    await button(detail, "Close").click();
+    markStage("worker-inbox-detail-dismissed");
+    await detail.waitFor({ state: "hidden" });
+  }
 
   markStage("worker-activity-source-filter");
   await button(inbox, "View all activity").click();
   await inbox.locator('[data-slot="navigation-inbox-list"]').waitFor({ state: "hidden" });
   const feed = page.locator('[data-slot="activity-feed-view"]:visible');
-  const delivery = feed.locator('[data-entry-kind="work_delivery"][data-tone="completed"]').filter({
-    has: page.getByText(title, { exact: true }),
-  });
+  const deliveries = jobs.map((job) =>
+    feed.locator('[data-entry-kind="work_delivery"][data-tone="completed"]').filter({
+      has: page.getByText(job.title, { exact: true }),
+    }),
+  );
   markStage("worker-activity-delivery");
-  await delivery.waitFor();
+  for (const delivery of deliveries) await delivery.waitFor();
   markStage("worker-activity-environment");
   await button(feed, "Environment").click();
   await feed.locator('[data-category-pill="environment"][aria-pressed="true"]').waitFor();
-  await delivery.waitFor({ state: "hidden" });
+  for (const delivery of deliveries) await delivery.waitFor({ state: "hidden" });
   markStage("worker-activity-background");
   await button(feed, "Background Work").click();
   await feed.locator('[data-category-pill="background-work"][aria-pressed="true"]').waitFor();
-  await delivery.getByText("Completed", { exact: true }).waitFor();
+  for (const delivery of deliveries) {
+    await delivery.getByText("Completed", { exact: true }).waitFor();
+  }
   NodeAssert.equal(await input.inputValue(), draft);
 
   markStage("worker-activity-inspect-result");
-  await button(delivery, "Inspect").click();
-  await worker
+  await button(deliveries[0], "Inspect").click();
+  const inspected = page.locator('[data-slot="worker-view"]:visible').filter({
+    has: page.getByRole("heading", { name: title, exact: true }),
+  });
+  await inspected
     .locator('[data-slot="worker-result-prose"]')
     .getByText(workerText, { exact: true })
     .waitFor();
   markStage("worker-bring-reference-without-send");
-  await button(worker, "Bring into conversation").click();
-  await worker.getByText("Added reference to conversation draft.", { exact: true }).waitFor();
-  await back.click();
-  await worker.waitFor({ state: "hidden" });
+  await button(inspected, "Bring into conversation").click();
+  await inspected.getByText("Added reference to conversation draft.", { exact: true }).waitFor();
+  await back(inspected).click();
+  await inspected.waitFor({ state: "hidden" });
   await origin.waitFor();
   markStage("worker-reference-preview");
   await button(chip, `Preview ${title}`).click();
@@ -173,7 +227,7 @@ async function exerciseWorkerInbox({ page, timeline }, worker, draft, markStage)
   NodeAssert.equal(await timeline.getByText(draft, { exact: true }).count(), 0);
 }
 
-function durableWorker(databasePath, conversationId, draft) {
+function durableWorker(databasePath, conversationId, draft, { title, workerText, returned }) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     const rows = db
@@ -216,51 +270,60 @@ function durableWorker(databasePath, conversationId, draft) {
   }
 }
 
-export async function exerciseWorker({
-  app,
-  databasePath,
-  conversationId,
-  prompt,
-  endpoint,
-  markStage,
-}) {
+export async function exerciseWorker({ app, databasePath, conversationId, endpoint, markStage }) {
+  const { jobs } = endpoint;
   try {
-    markStage("worker-dispatch-from-main");
-    await app.page.locator('[data-slot="composer-input"]').fill(prompt);
-    await app.page.locator('[data-slot="composer-send-button"]').click();
-    await app.timeline.getByText(prompt, { exact: true }).waitFor();
-    markStage("worker-card-visible");
-    const open = app.page.getByRole("button", { name: `Open Worker: ${title}`, exact: true });
-    await open.waitFor({ state: "visible" });
-    const card = app.page.locator('[data-slot="worker-delegation"]').filter({ has: open });
-    markStage("worker-result-returned-to-main");
-    await app.timeline.getByText(returned, { exact: true }).waitFor();
-    await card.and(app.page.locator('[data-status="completed"]')).waitFor({ state: "visible" });
+    for (const { prompt, title, returned } of jobs) {
+      markStage("worker-dispatch-from-main");
+      await app.page.locator('[data-slot="composer-input"]:visible').fill(prompt);
+      await app.page.locator('[data-slot="composer-send-button"]:visible').click();
+      await app.timeline.getByText(prompt, { exact: true }).waitFor();
+      markStage("worker-card-visible");
+      const open = app.page.getByRole("button", { name: `Open Worker: ${title}`, exact: true });
+      await open.waitFor({ state: "visible" });
+      NodeAssert.equal(
+        await app.page.locator('[data-slot="worker-stack-trigger"]').count(),
+        0,
+        "Independent Main turns must not share a Worker stack",
+      );
+      const card = app.page.locator('[data-slot="worker-delegation"]').filter({ has: open });
+      markStage("worker-result-returned-to-main");
+      await app.timeline.getByText(returned, { exact: true }).waitFor();
+      await card.and(app.page.locator('[data-status="completed"]')).waitFor({ state: "visible" });
+    }
     markStage("worker-open-readonly-result");
-    await open.click();
+    const latest = jobs.at(-1);
+    await app.page
+      .getByRole("button", { name: `Open Worker: ${latest.title}`, exact: true })
+      .click();
     const worker = app.page.locator('[data-slot="worker-view"]:visible').filter({
-      has: app.page.getByRole("heading", { name: title, exact: true }),
+      has: app.page.getByRole("heading", { name: latest.title, exact: true }),
     });
     await worker
       .locator('[data-slot="worker-result-prose"]')
-      .getByText(workerText, { exact: true })
+      .getByText(latest.workerText, { exact: true })
       .waitFor();
     const draft = `Unsent follow-up ${NodeCrypto.randomUUID()}`;
-    await exerciseWorkerInbox(app, worker, draft, markStage);
+    await exerciseWorkerInbox(app, worker, jobs, draft, markStage);
     markStage("worker-durable-origin-and-child");
-    durableWorker(databasePath, conversationId, draft);
-    const count = (phase) => endpoint.route.filter((entry) => entry === phase).length;
-    NodeAssert.equal(count("main-started-Worker"), 1);
-    NodeAssert.equal(count("worker-replied"), 1);
-    NodeAssert.equal(count("main-read-terminal-status"), 1);
-    NodeAssert.equal(count("main-read-worker-result"), 1);
-    NodeAssert.equal(count("unexpected-model-request"), 0);
-    NodeAssert.equal(endpoint.requestCount, 6 + count("main-discover-status"));
+    let expectedRequests = 0;
+    for (const job of jobs) {
+      durableWorker(databasePath, conversationId, draft, job);
+      const count = (phase) => job.route.filter((entry) => entry === phase).length;
+      NodeAssert.equal(count("main-started-Worker"), 1);
+      NodeAssert.equal(count("worker-replied"), 1);
+      NodeAssert.equal(count("main-read-terminal-status"), 1);
+      NodeAssert.equal(count("main-read-worker-result"), 1);
+      NodeAssert.equal(count("unexpected-model-request"), 0);
+      expectedRequests += 6 + count("main-discover-status");
+    }
+    NodeAssert.equal(endpoint.requestCount, expectedRequests);
     console.log(
-      "PASS: Main received one Worker result. Inbox and activity exposed it and the reference stayed in the unsent draft.",
+      "PASS: Main received each Worker result once. Both inbox cards and activity filters worked and the reference stayed in the unsent draft.",
     );
   } catch (failure) {
-    console.error("Worker fixture routes:", JSON.stringify(endpoint.route.slice(0, 8)));
+    console.error("Worker UI assertion", failure.message.slice(0, 400));
+    console.error("Worker fixture routes:", JSON.stringify(jobs.map((job) => job.route)));
     throw failure;
   }
 }

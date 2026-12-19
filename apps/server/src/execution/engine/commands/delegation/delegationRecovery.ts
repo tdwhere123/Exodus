@@ -7,6 +7,7 @@ import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identit
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
@@ -28,6 +29,7 @@ import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
 import { delegatedTaskTerminalStatus, progressAfterTurn } from "./subagentFinalization.ts";
 
 import type { RemoteTaskMutationCommand } from "./remoteDelegation.ts";
+import { readWorkerCompletions } from "./workerCompletionEvidence.ts";
 
 type MutateRemoteTask = (
   command: RemoteTaskMutationCommand,
@@ -48,20 +50,25 @@ function writeUnderDescendantStopLock(
       : writes.mutateRemoteTask(command);
 }
 
-export function makeDelegationRecovery({
-  projectionStore,
-  threadDispatch,
-  dispatchWithReceiptEffect,
-  remoteTasks,
-  router: {
-    finalizeAppOwnedSubagent,
-    finalizeDelegatedCompletionDelivery,
-    offerDelegatedCompletionDelivery,
-    offerChildTaskDeliveries,
-    childAwaitsRestartContinuation,
-    requeueUnreadSteers,
-  },
-}: {
+// Online settlement limits the lookup to one child. Startup also covers a
+// crash after committing a result and before reserving its parent notification.
+const makeWorkerRecovery = (
+  sql: SqlClient.SqlClient | undefined,
+  locks: ThreadCommandExecutor["Service"],
+  reserve: ReturnType<typeof makeCommandRouter>["reserveWorkerCompletions"],
+) =>
+  Effect.fn("Execution.recoverWorkers")(function* (childThreadId?: ThreadId) {
+    const pending = yield* readWorkerCompletions(
+      sql,
+      childThreadId === undefined ? {} : { childThreadId },
+    );
+    for (const parent of new Set(pending.map((row) => row.parentThreadId))) {
+      yield* locks.withLock(parent, reserve(parent));
+    }
+  });
+
+interface RecoveryDependencies {
+  readonly executionSql?: SqlClient.SqlClient;
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
   readonly dispatchWithReceiptEffect: (
@@ -77,9 +84,33 @@ export function makeDelegationRecovery({
     | "offerChildTaskDeliveries"
     | "childAwaitsRestartContinuation"
     | "requeueUnreadSteers"
+    | "reserveWorkerCompletions"
   >;
-}) {
+}
+
+export function makeDelegationRecovery({
+  executionSql,
+  projectionStore,
+  threadDispatch,
+  dispatchWithReceiptEffect,
+  remoteTasks,
+  router: {
+    finalizeAppOwnedSubagent,
+    finalizeDelegatedCompletionDelivery,
+    offerDelegatedCompletionDelivery,
+    offerChildTaskDeliveries,
+    childAwaitsRestartContinuation,
+    requeueUnreadSteers,
+    reserveWorkerCompletions,
+  },
+}: RecoveryDependencies) {
+  const recoverWorkers = makeWorkerRecovery(executionSql, threadDispatch, reserveWorkerCompletions);
   const recoverDelegatedTasks = Effect.gen(function* () {
+    yield* recoverWorkers().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to recover Worker completions", { cause }),
+      ),
+    );
     yield* projectionStore.getRecoveryThreadIds("subagent-results").pipe(
       Effect.tap((threadIds) =>
         Effect.annotateCurrentSpan("recovery.subagentResultThreads", threadIds.length),
@@ -352,6 +383,7 @@ export function makeDelegationRecovery({
   });
 
   return {
+    reconcileWorkerCompletion: recoverWorkers,
     recoverDelegatedTasks,
     delegatedTaskResultPending,
     recoverDelegatedTask,

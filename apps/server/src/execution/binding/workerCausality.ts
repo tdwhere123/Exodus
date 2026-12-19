@@ -127,11 +127,9 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
   messageId: string,
   taskIds: ReadonlyArray<string>,
   wakeKind: "completion" | "question",
-  terminalCancellationTaskId: string | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  // The completion planner can know terminal status before it writes the task projection.
-  // Only that native planner supplies terminalCancellationTaskId; wake dispatch rechecks the row.
+  // A cancellation notice alone cannot prove that the child has stopped.
   const workers = yield* sql<{
     taskId: string;
     rootId: string | null;
@@ -147,15 +145,15 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
         ${wakeKind} = 'completion'
         AND worker.status = 'invalidated' AND worker.invalidation_reason = 'cancelled'
         AND work.status = 'cancelled'
-        AND attempt.run_id = frozen.run_id AND task.subagent_id IS NOT NULL
-        AND (task.status IN ('cancelled', 'interrupted') OR task.subagent_id = ${terminalCancellationTaskId})
-        AND COALESCE(task.completion_delivery_state, 'pending') IN ('pending', 'claimed')
+        AND attempt.run_id = frozen.run_id AND attempt.phase = 'result_committed'
+        AND attempt.terminal_outcome IN ('cancelled', 'interrupted')
         AND EXISTS (
           SELECT 1 FROM exodus_work_deliveries notice
           WHERE notice.work_item_id = work.work_item_id AND notice.attempt_id = attempt.attempt_id
             AND notice.target_binding_id = origin.binding_id
             AND notice.target_conversation_id = origin.conversation_id
             AND notice.kind = 'cancelled_notice' AND notice.result_source_id IS NULL
+            AND notice.observed_by_run_id IS NULL
         )
       )) AND (work.project_id IS NULL OR EXISTS (
         SELECT 1 FROM exodus_bot_project_grants grant_row
@@ -170,9 +168,6 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
       AND (attempt.run_id IS NULL OR child.run_id = attempt.run_id)
     LEFT JOIN json_each(frozen.snapshot_json, '$.workerCausality.roots') root
     JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
-    LEFT JOIN orchestration_v2_projection_subagents task ON worker.status = 'invalidated'
-      AND task.child_thread_id = attempt.child_thread_id AND task.run_id = attempt.parent_run_id
-      AND task.thread_id = origin.thread_id AND task.origin = 'app_owned' AND task.subagent_id = attempt.delegated_task_id
     WHERE origin.thread_id = ${threadId} AND work.origin_initiator_kind = 'bot'
       AND origin.status = 'valid' AND origin.bot_id = work.origin_initiator_bot_id
       AND origin.conversation_id = work.origin_conversation_id

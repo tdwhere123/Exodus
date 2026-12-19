@@ -36,6 +36,12 @@
 
 ## 主区验证记录
 
+最近一次构建从 Vite 清单的 `src/main.tsx` 遍历静态导入，各文件分别 gzip 后求和。JS 153 块、1356.3 KiB，CSS 124.8 KiB。以下 Room 与 Worker 变更合计源码 +179/−99、测试 +47/−1。
+
+Room 头部直接使用领域成员和项目。管理弹窗与内联伙伴卡复用上层数据，独立侧栏只订阅该环境内活跃成员各段绑定的线程，保留历史段仍在运行的状态。Main 的两个 Worker 卡片入口都按行传入派发锚点，跨轮只展示该行的事项，同轮多项仍叠放。
+
+`pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 test/conversation/room/selectors.test.ts` 通过 3 项。Web 用同一参数在 `apps/web` 分别跑 `ConnectedRoomCompanionCard roomManagementController hotspotRegressions` 和 `ConnectedWorkerLayerView.test ConnectedConversationWorkspace.test`，通过 15、33 项。领域流尚缺 Main 消息和完整 Run、队列及审批信息，Web 与移动端仍需旧线程流。
+
 在同一长对话中分别推进游标和修改另一位 Bot 的名称各 8 次。扩大计数范围后发现后一组仍触发对话头部 8 次渲染。按主体过滤后，Composer、两层头部、时间线、分支历史与轨道、朗读按钮、消息和行这 9 个组件在两组更新中都为 0。此数字只适用于上述组件。
 
 设置按当前分区挂载，新增切换与卸载测试。客户端设置的水合、写队列与快照归 client-runtime，Web 负责宿主存储和 React 绑定。事项回执按 256 个来源分页。空间切换、停靠菜单与模型选择复用共享菜单。

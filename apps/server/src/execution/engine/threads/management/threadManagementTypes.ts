@@ -142,22 +142,6 @@ export interface ThreadManagementWaitResult {
   readonly output?: Schema.Json;
 }
 
-export interface ThreadManagementCancelAppOwnedDelegatedTaskInput {
-  readonly parentThreadId: ThreadId;
-  readonly taskId: NodeId;
-  readonly reason: string;
-  readonly commandId: CommandId;
-  readonly disposeCommandId: CommandId;
-  readonly orphanCommandId: CommandId;
-  readonly queuedRunCommandId: (runId: RunId) => CommandId;
-  readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"];
-}
-
-export interface ThreadManagementCancelAppOwnedDelegatedTaskResult {
-  readonly taskId: NodeId;
-  readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted";
-}
-
 export interface ThreadManagementInterruptInput {
   readonly projectId: ProjectId;
   readonly commandId: CommandId;
@@ -585,12 +569,6 @@ export interface ThreadManagementServiceShape {
   readonly waitForDelegatedTask: <E = never>(
     input: ThreadManagementWaitForDelegatedTaskInput<E>,
   ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, ThreadManagementError | E>;
-  readonly cancelAppOwnedDelegatedTask: (
-    input: ThreadManagementCancelAppOwnedDelegatedTaskInput,
-  ) => Effect.Effect<
-    ThreadManagementCancelAppOwnedDelegatedTaskResult,
-    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
-  >;
   readonly createSiblingThread: (
     input: ThreadManagementCreateSiblingInput,
   ) => Effect.Effect<

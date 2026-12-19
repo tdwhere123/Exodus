@@ -69,7 +69,7 @@ import {
 
 type WorkerObservation = {
   readonly taskId: NonNullable<WorkAttempt["delegatedTaskId"]>;
-  readonly resultRunId: RunId;
+  readonly resultRunId: RunId | null;
   readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
@@ -216,6 +216,9 @@ const make = Effect.gen(function* () {
       }),
     );
     if (outcome === null) return;
+    // Completion intake reads the committed Attempt, then reserves under the parent
+    // thread lock. Startup recovery covers a crash between these two commits.
+    yield* execution.reconcileWorkerCompletion(threadId);
     // The attempt has already settled. Its durable origin notice has a separate
     // retry loop; failing it here would retry the same application event forever
     // and prevent a subsequent Worker (including a user retry) from settling.
@@ -331,7 +334,12 @@ const make = Effect.gen(function* () {
             });
             return { value, changes };
           }
-          if (attempt.result == null || delivery?.kind !== "result_published") return denied;
+          if (
+            resultRunId === null ||
+            attempt.result == null ||
+            delivery?.kind !== "result_published"
+          )
+            return denied;
           const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
           const source = yield* lookupFormalSource(attempt.result.sourceId);
           if (

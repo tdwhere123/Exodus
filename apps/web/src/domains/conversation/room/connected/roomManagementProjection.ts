@@ -6,7 +6,6 @@ import {
   selectRoomById,
   selectRoomDeliveriesByMember,
 } from "@exodus/client-runtime/conversation";
-import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { selectWorkItemsByOriginConversation } from "@exodus/client-runtime/work";
 import type {
@@ -42,43 +41,6 @@ import type {
 
 const ACTIVE_DELIVERY_STATUSES = new Set(["accepted", "dispatching", "native_accepted"]);
 const ACTIVE_WORK_ITEM_STATUSES = new Set(["open", "running", "waiting"]);
-const RUNNING_THREAD_STATUSES = new Set(["preparing", "starting", "running"]);
-
-export function deriveRoomMemberThreadsFromShells(
-  state: DomainProjectionState | null,
-  roomId: RoomId,
-  threadShells: ReadonlyArray<EnvironmentThreadShell>,
-): Readonly<Record<string, RoomMemberThreadInput>> {
-  if (!state || threadShells.length === 0) return {};
-  const room = selectRoomById(state, roomId);
-  if (!room) return {};
-  const threadById = new Map(threadShells.map((shell) => [shell.id, shell]));
-  const result: Record<string, RoomMemberThreadInput> = {};
-
-  for (const binding of Object.values(state.bindings)) {
-    if (binding.kind !== "room_member" || binding.conversationId !== room.conversationId) {
-      continue;
-    }
-    const shell = threadById.get(binding.threadId);
-    if (!shell) continue;
-    const isRunning =
-      shell.source.activeRunId !== null ||
-      shell.runtime?.activeRunId != null ||
-      RUNNING_THREAD_STATUSES.has(shell.source.status) ||
-      (shell.runtime?.status !== undefined && RUNNING_THREAD_STATUSES.has(shell.runtime.status));
-    const previous = result[binding.botId];
-    if (!previous || isRunning) {
-      result[binding.botId] = {
-        threadId: shell.id,
-        isRunning,
-        latestRunId: shell.source.activeRunId ?? shell.source.latestRunId,
-        lastError: shell.source.lastError ?? shell.runtime?.lastError ?? null,
-      };
-    }
-  }
-
-  return result;
-}
 
 function formatWorkerElapsedLabel(startedAt: string | null | undefined): string {
   if (!startedAt) return "";
@@ -283,20 +245,17 @@ export function projectRoomCreateCandidates(state: DomainProjectionState) {
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export function projectRoomManagementState(
+function roomIdentity(
   state: DomainProjectionState,
   roomId: RoomId,
   projects: ReadonlyArray<RoomProjectInput>,
-  memberThreads: Readonly<Record<string, RoomMemberThreadInput>> = {},
-): RoomProjectedState | null {
+) {
   const room = selectRoomById(state, roomId);
   if (!room) {
     return null;
   }
 
   const activeMemberRecords = selectActiveRoomMembers(state, roomId);
-  const workItems = selectWorkItemsByOriginConversation(state, room.conversationId);
-  const projectOptions = filterVisibleRoomProjects(projects);
   const mountedProject = findRoomProjectById(projects, room.projectId);
   const mountedProjectName =
     mountedProject && !isInternalScratchProject(mountedProject) ? mountedProject.title : null;
@@ -307,6 +266,48 @@ export function projectRoomManagementState(
     bot: selectBotById(state, member.botId),
   }));
 
+  const avatarStackMembers: ReadonlyArray<RoomAvatarMember> = activeBotRecords.map(
+    ({ botId, bot }) => ({
+      id: botId,
+      name: bot?.name ?? botId,
+      avatar: bot?.avatar ?? null,
+    }),
+  );
+  return { room, mountedProject, mountedProjectName, activeBotRecords, avatarStackMembers };
+}
+
+export function projectRoomHeader(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  projects: ReadonlyArray<RoomProjectInput>,
+) {
+  const identity = roomIdentity(state, roomId, projects);
+  if (!identity) return null;
+  const { room, mountedProjectName, avatarStackMembers } = identity;
+  return {
+    name: room.name,
+    coordinatorBotId: room.coordinatorBotId,
+    projectName: mountedProjectName,
+    avatarStackMembers,
+    headerMembers: identity.activeBotRecords.map(({ botId, bot }) => ({
+      botId,
+      ...toRoomMemberPortraitFields(bot?.avatar, bot?.name ?? botId),
+    })),
+  };
+}
+
+export function projectRoomManagementState(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  projects: ReadonlyArray<RoomProjectInput>,
+  memberThreads: Readonly<Record<string, RoomMemberThreadInput>> = {},
+): RoomProjectedState | null {
+  const identity = roomIdentity(state, roomId, projects);
+  if (!identity) return null;
+  const { room, mountedProject, mountedProjectName, activeBotRecords, avatarStackMembers } =
+    identity;
+  const workItems = selectWorkItemsByOriginConversation(state, room.conversationId);
+  const projectOptions = filterVisibleRoomProjects(projects);
   const eligibleSuccessorsCount = activeBotRecords.filter(
     (record) => record.botId !== room.coordinatorBotId && record.bot?.lifecycle === "active",
   ).length;
@@ -394,17 +395,6 @@ export function projectRoomManagementState(
     ...toRoomMemberPortraitFields(bot.avatar, bot.name),
   }));
 
-  const headerMembers: ReadonlyArray<RoomHeaderMember> = members.map((member) => ({
-    botId: member.botId,
-    ...toRoomMemberPortraitFields(member.avatar, member.name),
-  }));
-
-  const avatarStackMembers: ReadonlyArray<RoomAvatarMember> = members.map((member) => ({
-    id: member.botId,
-    name: member.name,
-    avatar: member.avatar,
-  }));
-
   const companionMembers: ReadonlyArray<RoomCompanionMember> = members.map((member) => {
     const portrait = resolveNeighborPortrait(member.avatar, "headshot");
     return {
@@ -428,7 +418,7 @@ export function projectRoomManagementState(
         })
       : null;
 
-  const runningWorkers = selectWorkItemsByOriginConversation(state, room.conversationId)
+  const runningWorkers = workItems
     .filter((workItem) => ACTIVE_WORK_ITEM_STATUSES.has(workItem.status))
     .map((workItem) => {
       const owner = selectBotById(state, workItem.responsibleBotId);
@@ -459,7 +449,6 @@ export function projectRoomManagementState(
     projectName: mountedProjectName,
     projectGrantBlocker,
     members,
-    headerMembers,
     avatarStackMembers,
     availableBots,
     availableHeaderBots,

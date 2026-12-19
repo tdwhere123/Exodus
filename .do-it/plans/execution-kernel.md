@@ -33,6 +33,10 @@
 
 ## 工作卡
 
+**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口和队列，仍有旧命令路由及执行器。K5 的本地 Worker 已接入持久结果、通知与查询。K6 尚有运行时事件转换。K7 的消息索引与快照装配已迁移，客户端仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
+
+Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7570 个源文件，921 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [17 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
+
 | 卡                                                | 交付                                                                                                                                                                                                                                                                                                                                                                      | 回归场景                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | K0 · 盘点与守卫（已合入 `13cdccc60` `68abcb8f9`） | 列出引擎每个入口、调用者、状态所有者和目标归属，写回本文件。把现有 27 条迁移压回单一基线并更换格式标识，验证新建库、旧库拒绝和旧备份拒绝。结构守卫禁止新增引擎外导入和 `orchestration_*` 裸 SQL，把 `exodus` 加入禁用目录名，修正失效的 `scheduledTaskContractBridges` 范围                                                                                               | 结构守卫、S01、S55      |
@@ -57,7 +61,15 @@
 - `workerAndRichContent.e2e workerOriginFollowUp workReconciler.idle workCancelConvergence runtimeResponseActor.test workerQuestionRouting.integration workerCompletionWake workerDispatchFailure test/work/attempt/workCausalGuards.test.ts`，9 文件 55 项通过。
 - `test/work/remote/ test/work/item/workService.test.ts workerUnconfirmedNotice workCancelConvergence workReconciler.idle`，5 文件 46 项通过。远端使用本地模拟对端及真实 SQLite 重开，未连接其他机器。
 - `pnpm exec vp run --filter @exodus/server build` 构建 Web 和宿主，`node .github/scripts/verify-conversation-journey.mjs . --browser worker` 在沙箱 Chromium 通过。Main 仅收到一次结果，收件箱和动态可见，引用留在未发草稿。
-- `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 与 `pnpm check:structure` 通过。完成通知的认领与取消、部分查询和远程委派仍依赖旧子任务投影。K5 尚未完成删除，双机与整包桌面仍为 `NOT_VERIFIED`。
+- `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 与 `pnpm check:structure` 通过。
+
+**K5 · 完成通知与工具查询。** 本地委派以已提交的当前 Attempt 和冻结的子 Run 为准。Run 结束后仍有待回答的消息时，`task_status` 返回等待。正常完成、取消与重启共用父线程锁及原有 FIFO。取消通知本身不能唤醒父会话。目标撤权只关闭该任务的通知，其他 Worker 可继续回报。读取已发布结果需要有效调用身份和来源授权，只有持久观察回执能消费排队通知。
+
+首次 Run 以冻结快照和原始请求证明归属，后续 Run 还要核对响应链。旧版子任务视图缺失时可直接读取结果。已删除旧的产品取消入口和两项相关结构例外。非产品委派、远程委派和部分线程历史读取仍消费旧投影。双机与整包桌面仍为 `NOT_VERIFIED`。
+
+本轮 K5 源码 +900/−679、测试 +682/−144。仓库根执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 DelegatedCompletionDelivery.test workerCompletionWake.integration workCausalGuards.test workCancelConvergence workReconciler.idle workerTaskQuery.integration OrchestratorMcpService.test OrchestratorMcpAuthorization.test`，8 文件 144 项通过，覆盖失去单个项目授权后的同父任务、等待回答、断点恢复、跨父任务共用队列与无观察回执时拒绝消费。
+
+K6 删除 `ProviderHost` 的两项重复资源跟踪注入，只保留 `ResourceTrackerPort`。源码 +1/−19、测试 +24/−11。服务端同参数执行 `ProviderInstanceRegistryHydration.test agentRuntimeBridge.test McpEndpointPort.test` 通过 17 项，`packages/providers/pi` 的 `piRuntime.test` 通过 12 项。
 
 **K5 问题与 K7 读取。** 本地 Worker 问题按当前 Attempt、冻结父 Run 和交互所属 Run 路由。取消按持久排队记录处理，不再依靠旧子任务投影。非产品委派保留原路径。快照分页及组装已移至 `protocol/projection`，各领域提供读取接口。Room 联系人及搜索补位只读已发表的共享消息，成员线程不能提供预览。Main 仍使用 Shell 消息，队列、运行与审批尚未切到单一投影。合计源码 +352/−177，测试 +199/−12，移除一条函数上限例外。
 

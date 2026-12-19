@@ -30,6 +30,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   canCancelDelivery,
   canRetryDelivery,
+  selectActiveRoomMemberBindings,
   selectActiveRoomMembers,
   selectDeliveriesForMessage,
   selectRoomById,
@@ -703,6 +704,12 @@ describe("Exodus Room client-runtime selectors", () => {
         },
       }),
     );
+
+    expect(selectActiveRoomMemberBindings(state, room1).map((binding) => binding.threadId)).toEqual(
+      ["thread-reviewer"],
+    );
+    expect(selectActiveRoomMemberBindings({ ...state, roomMembers: {} }, room1)).toEqual([]);
+    expect(selectActiveRoomMemberBindings({ ...state, rooms: {} }, room1)).toEqual([]);
 
     expect(
       selectDeliveriesForMessage(state, msg1).map((delivery) => [

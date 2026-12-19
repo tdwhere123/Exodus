@@ -136,8 +136,9 @@ function useSharedTimelineSlotProps(input: {
   return {
     ...navigation,
     onOpenForkLayer: (forkId) => openWorkspaceForkLayer(forkId),
-    renderWorkerDelegationSlot: ({ bindingId }) => (
+    renderWorkerDelegationSlot: ({ bindingId, anchors }) => (
       <ConnectedWorkerDelegation
+        anchors={anchors}
         environmentId={input.environmentId}
         conversationId={input.conversationId}
         bindingId={bindingId}

@@ -489,6 +489,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
+    ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
     workspaceIsHeld: worktreeSetupTracker.workspaceIsHeld,
     commandPolicy,
     contextHandoffService,
@@ -691,14 +692,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchWithReceiptEffect(message, undefined, opening),
     );
 
+  const { reconcileWorkerCompletion, ...recovery } = makeDelegationRecovery({
+    ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
+    projectionStore,
+    threadDispatch,
+    dispatchWithReceiptEffect,
+    remoteTasks,
+    router,
+  });
   const controls = OrchestratorV2.of({
-    ...makeDelegationRecovery({
-      projectionStore,
-      threadDispatch,
-      dispatchWithReceiptEffect,
-      remoteTasks,
-      router,
-    }),
+    ...recovery,
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
     mutateRemoteTask: remoteTasks.mutateRemoteTask,
@@ -748,11 +751,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
   });
   return Context.make(OrchestratorV2, controls).pipe(
-    Context.merge(
-      bindingPorts(projectionStore, dispatchWithReceipt, sendMessage, (command, snapshotId) =>
-        requestDelegatedTask(command, snapshotId).pipe(Effect.asVoid),
-      ),
-    ),
+    Context.merge(bindingPorts(projectionStore, controls, sendMessage, reconcileWorkerCompletion)),
     withThreadWrites({
       projectionStore,
       threadDispatch,

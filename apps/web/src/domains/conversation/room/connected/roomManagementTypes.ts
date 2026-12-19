@@ -70,12 +70,10 @@ export interface RoomProjectLike {
 export type RoomProjectInput = EnvironmentProject | RoomProjectLike;
 
 export interface RoomMemberThreadInput {
-  readonly threadId?: string | null;
   readonly isRunning?: boolean;
   readonly latestRunId?: string | null;
   readonly latestRunAttemptVersion?: string | null;
   readonly activeWorkItemCount?: number;
-  readonly lastError?: string | null;
 }
 
 export interface RoomMemberStopTarget {
@@ -150,7 +148,6 @@ export interface RoomProjectedState {
   readonly projectName: string | null;
   readonly projectGrantBlocker: RoomProjectGrantBlocker | null;
   readonly members: ReadonlyArray<RoomMemberProjection>;
-  readonly headerMembers: ReadonlyArray<RoomHeaderMember>;
   readonly avatarStackMembers: ReadonlyArray<RoomAvatarMember>;
   readonly availableBots: ReadonlyArray<ContactIdentity>;
   readonly availableHeaderBots: ReadonlyArray<RoomHeaderMember>;

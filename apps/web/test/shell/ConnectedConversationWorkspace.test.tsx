@@ -230,6 +230,7 @@ vi.mock("~/domains/conversation/room/connected/ConnectedRoomHeader", () => ({
 }));
 vi.mock("~/domains/work/worker/connected/ConnectedWorkerDelegation", () => ({
   ConnectedWorkerDelegation: (props: {
+    readonly anchors: readonly unknown[];
     readonly conversationId?: string;
     readonly bindingId?: string;
   }) => (
@@ -237,6 +238,7 @@ vi.mock("~/domains/work/worker/connected/ConnectedWorkerDelegation", () => ({
       data-testid="worker-delegation"
       data-conversation={props.conversationId ?? ""}
       data-binding={props.bindingId ?? ""}
+      data-anchor-count={props.anchors.length}
     />
   ),
 }));
@@ -1054,7 +1056,7 @@ describe("ConnectedConversationWorkspace", () => {
       </>,
     );
     expect(workerHtml).toContain(
-      `data-testid="worker-delegation" data-conversation="${mainId}" data-binding="bind-w"`,
+      `data-testid="worker-delegation" data-conversation="${mainId}" data-binding="bind-w" data-anchor-count="0"`,
     );
 
     mainTimeline.onOpenForkLayer?.(forkId, {} as never);

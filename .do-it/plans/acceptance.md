@@ -159,6 +159,8 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 
 #### 本地正式 Web 复跑
 
+本轮修复后在同一构建上串行复跑下列 17 个入口，均退出 0。双 Worker 旅程发现首个 Run 可能没有显式委派标记，另有两个渲染入口忽略时间线行锚点。修复后同一 Main 的两轮独立派发分别返回 42、56，各仅一次。验证两条收件箱通知的叠放、展开、逐条查看、减少动效、动态筛选及引用插入未发送草稿。本地浏览器不能证明正式安装包通过 S57。
+
 Node 26.13.1、pnpm 12.14.0、Pi 1.10.0，执行 `pnpm exec vp run --filter @exodus/server build` 后，以下七项在同一打包 Host、沙箱 Chromium 和隔离本地端点通过。首次复跑发现 Main 的回执拦截装得太晚，改在创建连接时注册监听并只为首次提交启用，刷新前后均核对冻结信封。日常文件首次创建期间权限原子被释放，视图现在保持订阅至卸载，权限变化仍使原草稿失效。这七项只覆盖表内操作。
 
 同一构建的另外十个入口 `main`、`main-reconnect`、`main-stop`、`room`、`room-coordinator`、`approval`、`approval-allow`、`rich`、`files`、`worker` 全部退出 0。覆盖 Main 历史分叉与返回、断线重连、停止与恢复、Room 定向与协调者投递、人工允许和拒绝、表格保存失败后的恢复、磁盘字节回读与 Worker 单次回报。共 17 个入口。桌面安装包、跨机或真实外网和内核切换后的同候选重验仍为 `NOT_VERIFIED`。

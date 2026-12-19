@@ -11,9 +11,7 @@ import type {
 import { SUBAGENT_RESULT_TURN_ITEM_TYPES } from "@exodus/provider-core/server/subagentProjection";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
 import { delegatedTaskRun } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
@@ -24,7 +22,7 @@ import {
   type McpThreadInvocationScope,
   requireThreadScope,
 } from "../../../protocol/command/McpInvocationContext.ts";
-import { WorkReconciler } from "../../../work/attempt/workReconciler.ts";
+import type { WorkerTaskQuery } from "../../../work/item/workerTaskQuery.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import { errorMessage, failure, threadManagementFailure } from "../access/threadAccess.ts";
 import { stableCommandId } from "./threadControl.ts";
@@ -35,10 +33,12 @@ import {
   isTerminalTaskStatus,
   pageIncludesTerminalTaskResult,
   projectLocalTaskResult,
+  projectProductWorkerTask,
   taskResultTransfer,
 } from "./workerTaskProjection.ts";
 
 export interface WorkerTaskStatusDependencies {
+  readonly productWorkers?: WorkerTaskQuery["Service"];
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
     "getThreadRecords" | "dispatch" | "loadDelegatedTaskView"
@@ -90,43 +90,6 @@ const readPublishedTaskResult = Effect.fn("OrchestratorMcpService.readPublishedT
       return { resultRunId };
   },
 );
-
-const recordWorkerObservation = Effect.fn("OrchestratorMcpService.recordWorkerObservation")(
-  function* (scope: McpThreadInvocationScope, taskId: NodeId, resultRunId: RunId) {
-    const work = yield* Effect.serviceOption(WorkReconciler);
-    const authorization = yield* Effect.serviceOption(SourceAuthorization);
-    if (Option.isSome(work) && Option.isSome(authorization)) {
-      return yield* work.value
-        .observe({ taskId, resultRunId, credential: scope.thread }, authorization.value)
-        .pipe(
-          Effect.mapError(() =>
-            failure("orchestration_error", "Unable to record Worker result observation."),
-          ),
-        );
-    }
-    return null;
-  },
-);
-
-const projectWorkerResult = Effect.fn("OrchestratorMcpService.projectWorkerResult")(function* (
-  scope: McpThreadInvocationScope,
-  taskId: NodeId,
-  response: OrchestratorMcpDelegateTaskResult,
-  resultRunId: RunId | undefined,
-) {
-  const summary =
-    resultRunId === undefined || !isTerminalTaskStatus(response.status)
-      ? null
-      : yield* recordWorkerObservation(scope, taskId, resultRunId);
-  return {
-    ...response,
-    summary,
-    latestTerminalSummary: null,
-    resultContextTransferId: null,
-    latestTerminalResultContextTransferId: null,
-    pendingApproval: null,
-  };
-});
 
 const taskNotFoundWith = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
   loadThreadRecords: WorkerTaskStatusDependencies["callerContext"]["loadThreadRecords"],
@@ -235,6 +198,41 @@ const readRemoteTaskWith = Effect.fn("OrchestratorMcpService.readRemoteTask")(fu
   } satisfies OrchestratorMcpDelegateTaskResult;
 });
 
+const readProductTask = Effect.fn("OrchestratorMcpService.readProductTask")(function* (
+  scope: McpThreadInvocationScope,
+  taskId: NodeId,
+  productWorkers: WorkerTaskQuery["Service"],
+  threadManagement: WorkerTaskStatusDependencies["threadManagement"],
+  requestKey: WorkerTaskStatusDependencies["requestKey"],
+) {
+  const worker = yield* productWorkers
+    .read(taskId, scope.thread)
+    .pipe(Effect.mapError(() => failure("orchestration_error", "Unable to read Worker task.")));
+  if (worker.kind === "denied") {
+    return yield* failure("task_not_found", `No delegated task with id ${taskId} is available.`);
+  }
+  if (worker.kind === "worker") {
+    const response = projectProductWorkerTask(scope, taskId, worker);
+    if (worker.summary !== null && scope.thread.execution !== undefined) {
+      const acknowledgementRequestKey = yield* requestKey(undefined);
+      yield* threadManagement
+        .dispatch({
+          type: "delegated_task.completion-delivery.acknowledge",
+          commandId: stableCommandId({
+            scope,
+            requestKey: acknowledgementRequestKey,
+            operation: "task-status-acknowledge",
+          }),
+          parentThreadId: scope.thread.threadId,
+          taskId,
+          observedByRunId: scope.thread.execution.runId,
+        })
+        .pipe(Effect.mapError(threadManagementFailure));
+    }
+    return response;
+  }
+});
+
 /** Worker wake and thread-read acknowledgement helpers for task status reads. */
 export const makeWorkerTaskStatus = ({
   threadManagement,
@@ -242,6 +240,7 @@ export const makeWorkerTaskStatus = ({
   remoteDelegation,
   loadTasks,
   requestKey,
+  productWorkers,
 }: WorkerTaskStatusDependencies) => {
   const ackDeps = { threadManagement, loadCallerRecords, requestKey };
   const acknowledgeReadTaskResults = Effect.fnUntraced(function* (input: {
@@ -271,11 +270,16 @@ export const makeWorkerTaskStatus = ({
       if (task.completionWake === "never" && input.scope.thread.execution === undefined) continue;
       const page = yield* readPublishedTaskResult(threadManagement, input, task);
       if (page === undefined) continue;
-      if (
-        page.resultRunId !== undefined &&
-        (task.completionWake === "never" || isWorkerDelegationId(task.id))
-      ) {
-        yield* recordWorkerObservation(input.scope, task.id, page.resultRunId);
+      if (task.completionWake === "never" || isWorkerDelegationId(task.id)) {
+        if (page.resultRunId === undefined || productWorkers === undefined) continue;
+        const observed = yield* productWorkers
+          .observePage(task.id, page.resultRunId, input.scope.thread)
+          .pipe(
+            Effect.mapError(() =>
+              failure("orchestration_error", "Unable to record Worker result observation."),
+            ),
+          );
+        if (observed === null) continue;
       }
       if (task.completionWake !== "never") {
         yield* acknowledgeTaskResultWith(ackDeps, input.scope, task, "thread-read-acknowledge");
@@ -289,10 +293,23 @@ export const makeWorkerTaskStatus = ({
   ) {
     const scope = yield* requireThreadScope(callerScope, "task_status");
     yield* requireCapability(scope);
+    if (productWorkers !== undefined) {
+      const product = yield* readProductTask(
+        scope,
+        taskId,
+        productWorkers,
+        threadManagement,
+        requestKey,
+      );
+      if (product !== undefined) return product;
+    }
     const view = yield* threadManagement
       .loadDelegatedTaskView({ parentThreadId: scope.thread.threadId, taskId })
       .pipe(Effect.mapError(threadManagementFailure));
     if (view === null) {
+      if (productWorkers === undefined && isWorkerDelegationId(taskId)) {
+        return yield* failure("orchestration_error", "Product Worker query is unavailable.");
+      }
       return yield* taskNotFoundWith(loadThreadRecords, scope, taskId);
     }
     const task = view.task;
@@ -309,7 +326,10 @@ export const makeWorkerTaskStatus = ({
         true,
       );
     }
-    let response = projectLocalTaskResult({
+    if (isWorkerDelegationId(taskId)) {
+      return yield* failure("task_not_found", "No local Worker attempt is available.");
+    }
+    const response = projectLocalTaskResult({
       scope,
       task,
       childThreadId,
@@ -323,14 +343,6 @@ export const makeWorkerTaskStatus = ({
       reportRuns: view.reportRuns ?? [],
       waitTimedOut: false,
     });
-    if (isWorkerDelegationId(task.id)) {
-      response = yield* projectWorkerResult(
-        scope,
-        task.id,
-        response,
-        view.taskResultRun?.id ?? view.terminalRun?.id,
-      );
-    }
     if (isTerminalTaskStatus(response.status)) {
       yield* acknowledgeTaskResultWith(ackDeps, scope, task, "task-status-acknowledge");
     }
