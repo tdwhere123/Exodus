@@ -88,7 +88,7 @@ import {
   commitRoomReply,
 } from "../../../src/conversation/room/timeline/roomReplyPublisher.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { makeDeleteProjectThread } from "../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
 import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";

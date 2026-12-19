@@ -89,7 +89,7 @@ import * as ProviderAdapterRegistry from "../../execution/engine/sessions/Provid
 import * as ProviderContinuationService from "../../execution/engine/reactions/ProviderContinuationService.ts";
 import * as ThreadTitleRegenerationService from "../../execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderEventIngestor from "../../execution/engine/commit/ProviderEventIngestor.ts";
-import * as ThreadCommandExecutor from "../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../execution/kernel/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../execution/engine/sessions/ProviderSessionManager.ts";
 import * as CommandOutputHub from "../../execution/engine/sessions/CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "../../execution/engine/reactions/ProviderRuntimeRecoveryService.ts";

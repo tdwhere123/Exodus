@@ -49,7 +49,7 @@ import * as DeviceService from "../../../src/workspace/device/service/DeviceServ
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import * as ResourceCleanupService from "../../../src/execution/engine/reactions/ResourceCleanupService.ts";
-import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 
 const layerPlatformTest = Layer.mergeAll(
   NodeServices.layer,

@@ -45,7 +45,7 @@ import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import {
   ThreadWorktreeRestore,
   WorktreeRecreateError,

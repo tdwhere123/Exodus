@@ -22,7 +22,7 @@ import type { ProjectStoreV2 } from "../../../../workspace/project/store/Project
 import { makeCommandEvent } from "../router/context.ts";
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import {
   mapDispatchError,
   mapProjectionError,

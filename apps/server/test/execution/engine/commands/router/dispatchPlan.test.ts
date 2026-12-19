@@ -1,3 +1,7 @@
+import {
+  planPostCommitFollowUps,
+  shouldFlushQueueBeforeMessageDispatch,
+} from "../../../../../src/execution/kernel/commandWrite.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -26,10 +30,8 @@ import {
   isReceiptOnlyDispatchPlan,
   mayStartSubagentFollowup,
   metadataUpdateContinuation,
-  planPostCommitFollowUps,
   resolveCommandDispatchLockStrategy,
   resolveExecutionRunAttachment,
-  shouldFlushQueueBeforeMessageDispatch,
   shouldRecordRejectedCommandReceipt,
   shouldSkipForkSourceLock,
   threadCreateInitialMessage,

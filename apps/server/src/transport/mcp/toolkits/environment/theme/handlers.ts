@@ -4,7 +4,7 @@ import { MOBILE_THEME_IDS } from "@exodus/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import * as EnvironmentTheme from "../../../../../host/settings/environmentTheme.ts";
-import * as ThreadCommandExecutor from "../../../../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import { unavailable } from "../../../access/threadAccess.ts";

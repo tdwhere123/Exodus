@@ -25,7 +25,7 @@ import * as McpHttpServer from "../../../../../../src/transport/mcp/server/McpHt
 import * as McpInvocationContext from "../../../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../../access/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../../../../../src/host/settings/serverSettings.ts";
-import * as ThreadCommandExecutor from "../../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { ProjectionStoreV2 } from "../../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../../../src/platform/sqlite/Sqlite.ts";

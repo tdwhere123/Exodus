@@ -1,3 +1,4 @@
+import { writeCommand } from "../../../kernel/commandWrite.ts";
 import { makeAcceptedQueueStart, queueResultProof } from "./Orchestrator.queueReceipts.ts";
 import { validateSteerClearReceipt } from "./steerClear.ts";
 import {
@@ -17,7 +18,6 @@ import type {
 } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
-import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,7 +36,7 @@ import {
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
 import {
   BindingSend,
-  makeOwnedBindingSend,
+  makeBindingSend,
   prepareBindingOpen,
   type OpenThread,
 } from "../dispatch/bindingSend.ts";
@@ -63,7 +63,7 @@ import { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.
 import { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
-import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
 import { DispatchTargetProject, refuseAboveDispatchModeLimit } from "./context.ts";
@@ -91,15 +91,14 @@ import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   buildCommandCommitInput,
   commandSpanAttributes,
+  mayStartSubagentFollowup,
   commandThreadId,
   isReceiptOnlyDispatchPlan,
   type BindingControlCommand,
   type RuntimeRequestCommand,
   type OrchestratorV2DispatchResult,
-  planPostCommitFollowUps,
   resolveCommandDispatchLockStrategy,
   resolveExecutionRunAttachment,
-  shouldFlushQueueBeforeMessageDispatch,
   recordDispatchPlanRejection,
   shouldSkipForkSourceLock,
   validateDispatchPlan,
@@ -308,25 +307,17 @@ const checkDispatchModes = Effect.fnUntraced(function* (
 const makeScopedCommandDispatch = ({
   projectionStore,
   threadDispatch,
-  messageIntake,
   findThread,
   dispatchWithReceiptEffect,
 }: Pick<ReturnType<typeof makeCommandRouter>, "findThread"> & {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
-  readonly messageIntake: KeyedLock.KeyedLock<ThreadId>;
   readonly dispatchWithReceiptEffect: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }) => {
-  // Follow-up intake and Stop serialize on the parent before taking the child lock.
-  const withSubagentParentLock = <A, E, R>(threadId: ThreadId, dispatch: Effect.Effect<A, E, R>) =>
-    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(
-      mapProjectionError(threadId),
-      Effect.flatMap((parentThreadId) =>
-        parentThreadId === undefined ? dispatch : threadDispatch.withLock(parentThreadId, dispatch),
-      ),
-    );
+  const subagentParent = (threadId: ThreadId) =>
+    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(mapProjectionError(threadId));
 
   // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
@@ -352,17 +343,18 @@ const makeScopedCommandDispatch = ({
           : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
       }
       case "message_intake":
-        // Taken before the lineage read, so a message whose read yields keeps its
-        // place ahead of later messages to the same thread.
-        return yield* messageIntake.withLock(
+        return yield* threadDispatch.withMessageLock(
           lockStrategy.threadId,
-          lockStrategy.checkParentLock
-            ? withSubagentParentLock(lockStrategy.threadId, dispatch)
-            : dispatch,
+          lockStrategy.checkParentLock ? subagentParent(lockStrategy.threadId) : Effect.undefined,
+          dispatchWithReceiptEffect(command),
         );
       case "thread":
         return yield* lockStrategy.checkParentLock
-          ? withSubagentParentLock(lockStrategy.threadId, dispatch)
+          ? threadDispatch.withParentLock(
+              lockStrategy.threadId,
+              subagentParent(lockStrategy.threadId),
+              dispatchWithReceiptEffect(command),
+            )
           : dispatch;
     }
   });
@@ -370,12 +362,15 @@ const makeScopedCommandDispatch = ({
   const dispatchRuntimeRequest: OrchestratorV2Shape["dispatchRuntimeRequest"] = Effect.fn(
     "Orchestrator.dispatchRuntimeRequest",
   )((command) => {
-    const dispatch = threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
     return command.type === "runtime-request.respond"
-      ? withSubagentParentLock(command.threadId, dispatch)
-      : dispatch;
+      ? threadDispatch.withParentLock(
+          command.threadId,
+          subagentParent(command.threadId),
+          dispatchWithReceiptEffect(command),
+        )
+      : threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
   });
-  return { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest };
+  return { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest };
 };
 
 function makeReceiptReplay(
@@ -437,7 +432,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const threadForkService = yield* ThreadForkServiceV2;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  const messageIntake = yield* KeyedLock.make<ThreadId>();
   const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
@@ -479,153 +473,160 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     yield* checkDispatchProject(projectionStore, command);
 
-    const existingReceipt = yield* commandReceipts
-      .getByCommandId(command.commandId)
-      .pipe(mapDispatchError(command));
-    if (Option.isSome(existingReceipt)) {
-      return yield* replayCommandReceipt(command, existingReceipt.value);
-    }
-
-    const execution = yield* prepareExecutionDispatch(
-      command,
-      Option.getOrUndefined(executionSql),
-      sourceAuthorization,
-    ).pipe(mapDispatchError(command));
-    command = execution.command;
-    const opening =
-      bindingOpen !== undefined && command.type === "message.dispatch"
-        ? yield* prepareBindingOpen(projectionStore, serverSettings, command, bindingOpen)
-        : null;
-
-    yield* checkDispatchModes(projectionStore, command, opening);
-
-    // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
-    // A steer follow-up takes its place first and starts the queue after it commits. A send that
-    // beats the run-end reaction places the ended run's unread steers before it starts anything.
-    if (opening === null && shouldFlushQueueBeforeMessageDispatch(command)) {
-      yield* mapDispatchError(command)(queue.catchUpBeforeSend(command.threadId));
-    }
-
-    const plan = yield* preparePlan(command, opening).pipe(
-      provideDispatchContext(command, executionSql, execution.snapshotId),
-      Effect.flatMap((planned) =>
-        validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
-      ),
-      Effect.catch((cause) => recordDispatchPlanRejection(eventSink, command, cause)),
-    );
-
-    if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
-      // A settle that ended nothing still records its receipt: a replayed Stop
-      // effect then finds it instead of settling work that appeared since.
-      const { resultSequence, inserted } = yield* Effect.gen(function* () {
-        const sequence = yield* eventSink.latestSequence({ threadId: commandThreadId(command) });
-        const inserted = yield* commandReceipts.insertIfAbsent({
-          commandId: command.commandId,
-          threadId: commandThreadId(command),
-          commandType: command.type,
-          acceptedAt: yield* DateTime.now,
-          resultSequence: sequence,
-          status: "accepted",
-          error: null,
-        });
-        return { resultSequence: sequence, inserted };
-      }).pipe(mapDispatchError(command));
-      if (!inserted) {
-        const receipt = yield* mapDispatchError(command)(
-          commandReceipts.getByCommandId(command.commandId),
-        );
-        if (Option.isNone(receipt)) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Conflicting receipt is not a thread command receipt.",
-          });
-        }
-        return yield* replayCommandReceipt(command, receipt.value);
-      }
-      return {
-        sequence: resultSequence,
-        storedEvents: [],
-      } satisfies OrchestratorV2DispatchResult;
-    }
-    const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
-    const executionAttachment = yield* resolveCommandExecutionAttachment(
-      command,
-      plan.events,
-      execution.snapshotId,
-    );
-    const cancelledTaskEvent =
-      cancelledTask === undefined
-        ? undefined
-        : yield* makeSystemEvent({
-            type: "subagent.updated",
-            threadId: cancelledTask.threadId,
-            nodeId: cancelledTask.id,
-            occurredAt: cancelledTask.updatedAt,
-            payload: cancelledTask,
-          }).pipe(mapDispatchError(command));
-    if (
-      command.type === "message.dispatch" &&
-      command.dispatchMode.type === "start_immediately" &&
-      executionAttachment !== undefined &&
-      Option.isSome(executionSql) &&
-      (yield* OrdinaryMainReturn)
-    ) {
-      const draft = plan.events.find(
-        (event) => event.type === "run.created" && event.runId === executionAttachment.runId,
-      );
-      if (draft?.type === "run.created") {
-        yield* compactOnReturn(executionAttachment.snapshotId, draft.payload).pipe(
-          Effect.provideService(SqlClient.SqlClient, executionSql.value),
-        );
-      }
-    }
-    const committed = yield* eventSink
-      .commitCommand({
-        ...buildCommandCommitInput({
+    return yield* writeCommand({
+      receipt: commandReceipts.getByCommandId(command.commandId).pipe(mapDispatchError(command)),
+      replay: (receipt) => replayCommandReceipt(command, receipt),
+      catchUpBeforeSend: (threadId) =>
+        queue.catchUpBeforeSend(threadId).pipe(mapDispatchError(command)),
+      offerDeliveries: (threadId) =>
+        offerDelegatedCompletionDeliveries(threadId).pipe(mapDispatchError(command)),
+      advanceAfterSteer: (threadId) =>
+        queue.advanceAfterSteer(threadId).pipe(mapDispatchError(command)),
+      prepare: Effect.gen(function* () {
+        const execution = yield* prepareExecutionDispatch(
           command,
-          plan,
-          acceptedAt,
-          execution: executionAttachment,
-          cancelledTaskEvent,
-        }),
-        resultProof: queueResultProof(command, plan.events),
-      })
-      .pipe(mapDispatchError(command));
+          Option.getOrUndefined(executionSql),
+          sourceAuthorization,
+        ).pipe(mapDispatchError(command));
+        command = execution.command;
+        const opening =
+          bindingOpen !== undefined && command.type === "message.dispatch"
+            ? yield* prepareBindingOpen(projectionStore, serverSettings, command, bindingOpen)
+            : null;
 
-    const startsQueue =
-      command.type === "queued-run.start" ||
-      command.type === "queue.resume" ||
-      (command.type === "message.dispatch" && command.heldQueueDisposition !== undefined);
-    if (!committed.committed && startsQueue) {
-      return yield* replayCommandReceipt(command, committed.receipt, committed.storedEvents);
-    }
-    yield* validateThreadCommandReceipt(command, committed.receipt);
-    if (startsQueue) {
-      yield* startAcceptedQueue(command, committed.receipt);
-    }
-    const followUps = planPostCommitFollowUps(command, committed.storedEvents);
-    if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {
-      yield* mapDispatchError(command)(
-        offerDelegatedCompletionDeliveries(followUps.offerDelegatedDeliveriesThreadId),
-      );
-    }
-    if (followUps.offerParentDelegatedDeliveriesThreadId !== undefined) {
-      yield* mapDispatchError(command)(
-        offerDelegatedCompletionDeliveries(followUps.offerParentDelegatedDeliveriesThreadId),
-      );
-    }
-    if (followUps.advanceQueueAfterSteerFollowUpThreadId !== undefined) {
-      yield* mapDispatchError(command)(
-        queue.advanceAfterSteer(followUps.advanceQueueAfterSteerFollowUpThreadId),
-      );
-    }
+        yield* checkDispatchModes(projectionStore, command, opening);
 
-    return {
-      sequence: committed.receipt.resultSequence,
-      storedEvents: committed.storedEvents,
-      ...(committed.committed ? {} : { replayed: true as const }),
-    } satisfies OrchestratorV2DispatchResult;
+        return {
+          command,
+          opening: opening !== null,
+          commit: Effect.gen(function* () {
+            const plan = yield* preparePlan(command, opening).pipe(
+              provideDispatchContext(command, executionSql, execution.snapshotId),
+              Effect.flatMap((planned) =>
+                validateDispatchPlan(
+                  command,
+                  planned,
+                  "protectedSteer" in execution ? execution : {},
+                ),
+              ),
+              Effect.catch((cause) => recordDispatchPlanRejection(eventSink, command, cause)),
+            );
+
+            if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
+              // A settle that ended nothing still records its receipt: a replayed Stop
+              // effect then finds it instead of settling work that appeared since.
+              const { resultSequence, inserted } = yield* Effect.gen(function* () {
+                const sequence = yield* eventSink.latestSequence({
+                  threadId: commandThreadId(command),
+                });
+                const inserted = yield* commandReceipts.insertIfAbsent({
+                  commandId: command.commandId,
+                  threadId: commandThreadId(command),
+                  commandType: command.type,
+                  acceptedAt: yield* DateTime.now,
+                  resultSequence: sequence,
+                  status: "accepted",
+                  error: null,
+                });
+                return { resultSequence: sequence, inserted };
+              }).pipe(mapDispatchError(command));
+              if (!inserted) {
+                const receipt = yield* mapDispatchError(command)(
+                  commandReceipts.getByCommandId(command.commandId),
+                );
+                if (Option.isNone(receipt)) {
+                  return yield* new OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause: "Conflicting receipt is not a thread command receipt.",
+                  });
+                }
+                return {
+                  result: yield* replayCommandReceipt(command, receipt.value),
+                  runFollowUps: false,
+                };
+              }
+              return {
+                result: { sequence: resultSequence, storedEvents: [] },
+                runFollowUps: false,
+              };
+            }
+            const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
+            const executionAttachment = yield* resolveCommandExecutionAttachment(
+              command,
+              plan.events,
+              execution.snapshotId,
+            );
+            const cancelledTaskEvent =
+              cancelledTask === undefined
+                ? undefined
+                : yield* makeSystemEvent({
+                    type: "subagent.updated",
+                    threadId: cancelledTask.threadId,
+                    nodeId: cancelledTask.id,
+                    occurredAt: cancelledTask.updatedAt,
+                    payload: cancelledTask,
+                  }).pipe(mapDispatchError(command));
+            if (
+              command.type === "message.dispatch" &&
+              command.dispatchMode.type === "start_immediately" &&
+              executionAttachment !== undefined &&
+              Option.isSome(executionSql) &&
+              (yield* OrdinaryMainReturn)
+            ) {
+              const draft = plan.events.find(
+                (event) =>
+                  event.type === "run.created" && event.runId === executionAttachment.runId,
+              );
+              if (draft?.type === "run.created") {
+                yield* compactOnReturn(executionAttachment.snapshotId, draft.payload).pipe(
+                  Effect.provideService(SqlClient.SqlClient, executionSql.value),
+                );
+              }
+            }
+            const committed = yield* eventSink
+              .commitCommand({
+                ...buildCommandCommitInput({
+                  command,
+                  plan,
+                  acceptedAt,
+                  execution: executionAttachment,
+                  cancelledTaskEvent,
+                }),
+                resultProof: queueResultProof(command, plan.events),
+              })
+              .pipe(mapDispatchError(command));
+
+            const startsQueue =
+              command.type === "queued-run.start" ||
+              command.type === "queue.resume" ||
+              (command.type === "message.dispatch" && command.heldQueueDisposition !== undefined);
+            if (!committed.committed && startsQueue) {
+              return {
+                result: yield* replayCommandReceipt(
+                  command,
+                  committed.receipt,
+                  committed.storedEvents,
+                ),
+                runFollowUps: false,
+              };
+            }
+            yield* validateThreadCommandReceipt(command, committed.receipt);
+            if (startsQueue) {
+              yield* startAcceptedQueue(command, committed.receipt);
+            }
+            return {
+              result: {
+                sequence: committed.receipt.resultSequence,
+                storedEvents: committed.storedEvents,
+                ...(committed.committed ? {} : { replayed: true as const }),
+              },
+              runFollowUps: true,
+            };
+          }),
+        };
+      }),
+    });
   }, withCommandMetrics);
 
   const dispatchWithReceiptEffect = (
@@ -638,14 +639,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
   );
 
-  const { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest } =
-    makeScopedCommandDispatch({
+  const { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest } = makeScopedCommandDispatch(
+    {
       projectionStore,
       threadDispatch,
-      messageIntake,
       findThread,
       dispatchWithReceiptEffect,
-    });
+    },
+  );
 
   const childSettlement = yield* makeChildSettlement({
     projectionStore,
@@ -664,11 +665,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
   });
 
-  const send = makeOwnedBindingSend(
-    threadDispatch,
-    messageIntake,
-    withSubagentParentLock,
-    (message, opening) => dispatchWithReceiptEffect(message, undefined, opening),
+  const send = makeBindingSend((message, opening) =>
+    threadDispatch.withMessageLock(
+      message.threadId,
+      opening === null && mayStartSubagentFollowup(message)
+        ? subagentParent(message.threadId)
+        : Effect.undefined,
+      dispatchWithReceiptEffect(message, undefined, opening),
+    ),
   );
 
   const controls = OrchestratorV2.of({

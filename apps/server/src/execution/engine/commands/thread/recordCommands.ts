@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";

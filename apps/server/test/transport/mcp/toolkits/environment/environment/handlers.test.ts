@@ -10,7 +10,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as Environment from "../../../../../../src/host/connection/endpoints/ServerEnvironment.ts";
-import * as ThreadCommandExecutor from "../../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as Settings from "../../../../../../src/host/settings/serverSettings.ts";
 import * as McpInvocationContext from "../../../../../../src/protocol/command/McpInvocationContext.ts";

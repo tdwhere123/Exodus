@@ -87,7 +87,7 @@ import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFold
 import * as TaskFolderStore from "../../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as TurnItemPositionStore from "../../../src/execution/engine/journal/TurnItemPositionStore.ts";
 import * as RuntimeRequestService from "../../../src/execution/engine/execution/RuntimeRequestService.ts";
-import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadForkService from "../../../src/execution/engine/continuity/ThreadForkService.ts";
 import {
   runOrchestratorV2Scenario,

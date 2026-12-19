@@ -41,7 +41,7 @@ import * as Stream from "effect/Stream";
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadCommandExecutor from "../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";

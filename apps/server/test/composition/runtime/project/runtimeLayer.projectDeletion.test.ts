@@ -29,7 +29,7 @@ import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWo
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { layerProjectDeletionTest, modelSelection } from "../runtimeLayer.testkit.ts";
 import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 

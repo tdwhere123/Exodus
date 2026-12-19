@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
 import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";

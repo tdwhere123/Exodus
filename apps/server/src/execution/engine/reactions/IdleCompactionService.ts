@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { awaitStartupRecovery } from "../../recovery/startupBarriers.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import {
   idleCompactionNowMs,

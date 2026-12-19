@@ -12,7 +12,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type { EventSinkV2 } from "../../commit/EventSink.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { makeCompletionCohort } from "./completionCohort.ts";
 import {

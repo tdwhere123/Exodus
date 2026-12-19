@@ -32,7 +32,7 @@ import {
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
 import * as HtmlRender from "../../../content/artifact/HtmlRender.ts";
 import { MCP_HTTP_PATH } from "../../../platform/http/httpCors.ts";
-import * as ThreadCommandExecutor from "../../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../execution/kernel/ThreadCommandExecutor.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";

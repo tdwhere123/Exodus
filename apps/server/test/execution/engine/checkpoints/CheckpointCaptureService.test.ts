@@ -39,7 +39,7 @@ import * as CheckpointScopes from "../../../../src/workspace/source-control/git/
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as WorkspaceFolders from "../../../../src/workspace/files/fs/WorkspaceFolders.ts";
 
 const layerProjectionStoreTest = Layer.mergeAll(

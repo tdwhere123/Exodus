@@ -2,7 +2,7 @@ import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type { ServerSettings } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Environment from "../../../../../host/connection/endpoints/ServerEnvironment.ts";
-import * as ThreadCommandExecutor from "../../../../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";
 import * as Settings from "../../../../../host/settings/serverSettings.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";

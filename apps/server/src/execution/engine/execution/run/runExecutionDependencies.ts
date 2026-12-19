@@ -10,7 +10,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "../../commit/ProviderEventIngestor.ts";
 import * as RunFinalizationService from "../RunFinalizationService.ts";
 import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
-import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "../../journal/TurnItemPositionStore.ts";
 
 export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {

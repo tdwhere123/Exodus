@@ -22,7 +22,7 @@ import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection, makeCommandEvent } from "../router/context.ts";

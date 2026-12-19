@@ -22,7 +22,7 @@ import { SnapshotPersonaVersions } from "../../execution/binding/executionSnapsh
 import { WorkerSnapshotAccess } from "../../execution/context/turnSession.ts";
 import { makeDeleteProjectThread } from "../../execution/engine/commands/thread/ThreadDeletion.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
-import * as ThreadCommandExecutor from "../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../execution/kernel/ThreadCommandExecutor.ts";
 import { ContextHandoffPort } from "../../execution/engine/continuity/ContextHandoffPort.ts";
 import { OUTBOX_EFFECT_TIMEOUT } from "../../execution/engine/effects/EffectExecutor.ts";
 import {

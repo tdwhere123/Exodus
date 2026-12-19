@@ -14,7 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import type { ThreadCommandExecutor } from "../../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../../kernel/ThreadCommandExecutor.ts";
 import type { PendingOrchestrationEffectV2 } from "../../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../../projection/ProjectionStore.ts";
 import {

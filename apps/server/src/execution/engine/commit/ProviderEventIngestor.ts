@@ -30,7 +30,7 @@ import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInsta
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import {
   compactUndefined,
   normalizeProviderEvent,

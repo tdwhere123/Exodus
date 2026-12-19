@@ -67,7 +67,7 @@ import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/
 import * as ProviderInstallationGate from "../../../../src/execution/provider/installation/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import {

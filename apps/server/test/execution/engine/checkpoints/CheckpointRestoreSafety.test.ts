@@ -18,7 +18,7 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as GitWorkflowService from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { isCheckpointRestoreIsolated } from "../../../../src/execution/engine/checkpoints/CheckpointRestoreSafety.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { GitTurnCheckpointService } from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";

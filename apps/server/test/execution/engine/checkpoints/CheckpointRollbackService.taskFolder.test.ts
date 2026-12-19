@@ -46,7 +46,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 
 const threadId = ThreadId.make("thread:task-folder-rewind");
 const providerThreadId = ProviderThreadId.make("provider-thread:task-folder-rewind");

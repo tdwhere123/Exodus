@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as ServerEnvironment from "../../../../../host/connection/endpoints/ServerEnvironment.ts";
-import * as ThreadCommandExecutor from "../../../../../execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as Settings from "../../../../../host/settings/serverSettings.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";

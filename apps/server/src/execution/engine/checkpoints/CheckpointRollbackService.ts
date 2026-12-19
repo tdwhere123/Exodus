@@ -47,7 +47,7 @@ import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts"
 import type { ProviderAdapterV2RollbackTarget } from "../policy/runtime/providerRuntimeTypes.ts";
 import { ProviderSessionManagerV2 } from "../sessions/ProviderSessionManager.ts";
 import { RuntimePolicyV2 } from "../projects/RuntimePolicy.ts";
-import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";

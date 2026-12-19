@@ -25,7 +25,7 @@ import {
 import * as EventSink from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_CAPTURE_CONCURRENCY = 6;

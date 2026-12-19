@@ -24,7 +24,7 @@ import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRe
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import {
   createCommandDispatchContext,

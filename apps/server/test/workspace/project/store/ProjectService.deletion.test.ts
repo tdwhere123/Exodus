@@ -28,7 +28,7 @@ import * as EventStore from "../../../../src/execution/engine/journal/EventStore
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectSettingsOverrideSweep from "../../../../src/execution/provider/installation/ProjectSettingsOverrideSweep.ts";

@@ -38,7 +38,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../../policy/messages/RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import {
   contextSourcePointForRun,
   type DelegatedChildControls,

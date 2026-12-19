@@ -25,7 +25,7 @@ import type {
   ProjectionStoreV2Error,
 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
-import { isUnobservedAcknowledgement } from "../router/dispatchPlan.ts";
+import { isUnobservedAcknowledgement } from "../../../kernel/commandWrite.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "../router/errors.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { DisposeSystemWake } from "../../../binding/systemWakeSnapshot.ts";

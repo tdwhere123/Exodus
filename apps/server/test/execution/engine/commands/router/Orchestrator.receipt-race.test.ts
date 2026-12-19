@@ -26,6 +26,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -44,6 +45,7 @@ import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/se
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { traceSqlRouting } from "../../../../testkit/sqlite/SqliteRouting.ts";
 import { BindingSend } from "../../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import * as ThreadCommandExecutor from "../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { nativeDispatchCommandId } from "../../../../../src/protocol/command/DispatchEffect.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
@@ -1034,6 +1036,51 @@ const heldBindingSendFixture = Effect.fn("ReceiptRaceTest.heldBindingSendFixture
     });
   return { ...fixture, deliver, commandId: nativeDispatchCommandId(delivery.id) };
 });
+
+it.effect(
+  "binding delivery and ordinary send share intake, and a concurrent duplicate replays one receipt",
+  () =>
+    Effect.gen(function* () {
+      const { commandId, deliver, send, threadId, readRuns } =
+        yield* heldBindingSendFixture("resume_then_send");
+      const locks = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const before = yield* readRuns;
+      const holder = yield* locks
+        .withMessageLock(
+          threadId,
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(undefined),
+          ),
+          Effect.void,
+        )
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.await(entered);
+      const first = yield* deliver().pipe(Effect.forkScoped({ startImmediately: true }));
+      const duplicate = yield* deliver().pipe(Effect.forkScoped({ startImmediately: true }));
+      const ordinary = yield* send("ordinary", "queue_after_active").pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      assert.deepEqual(yield* readRuns, before);
+      assert.isTrue(Option.isNone(yield* receipts.getByCommandId(commandId)));
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.joinAll([holder, first, duplicate]);
+      yield* Fiber.join(ordinary);
+      assert.isTrue(Option.isSome(yield* receipts.getByCommandId(commandId)));
+      const runs = yield* readRuns;
+      assert.equal(
+        runs.filter((run) => run.userMessageId === MessageId.make("message:replacement")).length,
+        1,
+      );
+      assert.equal(
+        runs.filter((run) => run.userMessageId === MessageId.make("message:ordinary")).length,
+        1,
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect.each(["clear_and_send", "resume_then_send"] as const)(
   "commits held BindingSend %s, its pause release and proof atomically",

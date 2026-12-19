@@ -36,7 +36,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import { workbenchFolder } from "../../../../src/workspace/project/workbenchFolder.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as RuntimeLayer from "../../../../src/composition/runtime/runtimeLayer.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";

@@ -86,7 +86,7 @@ import * as RuntimeLayer from "../../../../../src/composition/runtime/runtimeLay
 import { ServerEnvironment } from "../../../../../src/platform/identity/ServerEnvironmentTag.ts";
 import { ServerSecretStore } from "../../../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import { ThreadManagementService } from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
-import * as ThreadCommandExecutor from "../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { limitRecoveryCommand } from "../../../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as ProviderTurnStartServiceTestkit from "../../../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as ProviderContinuationService from "../../../../../src/execution/engine/reactions/ProviderContinuationService.ts";

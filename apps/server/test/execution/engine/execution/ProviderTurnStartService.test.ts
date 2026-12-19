@@ -85,7 +85,7 @@ import * as CheckpointRollbackService from "../../../../src/execution/engine/che
 import * as ProviderTurnControlService from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
 import * as RunFinalizationService from "../../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as RuntimeRequestService from "../../../../src/execution/engine/execution/RuntimeRequestService.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadTitleRegenerationService from "../../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";

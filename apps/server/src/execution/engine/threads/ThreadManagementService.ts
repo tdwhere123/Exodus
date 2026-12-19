@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
-import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";

@@ -31,7 +31,7 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as IdleCompactionService from "../../../../src/execution/engine/reactions/IdleCompactionService.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 
 import { type IdleCompactionRecords } from "../../../../src/execution/engine/policy/IdleCompaction.ts";

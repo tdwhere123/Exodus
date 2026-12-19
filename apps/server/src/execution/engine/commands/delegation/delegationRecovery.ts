@@ -15,7 +15,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../../policy/messages/RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "../router/commandRouter.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import {

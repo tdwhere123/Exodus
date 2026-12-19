@@ -16,7 +16,7 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
-import type * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import type * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import type * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
 import {
   type RunExecutionServiceV2Shape,

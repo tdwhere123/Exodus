@@ -22,7 +22,7 @@ import {
 } from "../../commands/stop/forceStopSettlement.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
-import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
+import type * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import {
   mapProjectionError,
