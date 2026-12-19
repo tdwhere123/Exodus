@@ -1,6 +1,7 @@
 import {
   isPlainTextQueuedMessage,
   isCompactionCommandMessage,
+  queuedMessageForSteer,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@exodus/contracts/execution";
@@ -150,71 +151,105 @@ export function threadSupportsProviderHandoff(projection: Projection | null | un
   );
 }
 
+function isAutomaticDelivery(message: Message | undefined): boolean {
+  return message?.delegatedCompletion !== undefined || message?.notification !== undefined;
+}
+
 export function getUserQueuedThreadRuns(
   projection: Pick<Projection, "runs" | "messages">,
 ): ReadonlyArray<Run> {
   if (!projection.runs.some((run) => run.status === "queued")) return [];
 
   const automaticCompletionMessageIds = new Set(
-    projection.messages
-      .filter(
-        (message) =>
-          message.delegatedCompletion !== undefined || message.notification !== undefined,
-      )
-      .map((message) => message.id),
+    projection.messages.filter(isAutomaticDelivery).map((message) => message.id),
   );
   return projection.runs.filter(
     (run) => run.status === "queued" && !automaticCompletionMessageIds.has(run.userMessageId),
   );
 }
 
+export interface ThreadQueueEntry {
+  readonly run: Run;
+  readonly message: Message | undefined;
+  /** An unstarted plain user message that can be edited where it waits. */
+  readonly hasEditableText: boolean;
+  readonly canSteer: boolean;
+  /** A delegated completion or notification the host queued, not the user. */
+  readonly automatic: boolean;
+}
+
+export interface ThreadQueue {
+  readonly activeRun: Run | null;
+  readonly activeRunCanSteer: boolean;
+  /** Every queued run, automatic deliveries included, in the host's delivery order. */
+  readonly entries: ReadonlyArray<ThreadQueueEntry>;
+  readonly userPaused: boolean;
+}
+
+/**
+ * The host delivers queued runs by ordinal and accepts a steer for a running attempt
+ * before its provider turn attaches, so neither waits on `queuePosition` or a provider
+ * turn. A held queue still accepts a sent steer; only promotion is refused while held.
+ */
+export function deriveThreadQueue(projection: Projection): ThreadQueue {
+  const activeRun = resolveActiveThreadRun(projection);
+  const messageById = new Map(projection.messages.map((message) => [message.id, message]));
+  const activeMessage = activeRun ? messageById.get(activeRun.userMessageId) : undefined;
+  const turns = resolveThreadProviderSession(projection)?.capabilities.turns;
+  const entries = copySorted(
+    projection.runs.filter((run) => run.status === "queued"),
+    (left, right) => left.ordinal - right.ordinal,
+  ).map((run) => {
+    const message = messageById.get(run.userMessageId);
+    return {
+      run,
+      message,
+      hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
+      canSteer: queuedMessageForSteer(run, message)?.role === "user",
+      automatic: isAutomaticDelivery(message),
+    };
+  });
+  return {
+    activeRun,
+    activeRunCanSteer:
+      activeRun?.status === "running" &&
+      activeRun.activeAttemptId !== null &&
+      !(activeMessage !== undefined && isCompactionCommandMessage(activeMessage)) &&
+      (turns === undefined || supportsSteering(turns)),
+    entries,
+    userPaused: projection.thread.queuePause?.hold != null,
+  };
+}
+
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
   resolve: MFunctionType = mFallback,
 ): ThreadQueueWorkflowState {
-  const activeRun = resolveActiveThreadRun(projection);
-  const session = resolveThreadProviderSession(projection);
-  const capabilities = session?.capabilities.turns;
-  const canSteer = capabilities !== undefined && supportsSteering(capabilities);
-  const activeMessage = projection.messages.find(
-    (message) => message.id === activeRun?.userMessageId,
-  );
-  const isCompacting = activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
-  const userPaused = projection.thread.queuePause?.hold != null;
-  const hasSteerableProviderTurn =
-    activeRun?.status === "running" &&
-    activeRun.activeAttemptId !== null &&
-    projection.providerTurns.some(
-      (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
-    );
-  const queuedRuns = copySorted(
-    getUserQueuedThreadRuns(projection),
-    (left, right) => left.ordinal - right.ordinal,
-  ).map((run) => {
-    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-    return {
+  const queue = deriveThreadQueue(projection);
+  const queuedRuns = queue.entries
+    .filter((entry) => !entry.automatic)
+    .map(({ run, message, hasEditableText }) => ({
       run,
       text: message?.text ?? resolve(msg("Queued message")),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
-      editable: run.outputSchema === undefined && isPlainTextQueuedMessage(message),
+      editable: hasEditableText && run.outputSchema === undefined,
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
-    };
-  });
+    }));
 
   return {
-    activeRun,
+    activeRun: queue.activeRun,
     queuedRuns,
     isHeld:
-      userPaused ||
+      queue.userPaused ||
       projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
     canSendNow:
-      !userPaused &&
-      activeRun === null &&
+      !queue.userPaused &&
+      queue.activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer: !userPaused && !isCompacting && hasSteerableProviderTurn && canSteer,
+    canPromoteToSteer: !queue.userPaused && queue.activeRunCanSteer,
   };
 }
 

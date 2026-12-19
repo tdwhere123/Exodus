@@ -419,7 +419,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
   const queueWorkflowAtomFamily = Atom.family((key: string) => {
     let previous: Pick<
       OrchestrationV2ThreadProjection,
-      "thread" | "runs" | "messages" | "providerThreads" | "providerSessions" | "providerTurns"
+      "thread" | "runs" | "messages" | "providerThreads" | "providerSessions"
     > | null = null;
     let value: ThreadQueueWorkflowState | null = null;
     return Atom.make((get) => {
@@ -433,14 +433,12 @@ export function createEnvironmentThreadDetailAtoms<E>(
         projection.runs !== previous.runs ||
         projection.messages !== previous.messages ||
         projection.providerThreads !== previous.providerThreads ||
-        projection.providerSessions !== previous.providerSessions ||
-        projection.providerTurns !== previous.providerTurns
+        projection.providerSessions !== previous.providerSessions
       ) {
         const next = deriveThreadQueueWorkflowState(projection);
         if (value === null || !queueWorkflowStatesEqual(value, next)) value = next;
-        const { thread, runs, messages, providerThreads, providerSessions, providerTurns } =
-          projection;
-        previous = { thread, runs, messages, providerThreads, providerSessions, providerTurns };
+        const { thread, runs, messages, providerThreads, providerSessions } = projection;
+        previous = { thread, runs, messages, providerThreads, providerSessions };
       }
       return value;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue:${key}`));

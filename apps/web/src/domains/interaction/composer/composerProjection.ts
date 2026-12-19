@@ -12,6 +12,7 @@ import {
   selectRoomById,
 } from "@exodus/client-runtime/conversation";
 import {
+  deriveThreadQueue,
   isReasoningSelect,
   selectableProviderOptionChoices,
   resolveActiveThreadRun,
@@ -24,12 +25,7 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import {
-  isCompactionCommandMessage,
-  isPlainTextQueuedMessage,
-  queuedMessageForSteer,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type { ModelPreferences, ServerProvider } from "@exodus/contracts/host";
 import type {
   BotId,
@@ -444,41 +440,31 @@ export function deriveConversationQueueStateFromThread(input: {
     };
   }
 
-  const messageById = new Map(thread.messages.map((message) => [message.id, message]));
-  const activeRunRecord = resolveActiveThreadRun(thread);
-  const activeMessage = activeRunRecord && messageById.get(activeRunRecord.userMessageId);
+  const queue = deriveThreadQueue(thread);
+  const activeAttemptId = queue.activeRun?.activeAttemptId ?? null;
   const activeRun =
-    activeRunRecord && activeRunRecord.activeAttemptId !== null
+    queue.activeRun && activeAttemptId !== null
       ? {
-          runId: activeRunRecord.id,
-          attemptVersion: activeRunRecord.activeAttemptId,
+          runId: queue.activeRun.id,
+          attemptVersion: activeAttemptId,
           canSteer:
-            activeRunRecord.status === "running" &&
-            !(activeMessage && isCompactionCommandMessage(activeMessage)) &&
+            queue.activeRunCanSteer &&
             (input.threadState === undefined || input.threadState.status === "live"),
         }
       : null;
 
-  const queuedItems: QueuedConversationItem[] = thread.runs
-    .filter((run) => run.status === "queued")
-    .sort(
-      (left, right) =>
-        (left.queuePosition ?? Number.MAX_SAFE_INTEGER) -
-          (right.queuePosition ?? Number.MAX_SAFE_INTEGER) || left.ordinal - right.ordinal,
-    )
-    .map((run) => {
-      const message = messageById.get(run.userMessageId);
-      return {
-        runId: run.id,
-        revision: run.queueRevision ?? 0,
-        text: message?.text ?? "",
-        status: "queued",
-        hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
-        hasOutputSchema: run.outputSchema !== undefined,
-        canSteer: queuedMessageForSteer(run, message)?.role === "user",
-        attachmentsCount: message?.attachments?.length ?? 0,
-      };
-    });
+  const queuedItems: QueuedConversationItem[] = queue.entries.map(
+    ({ run, message, hasEditableText, canSteer }) => ({
+      runId: run.id,
+      revision: run.queueRevision ?? 0,
+      text: message?.text ?? "",
+      status: "queued",
+      hasEditableText,
+      hasOutputSchema: run.outputSchema !== undefined,
+      canSteer,
+      attachmentsCount: message?.attachments?.length ?? 0,
+    }),
+  );
 
   const pause = thread.thread.queuePause;
   const openQuestionCount = thread.runtimeRequests.filter(

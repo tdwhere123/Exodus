@@ -236,6 +236,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
     const liveThreadProjection = {
       thread: { id: threadId, queuePause: null, activeProviderThreadId: "current" },
       providerThreads: [{ id: "current", contextUsage: { usedTokens: 20, maxTokens: 100 } }],
+      providerSessions: [],
       providerTurns: [
         {
           providerThreadId: "current",

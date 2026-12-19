@@ -3,6 +3,7 @@ import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/executio
 
 import {
   canForkProjectedAssistantItem,
+  deriveThreadQueue,
   deriveThreadQueueWorkflowState,
   getUserQueuedThreadRuns,
   resolveLatestMergeBackRun,
@@ -397,6 +398,117 @@ describe("thread workflows", () => {
       expect(state.canPromoteToSteer).toBe(false);
     },
   );
+
+  describe("shared queue state", () => {
+    const queueProjection = (input?: {
+      readonly turns?: Parameters<typeof capabilities>[0];
+      readonly paused?: boolean;
+    }) =>
+      ({
+        thread: {
+          id: "thread",
+          activeProviderThreadId: "provider-thread",
+          ...(input?.paused ? { queuePause: { hold: { reason: "user_stop" }, version: 2 } } : {}),
+        },
+        runs: [
+          {
+            id: "active",
+            status: "running",
+            providerThreadId: "provider-thread",
+            activeAttemptId: "attempt-active",
+            ordinal: 1,
+          },
+          {
+            id: "later",
+            status: "queued",
+            userMessageId: "message-later",
+            ordinal: 4,
+            queuePosition: 1,
+            startedAt: null,
+          },
+          {
+            id: "automatic",
+            status: "queued",
+            userMessageId: "message-automatic",
+            ordinal: 2,
+            queuePosition: 3,
+            startedAt: null,
+          },
+          {
+            id: "next",
+            status: "queued",
+            userMessageId: "message-next",
+            ordinal: 3,
+            queuePosition: 2,
+            startedAt: null,
+          },
+        ],
+        messages: [
+          { id: "message-next", role: "user", text: "Next", attachments: [] },
+          { id: "message-later", role: "user", text: "Later", attachments: [] },
+          {
+            id: "message-automatic",
+            role: "user",
+            text: "A delegated task finished.",
+            attachments: [],
+            delegatedCompletion: { generation: 1, parentRunId: "run:parent", taskIds: [] },
+          },
+        ],
+        providerTurns: [],
+        providerThreads: [
+          { id: "provider-thread", appThreadId: "thread", providerSessionId: "provider-session" },
+        ],
+        providerSessions:
+          input?.turns === undefined
+            ? []
+            : [
+                {
+                  id: "provider-session",
+                  status: "running",
+                  capabilities: capabilities(input.turns),
+                },
+              ],
+      }) as never;
+
+    it("keeps every queued run in the host's ordinal delivery order", () => {
+      const queue = deriveThreadQueue(queueProjection({ turns: { steer: true } }));
+
+      expect(queue.entries.map(({ run, automatic }) => [run.id, automatic])).toEqual([
+        ["automatic", true],
+        ["next", false],
+        ["later", false],
+      ]);
+      expect(
+        queue.entries.map(({ hasEditableText, canSteer }) => [hasEditableText, canSteer]),
+      ).toEqual([
+        [false, false],
+        [true, true],
+        [true, true],
+      ]);
+    });
+
+    it("lets a running attempt take a steer before its provider turn attaches", () => {
+      const projection = queueProjection({ turns: { steer: true } });
+
+      expect(deriveThreadQueue(projection).activeRunCanSteer).toBe(true);
+      expect(deriveThreadQueueWorkflowState(projection).canPromoteToSteer).toBe(true);
+      expect(deriveThreadQueue(queueProjection()).activeRunCanSteer).toBe(true);
+    });
+
+    it("refuses steering when the attached provider cannot steer", () => {
+      const projection = queueProjection({ turns: { queued: true } });
+
+      expect(deriveThreadQueue(projection).activeRunCanSteer).toBe(false);
+      expect(deriveThreadQueueWorkflowState(projection).canPromoteToSteer).toBe(false);
+    });
+
+    it("accepts a sent steer but refuses promotion while the queue is held", () => {
+      const projection = queueProjection({ turns: { steer: true }, paused: true });
+
+      expect(deriveThreadQueue(projection).activeRunCanSteer).toBe(true);
+      expect(deriveThreadQueueWorkflowState(projection).canPromoteToSteer).toBe(false);
+    });
+  });
 
   it("allows native, portable, and capability-unknown exact-run forks", () => {
     const projectedItem = {

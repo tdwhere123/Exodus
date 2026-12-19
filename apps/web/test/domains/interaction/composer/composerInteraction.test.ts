@@ -342,6 +342,8 @@ describe("Composer text entry and projected queue state", () => {
           userMessageId: MessageId.make("msg-q1"),
         },
       ],
+      providerThreads: [],
+      providerSessions: [],
       runtimeRequests: [{ status: "pending", kind: "user_input" }],
     } as unknown as OrchestrationV2ThreadProjection;
 
@@ -430,6 +432,8 @@ describe("Composer text entry and projected queue state", () => {
               freshContext: kind === "fresh",
             },
           ],
+          providerThreads: [],
+          providerSessions: [],
           runtimeRequests: [],
         } as unknown as OrchestrationV2ThreadProjection,
         resourceWait: null,
@@ -598,6 +602,8 @@ describe("Composer text entry and projected queue state", () => {
             attachments: kind === "attachment" ? [{ ...file, type: "file" }] : [],
             ...(kind === "context" ? { context: referenced } : {}),
           })),
+        providerThreads: [],
+        providerSessions: [],
         runtimeRequests: [],
       } as unknown as OrchestrationV2ThreadProjection;
       const { queueState } = deriveConversationQueueStateFromThread({
@@ -636,6 +642,8 @@ describe("Composer text entry and projected queue state", () => {
       thread: { id: threadId, queuePause: null },
       messages: [{ id: messageId, text: "Please check the launch notes." }],
       runs: [run],
+      providerThreads: [],
+      providerSessions: [],
       runtimeRequests: [],
     } as unknown as OrchestrationV2ThreadProjection;
     const input = { target: ROOM_TARGET, threadId, resourceWait: null };
