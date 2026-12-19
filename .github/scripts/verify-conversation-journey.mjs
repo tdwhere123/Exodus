@@ -33,8 +33,15 @@ import {
 import { interruptReceipt, retryAfterReload } from "./main-retry-journey.mjs";
 import { exerciseMainStop, mainStopModelReplies, readMainStopState } from "./main-stop-journey.mjs";
 import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
-import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
+import {
+  exerciseRoom,
+  exerciseRoomHandoff,
+  room,
+  roomDiagnosticCounts,
+  roomHandoffRounds,
+} from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
+import { exerciseFileListener } from "./file-listener-journey.mjs";
 import {
   exerciseAccess,
   exerciseDailyFiles,
@@ -54,10 +61,12 @@ NodeAssert.ok(
     "inbox",
     "daily-files",
     "project-access",
+    "file-listener",
     "main-reconnect",
     "main-retry",
     "room-reconnect",
     "room-draft",
+    "room-handoff",
     "main-stop",
     "room",
     "room-coordinator",
@@ -72,6 +81,7 @@ const workspaceJourney = {
   inbox: exerciseInbox,
   "daily-files": exerciseDailyFiles,
   "project-access": exerciseAccess,
+  "file-listener": exerciseFileListener,
 }[journey];
 const onboarding = journey === "onboarding";
 const retryMode = journey === "main-retry";
@@ -83,14 +93,25 @@ const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
 const roomDraft = journey === "room-draft";
+const handoffMode = journey === "room-handoff";
 const freshSchema = onboarding || richMode || workerMode || reconnectMode;
-if (freshSchema || workspaceJourney || mainStopMode || retryMode || roomReconnect || roomDraft) {
+if (
+  freshSchema ||
+  workspaceJourney ||
+  mainStopMode ||
+  retryMode ||
+  roomReconnect ||
+  roomDraft ||
+  handoffMode
+) {
   NodeAssert.equal(mode, "--browser");
 }
 const roomCoordinatorMode = journey === "room-coordinator" || roomDraft;
 const approvalAllowMode = journey === "approval-allow";
 const approvalMode = journey === "approval" || approvalAllowMode;
-const roomMode = journey === "room" || roomReconnect || roomCoordinatorMode || approvalMode;
+const roomMode =
+  journey === "room" || roomReconnect || roomCoordinatorMode || approvalMode || handoffMode;
+const guests = handoffMode ? [room.invitee, room.reviewer] : roomMode ? [room.invitee] : [];
 const approvalWrite = approvalAllowMode ? approvedWrite : undefined;
 const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
@@ -176,7 +197,7 @@ function seededProfile() {
     const bindingCount = db.prepare(
       "SELECT count(*) AS count FROM exodus_current_bindings WHERE conversation_id=?",
     );
-    const contacts = roomMode ? [bot, room.invitee] : [bot];
+    const contacts = [bot, ...guests];
     for (const contact of contacts) {
       const selection =
         contact === bot ? modelSelection.model : `${model.provider}/${contact.model}`;
@@ -248,16 +269,12 @@ function configureModel() {
           apiKey: "fixture-only", // Not an account credential; the loopback fixture requires no auth.
           models: [
             { id: model.id, name: "Deterministic model", contextWindow: 32_768, maxTokens: 4_096 },
-            ...(roomMode
-              ? [
-                  {
-                    id: room.invitee.model,
-                    name: "Room recipient model",
-                    contextWindow: 32_768,
-                    maxTokens: 4_096,
-                  },
-                ]
-              : []),
+            ...guests.map((guest) => ({
+              id: guest.model,
+              name: guest === room.invitee ? "Room recipient model" : "Room reviewer model",
+              contextWindow: 32_768,
+              maxTokens: 4_096,
+            })),
           ],
         },
       },
@@ -670,7 +687,7 @@ try {
         },
       );
     console.log(
-      "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
+      "Disposable release-format fixture verified; all Bots are unbound and the Room does not exist.",
     );
   } else if (!freshSchema) {
     console.log("Disposable release-format fixture verified; Bot has no current binding.");
@@ -690,12 +707,17 @@ try {
       NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
     );
     const modelReached = Promise.withResolvers();
+    const handoff = handoffMode ? roomHandoffRounds(bot, model.id) : undefined;
     const richTitle = richMode ? `Journey comparison ${NodeCrypto.randomUUID()}` : null;
     const nextPrompt = mainStopMode ? `Send after Stop test ${NodeCrypto.randomUUID()}.` : null;
     const lateReply = mainStopMode ? `Late reply ${NodeCrypto.randomUUID()}.` : null;
     if (nextPrompt !== null) {
       endpoint = await fixture.startLocalModelEndpoint(
         ...mainStopModelReplies({ reply, lateReply, modelReached, releaseStoppedReply }),
+      );
+    } else if (handoff) {
+      endpoint = await fixture.startLocalModelEndpoint(
+        ...handoff.map(({ reply }) => ({ chunks: [{ text: reply }] })),
       );
     } else if (reconnectMode) {
       endpoint = await startReconnectModelFixture({
@@ -754,9 +776,10 @@ try {
         markStage,
         temp,
         databasePath,
-        async reopen() {
+        async reopen(whileStopped) {
           await app.context.close();
           await stopHost();
+          await whileStopped?.();
           return openBot(await startHost());
         },
       });
@@ -859,6 +882,25 @@ try {
         reply,
         endpoint,
       });
+    } else if (handoff) {
+      stage = "room-handoff-pairing";
+      await exerciseRoomHandoff({
+        initialLink,
+        openPairedWindow,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        markStage,
+        databasePath,
+        coordinator: bot,
+        rounds: handoff,
+        endpoint,
+        timeLimit,
+      });
+      console.log(
+        "PASS: Three Room members received one request each in order. Prior replies reached the next recipient. All three receipts survived Host restart without replay.",
+      );
     } else if (roomMode) {
       stage = "room-pairing";
       await exerciseRoom({
