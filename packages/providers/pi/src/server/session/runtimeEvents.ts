@@ -8,7 +8,6 @@ import {
   type AgentRuntimeOpenSessionInput,
   type ExecutionPermitBarrier,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
-import type * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,7 +24,7 @@ import {
 } from "../execution/compaction.ts";
 import { notePiFileToolPhase, notePiFileWriterAttemptSettled } from "../execution/fileToolPhase.ts";
 import type { PiSelectionState } from "../execution/modelSelection.ts";
-import type { PiCompactionPromptQueue, PiPromptSend } from "../execution/promptLifecycle.ts";
+import type * as Prompt from "../execution/promptLifecycle.ts";
 import type { PiSteerAcknowledgement, PiSteerQueue } from "../execution/steerQueue.ts";
 import { contentText, piCommandOutputDelta, piToolOutput } from "../execution/toolOutput.ts";
 import { settledPiMessageUsage, settledPiTurnUsage } from "../execution/usage.ts";
@@ -58,7 +57,7 @@ export const isUnavailableError = Schema.is(AgentRuntimeUnavailableError);
 
 export type SteerReply = Deferred.Deferred<PiSteerAcknowledgement, AgentRuntimeSessionError>;
 
-export interface PendingPromptSend extends PiPromptSend {
+export interface PendingPromptSend extends Prompt.PiPromptSend {
   readonly id: string;
   readonly steerReply?: SteerReply;
   readonly afterManualCompaction?: boolean;
@@ -94,13 +93,13 @@ export interface ActiveTurnState {
 
 export interface PiRuntimeSessionCtx {
   readonly openInput: AgentRuntimeOpenSessionInput;
-  readonly host: ProviderHost.ProviderHost["Service"];
+  readonly host: Prompt.PiPromptFiles;
   readonly connection: PiRpcConnection;
   readonly events: Queue.Queue<AgentRuntimeEvent, AgentRuntimeError>;
   readonly permit: ExecutionPermitBarrier | undefined;
   readonly fileSystem: FileSystem.FileSystem;
   readonly selectionState: PiSelectionState;
-  readonly compactionPrompts: PiCompactionPromptQueue;
+  readonly compactionPrompts: Prompt.PiCompactionPromptQueue;
   readonly steerQueue: PiSteerQueue;
   readonly pendingPrompts: Array<PendingPromptSend>;
   readonly pendingInteractions: Map<string, PiBuiltUiInteraction>;

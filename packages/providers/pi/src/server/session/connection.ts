@@ -99,8 +99,7 @@ interface PiSessionConnectionOptions {
   readonly path: Path.Path;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly agentScope: Pick<AgentScopeShape, "wrap" | "stop">;
-  readonly host: Pick<ProviderHost["Service"], "paths"> &
-    Partial<Pick<ResourceTrackerPort["Service"], "trackAgent" | "trackLocalPiRoot">>;
+  readonly host: Pick<ProviderHost["Service"], "paths"> & ResourceTrackerPort["Service"];
   readonly protocolError: (detail: string) => AgentRuntimeSessionError;
 }
 
@@ -191,22 +190,14 @@ const forkInPiRpc = Effect.fn("PiSessionConnection.forkInRpc")(function* (
 const trackAuthorizedPiRoot = Effect.fn("PiSessionConnection.trackAuthorizedRoot")(function* (
   connection: Effect.Success<ReturnType<typeof makePiRpcConnection>>,
   connectionScope: Scope.Scope,
-  { host, input, mcpSession }: Pick<PiSessionConnectionOptions, "host" | "input" | "mcpSession">,
+  { host, input }: Pick<PiSessionConnectionOptions, "host" | "input">,
   binary: PiSessionConnectionOptions["settings"]["binaryPath"],
   hasTransportGuard: boolean,
 ) {
   const trackRoot = host.trackLocalPiRoot;
   const identity = input.execution?.identity;
-  const authorized = mcpSession?.execution;
-  if (
-    trackRoot !== undefined &&
-    hasTransportGuard &&
-    usesPinnedPiRuntime(binary) &&
-    identity !== undefined &&
-    authorized?.bindingId === identity.bindingId &&
-    authorized.bindingGeneration === identity.bindingGeneration &&
-    authorized.runId === identity.runId
-  ) {
+  if (hasTransportGuard && usesPinnedPiRuntime(binary) && identity !== undefined) {
+    // Exit and scope close can race. Both await the same release.
     const release = yield* Effect.acquireRelease(
       trackRoot({
         pid: connection.pid,
@@ -214,7 +205,7 @@ const trackAuthorizedPiRoot = Effect.fn("PiSessionConnection.trackAuthorizedRoot
         threadId: input.threadId,
         bindingId: identity.bindingId,
         bindingGeneration: identity.bindingGeneration,
-      }),
+      }).pipe(Effect.flatMap(Effect.cached)),
       (release) => release,
     );
     yield* connection.exited.pipe(
@@ -334,15 +325,12 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       yield* trackAuthorizedPiRoot(
         connection,
         connectionScope,
-        { host, input, mcpSession },
+        { host, input },
         binary,
         protectedLaunch !== undefined,
       );
       // Its tools carry EXODUS_THREAD_ID, so port discovery must scan while Pi runs.
-      const trackAgent = host.trackAgent;
-      if (trackAgent !== undefined) {
-        yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) => Effect.sync(release));
-      }
+      yield* Effect.acquireRelease(Effect.sync(host.trackAgent), (release) => Effect.sync(release));
       // Detached children can keep stdout open after Pi exits.
       if (scopeUnit !== undefined) {
         yield* connection.exited.pipe(

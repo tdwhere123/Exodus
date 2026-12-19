@@ -391,11 +391,6 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
       ...(providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
         ? {}
         : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-      ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-        ? {}
-        : {
-            initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
-          }),
     }),
   );
   if (sessionResult._tag === "Failure") {

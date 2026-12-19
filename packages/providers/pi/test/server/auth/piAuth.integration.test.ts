@@ -23,12 +23,14 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { savePiApiKey, upsertPiCustomEndpoint } from "../../../src/server/auth/authStorage.ts";
 import { PiOAuthFlowError, runPiModelRuntimeOAuth } from "../../../src/server/auth/oauthFlow.ts";
 import { PiDriver } from "../../../src/server/driver.ts";
+import { runtimePortsLayer } from "../runtimePorts.testkit.ts";
 import { resolvePiLaunchCommand } from "../../../src/server/protocol/transportGuard.ts";
 
 const decodeUnknownJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const ambientPath = HostProcess.Environment.defaultValue().PATH;
 
 const liveIntegrationLayer = Layer.mergeAll(
+  runtimePortsLayer,
   TestProviderHost.layer({
     settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
     runBackgroundWork: false,

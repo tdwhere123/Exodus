@@ -74,9 +74,6 @@ function buildSessionOpenInput(
     ...(input.initialNativeThreadId !== undefined
       ? { initialNativeThreadId: input.initialNativeThreadId }
       : {}),
-    ...(input.initialProviderItemIdentityVersion !== undefined
-      ? { initialProviderItemIdentityVersion: input.initialProviderItemIdentityVersion }
-      : {}),
   };
 }
 

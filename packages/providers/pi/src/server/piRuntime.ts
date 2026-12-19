@@ -1,25 +1,21 @@
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
-  ExecutionPermitPort,
-  McpEndpointPort,
-  ResourceTrackerPort,
+  type ExecutionPermitPort,
+  type McpEndpointPort,
+  type ResourceTrackerPort,
   type AgentRuntimeAuthController,
   type AgentRuntimeCatalogSnapshot,
   type AgentRuntimeDriver,
   type AgentRuntimeError,
   type AgentRuntimeEvent,
   type AgentRuntimeOpenSessionInput,
-  type ExecutionPermitBarrier,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
-import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import type * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
@@ -32,7 +28,7 @@ import {
   captureSelectionBaseline,
   createPiSelectionState,
 } from "./execution/modelSelection.ts";
-import { PiCompactionPromptQueue } from "./execution/promptLifecycle.ts";
+import { PiCompactionPromptQueue, type PiPromptFiles } from "./execution/promptLifecycle.ts";
 import { PiSteerQueue } from "./execution/steerQueue.ts";
 import { piRecordString as recordString } from "./protocol/rpc.ts";
 import { preparePiSessionConnection, type PiSessionConnectionInput } from "./session/connection.ts";
@@ -51,54 +47,31 @@ import { piSessionTreeCursor } from "./session/sessionTree.ts";
 import { discoverPiCommandsForCwd } from "./session/status.ts";
 
 const resolveSessionMcpConfig = Effect.fn("PiRuntime.resolveMcpConfig")(function* (
+  endpoint: McpEndpointPort["Service"],
   openInput: AgentRuntimeOpenSessionInput,
 ) {
-  if (openInput.mcpConfig !== undefined) return openInput.mcpConfig;
-  const endpointOpt = yield* Effect.serviceOption(McpEndpointPort);
-  const storeOpt = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
-  const stored = Option.isSome(storeOpt)
-    ? yield* storeOpt.value.read(openInput.threadId)
-    : undefined;
-  if (stored !== undefined) return stored;
-  if (Option.isSome(endpointOpt) && openInput.executionIdentity) {
-    const issued = yield* endpointOpt.value.issue({
-      threadId: openInput.threadId,
-      providerInstanceId: openInput.instanceId,
-      execution: openInput.executionIdentity,
-      ...(openInput.maintenanceOperationId
-        ? { maintenanceOperationId: openInput.maintenanceOperationId }
-        : {}),
-    });
-    yield* endpointOpt.value.setActive(issued);
-    return issued;
+  const config = openInput.mcpConfig ?? (yield* endpoint.readActive(openInput.threadId));
+  const identity = openInput.executionIdentity;
+  if (
+    identity &&
+    (config?.threadId !== openInput.threadId ||
+      config.providerInstanceId !== openInput.instanceId ||
+      config.execution?.runId !== identity.runId ||
+      config.execution.bindingId !== identity.bindingId ||
+      config.execution.bindingGeneration !== identity.bindingGeneration)
+  ) {
+    return yield* piSessionErr("openSession", "No active credential for this execution.");
   }
-  return undefined;
+  return config;
 });
 
-const resolveExecutionPermit = (
-  permitPort: Option.Option<ExecutionPermitPort["Service"]>,
-  mcpSession: McpProviderSessionConfig | undefined,
-): ExecutionPermitBarrier | undefined => {
-  if (Option.isSome(permitPort)) return permitPort.value.fromSessionConfig(mcpSession);
-  if (!mcpSession?.execution) return undefined;
-  return {
-    runIdentity: {
-      runId: mcpSession.execution.runId,
-      bindingId: mcpSession.execution.bindingId,
-      bindingGeneration: mcpSession.execution.bindingGeneration,
-    },
-    barrierEndpoint: mcpSession.execution.barrierEndpoint,
-    barrierToken: mcpSession.execution.barrierToken,
-    armContext: mcpSession.execution.armContext ?? (() => Effect.undefined),
-    finishContext: mcpSession.execution.finishContext ?? (() => Effect.void),
-    ...(mcpSession.execution.registerSteerContext
-      ? { registerSteerContext: mcpSession.execution.registerSteerContext }
-      : {}),
-    ...(mcpSession.execution.finishSteerContext
-      ? { finishSteerContext: mcpSession.execution.finishSteerContext }
-      : {}),
-  };
-};
+interface PiRuntimePorts {
+  readonly permit: ExecutionPermitPort["Service"];
+  readonly tracker: ResourceTrackerPort["Service"];
+  readonly mcp: McpEndpointPort["Service"];
+}
+
+type PiRuntimeHost = PiPromptFiles & Pick<ProviderHost.ProviderHost["Service"], "paths">;
 
 const initializePiSessionState = Effect.fn("PiRuntimeDriver.initSelection")(function* (
   connection: PiRuntimeSessionCtx["connection"],
@@ -197,7 +170,8 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
   input: {
     readonly settings: PiSettings;
     readonly processEnv: NodeJS.ProcessEnv;
-    readonly host: ProviderHost.ProviderHost["Service"];
+    readonly host: PiRuntimeHost;
+    readonly ports: PiRuntimePorts;
   },
   openInput: AgentRuntimeOpenSessionInput,
 ): Effect.fn.Return<
@@ -209,17 +183,10 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const hostOpt = yield* Effect.serviceOption(ProviderHost.ProviderHost);
-  const sessionHost = Option.isSome(hostOpt) ? hostOpt.value : input.host;
-  const tracker = Option.getOrElse(
-    yield* Effect.serviceOption(ResourceTrackerPort),
-    () => sessionHost,
-  );
-  const mcpSession = yield* resolveSessionMcpConfig(openInput);
-  const permit = resolveExecutionPermit(
-    yield* Effect.serviceOption(ExecutionPermitPort),
-    mcpSession,
-  );
+  const sessionHost = input.host;
+  const tracker = input.ports.tracker;
+  const mcpSession = yield* resolveSessionMcpConfig(input.ports.mcp, openInput);
+  const permit = input.ports.permit.fromSessionConfig(mcpSession);
   const agentScope = yield* AgentScope;
   const prepared = yield* preparePiSessionConnection({
     input: buildPiConnectionInput(openInput),
@@ -234,8 +201,8 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
     agentScope,
     host: {
       paths: sessionHost.paths,
-      ...(tracker.trackAgent ? { trackAgent: tracker.trackAgent } : {}),
-      ...(tracker.trackLocalPiRoot ? { trackLocalPiRoot: tracker.trackLocalPiRoot } : {}),
+      trackAgent: tracker.trackAgent,
+      trackLocalPiRoot: tracker.trackLocalPiRoot,
     },
     protocolError: (detail) => piSessionErr("openSession", detail),
   });
@@ -300,7 +267,8 @@ export const makePiRuntimeDriver = (input: {
   readonly instanceId: ProviderInstanceId;
   readonly settings: PiSettings;
   readonly processEnv: NodeJS.ProcessEnv;
-  readonly host: ProviderHost.ProviderHost["Service"];
+  readonly host: PiRuntimeHost;
+  readonly ports: PiRuntimePorts;
   readonly listCatalogSnapshot: Effect.Effect<ServerProvider>;
   readonly completeText: AgentRuntimeDriver["completeText"];
   readonly auth?: AgentRuntimeAuthController | undefined;

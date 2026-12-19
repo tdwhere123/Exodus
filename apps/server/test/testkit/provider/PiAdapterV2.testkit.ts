@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { runtimePorts } from "./ProviderMcpCredentials.testkit.ts";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -467,7 +467,7 @@ export function layer<E, R>(input: {
           }),
         ).pipe(Layer.provide(TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)))),
         replayFsLayer,
-        McpProviderSessions.layer,
+        runtimePorts,
       ),
     ),
   );

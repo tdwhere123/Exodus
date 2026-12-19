@@ -4,7 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { runtimePorts } from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import { PiDriver } from "@exodus/provider-pi/server";
@@ -42,7 +42,7 @@ const liveLayer = Layer.mergeAll(
     runBackgroundWork: false,
   }),
   IdAllocator.layer,
-  McpProviderSessions.layer,
+  runtimePorts,
   ModelManifest.layerTest,
   ProviderLatestVersions.layer,
   Layer.succeed(

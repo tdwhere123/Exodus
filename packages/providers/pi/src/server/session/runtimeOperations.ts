@@ -73,17 +73,11 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
   turn: ActiveTurnState,
   turnInput: AgentRuntimeStartTurnInput,
 ): Effect.fn.Return<"started" | "queued", AgentRuntimeSessionError> {
-  const files = {
-    resolveAttachmentPath: ctx.host.resolveAttachmentPath,
-    ...(ctx.host.resolveExtractedTextPath
-      ? { resolveExtractedTextPath: ctx.host.resolveExtractedTextPath }
-      : {}),
-  };
   const compactCmd = parsePiCompactCommand(turnInput.prompt, turnInput.attachments);
   const record =
     compactCmd !== null
       ? compactRpcRecord(compactCmd, turnInput.contextAssembly)
-      : yield* resolvePromptRecord(files, ctx.fileSystem, {
+      : yield* resolvePromptRecord(ctx.host, ctx.fileSystem, {
           text: turnInput.prompt,
           attachments: turnInput.attachments,
           contextAssembly: turnInput.contextAssembly,
@@ -209,12 +203,6 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   if (parsePiCompactCommand(steerInput.prompt, steerInput.attachments)) {
     return yield* piSessionErr("steer", "Context compaction requires a separate turn.");
   }
-  const files = {
-    resolveAttachmentPath: ctx.host.resolveAttachmentPath,
-    ...(ctx.host.resolveExtractedTextPath
-      ? { resolveExtractedTextPath: ctx.host.resolveExtractedTextPath }
-      : {}),
-  };
   if (steerInput.contextAssembly && ctx.permit?.registerSteerContext && turn?.deliveryId) {
     const registered = yield* ctx.permit
       .registerSteerContext(turn.deliveryId, steerInput.contextAssembly.assemblyId)
@@ -232,7 +220,7 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
     return yield* piSessionErr("steer", "Pi cannot register steer context for this Run");
   }
   const turnId = turn?.turnId ?? steerInput.turnId ?? "steer";
-  const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
+  const record = yield* resolvePromptRecord(ctx.host, ctx.fileSystem, {
     text: steerInput.prompt,
     attachments: steerInput.attachments,
     contextAssembly: steerInput.contextAssembly,

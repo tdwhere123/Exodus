@@ -116,7 +116,6 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly onCommandOutput?: LiveCommandOutputSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
-  readonly initialProviderItemIdentityVersion?: 2;
 }
 
 export interface ProviderAdapterV2EnsureThreadInput {
@@ -326,10 +325,6 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly title: string;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
-  readonly stopTask?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly taskId: string;
-  }) => Effect.Effect<void, ProviderAdapterV2Error>;
   /** Updates tasks the agent will resume from. IDs absent from this thread come back unmatched. */
   readonly awaitBackgroundTasks?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
@@ -363,5 +358,3 @@ export interface ProviderAdapterV2SessionRuntime {
     input: ProviderAdapterV2ForkThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
 }
-
-export type ProviderRuntimeSession = ProviderAdapterV2SessionRuntime;

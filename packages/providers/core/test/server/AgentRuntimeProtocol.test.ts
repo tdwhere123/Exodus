@@ -7,6 +7,7 @@ import {
   executionPermitPortDefaultLayer,
   McpEndpointPort,
   ModelAuthPort,
+  modelAuthPortDefaultLayer,
   ResourceTrackerPort,
   type AgentRuntimeEvent,
   type AgentRuntimeSession,
@@ -76,42 +77,34 @@ describe("AgentRuntimeProtocol", () => {
   it.effect(
     "resolves ResourceTrackerPort, ModelAuthPort, and McpEndpointPort as independent Effect services",
     () =>
-      Effect.gen(function* () {
-        const tracker = yield* ResourceTrackerPort;
-        const auth = yield* ModelAuthPort;
-        const mcp = yield* McpEndpointPort;
-        const release = yield* tracker.trackLocalPiRoot({
-          pid: 123,
-          threadId: ThreadId.make("t-1"),
-          bindingId: BindingId.make("bind-1"),
-          bindingGeneration: 1,
-          isLive: Effect.succeed(true),
-        });
-        yield* release;
-        expect(yield* auth.withKeyedLock("pi", Effect.succeed("ok"))).toBe("ok");
-        const issued = yield* mcp.issue({
-          threadId: ThreadId.make("t-1"),
-          providerInstanceId: "pi" as never,
-        });
-        expect(issued.endpoint).toBe("http://127.0.0.1:4100/mcp");
-      }).pipe(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const tracker = yield* ResourceTrackerPort;
+          const auth = yield* ModelAuthPort;
+          const mcp = yield* McpEndpointPort;
+          const release = yield* tracker.trackLocalPiRoot({
+            pid: 123,
+            threadId: ThreadId.make("t-1"),
+            bindingId: BindingId.make("bind-1"),
+            bindingGeneration: 1,
+            isLive: Effect.succeed(true),
+          });
+          yield* release;
+          const directory = yield* auth.acquireDirectory("pi");
+          expect(yield* directory.semaphore.withPermits(1)(Effect.succeed("ok"))).toBe("ok");
+          const active = yield* mcp.readActive(ThreadId.make("t-1"));
+          expect(active?.endpoint).toBe("http://127.0.0.1:4100/mcp");
+        }),
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(ResourceTrackerPort, {
               trackAgent: () => () => {},
               trackLocalPiRoot: () => Effect.succeed(Effect.void),
             }),
-            Layer.succeed(ModelAuthPort, {
-              credentials: () => Effect.die("unused"),
-              withKeyedLock: (_key, task) => task,
-            }),
+            modelAuthPortDefaultLayer,
             Layer.succeed(McpEndpointPort, {
-              issue: () => Effect.succeed(fakeConfig(false)),
-              setActive: () => Effect.void,
-              clearActive: () => Effect.void,
-              touch: () => Effect.void,
-              revokeSession: () => Effect.void,
-              revokeThread: () => Effect.void,
+              readActive: () => Effect.succeed(fakeConfig(false)),
             }),
           ),
         ),

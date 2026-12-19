@@ -5,9 +5,12 @@ import {
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAuthController } from "@exodus/provider-core/server/auth";
+import {
+  ModelAuthPort,
+  type ModelAuthDirectory,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { randomUuidV4 } from "@exodus/provider-core/server/randomUuid";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -20,7 +23,6 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { resolvePiAuthMethodSpec, type PiAuthMethodSpec } from "./authCatalog.ts";
@@ -55,7 +57,6 @@ import {
   requireOwnedAuthFlow,
   respondOAuthInteraction,
   type PiActiveFlow,
-  type PiAgentDirLockEntry,
   type PiAuthAccessGate,
   type PiAuthBroadcast,
   type PiAuthRuntimeContext,
@@ -71,11 +72,6 @@ export interface MakePiAuthControllerInput {
 
 const isProviderSetupError = Schema.is(ProviderSetupError);
 
-class PiAgentDirLocks extends Context.Reference<Map<string, PiAgentDirLockEntry>>(
-  "@exodus/provider-pi/server/auth/PiAgentDirLocks",
-  { defaultValue: () => new Map() },
-) {}
-
 function normalizeAgentDirKey(
   pathService: Path.Path,
   platform: NodeJS.Platform,
@@ -83,26 +79,6 @@ function normalizeAgentDirKey(
 ): string {
   const resolved = pathService.resolve(agentDir);
   return platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
-function acquireAgentDirLock(
-  locks: Map<string, PiAgentDirLockEntry>,
-  key: string,
-): PiAgentDirLockEntry {
-  let entry = locks.get(key);
-  if (!entry) {
-    entry = { semaphore: Semaphore.makeUnsafe(1), refCount: 0, changingCount: 0 };
-    locks.set(key, entry);
-  }
-  entry.refCount += 1;
-  return entry;
-}
-
-function releaseAgentDirLock(locks: Map<string, PiAgentDirLockEntry>, key: string): void {
-  const entry = locks.get(key);
-  if (!entry) return;
-  entry.refCount -= 1;
-  if (entry.refCount <= 0 && entry.changingCount === 0) locks.delete(key);
 }
 
 const closeAllAccessLeases = Effect.fn("PiAuthGate.closeAll")(function* (
@@ -119,7 +95,7 @@ const closeAllAccessLeases = Effect.fn("PiAuthGate.closeAll")(function* (
 function makeAccessGate(
   instanceId: ProviderInstanceId,
   changingRef: Ref.Ref<boolean>,
-  dirLock: PiAgentDirLockEntry,
+  dirLock: ModelAuthDirectory,
 ): PiAuthAccessGate {
   const sessions = new Set<Scope.Closeable>();
   const ensureIdle = Effect.fnUntraced(function* (child: Scope.Closeable) {
@@ -464,16 +440,13 @@ export const makePiAuthController = Effect.fn("PiAuthController.make")(function*
 ): Effect.fn.Return<
   ProviderAuthController,
   never,
-  Scope.Scope | FileSystem.FileSystem | Path.Path
+  Scope.Scope | FileSystem.FileSystem | Path.Path | ModelAuthPort
 > {
   const pathService = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const dirLocks = yield* PiAgentDirLocks;
+  const authPort = yield* ModelAuthPort;
   const dirKey = normalizeAgentDirKey(pathService, platform, input.agentDir);
-  const dirLock = yield* Effect.acquireRelease(
-    Effect.sync(() => acquireAgentDirLock(dirLocks, dirKey)),
-    () => Effect.sync(() => releaseAgentDirLock(dirLocks, dirKey)),
-  );
+  const dirLock = yield* authPort.acquireDirectory(dirKey);
   const changingRef = yield* Ref.make(false);
   const ctx: PiAuthRuntimeContext = {
     instanceId: input.instanceId,

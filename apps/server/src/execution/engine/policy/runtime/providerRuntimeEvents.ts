@@ -164,4 +164,3 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
 ]);
 export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;
-export type ProviderRuntimeEvent = ProviderAdapterV2Event;

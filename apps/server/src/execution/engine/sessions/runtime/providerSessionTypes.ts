@@ -166,7 +166,6 @@ export interface ProviderSessionManagerV2Shape {
     readonly execution?: ProtectedProviderExecution;
     readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
-    readonly initialProviderItemIdentityVersion?: 2;
     readonly sessionIdleClass?: Pool.SessionIdleClass;
   }) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderSessionManagerV2Error>;
   readonly get: (

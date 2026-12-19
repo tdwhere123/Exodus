@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProviderSetupError, type ProviderAuthState } from "@exodus/contracts/execution";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAuthController } from "@exodus/provider-core/server/auth";
+import { modelAuthPortDefaultLayer } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -35,6 +36,7 @@ const instanceId = ProviderInstanceId.make("pi-test");
 const isProviderSetupError = Schema.is(ProviderSetupError);
 
 const baseTestLayer = Layer.mergeAll(
+  modelAuthPortDefaultLayer,
   NodeServices.layer,
   Layer.succeed(HostProcess.Platform, "linux"),
 );

@@ -75,6 +75,14 @@
 
 **K8 集成状态。** 本地合入 `3388352eb`、`d1d0cc5b0` 与 `aed4e02b5` 的合并改动。固定工具链复查发现原提交仍有可选参数、写操作依赖、字面量和 Effect 装配问题。服务按调用读取授权，路由字段留在 transport，PR 与 Issue 共用调用者依赖，保留 `satisfies`。删除 13 条引擎导入豁免和 3 条体积与函数长度豁免，保留分级规则。源码 +3624/−2994，测试 +168/−101。Node 26.13.1 下 `pnpm check:structure`、服务端 `pnpm exec vp run typecheck`、`pnpm exec vp test run --maxWorkers 2 executionMcp.integration progressiveToolExposure.integration McpHttpServer.test transport/mcp/toolkits/pullRequests transport/mcp/toolkits/workspace/issues workspace/source-control/git/checkpoint workspace/source-control/pull-request/sync workspace/source-control/issue engine/checkpoints` 通过（22 文件 288 项）。线程端口在 K4/K7 切换后退役。S13、S38 整场与按需激活的整机资源开销 `NOT_VERIFIED`。
 
+**K6 · Pi 已接入四个宿主端口。** 驱动构造时注入许可、进程跟踪、模型认证和活动端点。只有宿主会话管理者签发凭据。打开受保护会话前核对线程、提供者实例、Run、绑定与代次。退出与作用域关闭共用一次释放。去掉 Pi 内部的备用许可、凭据签发、全局目录锁及未使用的停止和版本字段。源码 +131/−234，测试 +237/−74。仍由 `execution/engine/sessions/bridge` 把事件转给旧 turn item 消费者，待迁完消费者再删除，K6 未整体完成。
+
+Node 26.13.1、pnpm 12.14.0 串行执行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。
+
+- `packages/providers/core` 的 `AgentRuntimeProtocol ModelAuthPort` 通过 6 项，`packages/providers/pi` 的 `piRuntime.test driver.test piAuthController.test piAuth.integration runtimeSteerReply` 通过 46 项。
+- `apps/server` 的 `McpEndpointPort ProviderInstanceRegistryHydration.test piOAuthDiscovery ProviderRegistry.test ProviderSessionManager.test CheckpointRollbackService` 通过 182 项。首轮真实 Pi 测试因占位注册表影响本地凭据而失败 30 项，改为只读宿主活动会话后复跑 `executionPermit.integration piProductionDriver.integration piSteerReturn.integration piStrictFork.integration piIdleCompaction.integration` 通过 37 项。未设置 `EXODUS_TEST_DO_IT_PI`，原生 Fork 替换时保留授权包与释放子树的 1 项跳过。
+- 三包 `pnpm --dir <包> exec effect-tsgo tsrs --noEmit --pretty false` 和 `pnpm check:structure` 通过，结构检查 918 条警告，无过期例外。
+
 ## 已确认
 
 - **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。K0 已把原先 27 条清单折入 `1_ExodusV010`，并更换 `RELEASE_APPLICATION_ID` 为 `EX02`（`0x45583032`）。之后各卡的表结构变更直接写进该基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构；EX01 库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 已改为实测状态。用户外部项目文件与凭据文件仍不触碰。

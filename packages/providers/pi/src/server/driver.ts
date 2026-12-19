@@ -1,6 +1,11 @@
 import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import {
+  ExecutionPermitPort,
+  ResourceTrackerPort,
+  McpEndpointPort,
+  type AgentRuntimeHostPorts,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import { makeManagedSnapshot } from "@exodus/provider-core/server/snapshot";
@@ -48,7 +53,7 @@ export type PiDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | Path.Path
-  | McpProviderSessions.McpProviderSessions;
+  | AgentRuntimeHostPorts;
 
 const withInstanceIdentity =
   (input: {
@@ -185,6 +190,18 @@ const makePiCheckProvider = (input: {
     Effect.provideService(Path.Path, input.pathService),
   );
 
+const piRuntimeServices = Effect.all({
+  spawner: ChildProcessSpawner.ChildProcessSpawner,
+  fileSystem: FileSystem.FileSystem,
+  pathService: Path.Path,
+  host: ProviderHost.ProviderHost,
+  ports: Effect.all({
+    permit: ExecutionPermitPort,
+    tracker: ResourceTrackerPort,
+    mcp: McpEndpointPort,
+  }),
+});
+
 const createPiInstance = Effect.fn("PiDriver.create")(function* ({
   instanceId,
   displayName,
@@ -193,10 +210,7 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
   enabled,
   config,
 }: Parameters<ProviderDriver<PiSettings, PiDriverEnv, Path.Path>["create"]>[0]) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const pathService = yield* Path.Path;
-  const host = yield* ProviderHost.ProviderHost;
+  const { spawner, fileSystem, pathService, host, ports } = yield* piRuntimeServices;
   const probeCwd = pathService.join(host.paths.providerStatusCacheDir, "pi-status-probe");
   const processEnv = yield* resolvePiInstanceEnvironment(
     environment,
@@ -262,6 +276,7 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
     settings: effectiveConfig,
     processEnv,
     host,
+    ports,
     listCatalogSnapshot: snapshot.getSnapshot,
     completeText: (req) =>
       textGeneration

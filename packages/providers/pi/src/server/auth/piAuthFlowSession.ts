@@ -5,6 +5,7 @@ import {
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAuthController } from "@exodus/provider-core/server/auth";
+import type { ModelAuthDirectory } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -75,12 +76,6 @@ export interface PiAuthAccessGate {
   readonly closeAll: Effect.Effect<void>;
 }
 
-export interface PiAgentDirLockEntry {
-  readonly semaphore: Semaphore.Semaphore;
-  refCount: number;
-  changingCount: number;
-}
-
 export interface PiAuthRuntimeContext {
   readonly instanceId: ProviderInstanceId;
   readonly agentDir: string;
@@ -89,7 +84,7 @@ export interface PiAuthRuntimeContext {
   readonly oauthRunner: PiOAuthLoginRunner;
   readonly controllerScope: Scope.Scope;
   readonly services: Context.Context<FileSystem.FileSystem | Path.Path>;
-  readonly dirLock: PiAgentDirLockEntry;
+  readonly dirLock: ModelAuthDirectory;
   readonly writeSemaphore: Semaphore.Semaphore;
   readonly changingRef: Ref.Ref<boolean>;
   readonly activeFlowRef: Ref.Ref<PiActiveFlow | null>;

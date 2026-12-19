@@ -4,7 +4,8 @@ import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { runtimePorts } from "../provider/ProviderMcpCredentials.testkit.ts";
+import { ResourceTrackerPort } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { resolvePinnedPiExecutable } from "@exodus/provider-pi/testkit";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
@@ -47,7 +48,7 @@ export const requirePinnedPiExecutable = (exists: (path: string) => boolean): vo
 export const piTestServices = Layer.mergeAll(
   NodeServices.layer,
   IdAllocator.layer,
-  McpProviderSessions.layer,
+  runtimePorts,
   ProviderLatestVersions.layer,
   Layer.succeed(
     HttpClient.HttpClient,
@@ -71,7 +72,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     };
     readonly contextFiles?: boolean;
     readonly discoverSkills?: boolean;
-    readonly trackLocalPiRoot?: ProviderHost.ProviderHost["Service"]["trackLocalPiRoot"];
+    readonly trackLocalPiRoot?: ResourceTrackerPort["Service"]["trackLocalPiRoot"];
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -222,6 +223,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       ),
     ),
   );
+  const tracker = yield* ResourceTrackerPort;
   const instance = yield* driver
     .create({
       instanceId,
@@ -251,13 +253,13 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       },
     })
     .pipe(
-      Effect.provideService(ProviderHost.ProviderHost, {
-        ...Context.get(host, ProviderHost.ProviderHost),
-        ...(options.trackLocalPiRoot === undefined
-          ? {}
-          : {
-              trackLocalPiRoot: options.trackLocalPiRoot,
-            }),
+      Effect.provideService(
+        ProviderHost.ProviderHost,
+        Context.get(host, ProviderHost.ProviderHost),
+      ),
+      Effect.provideService(ResourceTrackerPort, {
+        ...tracker,
+        trackLocalPiRoot: options.trackLocalPiRoot ?? tracker.trackLocalPiRoot,
       }),
       Effect.provideService(HostProcess.Environment, environment),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),

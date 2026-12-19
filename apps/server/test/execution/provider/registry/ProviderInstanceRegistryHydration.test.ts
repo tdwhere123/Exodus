@@ -196,6 +196,7 @@ describe("providerHostLayer", () => {
     Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(ServerSettingsService.layerTest()),
+    Layer.provideMerge(McpProviderSessions.layer),
   );
 
   effectIt.effect(

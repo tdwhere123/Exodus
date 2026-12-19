@@ -33,6 +33,16 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Pi runtime host ports
+
+The Pi driver captures execution permission, resource tracking, model directory
+locking and the active MCP endpoint when the host constructs it. The session
+manager owns credential issuance. Before launch, a protected execution must
+match the host's thread, provider instance, Run, binding and generation.
+Process exit and scope closure await the same resource release. Pi prompt
+handling receives only its file operations. The session bridge still translates
+runtime events for legacy turn consumers.
+
 ### Worker dispatch and recovery
 
 Worker admission freezes a task identity. The dispatch receipt and the original

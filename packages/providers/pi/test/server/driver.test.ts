@@ -27,8 +27,10 @@ import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSe
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import type { PiSettings } from "../../src/settings.ts";
 import { PiDriver } from "../../src/server/driver.ts";
+import { runtimePortsLayer } from "./runtimePorts.testkit.ts";
 
 const layerTest = Layer.mergeAll(
+  runtimePortsLayer,
   TestProviderHost.layer({
     cwd: "/machine",
     settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },

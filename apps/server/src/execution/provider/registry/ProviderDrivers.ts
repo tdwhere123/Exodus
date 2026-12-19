@@ -1,3 +1,4 @@
+import type { AgentRuntimeHostPorts } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { AnyProviderDriver } from "@exodus/provider-core/server/driver";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -11,6 +12,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export type ProviderDriverEnv =
   | IdAllocator.IdAllocatorV2
+  | AgentRuntimeHostPorts
   | McpProviderSessions.McpProviderSessions
   | ProviderHost.ProviderHost
   | ProviderLatestVersions.ProviderLatestVersions

@@ -1,3 +1,5 @@
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { layerHostPorts } from "../../../src/execution/provider/host/ProviderHostLive.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -25,3 +27,5 @@ export const layerRegistry = McpSessionRegistry.layer.pipe(
 export const layer = McpSessionRegistry.layerProviderMcpCredentialPort.pipe(
   Layer.provideMerge(layerRegistry),
 );
+
+export const runtimePorts = layerHostPorts.pipe(Layer.provideMerge(McpProviderSessions.layer));

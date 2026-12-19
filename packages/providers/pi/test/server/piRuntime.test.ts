@@ -20,10 +20,9 @@ import {
   type AgentRuntimeEvent,
   type AgentRuntimeSession,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
-import type { McpCredentialRequest } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
-import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { makePiRuntimeDriver } from "../../src/server/piRuntime.ts";
+import { runtimePortsLayer } from "./runtimePorts.testkit.ts";
 import { buildInitialPiProviderSnapshot } from "../../src/server/session/status.ts";
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import * as Deferred from "effect/Deferred";
@@ -200,6 +199,11 @@ const buildDriver = Effect.fn("PiRuntimeTest.buildDriver")(function* (
       PI_CODING_AGENT_SESSION_DIR: "/tmp/pi-sess-test",
     },
     host,
+    ports: {
+      permit: yield* ExecutionPermitPort,
+      tracker: yield* ResourceTrackerPort,
+      mcp: yield* McpEndpointPort,
+    },
     listCatalogSnapshot: Effect.succeed({
       ...draft,
       instanceId,
@@ -225,7 +229,7 @@ const baseLayer = TestProviderHost.layer({
   cwd: process.cwd(),
   settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
   runBackgroundWork: false,
-}).pipe(Layer.provideMerge(McpProviderSessions.layer), Layer.provideMerge(NodeServices.layer));
+}).pipe(Layer.provideMerge(runtimePortsLayer), Layer.provideMerge(NodeServices.layer));
 
 describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
   it.layer(baseLayer)("protocol ops, normalized events, and Host Ports", (it) => {
@@ -238,8 +242,8 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             let trackedAgentCount = 0;
             let releasedAgentCount = 0;
             let trackedRoots = 0;
-            let issuedMcp = 0;
-            let activeMcp = 0;
+            let releasedRoots = 0;
+            let mcpReads = 0;
             let armedContexts = 0;
             let registeredSteers = 0;
             let finishedContexts = 0;
@@ -295,39 +299,35 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 trackLocalPiRoot: () =>
                   Effect.sync(() => {
                     trackedRoots += 1;
-                  }).pipe(Effect.as(Effect.void)),
+                  }).pipe(
+                    Effect.as(
+                      Effect.sync(() => {
+                        releasedRoots += 1;
+                      }),
+                    ),
+                  ),
               }),
               Layer.succeed(McpEndpointPort, {
-                issue: (req: McpCredentialRequest) =>
+                readActive: (activeThreadId) =>
                   Effect.sync(() => {
-                    issuedMcp += 1;
+                    mcpReads += 1;
                     return {
                       environmentId: baseOpenInput.environmentId,
-                      threadId: req.threadId,
+                      threadId: activeThreadId,
                       providerSessionId: "prov-sess-1",
-                      providerInstanceId: req.providerInstanceId,
+                      providerInstanceId: instanceId,
                       endpoint: "http://127.0.0.1:41000/mcp",
                       authorizationHeader: "Bearer test-token",
                       browserToolsAvailable: false,
-                      ...(req.execution
-                        ? {
-                            execution: {
-                              ...req.execution,
-                              barrierEndpoint: "http://127.0.0.1:41000/barrier",
-                              barrierToken: "test-barrier-token",
-                            },
-                          }
-                        : {}),
+                      execution: {
+                        runId: RunId.make("run-1"),
+                        bindingId: BindingId.make("bind-1"),
+                        bindingGeneration: 1,
+                        barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                        barrierToken: "test-barrier-token",
+                      },
                     };
                   }),
-                setActive: () =>
-                  Effect.sync(() => {
-                    activeMcp += 1;
-                  }),
-                clearActive: () => Effect.void,
-                touch: () => Effect.void,
-                revokeSession: () => Effect.void,
-                revokeThread: () => Effect.void,
               }),
             );
 
@@ -348,6 +348,18 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
 
             yield* Effect.scoped(
               Effect.gen(function* () {
+                const denied = yield* Effect.flip(
+                  driver.openSession({
+                    ...baseOpenInput,
+                    executionIdentity: {
+                      runId: RunId.make("run-1"),
+                      bindingId: BindingId.make("bind-1"),
+                      bindingGeneration: 2,
+                    },
+                  }),
+                );
+                assert.strictEqual(denied._tag, "AgentRuntimeSessionError");
+                assert.strictEqual(trackedAgentCount, 0);
                 session = yield* driver
                   .openSession({
                     ...baseOpenInput,
@@ -369,8 +381,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
 
                 assert.isAbove(trackedAgentCount, 0);
                 assert.isAbove(trackedRoots, 0);
-                assert.strictEqual(issuedMcp, 1);
-                assert.strictEqual(activeMcp, 1);
+                assert.strictEqual(mcpReads, 2);
 
                 const missingCtxErr = yield* Effect.flip(
                   session.startTurn({ turnId: "t-missing-ctx", prompt: "Inspect files" }),
@@ -510,6 +521,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             );
 
             assert.strictEqual(releasedAgentCount, trackedAgentCount);
+            assert.strictEqual(releasedRoots, trackedRoots);
             const types = new Set(collected.map((e) => e.type));
             for (const expected of [
               "turn.started",

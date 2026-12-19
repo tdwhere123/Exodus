@@ -32,12 +32,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import type * as Stream from "effect/Stream";
 
-import type { ProviderCredentialError } from "./adapter/errors.ts";
-import type { LocalPiRootIdentity, ProviderCredentials } from "./adapter/ProviderHost.ts";
+import type { LocalPiRootIdentity } from "./adapter/ProviderHost.ts";
 import type { ExecutionRunIdentity, McpProviderSessionConfig } from "./sessions/mcpSession.ts";
-import type { McpCapability, McpCredentialRequest } from "./sessions/ProviderMcpCredentialPort.ts";
+import type { McpCapability } from "./sessions/ProviderMcpCredentialPort.ts";
 
 export class AgentRuntimeSessionError extends Schema.TaggedError<AgentRuntimeSessionError>()(
   "AgentRuntimeSessionError",
@@ -151,31 +151,56 @@ export class ResourceTrackerPort extends Context.Service<
   }
 >()("@exodus/provider-core/server/AgentRuntimeProtocol/ResourceTrackerPort") {}
 
-/** Scoped credential storage and keyed per-directory lock port (replaces global locks). */
+export interface ModelAuthDirectory {
+  readonly semaphore: Semaphore.Semaphore;
+  changingCount: number;
+}
+
+/** One scoped lock and credential-change gate per canonical agent directory. */
 export class ModelAuthPort extends Context.Service<
   ModelAuthPort,
   {
-    readonly credentials: (
-      driver: ProviderDriverKind,
-      bindingId: string,
-    ) => Effect.Effect<ProviderCredentials, ProviderCredentialError>;
-    readonly withKeyedLock: <A, E, R>(
+    readonly acquireDirectory: (
       key: string,
-      task: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E, R>;
+    ) => Effect.Effect<ModelAuthDirectory, never, Scope.Scope>;
   }
 >()("@exodus/provider-core/server/AgentRuntimeProtocol/ModelAuthPort") {}
 
-/** Scoped MCP HTTP endpoint, tool exposure ceiling, and credential lifecycle port. */
+export const modelAuthPortDefaultLayer = Layer.effect(
+  ModelAuthPort,
+  Effect.sync(() => {
+    const directories = new Map<string, ModelAuthDirectory & { references: number }>();
+    return {
+      acquireDirectory: (key: string) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            let directory = directories.get(key);
+            if (!directory) {
+              directory = { semaphore: Semaphore.makeUnsafe(1), changingCount: 0, references: 0 };
+              directories.set(key, directory);
+            }
+            directory.references += 1;
+            return directory;
+          }),
+          (directory) =>
+            Effect.sync(() => {
+              directory.references -= 1;
+              // A credential write may still be unwinding when its controller scope closes.
+              if (directory.references === 0 && directory.changingCount === 0)
+                directories.delete(key);
+            }),
+        ),
+    };
+  }),
+);
+
+/** Only the host session owner may issue or renew credentials. */
 export class McpEndpointPort extends Context.Service<
   McpEndpointPort,
   {
-    readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpProviderSessionConfig>;
-    readonly setActive: (config: McpProviderSessionConfig) => Effect.Effect<void>;
-    readonly clearActive: (threadId: ThreadId) => Effect.Effect<void>;
-    readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
-    readonly revokeSession: (providerSessionId: string) => Effect.Effect<void>;
-    readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
+    readonly readActive: (
+      threadId: ThreadId,
+    ) => Effect.Effect<McpProviderSessionConfig | undefined>;
   }
 >()("@exodus/provider-core/server/AgentRuntimeProtocol/McpEndpointPort") {}
 
