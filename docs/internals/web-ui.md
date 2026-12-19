@@ -216,6 +216,33 @@ rich-content controls expose keyboard focus using the current focus-ring token.
 Browser regressions live in `PrimitivePalette.browser.test.tsx`,
 `HtmlRenderPalette.browser.test.tsx`, and `HtmlRenderSurface.browser.test.tsx`.
 
+Structured-view creation carries Pi's tool-call ID in MCP metadata. The Host
+scopes that ID to the authenticated Run and binding, so renewing MCP credentials
+keeps the same invocation identity. `CommandAdmission` commits the view and a
+compact typed tool receipt atomically. Matching retries return that receipt,
+changed arguments conflict, and independent calls with identical arguments
+create independent views. Live authorization runs inside the admission
+transaction before reading a receipt, including replay. Calls without protocol
+identity retain independent-create behavior. Concurrent calls within one model
+response follow database commit order. Timeline item ordering remains separate.
+
+`richViewInvocation.integration.test.ts` exercises authenticated HTTP, credential
+renewal, SQLite connection/service rebuild, concurrent replay, revocation, and
+rollback when receipt insertion fails. `mcpInvocation.test.ts` checks metadata
+forwarding without changing model arguments. The pinned-Pi lifecycle suite wires
+real admission and asserts persisted create receipts. Lost-response recovery is
+modeled by discarding the first successful response. A full Host process crash,
+network disconnect during response streaming, and automatic runtime retry after
+such a disconnect remain NOT_VERIFIED.
+
+The recovery integration, admission, Pi metadata, and pinned-Pi lifecycle suites
+passed 22 tests. Restoring credential-scoped identity made the credential-renewal
+regression fail. The integrated `pnpm check:changed --concurrency 1` passed 247
+related tests plus 19 React Compiler checks. Full typecheck, lint, structure,
+both Knip checks, and `pnpm build` passed. Existing lint, bundle, sourcemap, and
+CommonJS `import.meta` warnings remain. Electron, real touch, and subjective
+motion acceptance remain NOT_VERIFIED.
+
 ## Fonts, icons, and assets
 
 - Fonts are bundled offline: `Inter Variable` for Latin, a subset of

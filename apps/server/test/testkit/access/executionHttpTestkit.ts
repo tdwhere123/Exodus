@@ -53,6 +53,7 @@ export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
   params: object,
   sessionId?: string,
   exposure?: "deferred",
+  toolCallId?: string,
 ) {
   const body = yield* encodeRequest({ jsonrpc: "2.0", id: 1, method, params });
   return yield* Effect.promise(() =>
@@ -65,6 +66,7 @@ export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
         "mcp-protocol-version": "2025-06-18",
         ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
         ...(exposure === undefined ? {} : { [MCP_TOOL_EXPOSURE_HEADER]: exposure }),
+        ...(toolCallId === undefined ? {} : { "t3-tool-call-id": toolCallId }),
       },
       body,
     }),

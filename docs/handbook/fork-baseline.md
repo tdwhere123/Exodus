@@ -495,6 +495,19 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 
 The composer uses the existing `main.send` admission and request receipt for a plain `/compact` message, with optional instructions. A maintenance turn cannot be sent as steer or open a replacement binding. Attachments keep normal prompt semantics. The timeline reports success only from the settled compaction event, and replaying the same request does not schedule a second compaction.
 
+### Rich-view invocation recovery
+
+Pi forwards its tool-call ID as MCP HTTP metadata. The rich-view adapter scopes
+it to the authenticated Run and binding and reuses `CommandAdmission` receipts.
+View creation and its compact typed result commit in one SQLite transaction.
+Live authorization precedes both fresh admission and receipt replay inside that
+transaction. Renewed MCP credentials retain identity, conflicting arguments are
+rejected, and distinct invocations remain independent. No new receipt store or
+migration is introduced. Calls without identity retain independent-create
+semantics. Integration evidence is maintained in
+[`web-ui.md`](../internals/web-ui.md), including the remaining process-crash and
+streaming-disconnect verification gaps.
+
 ## Known limitations (B0)
 
 - Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`.

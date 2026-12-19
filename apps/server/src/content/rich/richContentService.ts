@@ -641,6 +641,7 @@ const make = Effect.gen(function* () {
       ),
     createView: (input: CreateRichViewInput) =>
       runCreateView(input, sourceAuth).pipe(
+        sql.withTransaction,
         provideSql,
         provideSources,
         Effect.mapError(mapCreateFailure),

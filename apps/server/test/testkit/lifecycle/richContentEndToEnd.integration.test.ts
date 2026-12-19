@@ -125,6 +125,7 @@ import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import { TaskFolders } from "../../../src/workspace/files/fs/TaskFolders.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
+import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
 import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
@@ -476,6 +477,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
     Layer.succeed(McpObservationRuleAuthorizer, mcpObservationRuleAuthorizer),
     Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
     Layer.succeed(RichContentService, richContent),
+    Layer.succeed(CommandAdmission, yield* CommandAdmission),
   );
   const http = yield* makeExecutionHttp(
     Layer.mergeAll(
@@ -1046,7 +1048,15 @@ it.live(
 
       const service = yield* RichContentService;
       const listed = yield* service.listConversationViews(mainCaller.conversationId);
-      expect(listed.map((view) => view.viewId)).toEqual(viewIds);
+      // Calls in one Pi response may execute concurrently. Their commit order is authoritative.
+      expect(listed.slice(0, 2).map((view) => view.viewId)).toEqual(
+        expect.arrayContaining(viewIds.slice(0, 2)),
+      );
+      expect(listed.slice(2).map((view) => view.viewId)).toEqual(viewIds.slice(2));
+      const sql = yield* SqlClient.SqlClient;
+      const receiptsInDatabase = yield* sql`SELECT request_id FROM exodus_command_receipts
+        WHERE command = 'rich_view.create'`;
+      expect(receiptsInDatabase).toHaveLength(5);
       expect(listed.map((view) => view.title)).toEqual([
         "Repeated request",
         "Repeated request",

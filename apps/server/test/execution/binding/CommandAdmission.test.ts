@@ -184,6 +184,39 @@ it.effect("internal commands freeze encoded outcomes and reject replay with stal
   }),
 );
 
+it.effect("internal replay checks live SQL authorization inside the receipt transaction", () =>
+  Effect.gen(function* () {
+    const dbPath = yield* tempDb;
+    yield* Effect.gen(function* () {
+      yield* admitFixture(undefined, { enqueue: false });
+      const sql = yield* SqlClient.SqlClient;
+      const admission = yield* CommandAdmission;
+      const request = {
+        requestId: RequestId.make("request:authorized-internal"),
+        command: "fixture.authorized",
+        payload: { botId },
+        encodeValue: (value: number) => Effect.succeed(value),
+      };
+      const authorize = Effect.gen(function* () {
+        assert.isTrue(Option.isSome(yield* Effect.serviceOption(sql.transactionService)));
+        yield* requireActiveBot(botId, null).pipe(
+          Effect.mapError(() => ({ _tag: "permission_denied" }) as const),
+        );
+      });
+      const write = Effect.succeed({ value: 2, changes: [], effects: [] });
+      const receipt = yield* admission.admitInternal(request, write, authorize);
+      const noWrite = Effect.die("Replay must not write again");
+      assert.deepEqual(yield* admission.admitInternal(request, noWrite, authorize), receipt);
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'deleting', deletion_barrier_at = updated_at
+        WHERE bot_id = ${botId}`;
+      assert.deepEqual(
+        yield* admission.admitInternal(request, noWrite, authorize).pipe(Effect.flip),
+        { _tag: "permission_denied" },
+      );
+    }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(databaseLayer(dbPath)))));
+  }),
+);
+
 it.effect(
   "a receipt insert failure rolls back domain, projection and pending dispatch together",
   () =>

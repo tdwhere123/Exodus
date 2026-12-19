@@ -174,6 +174,7 @@ export class CommandAdmission extends Context.Service<
     readonly admitInternal: <Value = Schema.Json>(
       request: InternalAdmissionRequest<Value>,
       write: Write<Value>,
+      authorize?: Effect.Effect<void, PreconditionError | SqlError, SqlClient.SqlClient>,
     ) => Effect.Effect<InternalCommandReceipt, CommandError>;
     readonly admitWithNativeControl?: Effect.Success<
       ReturnType<typeof makeReservedCommandAdmission>
@@ -193,6 +194,7 @@ const make = Effect.gen(function* () {
     codec: ReceiptCodec<Value, Receipt>,
     eventSink?: AdmissionSink,
     prepare?: Prepare<Receipt>,
+    authorize?: Effect.Effect<void, PreconditionError | SqlError, SqlClient.SqlClient>,
   ) {
     // Nested admission would notify subscribers before the outer commit.
     if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
@@ -202,6 +204,8 @@ const make = Effect.gen(function* () {
     const fingerprint = fingerprintRequest(request);
 
     const commit = Effect.gen(function* () {
+      // Replays must satisfy live authorization in the same transaction as receipt lookup.
+      if (authorize !== undefined) yield* authorize;
       const stored = yield* codec.read;
       if (stored !== undefined) {
         if (
@@ -286,7 +290,9 @@ const make = Effect.gen(function* () {
           : Effect.logError("Exodus command admission failed", cause),
       ),
       Effect.mapError((cause) =>
-        cause._tag === "request_conflict" ? cause : ({ _tag: "internal_fault" } as const),
+        cause._tag === "request_conflict" || cause._tag === "permission_denied"
+          ? cause
+          : ({ _tag: "internal_fault" } as const),
       ),
     );
     if (prepare === undefined) return yield* run;
@@ -333,20 +339,29 @@ const make = Effect.gen(function* () {
   const admitInternal = Effect.fn("ExodusCommandAdmission.admitInternal")(function* <Value>(
     request: InternalAdmissionRequest<Value>,
     write: Write<Value>,
+    authorize?: Effect.Effect<void, PreconditionError | SqlError, SqlClient.SqlClient>,
   ): Effect.fn.Return<InternalCommandReceipt, CommandError> {
-    return yield* transact<Value, InternalCommandReceipt>(request, write, {
-      read: readInternalReceipt(sql, request.requestId),
-      encode: (draft) =>
-        draft.outcome.kind === "error"
-          ? Effect.succeed({ ...draft, outcome: draft.outcome })
-          : request
-              .encodeValue(draft.outcome.value)
-              .pipe(
-                Effect.map((value) => ({ ...draft, outcome: { kind: "success" as const, value } })),
+    return yield* transact<Value, InternalCommandReceipt>(
+      request,
+      write,
+      {
+        read: readInternalReceipt(sql, request.requestId),
+        encode: (draft) =>
+          draft.outcome.kind === "error"
+            ? Effect.succeed({ ...draft, outcome: draft.outcome })
+            : request.encodeValue(draft.outcome.value).pipe(
+                Effect.map((value) => ({
+                  ...draft,
+                  outcome: { kind: "success" as const, value },
+                })),
               ),
-      insert: (fingerprint, receipt, metadata) =>
-        insertInternalReceipt(sql, request.command, fingerprint, receipt, metadata),
-    });
+        insert: (fingerprint, receipt, metadata) =>
+          insertInternalReceipt(sql, request.command, fingerprint, receipt, metadata),
+      },
+      undefined,
+      undefined,
+      authorize,
+    );
   });
 
   const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);
