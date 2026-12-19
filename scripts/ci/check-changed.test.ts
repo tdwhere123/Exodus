@@ -533,6 +533,16 @@ it("checks changed source paths through the Windows launcher", () => {
   expect(result.stdout).toContain("fixture stderr: lint");
 });
 
+it("checks server changes without invoking retired GraphQL generation", () => {
+  using project = launcherFixture();
+  project.write("apps/server/src/tool.ts", "export const tool = 1;\n");
+  const result = project.run();
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const commands = project.calls().map(({ args }) => args);
+  expect(commands.some((args) => args.includes("generate"))).toBe(false);
+  expect(commands.some((args) => args.includes("typecheck"))).toBe(true);
+});
+
 it("runs the repository structure check for workspace and tsconfig changes", () => {
   assert.isTrue(shouldRunStructureCheck(["pnpm-workspace.yaml"]));
   assert.isTrue(shouldRunStructureCheck(["apps/server/tsconfig.json"]));
