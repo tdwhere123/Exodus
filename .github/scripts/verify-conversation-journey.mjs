@@ -578,7 +578,7 @@ function failureDatabaseCounts() {
         `SELECT count(*) AS projectedMessages,
         COALESCE(sum(m.role='user' AND json_extract(m.payload_json, '$.text')=?), 0) AS userMarkers,
         COALESCE(sum(m.role='assistant' AND json_extract(m.payload_json, '$.text')=?), 0) AS assistantMarkers
-       FROM orchestration_v2_projection_messages m
+       FROM exodus_messages m
        JOIN exodus_execution_bindings b ON m.thread_id=b.thread_id
        WHERE b.conversation_id=? AND b.bot_id=?`,
       )
@@ -603,7 +603,7 @@ function persistedExchange() {
     const messages = db
       .prepare(
         `SELECT message_id AS id, role, streaming, payload_json
-       FROM orchestration_v2_projection_messages WHERE thread_id=? ORDER BY message_id`,
+       FROM exodus_messages WHERE thread_id=? ORDER BY message_id`,
       )
       .all(binding.thread)
       .flatMap((row) => {

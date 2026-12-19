@@ -195,7 +195,7 @@ it.effect(
         SELECT change_seq AS changeSeq FROM exodus_source_refs WHERE source_id = ${committed!.sourceId}
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           'msg-reply', ${threadId}, ${runId}, 'assistant', 0, ${now}, ${now},
@@ -296,7 +296,7 @@ it.effect("registers attachment metadata, reads every locator, and tombstones de
         ) VALUES (${projectA}, 'Alpha', ${workspace}, '{}', ${now}, ${now})
       `;
     yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           'msg-body', ${threadId}, NULL, 'assistant', 0, ${now}, ${now},

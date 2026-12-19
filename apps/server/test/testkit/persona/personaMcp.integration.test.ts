@@ -224,7 +224,7 @@ const persistHumanMessage = Effect.fn("PersonaMcp.persistHumanMessage")(function
     nodeId: null,
   });
   yield* sql`
-    INSERT INTO orchestration_v2_projection_messages
+    INSERT INTO exodus_messages
       (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
     VALUES (${id}, ${mainCaller.threadId}, 'user', 0, ${timestamp}, ${timestamp}, ${message})
   `;

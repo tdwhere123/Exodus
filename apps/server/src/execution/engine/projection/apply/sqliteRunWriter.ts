@@ -6,7 +6,6 @@ import type { NodeId, ProviderThreadId, ThreadId } from "@exodus/contracts/proto
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type * as Statement from "effect/sql/Statement";
 
 import {
   decodeProviderThreadPayload,
@@ -16,11 +15,7 @@ import {
   encodeProviderSessionPayload,
   encodeProviderThreadPayload,
   encodeProviderTurnPayload,
-  encodeRestartCancelledBackgroundWork,
   encodeRunAttemptPayload,
-  encodeRunOutput,
-  encodeRunPayload,
-  encodeRuntimeRequestPayload,
   encodeSubagentPayload,
   encodeThreadPayload,
   nullableStringField,
@@ -34,10 +29,6 @@ export type ExecutionProjectionEvent = Extract<
   OrchestrationV2DomainEvent,
   {
     readonly type:
-      | "run.created"
-      | "run.updated"
-      | "run.background-work-cancelled"
-      | "run.output-submitted"
       | "run-attempt.created"
       | "run-attempt.updated"
       | "node.updated"
@@ -46,117 +37,11 @@ export type ExecutionProjectionEvent = Extract<
       | "provider-session.updated"
       | "provider-session.detached"
       | "provider-thread.updated"
-      | "provider-turn.updated"
-      | "runtime-request.updated";
+      | "provider-turn.updated";
   }
 >;
 
 export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
-  const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
-    CASE
-      WHEN json_type(excluded.payload_json, ${path}) IS NULL
-        AND json_type(orchestration_v2_projection_runs.payload_json, ${path}) IS NOT NULL
-      THEN json_set(
-        ${payload},
-        ${path},
-        json_extract(orchestration_v2_projection_runs.payload_json, ${path})
-      )
-      ELSE ${payload}
-    END
-  `;
-
-  // Only a submission sets the output; a lifecycle write carries it as it was when read.
-  const keepRecordedRunOutput = (payload: Statement.Fragment) => sql`
-    CASE
-      WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.output') IS NOT NULL
-      THEN json_set(
-        ${payload},
-        '$.output',
-        json_extract(orchestration_v2_projection_runs.payload_json, '$.output')
-      )
-      ELSE ${payload}
-    END
-  `;
-
-  const upsertRun = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "run.created" | "run.updated" }>,
-  ) {
-    const payloadJson = yield* encodeRunPayload(event.payload);
-    const payload = parseEncodedPayload(payloadJson);
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_runs (
-        run_id,
-        thread_id,
-        ordinal,
-        provider,
-        provider_instance_id,
-        provider_thread_id,
-        status,
-        requested_at,
-        completed_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.payload.threadId},
-        ${event.payload.ordinal},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerThreadId},
-        ${event.payload.status},
-        ${stringField(payload, "requestedAt")},
-        ${nullableStringField(payload, "completedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(run_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        ordinal = excluded.ordinal,
-        provider = excluded.provider,
-        provider_instance_id = excluded.provider_instance_id,
-        provider_thread_id = excluded.provider_thread_id,
-        status = excluded.status,
-        requested_at = excluded.requested_at,
-        completed_at = excluded.completed_at,
-        payload_json = ${keepRecordedRunOutput(
-          keepRecordedRunField(
-            keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
-            "$.restartCancelledBackgroundWork",
-          ),
-        )}
-    `;
-  });
-
-  const cancelRunBackgroundWork = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "run.background-work-cancelled" }>,
-  ) {
-    // Only this field changes, so a concurrent lifecycle write is never regressed.
-    const workJson = yield* encodeRestartCancelledBackgroundWork(
-      event.payload.restartCancelledBackgroundWork,
-    );
-    yield* sql`
-      UPDATE orchestration_v2_projection_runs
-      SET payload_json = json_set(
-        payload_json,
-        '$.restartCancelledBackgroundWork',
-        json(${workJson})
-      )
-      WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}
-    `;
-  });
-
-  const submitRunOutput = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "run.output-submitted" }>,
-  ) {
-    // Only this field changes, so a concurrent lifecycle write is never regressed.
-    const outputJson = yield* encodeRunOutput(event.payload.output);
-    yield* sql`
-      UPDATE orchestration_v2_projection_runs
-      SET payload_json = json_set(payload_json, '$.output', json(${outputJson}))
-      WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}
-    `;
-  });
-
   const upsertRunAttempt = Effect.fnUntraced(function* (
     event: Extract<
       ExecutionProjectionEvent,
@@ -554,59 +439,11 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     `;
   });
 
-  const upsertRuntimeRequest = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "runtime-request.updated" }>,
-  ) {
-    const payloadJson = yield* encodeRuntimeRequestPayload(event.payload);
-    const payload = parseEncodedPayload(payloadJson);
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_runtime_requests (
-        runtime_request_id,
-        thread_id,
-        node_id,
-        provider_turn_id,
-        kind,
-        status,
-        created_at,
-        resolved_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.threadId},
-        ${event.payload.nodeId},
-        ${event.payload.providerTurnId},
-        ${event.payload.kind},
-        ${event.payload.status},
-        ${stringField(payload, "createdAt")},
-        ${nullableStringField(payload, "resolvedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(runtime_request_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        node_id = excluded.node_id,
-        provider_turn_id = excluded.provider_turn_id,
-        kind = excluded.kind,
-        status = excluded.status,
-        created_at = excluded.created_at,
-        resolved_at = excluded.resolved_at,
-        payload_json = excluded.payload_json
-    `;
-  });
-
   const writeExecutionEvent = Effect.fnUntraced(function* (
     event: ExecutionProjectionEvent,
     nodeReads: Map<NodeId, string | undefined> | undefined,
   ) {
     switch (event.type) {
-      case "run.created":
-      case "run.updated":
-        return yield* upsertRun(event);
-      case "run.background-work-cancelled":
-        return yield* cancelRunBackgroundWork(event);
-      case "run.output-submitted":
-        return yield* submitRunOutput(event);
       case "run-attempt.created":
       case "run-attempt.updated":
         return yield* upsertRunAttempt(event);
@@ -627,8 +464,6 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
         return yield* upsertProviderThread(event);
       case "provider-turn.updated":
         return yield* upsertProviderTurnRow(event);
-      case "runtime-request.updated":
-        return yield* upsertRuntimeRequest(event);
     }
   });
 

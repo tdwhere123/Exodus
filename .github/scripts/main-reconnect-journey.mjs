@@ -215,7 +215,7 @@ export function reconnectSnapshot(databasePath, conversationId, botId) {
     const messages = db
       .prepare(
         `SELECT message_id AS id, role, streaming, payload_json
-       FROM orchestration_v2_projection_messages
+       FROM exodus_messages
        WHERE thread_id=? ORDER BY role, message_id`,
       )
       .all(current[0].thread)

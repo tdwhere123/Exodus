@@ -31,10 +31,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   canForkBusySourceNatively,
   forkBindingMismatch,
-  isActiveRun,
   readForkBindings,
   StrictNativeForkUnavailableError,
 } from "../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../kernel/queueOrder.ts";
 import { StrictForkCutProvider } from "./StrictForkCutProvider.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import {

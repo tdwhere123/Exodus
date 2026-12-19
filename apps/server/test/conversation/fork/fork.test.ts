@@ -381,7 +381,7 @@ const seedMainOrigin = Effect.fn("ForkTest.seedMainOrigin")(function* (options?:
   `;
   const runId = RunId.make("run-origin-1");
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_thread_id, status,
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
@@ -453,7 +453,7 @@ it.effect(
       expect(continuationOutcome.result.kind).toBe("room_fork_not_supported");
 
       const forkRows = yield* sql`SELECT fork_conversation_id FROM exodus_forks`;
-      const runRows = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
+      const runRows = yield* sql`SELECT run_id FROM exodus_runs`;
       expect(forkRows).toEqual([]);
       expect(runRows).toEqual([]);
     }).pipe(Effect.provide(forkTestLayer)),
@@ -562,7 +562,7 @@ it.effect(
            'bot', ${botId}, 1, ${digestText("Project A secret finding")}, 'committed', ${now})
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           ${msgPrivate}, ${privateThreadId}, NULL, NULL, 'user', 0, ${now}, ${now},
@@ -780,7 +780,7 @@ it.effect(
       expect(foreignCitation.reason).toBe("permission_denied");
       expect(yield* sql`SELECT bring_back_id FROM exodus_fork_bring_backs`).toEqual([]);
 
-      const runsBefore = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
+      const runsBefore = yield* sql`SELECT run_id FROM exodus_runs`;
       const outboxBefore = yield* sql`SELECT effect_id FROM exodus_effect_outbox`;
       const timeline = yield* TimelineQuery.TimelineQuery;
       const origin = { conversationId: mainCaller.conversationId };
@@ -821,7 +821,7 @@ it.effect(
         },
       });
 
-      const runsAfter = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
+      const runsAfter = yield* sql`SELECT run_id FROM exodus_runs`;
       const outboxAfter = yield* sql`SELECT effect_id FROM exodus_effect_outbox`;
       expect(runsAfter).toEqual(runsBefore);
       expect(outboxAfter).toEqual(outboxBefore);
@@ -1064,7 +1064,7 @@ it.effect(
       )
     `;
       yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
+      INSERT INTO exodus_messages (
         message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
       ) VALUES (
         ${personalMsgId}, ${mainCaller.threadId}, NULL, NULL, 'user', 0, ${now}, ${now},

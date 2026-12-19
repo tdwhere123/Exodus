@@ -205,7 +205,7 @@ export const resolveParent = Effect.fn("WorkerAdmission.resolveParent")(function
   }>`
     SELECT run_id AS runId, json_extract(payload_json, '$.rootNodeId') AS rootNodeId,
       json_extract(payload_json, '$.userMessageId') AS messageId
-    FROM orchestration_v2_projection_runs WHERE thread_id = ${origin.threadId}
+    FROM exodus_runs WHERE thread_id = ${origin.threadId}
       AND status IN ('preparing', 'starting', 'running', 'waiting')
     ORDER BY ordinal DESC LIMIT 1
   `;
@@ -287,7 +287,7 @@ const resolveResumeParent = Effect.fn("WorkerAdmission.resolveResumeParent")(fun
   }>`
     SELECT run_id AS runId, json_extract(payload_json, '$.rootNodeId') AS rootNodeId,
       json_extract(payload_json, '$.userMessageId') AS messageId
-    FROM orchestration_v2_projection_runs
+    FROM exodus_runs
     WHERE thread_id = ${origin.threadId} AND run_id = ${expectedParentRunId}
       AND status IN ('preparing', 'starting', 'running', 'waiting', 'completed')
   `;
@@ -558,7 +558,7 @@ export const revalidateWorkerTarget = Effect.fn("WorkerAdmission.revalidateTarge
   if (messageId !== null) {
     if (originThreadId === undefined) return yield* Effect.fail(invalidated);
     const [anchor] = yield* sql`
-      SELECT 1 FROM orchestration_v2_projection_messages
+      SELECT 1 FROM exodus_messages
       WHERE thread_id = ${originThreadId} AND message_id = ${messageId}
     `;
     if (anchor === undefined) return yield* Effect.fail(invalidated);

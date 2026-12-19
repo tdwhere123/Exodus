@@ -45,8 +45,8 @@ export const planReplyEdit = Effect.fn("Workbench.planReplyEdit")(function* (
   const sql = yield* SqlClient.SqlClient;
   const messages = yield* sql<{
     id: MessageId;
-  }>`SELECT m.message_id AS id FROM orchestration_v2_projection_messages m
- JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id
+  }>`SELECT m.message_id AS id FROM exodus_messages m
+ JOIN exodus_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id
  JOIN exodus_execution_bindings b ON b.thread_id=r.thread_id AND b.binding_id=${snapshot.bindingId}
  WHERE b.generation=${snapshot.bindingGeneration} AND b.bot_id=${owner} AND b.kind='bot_main' AND b.status='valid'
  AND r.run_id=${runId} AND r.status='completed' AND r.thread_id=${snapshot.t3ThreadId}

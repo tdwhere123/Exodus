@@ -288,7 +288,7 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
       if (builtInherited === null && !includeSource && source.visible.length > 0) {
         // A denied intermediate fork can connect independently authorized history. A run
         // existence check applies the fork boundary without loading the denied thread's runs.
-        const [runExists] = yield* sql`SELECT 1 FROM orchestration_v2_projection_runs
+        const [runExists] = yield* sql`SELECT 1 FROM exodus_runs
           WHERE thread_id = ${fork.threadId} AND run_id = ${fork.runId}`;
         if (runExists !== undefined) inherited = [...source.visible];
       }
@@ -369,7 +369,7 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
         CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
         CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id
       FROM orchestration_v2_projection_turn_items AS item
-      LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+      LEFT JOIN exodus_runs AS run ON run.run_id = item.run_id
       ${
         includePersistentOutput
           ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
@@ -534,7 +534,7 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
   const encodedRuns = runIds === undefined ? null : encodeIdList(runIds);
   const runRows = yield* sql<MultiThreadRunRow>`
     SELECT thread_id, run_id, status
-    FROM orchestration_v2_projection_runs
+    FROM exodus_runs
     WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
     ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
   `;
@@ -566,10 +566,10 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
     FROM orchestration_v2_projection_turn_items AS item
     LEFT JOIN orchestration_v2_projection_threads AS thread
       ON thread.thread_id = item.thread_id
-    LEFT JOIN orchestration_v2_projection_messages AS msg
+    LEFT JOIN exodus_messages AS msg
       ON item.type IN ('user_message', 'assistant_message')
       AND msg.message_id = json_extract(item.payload_json, '$.messageId')
-    LEFT JOIN orchestration_v2_projection_runs AS run
+    LEFT JOIN exodus_runs AS run
       ON run.run_id = item.run_id
     WHERE item.thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
       AND thread.deleted_at IS NULL

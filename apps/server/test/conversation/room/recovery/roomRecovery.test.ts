@@ -550,14 +550,14 @@ it.live(
             assert.equal(begun.kind, "published");
           }
           yield* sql`
-          INSERT INTO orchestration_v2_projection_messages
+          INSERT INTO exodus_messages
             (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES (${nativeMessageId}, ${delivery.threadId}, ${delivery.nativeRunId}, 'assistant', 0,
             ${timestamp}, ${timestamp}, json_object('text', ${text}))
         `;
         }
         yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        UPDATE exodus_runs SET status = 'completed'
         WHERE run_id = ${delivery.nativeRunId}
       `;
         const events = yield* OrchestrationEventStore;

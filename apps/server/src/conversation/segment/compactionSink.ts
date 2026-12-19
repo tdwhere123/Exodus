@@ -103,7 +103,7 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
     if (ordinalTo < 1 || ordinalTo < ordinalFrom) return [];
     const runRows = yield* sql<{ readonly run_id: RunId }>`
       SELECT run_id
-      FROM orchestration_v2_projection_runs
+      FROM exodus_runs
       WHERE thread_id = ${binding.threadId}
         AND status <> 'rolled_back'
         AND ordinal >= ${ordinalFrom}
@@ -130,7 +130,7 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
         m.message_id,
         json_extract(m.payload_json, '$.text') AS text,
         m.updated_at
-      FROM orchestration_v2_projection_messages AS m
+      FROM exodus_messages AS m
       WHERE m.thread_id = ${binding.threadId}
         AND m.run_id IN ${sql.in(runIds)}
         AND m.role = 'assistant'
@@ -159,7 +159,7 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
     }
     const messageRows = yield* sql<{ readonly source_id: SourceId; readonly revision: Revision }>`
       SELECT s.source_id, s.revision
-      FROM orchestration_v2_projection_messages AS m
+      FROM exodus_messages AS m
       INNER JOIN exodus_source_refs AS s
         ON s.native_kind = 'thread_message'
         AND s.native_scope_id = m.thread_id

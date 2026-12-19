@@ -133,8 +133,8 @@ const ensureForkReplySourceInTx = Effect.fn("ExodusForkBringBack.ensureForkReply
     if (messageId.length === 0) return;
     const [reply] = yield* sql<{ readonly text: string; readonly updatedAt: string }>`
       SELECT json_extract(m.payload_json, '$.text') AS text, m.updated_at AS updatedAt
-      FROM orchestration_v2_projection_messages AS m
-      JOIN orchestration_v2_projection_runs AS r
+      FROM exodus_messages AS m
+      JOIN exodus_runs AS r
         ON r.run_id = m.run_id AND r.thread_id = m.thread_id
       WHERE m.thread_id = ${forkBinding.threadId}
         AND m.message_id = ${messageId}
@@ -257,7 +257,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
   `;
   const threadId = input.targetBinding.threadId;
   const [head] = yield* sql<{ readonly ordinal: number | null }>`
-    SELECT MAX(ordinal) AS ordinal FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId}
+    SELECT MAX(ordinal) AS ordinal FROM exodus_runs WHERE thread_id = ${threadId}
   `;
   // Place the notice after the existing Run items while keeping it independent of any Run.
   const ordinal = yield* positions.allocate({

@@ -3,7 +3,8 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
-import { canForkBusySourceNatively, isActiveRun } from "../../policy/CommandPolicy.ts";
+import { canForkBusySourceNatively } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
 import { deliverContextHandoffs } from "../../continuity/ContextHandoffDelivery.ts";
 import {

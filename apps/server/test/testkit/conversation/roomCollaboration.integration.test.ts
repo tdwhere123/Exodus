@@ -670,7 +670,7 @@ it.live(
         );
         const completedBeforeRemoval = yield* sql<{ nativeRunId: string }>`
           SELECT delivery.native_run_id AS nativeRunId FROM exodus_recipient_deliveries AS delivery
-          JOIN orchestration_v2_projection_runs AS run ON run.run_id = delivery.native_run_id
+          JOIN exodus_runs AS run ON run.run_id = delivery.native_run_id
           WHERE delivery.recipient_bot_id = ${cedar}
             AND delivery.status = 'native_accepted' AND run.status = 'completed'
         `;

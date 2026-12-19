@@ -106,13 +106,13 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
   });
   const [run] = yield* sql<{ id: RunId; status: string; pendingQuestion: 0 | 1 }>`
     SELECT run.run_id AS id, run.status, EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+      SELECT 1 FROM exodus_runtime_interactions request
       JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
       WHERE request.thread_id = run.thread_id AND node.run_id = run.run_id
         AND request.status = 'pending' AND request.kind = 'user_input'
         AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
     ) AS pendingQuestion
-    FROM orchestration_v2_projection_runs run
+    FROM exodus_runs run
     JOIN exodus_execution_snapshots snapshot ON snapshot.run_id = run.run_id
     WHERE run.thread_id = ${attempt.childThreadId}
       AND snapshot.binding_id = ${attempt.bindingId}

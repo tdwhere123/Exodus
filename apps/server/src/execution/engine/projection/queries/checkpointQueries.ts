@@ -88,6 +88,103 @@ export interface ProjectionCheckpointRollbackContext {
   readonly staleCheckpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
 }
 
+function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
+  const tables: ReadonlyArray<{
+    readonly name: string;
+    readonly id: string;
+    readonly decode: (payload: string, entityId: string) => Effect.Effect<unknown, SchemaError>;
+  }> = [
+    {
+      name: "orchestration_v2_projection_threads",
+      id: "thread_id",
+      decode: (payload: string, entityId: string) =>
+        decodeThreadPayload(payload).pipe(
+          Effect.tap((thread) =>
+            Effect.sync(() => {
+              if (thread.forkedFrom?.type !== "run") return;
+              const sourceId = thread.forkedFrom.threadId;
+              const children = forkChildren.get(sourceId) ?? [];
+              children.push(ThreadId.make(entityId));
+              forkChildren.set(sourceId, children);
+            }),
+          ),
+        ),
+    },
+    { name: "exodus_runs", id: "run_id", decode: (payload) => decodeRunPayload(payload) },
+    {
+      name: "orchestration_v2_projection_run_attempts",
+      id: "attempt_id",
+      decode: (payload) => decodeRunAttemptPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_nodes",
+      id: "node_id",
+      decode: (payload) => decodeNodePayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_subagents",
+      id: "subagent_id",
+      decode: (payload) => decodeSubagentPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_provider_sessions",
+      id: "provider_session_id",
+      decode: (payload) => decodeProviderSessionPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_provider_threads",
+      id: "provider_thread_id",
+      decode: (payload) => decodeProviderThreadPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_provider_turns",
+      id: "provider_turn_id",
+      decode: (payload) => decodeProviderTurnPayload(payload),
+    },
+    {
+      name: "exodus_runtime_interactions",
+      id: "runtime_request_id",
+      decode: (payload) => decodeRuntimeRequestPayload(payload),
+    },
+    {
+      name: "exodus_messages",
+      id: "message_id",
+      decode: (payload) => decodeMessagePayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_plans",
+      id: "plan_id",
+      decode: (payload) => decodePlanJson(payload),
+    },
+    {
+      name: "orchestration_v2_projection_turn_items",
+      id: "turn_item_id",
+      decode: (payload) => decodeTurnItemPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_checkpoint_scopes",
+      id: "scope_id",
+      decode: (payload) => decodeCheckpointScopePayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_checkpoints",
+      id: "checkpoint_id",
+      decode: (payload) => decodeCheckpointPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_context_handoffs",
+      id: "context_handoff_id",
+      decode: (payload) => decodeContextHandoffPayload(payload),
+    },
+    {
+      name: "orchestration_v2_projection_context_transfers",
+      id: "context_transfer_id",
+      decode: (payload) => decodeContextTransferPayload(payload),
+    },
+  ];
+  return tables;
+}
+
 export function makeCheckpointQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: ReturnType<typeof makeControlQueries>["getThread"];
@@ -110,7 +207,7 @@ export function makeCheckpointQueries(deps: {
           const [runs, checkpointScopes, checkpoints] = yield* Effect.all([
             sql`
               SELECT run_id AS id, ordinal, status
-              FROM orchestration_v2_projection_runs
+              FROM exodus_runs
               WHERE thread_id = ${threadId}
               ORDER BY ordinal ASC
             `,
@@ -164,7 +261,7 @@ export function makeCheckpointQueries(deps: {
             return yield* new ProjectionStoreThreadNotFoundError({ threadId });
           }
           const runRows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_runs
+          SELECT payload_json FROM exodus_runs
           WHERE thread_id = ${threadId} AND run_id = ${target.runId}`;
           const run =
             runRows[0] === undefined ? undefined : yield* decodeRunPayload(runRows[0].payload_json);
@@ -295,11 +392,11 @@ export function makeCheckpointQueries(deps: {
             yield* Effect.all([
               sql`SELECT attempt.attempt_id AS id, attempt.provider_turn_id AS "providerTurnId"
             FROM orchestration_v2_projection_run_attempts AS attempt
-            JOIN orchestration_v2_projection_runs AS run
+            JOIN exodus_runs AS run
               ON attempt.attempt_id = json_extract(run.payload_json, '$.activeAttemptId')
             WHERE run.thread_id = ${threadId} AND run.ordinal = ${targetOrdinal}
               AND run.status != 'rolled_back' AND attempt.thread_id = ${threadId}`,
-              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+              sql<PayloadRow>`SELECT payload_json FROM exodus_runs
             WHERE thread_id = ${threadId} AND ordinal > ${targetOrdinal}
               AND status IN ('completed', 'interrupted', 'failed', 'cancelled')
             ORDER BY ordinal ASC`,
@@ -311,7 +408,7 @@ export function makeCheckpointQueries(deps: {
               AND session.provider_session_id = ${providerThread.providerSessionId}`,
               sql<{ readonly id: RunAttemptId }>`SELECT attempt.attempt_id AS id
             FROM orchestration_v2_projection_run_attempts AS attempt
-            JOIN orchestration_v2_projection_runs AS run ON run.run_id = attempt.run_id
+            JOIN exodus_runs AS run ON run.run_id = attempt.run_id
             WHERE run.thread_id = ${threadId} AND run.status = 'rolled_back'
               AND attempt.thread_id = ${threadId}`,
               sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoints
@@ -361,93 +458,10 @@ export function makeCheckpointQueries(deps: {
       const actualThreadIds = new Set<ThreadId>();
       const unreadable = new Set<ThreadId>();
       const forkChildren = new Map<ThreadId, Array<ThreadId>>();
-      const tables: ReadonlyArray<{
-        readonly name: string;
-        readonly id: string;
-        readonly decode: (payload: string, entityId: string) => Effect.Effect<unknown, SchemaError>;
-      }> = [
-        {
-          name: "threads",
-          id: "thread_id",
-          decode: (payload: string, entityId: string) =>
-            decodeThreadPayload(payload).pipe(
-              Effect.tap((thread) =>
-                Effect.sync(() => {
-                  if (thread.forkedFrom?.type !== "run") return;
-                  const sourceId = thread.forkedFrom.threadId;
-                  const children = forkChildren.get(sourceId) ?? [];
-                  children.push(ThreadId.make(entityId));
-                  forkChildren.set(sourceId, children);
-                }),
-              ),
-            ),
-        },
-        { name: "runs", id: "run_id", decode: (payload) => decodeRunPayload(payload) },
-        {
-          name: "run_attempts",
-          id: "attempt_id",
-          decode: (payload) => decodeRunAttemptPayload(payload),
-        },
-        { name: "nodes", id: "node_id", decode: (payload) => decodeNodePayload(payload) },
-        {
-          name: "subagents",
-          id: "subagent_id",
-          decode: (payload) => decodeSubagentPayload(payload),
-        },
-        {
-          name: "provider_sessions",
-          id: "provider_session_id",
-          decode: (payload) => decodeProviderSessionPayload(payload),
-        },
-        {
-          name: "provider_threads",
-          id: "provider_thread_id",
-          decode: (payload) => decodeProviderThreadPayload(payload),
-        },
-        {
-          name: "provider_turns",
-          id: "provider_turn_id",
-          decode: (payload) => decodeProviderTurnPayload(payload),
-        },
-        {
-          name: "runtime_requests",
-          id: "runtime_request_id",
-          decode: (payload) => decodeRuntimeRequestPayload(payload),
-        },
-        {
-          name: "messages",
-          id: "message_id",
-          decode: (payload) => decodeMessagePayload(payload),
-        },
-        { name: "plans", id: "plan_id", decode: (payload) => decodePlanJson(payload) },
-        {
-          name: "turn_items",
-          id: "turn_item_id",
-          decode: (payload) => decodeTurnItemPayload(payload),
-        },
-        {
-          name: "checkpoint_scopes",
-          id: "scope_id",
-          decode: (payload) => decodeCheckpointScopePayload(payload),
-        },
-        {
-          name: "checkpoints",
-          id: "checkpoint_id",
-          decode: (payload) => decodeCheckpointPayload(payload),
-        },
-        {
-          name: "context_handoffs",
-          id: "context_handoff_id",
-          decode: (payload) => decodeContextHandoffPayload(payload),
-        },
-        {
-          name: "context_transfers",
-          id: "context_transfer_id",
-          decode: (payload) => decodeContextTransferPayload(payload),
-        },
-      ];
+      const tables = checkpointValidationTables(forkChildren);
       const pageSize = 500;
       for (const table of tables) {
+        const isTransfer = table.name === "orchestration_v2_projection_context_transfers";
         let afterRowId = 0;
         while (true) {
           const rows = yield* sql<{
@@ -458,20 +472,22 @@ export function makeCheckpointQueries(deps: {
             readonly payload_json: string;
           }>`
               SELECT rowid AS row_id, ${sql(table.id)} AS entity_id,
-                ${sql(table.name === "context_transfers" ? "source_thread_id" : "thread_id")} AS thread_id,
-                ${table.name === "context_transfers" ? sql`target_thread_id` : sql`NULL`} AS target_thread_id,
+                ${sql(isTransfer ? "source_thread_id" : "thread_id")} AS thread_id,
+                ${isTransfer ? sql`target_thread_id` : sql`NULL`} AS target_thread_id,
                 payload_json
-              FROM ${sql(`orchestration_v2_projection_${table.name}`)}
+              FROM ${sql(table.name)}
               WHERE rowid > ${afterRowId}
               ORDER BY rowid ASC LIMIT ${pageSize}
             `;
           for (const row of rows) {
-            if (table.name === "threads") actualThreadIds.add(ThreadId.make(row.entity_id));
+            if (table.name === "orchestration_v2_projection_threads") {
+              actualThreadIds.add(ThreadId.make(row.entity_id));
+            }
             const decoded = yield* Effect.exit(
               Effect.suspend(() => table.decode(row.payload_json, row.entity_id)),
             );
             if (decoded._tag === "Success") continue;
-            if (table.name === "provider_sessions") {
+            if (table.name === "orchestration_v2_projection_provider_sessions") {
               const bindings = yield* sql<{ readonly thread_id: string }>`
                   SELECT thread_id FROM orchestration_v2_projection_provider_session_bindings
                   WHERE provider_session_id = ${row.entity_id}
@@ -482,7 +498,7 @@ export function makeCheckpointQueries(deps: {
               if (row.target_thread_id !== null)
                 unreadable.add(ThreadId.make(row.target_thread_id));
             }
-            if (table.name === "provider_threads") {
+            if (table.name === "orchestration_v2_projection_provider_threads") {
               const owners = yield* sql<{ readonly thread_id: string }>`
                   SELECT thread_id FROM orchestration_v2_projection_nodes
                   WHERE node_id = (

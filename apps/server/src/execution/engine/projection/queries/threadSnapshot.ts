@@ -60,7 +60,7 @@ export function makeThreadSnapshotQueries(deps: {
     const rows = yield* sql<{ readonly turn_item_id: string }>`
       WITH fork_run AS (
         SELECT ordinal
-        FROM orchestration_v2_projection_runs
+        FROM exodus_runs
         WHERE thread_id = ${forkedFrom.threadId}
           AND run_id = ${forkedFrom.runId}
         LIMIT 1
@@ -72,7 +72,7 @@ export function makeThreadSnapshotQueries(deps: {
           ORDER BY item.ordinal DESC
           LIMIT 1
         ) AS ordinal
-        FROM orchestration_v2_projection_runs AS run
+        FROM exodus_runs AS run
         WHERE run.thread_id = ${forkedFrom.threadId}
           AND run.ordinal <= (SELECT ordinal FROM fork_run)
           AND EXISTS (
@@ -189,7 +189,7 @@ export function makeThreadSnapshotQueries(deps: {
           SELECT CASE
             WHEN json_extract(source.payload_json, '$.forkedFrom.type') = 'run' THEN NULL
             WHEN NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runs
+              SELECT 1 FROM exodus_runs
               WHERE thread_id = source.thread_id AND run_id = ${forkedFrom.runId}
             ) THEN 0
             ELSE (SELECT COUNT(*) FROM retained)
@@ -324,7 +324,7 @@ export function makeThreadSnapshotQueries(deps: {
           )(
             yield* sql<PayloadRow>`
               SELECT item.payload_json
-              FROM orchestration_v2_projection_runtime_requests AS request
+              FROM exodus_runtime_interactions AS request
               CROSS JOIN orchestration_v2_projection_turn_items AS item
                 ON item.node_id = request.node_id
                 AND item.type IN ('approval_request', 'user_input_request')

@@ -232,7 +232,7 @@ it.effect.each(storageCases)(
       yield* Effect.forEach(events, (event) => store.apply(event), { discard: true });
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO orchestration_v2_projection_messages
+        yield* sql`INSERT INTO exodus_messages
         (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
         VALUES ('message:unrelated-obsolete', ${threadId}, ${runId}, ${nodeId}, 'assistant', 0,
           ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":"transcript"}')`;

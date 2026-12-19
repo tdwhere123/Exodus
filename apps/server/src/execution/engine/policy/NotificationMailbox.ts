@@ -1,23 +1,8 @@
 import {
   latestProviderTurnForAttempt,
-  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { MessageId } from "@exodus/contracts/protocol/identity";
-
-export function isBufferedProviderNotification(
-  message: Pick<
-    OrchestrationV2ConversationMessage,
-    "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
-  >,
-): boolean {
-  return (
-    message.createdBy === "agent" &&
-    message.creationSource === "provider" &&
-    message.notification !== undefined &&
-    message.delegatedCompletion === undefined
-  );
-}
 
 /** Acceptance and receipts cannot commit atomically; reuse message ids for at-least-once delivery. */
 export function isUndeliveredMailboxSteer(

@@ -66,7 +66,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
               ? []
               : yield* sql<{ readonly ordinal: number }>`
                 SELECT ordinal
-                FROM orchestration_v2_projection_runs
+                FROM exodus_runs
                 WHERE thread_id = ${threadId} AND run_id = ${runId}
                 LIMIT 1
               `;

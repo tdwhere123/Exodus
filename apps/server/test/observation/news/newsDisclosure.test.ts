@@ -279,7 +279,7 @@ it.live(
       yield* execution.drain();
       expect(calls).toBe(1);
       const [runs] = yield* sql<{ runs: number }>`
-      SELECT count(*) AS runs FROM orchestration_v2_projection_runs
+      SELECT count(*) AS runs FROM exodus_runs
     `;
       expect(runs?.runs).toBe(0);
       expect(

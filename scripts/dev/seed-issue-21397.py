@@ -82,7 +82,9 @@ try:
         for table in tables:
             if table.startswith('orchestration_v2_projection_') and table != 'orchestration_v2_projection_metadata':
                 db.execute(f'DELETE FROM "{table}"')
-            elif table.startswith('projection_thread') or table == 'projection_projects':
+            elif table.startswith('projection_thread') or table in (
+                'projection_projects', 'exodus_runs', 'exodus_messages', 'exodus_runtime_interactions',
+            ):
                 db.execute(f'DELETE FROM "{table}"')
         db.execute("UPDATE exodus_effect_outbox SET status='cancelled', outcome_code='cancelled' WHERE status IN ('pending','running')")
         for table, rows in fixture.items():

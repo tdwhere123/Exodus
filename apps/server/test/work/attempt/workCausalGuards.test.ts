@@ -144,11 +144,11 @@ it.effect("inherits root and depth from the actual parent wake and stops at the 
         'bindingGeneration', 1, 't3ThreadId', ${threadId}), ${wakeRun})
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
       VALUES (${wakeRun}, ${threadId}, 1, 'pi', 'completed', ${now}, '{"userMessageId":"wake-message"}')
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_messages
+      INSERT INTO exodus_messages
         (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('wake-message', ${threadId}, ${wakeRun}, 'user', 0, ${now}, ${now},
         '{"delegatedCompletion":{"taskIds":["first-worker"]}}')
@@ -274,7 +274,7 @@ it.effect(
       });
       for (let index = 0; index < MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT; index++) {
         yield* sql`
-        INSERT INTO orchestration_v2_projection_messages
+        INSERT INTO exodus_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
         VALUES (${`secondary-wake-${index}`}, ${threadId}, 'user', 0, ${now}, ${now},
           '{"delegatedCompletion":{"taskIds":["secondary-worker"]}}')
@@ -317,7 +317,7 @@ it.effect("bounds total WorkItems and wake messages within a root", () =>
     `;
     for (let index = 0; index < MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT; index++) {
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages
+        INSERT INTO exodus_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
         VALUES (${`wake-${index}`}, ${threadId}, 'user', 0, ${now}, ${now},
           '{"delegatedCompletion":{"taskIds":["first-worker"]}}')

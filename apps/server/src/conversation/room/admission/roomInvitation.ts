@@ -82,11 +82,11 @@ const readHumanTurn = Effect.fn("RoomInvitation.readHumanTurn")(function* (
   }>`
     SELECT message.message_id AS messageId, message.source_id AS sourceId, message.revision,
            member.revision AS issuerMemberRevision, issuer_grant.revision AS issuerGrantRevision
-    FROM orchestration_v2_projection_runs AS run
+    FROM exodus_runs AS run
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
     JOIN exodus_recipient_deliveries AS delivery
       ON delivery.command_id = json_extract(run.payload_json, '$.userMessageId')
-    JOIN orchestration_v2_projection_messages AS native
+    JOIN exodus_messages AS native
       ON native.thread_id = thread.thread_id AND native.message_id = delivery.command_id
     JOIN exodus_room_messages AS message
       ON message.message_id = delivery.message_id AND message.room_id = delivery.room_id

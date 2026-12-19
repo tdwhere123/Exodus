@@ -123,7 +123,7 @@ const readRetryDisposition = Effect.fn("RoomDeliveryCommands.retryDisposition")(
     if (delivery.status === "rejected") {
       const sql = yield* SqlClient.SqlClient;
       const [failed] = yield* sql`
-        SELECT 1 FROM orchestration_v2_projection_runs
+        SELECT 1 FROM exodus_runs
         WHERE thread_id = ${delivery.threadId} AND run_id = ${native.runId} AND status = 'failed'
       `;
       if (failed !== undefined) return { kind: "retry" } as const;
@@ -305,7 +305,7 @@ const prepareNativeCancel = Effect.fn("RoomDeliveryCommands.prepareNativeCancel"
   const sql = yield* SqlClient.SqlClient;
   const [queued] = yield* sql<{ revision: number }>`
     SELECT COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision
-    FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId} AND run_id = ${runId}
+    FROM exodus_runs WHERE thread_id = ${threadId} AND run_id = ${runId}
       AND status = 'queued' AND json_type(payload_json, '$.startedAt') = 'null'
   `;
   if (queued === undefined) return yield* Effect.fail(invalidRoomTarget);
@@ -409,7 +409,7 @@ const prepareNativeStop = Effect.fn("RoomDeliveryCommands.prepareNativeStop")(fu
   }>`
     SELECT run.thread_id AS threadId, run.status,
            json_extract(run.payload_json, '$.activeAttemptId') AS activeAttemptId
-    FROM orchestration_v2_projection_runs AS run
+    FROM exodus_runs AS run
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
     JOIN exodus_rooms AS room ON room.conversation_id = binding.conversation_id
     WHERE run.run_id = ${payload.runId} AND room.room_id = ${payload.roomId}

@@ -211,7 +211,7 @@ const insertRun = (input: {
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_runs (
+      INSERT INTO exodus_runs (
         run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
       ) VALUES (
         ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', ${input.status}, ${t1}, '{}', 'pi'
@@ -228,7 +228,7 @@ const insertAssistant = (input: {
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
+      INSERT INTO exodus_messages (
         message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
       ) VALUES (
         ${input.messageId}, ${input.threadId}, ${input.runId}, 'assistant', 0, ${t1}, ${t1},

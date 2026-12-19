@@ -174,7 +174,7 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
   }>`
       SELECT status, COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision,
              json_extract(payload_json, '$.activeAttemptId') AS attemptId
-      FROM orchestration_v2_projection_runs
+      FROM exodus_runs
       WHERE thread_id = ${target.threadId} AND run_id = ${target.runId}
         AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
       LIMIT 1

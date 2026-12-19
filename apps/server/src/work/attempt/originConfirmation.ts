@@ -172,7 +172,7 @@ const readTerminalResultText = Effect.fn("WorkOriginConfirmation.readResultText"
   const [row] = yield* sql<{ readonly text: string | null }>`
     SELECT json_extract(message.payload_json, '$.text') AS text
     FROM exodus_source_refs AS source
-    JOIN orchestration_v2_projection_messages AS message
+    JOIN exodus_messages AS message
       ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
     WHERE source.source_id = ${attempt.result.sourceId}
       AND source.revision = ${attempt.result.revision}

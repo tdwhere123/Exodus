@@ -162,7 +162,7 @@ export const readMainRunBindingInTx = Effect.fn("ExodusMainStore.readRunBinding"
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<BindingRecord>`
     SELECT ${sql.unsafe(bindingColumns)} FROM exodus_execution_bindings AS b
-    JOIN orchestration_v2_projection_runs AS r ON r.thread_id = b.thread_id
+    JOIN exodus_runs AS r ON r.thread_id = b.thread_id
     WHERE r.run_id = ${runId} AND b.conversation_id = ${conversationId}
       AND b.bot_id = ${botId} AND b.kind = 'bot_main'
   `;

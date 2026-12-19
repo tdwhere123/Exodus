@@ -219,7 +219,7 @@ const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string)
   });
   yield* recordConfirmedOriginObligationInTx(created.attempt.attemptId);
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
     ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, '{}', 'pi')
   `;
@@ -284,10 +284,10 @@ it.effect(
           // Transition run to completed; settle fails origin dispatch once, then retry clears it.
           const msgId = MessageId.make("msg-child-result");
           yield* sql`
-            UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${runId}
+            UPDATE exodus_runs SET status = 'completed' WHERE run_id = ${runId}
           `;
           yield* sql`
-            INSERT INTO orchestration_v2_projection_messages (
+            INSERT INTO exodus_messages (
               message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
             ) VALUES (${msgId}, ${childThreadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, ${JSON.stringify({ text: "done" })})
           `;
@@ -372,12 +372,12 @@ it.effect("reconciles unresolved attempts on startup recovery without lingering 
         now: t1,
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
         ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'completed', ${t1}, '{}', 'pi')
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (${MessageId.make("msg-startup")}, ${childThreadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, ${JSON.stringify({ text: "recovered" })})
       `;
@@ -455,11 +455,11 @@ it.effect(
         yield* advanceSeconds(2);
         yield* cancelWorkItemInTx({ workItemId: stopping.workItemId, expectedVersion: null });
         yield* sql`
-          UPDATE orchestration_v2_projection_runs SET status = 'completed'
+          UPDATE exodus_runs SET status = 'completed'
           WHERE run_id = ${finishing.runId}
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_messages (
+          INSERT INTO exodus_messages (
             message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
           ) VALUES (
             'msg-result', ${finishing.childThreadId}, ${finishing.runId}, 'assistant',

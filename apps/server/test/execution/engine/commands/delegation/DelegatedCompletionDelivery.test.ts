@@ -2925,9 +2925,7 @@ it.layer(layerObservedCompletions)(
         });
         yield* orchestrator.recoverDelegatedTasks.pipe(Effect.withTracer(tracer));
         assert.isFalse(statements.some((query) => query.includes("MIN(ordinal)")));
-        const messageReads = statements.filter((query) =>
-          query.includes("FROM orchestration_v2_projection_messages"),
-        );
+        const messageReads = statements.filter((query) => query.includes("FROM exodus_messages"));
         assert.isNotEmpty(messageReads);
         assert.isTrue(messageReads.every((query) => query.includes("message_id IN")));
         const wake = yield* requests.take;

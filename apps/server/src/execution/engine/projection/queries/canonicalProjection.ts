@@ -156,13 +156,13 @@ export function makeCanonicalProjection(deps: {
                   OR run_id IN (SELECT value FROM json_each(${cohortRunIds}))
                   OR run_id = ${window.requiredRunId ?? null})
                 UNION
-                SELECT json_extract(payload_json, '$.rootNodeId') FROM orchestration_v2_projection_runs
+                SELECT json_extract(payload_json, '$.rootNodeId') FROM exodus_runs
                 WHERE thread_id = ${threadId} AND (
                   status IN ('queued','preparing','starting','running','waiting')
                   OR run_id IN (SELECT value FROM json_each(${cohortRunIds}))
                   OR run_id = ${window.requiredRunId ?? null})
                 UNION
-                SELECT node_id FROM orchestration_v2_projection_runtime_requests
+                SELECT node_id FROM exodus_runtime_interactions
                 WHERE thread_id = ${threadId} AND status IN ('pending','waiting')
                 UNION
                 SELECT parent_node_id FROM orchestration_v2_projection_subagents
@@ -195,7 +195,7 @@ export function makeCanonicalProjection(deps: {
             WITH latest_owner AS MATERIALIZED (
               SELECT plan.plan_id, owner.run_id, owner.provider_thread_id
               FROM orchestration_v2_projection_plans AS plan
-              INNER JOIN orchestration_v2_projection_runs AS owner
+              INNER JOIN exodus_runs AS owner
                 ON owner.thread_id = plan.thread_id AND owner.run_id = plan.run_id
               WHERE plan.thread_id = ${threadId}
                 AND plan.kind = 'todo_list' AND plan.status <> 'superseded'
@@ -254,7 +254,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("runs")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_runs
+            SELECT payload_json FROM exodus_runs
             WHERE thread_id = ${threadId}
               AND (status IN ('queued','preparing','starting','running','waiting')
                 OR run_id IN (SELECT value FROM json_each(${cohorts.runIds}))
@@ -268,7 +268,7 @@ export function makeCanonicalProjection(deps: {
                 -- Queued or cancelled turns must not hide the latest actual session.
                 OR run_id = ${latestTodoList?.run_id ?? null}
                 OR run_id = (
-                  SELECT run_id FROM orchestration_v2_projection_runs
+                  SELECT run_id FROM exodus_runs
                   WHERE thread_id = ${threadId}
                     AND provider_thread_id IS NOT NULL
                     AND json_extract(payload_json, '$.startedAt') IS NOT NULL
@@ -348,7 +348,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("runtimeRequests")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_runtime_requests
+            SELECT payload_json FROM exodus_runtime_interactions
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','waiting')
                 OR node_id IN (SELECT value FROM json_each(${cohorts.nodeIds}))
@@ -363,13 +363,13 @@ export function makeCanonicalProjection(deps: {
             SELECT payload_json FROM (
               SELECT message.payload_json, message.created_at, message.message_id
               FROM json_each(${cohorts.messageIds}) AS wanted
-              CROSS JOIN orchestration_v2_projection_messages AS message
+              CROSS JOIN exodus_messages AS message
                 ON message.message_id = wanted.value
               WHERE message.thread_id = ${threadId}
               UNION
               SELECT message.payload_json, message.created_at, message.message_id
-              FROM orchestration_v2_projection_runs AS run
-              CROSS JOIN orchestration_v2_projection_messages AS message
+              FROM exodus_runs AS run
+              CROSS JOIN exodus_messages AS message
                 ON message.run_id = run.run_id
               WHERE run.thread_id = ${threadId}
                 AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')

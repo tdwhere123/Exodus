@@ -19,16 +19,13 @@ import type {
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type { ProviderRuntimeEntry } from "../../sessions/ProviderAdapterRegistry.ts";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
-import {
-  isActiveRun,
-  type CommandPolicyCapabilityUnsupportedError,
-} from "../../policy/CommandPolicy.ts";
+import { type CommandPolicyCapabilityUnsupportedError } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { EffectOutboxV2, PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
@@ -48,8 +45,8 @@ import {
 import {
   hasUserStopHold,
   pendingUnreadSteer,
-  unresolvedWorktreeRun,
-} from "../../policy/QueuedRunExecutability.ts";
+  unattendedHoldsToRelease,
+} from "../../../kernel/queuePolicy.ts";
 
 export type WriteQueueEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
@@ -445,23 +442,8 @@ export function makeQueuedRunRecovery({
         turnItemRunIds: [completedRunId],
       },
     );
-    // Newest ended run completing is past the hold; a started successor is queue drain, not overtake.
-    if (
-      projection.thread.queuePause?.hold != null ||
-      latestExecutedRun(projection.runs.filter((run) => run.completedAt !== null))?.id !==
-        completedRunId ||
-      projection.turnItems.length > 0 ||
-      unresolvedWorktreeRun(projection) !== undefined
-    )
-      return;
-    const { messages } = projection;
-    const unattended = new Set(
-      messages
-        .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
-        .map((message) => message.id),
-    );
+    const released = unattendedHoldsToRelease(projection, held, completedRunId);
     const now = yield* DateTime.now;
-    const released = held.filter((run) => unattended.has(run.userMessageId));
     if (released.length === 0) return;
     yield* writeSystemEvents(
       released.map((run) => ({

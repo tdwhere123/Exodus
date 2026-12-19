@@ -704,7 +704,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               AND NOT (
                 (${restartContinuationPredicate(sql, sql`effect_type`, sql`payload_json`)})
                 AND EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_runs AS recovery_run
+                  SELECT 1 FROM exodus_runs AS recovery_run
                   WHERE recovery_run.thread_id = exodus_effect_outbox.thread_id
                     AND recovery_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                     AND CASE WHEN json_valid(recovery_run.payload_json)

@@ -1,5 +1,52 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusIndex1Ddl = [
+  `CREATE UNIQUE INDEX exodus_runs_thread_ordinal_idx ON exodus_runs(thread_id, ordinal)`,
+  `CREATE INDEX exodus_runs_provider_thread_idx ON exodus_runs(provider_thread_id)`,
+  `CREATE INDEX exodus_runs_thread_status_idx ON exodus_runs(thread_id, status)`,
+  `CREATE INDEX exodus_runtime_interactions_thread_status_idx ON exodus_runtime_interactions(thread_id, status)
+  `,
+  `CREATE INDEX exodus_messages_thread_created_idx ON exodus_messages(thread_id, created_at, message_id)
+  `,
+  `CREATE INDEX exodus_messages_run_idx ON exodus_messages(run_id)`,
+  `CREATE INDEX exodus_runs_recovery_idx
+    ON exodus_runs(status, thread_id)
+    WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+  `,
+  `CREATE INDEX exodus_runtime_interactions_recovery_idx
+    ON exodus_runtime_interactions(thread_id)
+    WHERE status = 'pending'
+  `,
+  `CREATE INDEX exodus_messages_latest_user_idx
+    ON exodus_messages(thread_id, updated_at DESC, message_id DESC)
+    WHERE role = 'user'
+  `,
+  `CREATE INDEX exodus_runs_delegated_delivery_idx
+    ON exodus_runs(thread_id)
+    WHERE CASE WHEN json_valid(payload_json)
+      THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
+      ELSE 0 END
+  `,
+  `CREATE INDEX exodus_runs_last_executed_idx
+    ON exodus_runs(
+      thread_id, (completed_at IS NULL) DESC, completed_at DESC, ordinal DESC, run_id DESC
+    )
+    WHERE status <> 'queued'
+      AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL)
+  `,
+  `CREATE INDEX exodus_runs_run_status_idx ON exodus_runs(run_id, status)`,
+  `CREATE INDEX exodus_runs_delegated_task_idx
+    ON exodus_runs(thread_id, json_extract(payload_json, '$.delegatedTaskId'))
+    WHERE json_valid(payload_json) AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL
+  `,
+  `CREATE INDEX exodus_runs_hidden_items_idx
+    ON exodus_runs(thread_id, status, run_id)
+    WHERE status IN ('rolled_back', 'queued', 'cancelled')
+  `,
+  `CREATE INDEX exodus_messages_deferred_command_idx
+    ON exodus_messages(thread_id, created_at, message_id)
+    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t
+\r                 　﻿') GLOB '/*'
+  `,
   `CREATE UNIQUE INDEX exodus_bots_main_idx ON exodus_bots(is_main) WHERE is_main = 1`,
   `CREATE INDEX exodus_bot_project_grants_project_idx
     ON exodus_bot_project_grants (project_id, bot_id) WHERE status = 'active'

@@ -489,7 +489,7 @@ it.effect(
       yield* fs.writeFileString(privateAttachment, "image attachment");
       removeFiles.push(privateAttachment);
       yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
+      INSERT INTO exodus_messages (
         message_id, thread_id, role, streaming, created_at, updated_at, payload_json
       ) VALUES ('private-message', ${main.threadId}, 'user', 0, ${timestamp}, ${timestamp},
         ${JSON.stringify({ attachments: [{ id: fileId }] })})

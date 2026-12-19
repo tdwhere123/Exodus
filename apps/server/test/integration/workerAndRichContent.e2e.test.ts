@@ -123,7 +123,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
         ) VALUES (
           ${convParentRunId}, ${mainSend.result.threadId}, 1, 'pi', 'running',
@@ -214,7 +214,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json, provider_instance_id
         ) VALUES (
           ${childRunId}, ${convWork.childThreadId}, 1, 'pi', 'completed', ${JOURNEY_TIME}, ${JOURNEY_TIME},
@@ -222,7 +222,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           ${childMsgId}, ${convWork.childThreadId}, ${childRunId}, 'assistant', 0, ${JOURNEY_TIME},
@@ -499,7 +499,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
         ) VALUES (
           ${projlessParentRunId}, ${mainSend.result.threadId}, 1, 'pi', 'running',
@@ -564,7 +564,7 @@ it.effect(
         cwd: snap!.workspaceIdentity.cwd!,
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
         ) VALUES (${runId}, ${started.childThreadId}, 1, 'pi', ${DEFAULT_PI_INSTANCE}, 'running', ${JOURNEY_TIME}, '{}')
       `;
@@ -937,7 +937,7 @@ it.effect(
         _tag: "RichContinuationScopeLost",
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runtime_requests (
+        INSERT INTO exodus_runtime_interactions (
           runtime_request_id, thread_id, node_id, kind, status, created_at, resolved_at, payload_json
         ) VALUES (
           ${questionId}, ${mainSend.result.threadId}, 'journey:main-question-node', 'user_input',

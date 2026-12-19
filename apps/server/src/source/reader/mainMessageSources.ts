@@ -98,7 +98,7 @@ const runStatus = Effect.fn("MainMessageSources.runStatus")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [run] = yield* sql<{ readonly status: string }>`
-    SELECT status FROM orchestration_v2_projection_runs
+    SELECT status FROM exodus_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId}
     LIMIT 1
   `;
@@ -199,7 +199,7 @@ const markRunRepliesInterrupted = Effect.fn("MainMessageSources.markInterrupted"
     readonly digest: string;
   }>`
     SELECT s.source_id AS sourceId, s.revision, s.digest
-    FROM orchestration_v2_projection_messages AS m
+    FROM exodus_messages AS m
     JOIN exodus_source_refs AS s ON s.source_id = ${"main-reply:"} || m.message_id
     WHERE m.thread_id = ${event.threadId} AND m.run_id = ${event.payload.id}
       AND m.role = 'assistant' AND s.deleted_at IS NULL AND s.publication_status <> 'interrupted'

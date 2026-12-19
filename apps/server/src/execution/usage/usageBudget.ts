@@ -295,7 +295,7 @@ const evaluateWindow = (
 };
 
 export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
-  if (!(yield* tableExists("orchestration_v2_projection_runs"))) return;
+  if (!(yield* tableExists("exodus_runs"))) return;
   if (!(yield* tableExists("exodus_execution_bindings"))) return;
   if (!(yield* tableExists("exodus_usage_cost_ledger"))) return;
   const sql = yield* SqlClient.SqlClient;
@@ -311,7 +311,7 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
            run.provider_instance_id AS providerInstanceId, run.requested_at AS requestedAt,
            (run.status = 'cancelled' AND json_type(run.payload_json, '$.startedAt') = 'null'
              AND json_extract(run.payload_json, '$.queueRevision') > 0) AS cancelledBeforeStart
-    FROM orchestration_v2_projection_runs AS run
+    FROM exodus_runs AS run
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
     LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id
     WHERE run.provider_instance_id IS NOT NULL AND binding.bot_id IS NOT NULL

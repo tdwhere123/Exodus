@@ -393,7 +393,7 @@ it.effect(
         text: draft.contents,
         createdAt: at,
       });
-      yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
+      yield* sql`INSERT INTO exodus_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
       VALUES(${messageId},${threadId},'user',0,${at},${at},${JSON.stringify({ text: draft.contents })})`;
       const open = { action: "delivery", source } as const;
       expect(yield* workbenchDocuments(open)).toEqual({ kind: "denied" });
@@ -430,7 +430,7 @@ it.effect(
         origins: [{ ...source, digest: saved.digest }],
         versions: [{}, { digest: saved.digest }],
       });
-      yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE message_id=${messageId}`;
+      yield* sql`DELETE FROM exodus_messages WHERE message_id=${messageId}`;
       expect(yield* workbenchDocuments(open, principal)).toEqual({ kind: "missing" });
       expect(
         yield* workbenchDocuments({ action: "version", documentId, digest: saved.digest }),

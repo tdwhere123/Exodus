@@ -1,3 +1,4 @@
+import { nextRunOrdinal } from "../../../kernel/queueOrder.ts";
 import {
   orchestrationV2RunWorkStartedAt,
   type OrchestrationV2AppThread,
@@ -36,11 +37,6 @@ import { mapDispatchError, OrchestratorProjectionError } from "../router/errors.
 import type { QueuedRunClaim } from "./queuedRunRecovery.ts";
 
 export const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
-
-/** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
-function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
-  return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
-}
 
 /**
  * Stamp at wake start; queued prompts lack start times and delegated results jump the queue.

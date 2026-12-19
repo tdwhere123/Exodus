@@ -148,7 +148,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT OR IGNORE INTO orchestration_v2_projection_messages (
+        INSERT OR IGNORE INTO exodus_messages (
           message_id, thread_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           ${initialSend.result.messageId}, ${initialSend.result.threadId}, 'user', 0,
@@ -414,7 +414,7 @@ it.effect(
         cwd: harness.paths.projectRootA,
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json, provider_instance_id
         ) VALUES (

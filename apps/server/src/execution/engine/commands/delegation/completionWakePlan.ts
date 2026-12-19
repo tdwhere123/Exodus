@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "../../../binding/workerCausality.ts";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { mapDelegatedCompletionError, type OrchestratorDispatchError } from "../router/errors.ts";
 import { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";

@@ -390,7 +390,7 @@ const runAutomationWorkerPublication = Effect.fn("ReportDeliveryFixture.runWorke
     );
     const runId = RunId.make(input.runId);
     yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+    INSERT INTO exodus_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
     VALUES (${MessageId.make(input.messageId)}, ${workerCaller.threadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, json_object('text', ${input.text}))
   `;
     expect(
@@ -458,10 +458,10 @@ it.effect(
       ).toBe(true);
       expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toHaveLength(0);
       expect(
-        yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
+        yield* sql`SELECT run_id FROM exodus_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
       expect(
-        yield* sql`SELECT message_id FROM orchestration_v2_projection_messages WHERE thread_id = ${mainCaller.threadId}`,
+        yield* sql`SELECT message_id FROM exodus_messages WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
 
       const readerMain = yield* openObservationSourceReader(mainCaller);
@@ -689,7 +689,7 @@ it.effect(
         }),
       ).toMatchObject({ kind: "page", text: "Sensitive summary from private mail" });
       expect(
-        yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${roomCaller.threadId}`,
+        yield* sql`SELECT run_id FROM exodus_runs WHERE thread_id = ${roomCaller.threadId}`,
       ).toHaveLength(0);
 
       const mainPrivate = yield* seedWebhookRuleAndEvent({
@@ -912,7 +912,7 @@ it.effect(
       });
       expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toHaveLength(0);
       expect(
-        yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
+        yield* sql`SELECT run_id FROM exodus_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
     }).pipe(
       Effect.provide(WorkflowStore.layer.pipe(Layer.provideMerge(services))),
@@ -1113,7 +1113,7 @@ it.effect(
       );
       const botARunId = RunId.make("run:cross-bota");
       yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+      INSERT INTO exodus_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES (${MessageId.make("msg:cross-bota")}, ${workerCaller.threadId}, ${botARunId}, 'assistant', 0, ${t1}, ${t1}, '{"text":"Bot A private output"}')
     `;
       const botAResult = yield* sql.withTransaction(
@@ -1452,7 +1452,7 @@ it.effect(
       expect(cancelled.workItem.status).toBe("cancelled");
 
       yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+      INSERT INTO exodus_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES (${MessageId.make("worker-msg-cancelled-late")}, ${workerCaller.threadId}, ${runId}, 'assistant', 0, ${t1}, ${t1}, '{"text":"Late completion after cancellation"}')
     `;
 

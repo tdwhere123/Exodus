@@ -187,7 +187,7 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
       ).toHaveLength(0);
       expect(
         yield* sql`
-        SELECT message_id FROM orchestration_v2_projection_messages
+        SELECT message_id FROM exodus_messages
         WHERE thread_id = ${threadId} AND message_id = ${"worker-result:" + terminal.attemptId}
       `,
       ).toHaveLength(0);

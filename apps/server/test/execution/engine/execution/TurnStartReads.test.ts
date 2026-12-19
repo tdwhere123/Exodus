@@ -192,7 +192,7 @@ it.effect.each(["sqlite"] as const)(
       });
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO orchestration_v2_projection_messages
+        yield* sql`INSERT INTO exodus_messages
           (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
           VALUES ('obsolete-history', ${threadId}, NULL, NULL, 'assistant', 0,
             ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
@@ -260,7 +260,7 @@ it.effect.each(["sqlite"] as const)(
       assert.deepEqual(yield* store.getThreadAttachmentIds(threadId), []);
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = json_object('text', ${"x".repeat(512_000)}, 'attachments', json_array(json_object('id', 'attachment:old'))) WHERE message_id = 'obsolete-history'`;
+        yield* sql`UPDATE exodus_messages SET payload_json = json_object('text', ${"x".repeat(512_000)}, 'attachments', json_array(json_object('id', 'attachment:old'))) WHERE message_id = 'obsolete-history'`;
         assert.deepEqual(yield* store.getThreadAttachmentIds(threadId), ["attachment:old"]);
       }
       const page = yield* store.getTimelinePage(threadId, { view: "activity", limit: 1 });

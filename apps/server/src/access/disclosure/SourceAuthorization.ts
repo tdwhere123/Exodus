@@ -578,7 +578,7 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
   const sql = yield* SqlClient.SqlClient;
   const [run] = yield* sql<{ readonly run_id: string; readonly userMessageId: string | null }>`
     SELECT run.run_id, json_extract(run.payload_json, '$.userMessageId') AS userMessageId
-    FROM orchestration_v2_projection_runs AS run
+    FROM exodus_runs AS run
     JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
     WHERE thread.deleted_at IS NULL AND thread.archived_at IS NULL
@@ -591,7 +591,7 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
       AND ${
         mode === "execution"
           ? sql`run.run_id = (
-              SELECT run_id FROM orchestration_v2_projection_runs
+              SELECT run_id FROM exodus_runs
               WHERE thread_id = ${threadId} AND status IN ('starting', 'running', 'waiting')
               ORDER BY ordinal DESC LIMIT 1
             )
@@ -601,7 +601,7 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
             AND run.thread_id = ${threadId}
             AND run.status = 'completed' AND run.completed_at IS NOT NULL
             AND NOT EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runs AS contender
+              SELECT 1 FROM exodus_runs AS contender
               WHERE contender.thread_id = run.thread_id
                 AND (contender.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   OR (contender.ordinal > run.ordinal

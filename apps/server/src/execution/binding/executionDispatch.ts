@@ -174,7 +174,7 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
     responseRunId: RunId | null;
   }>`
     SELECT attempt.execution_snapshot_id AS snapshotId, node.run_id AS responseRunId
-    FROM orchestration_v2_projection_runtime_requests AS request
+    FROM exodus_runtime_interactions AS request
     LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = request.node_id
       AND node.thread_id = request.thread_id
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id

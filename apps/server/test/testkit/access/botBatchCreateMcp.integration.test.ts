@@ -666,7 +666,7 @@ it.live(
           WHERE conversation_id = ${mainCaller!.conversationId}`;
 
         const editedText = "This message no longer authorizes creating another Bot.";
-        yield* sql`UPDATE orchestration_v2_projection_messages
+        yield* sql`UPDATE exodus_messages
           SET payload_json = json_set(payload_json, '$.text', ${editedText})
           WHERE message_id = ${send.messageId} AND thread_id = ${send.threadId}`;
         yield* sql`UPDATE exodus_source_refs

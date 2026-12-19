@@ -301,7 +301,7 @@ describe("workStore SQLite persistence", () => {
           });
           const runId = RunId.make("worker-result-run");
           yield* sql`
-          INSERT INTO orchestration_v2_projection_messages
+          INSERT INTO exodus_messages
             (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES
             ('worker-first', ${workerThread1}, ${runId}, 'assistant', 0, ${t3}, ${t4}, json_object('text', 'First block')),
@@ -877,7 +877,7 @@ describe("workStore SQLite persistence", () => {
         const run1 = RunId.make("run-pub-1");
         const run2 = RunId.make("run-pub-2");
         yield* sql`
-          INSERT INTO orchestration_v2_projection_messages (
+          INSERT INTO exodus_messages (
             message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
           ) VALUES
             ('msg-pub-1', ${workerThread1}, ${run1}, NULL, 'assistant', 0, ${t2}, ${t2}, '{"text":"Allowed detached summary"}'),
@@ -990,7 +990,7 @@ describe("workStore SQLite persistence", () => {
         );
         const runRoom = RunId.make("run-pub-room");
         yield* sql`
-          INSERT INTO orchestration_v2_projection_messages (
+          INSERT INTO exodus_messages (
             message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
           ) VALUES
             ('msg-pub-room', ${workerThreadRoom}, ${runRoom}, NULL, 'assistant', 0, ${t4}, ${t4}, '{"text":"Room launder attempt"}')

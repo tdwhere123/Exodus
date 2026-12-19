@@ -49,7 +49,7 @@ import {
 } from "../../../../../execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
-import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
+import { queuedRunsInDeliveryOrder } from "../../../../../execution/kernel/queueOrder.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(

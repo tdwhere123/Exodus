@@ -184,7 +184,7 @@ export const interruptRemovedMemberRepliesInTx = Effect.fn(
       AND NOT EXISTS (
         SELECT 1
         FROM exodus_execution_bindings AS binding
-        JOIN orchestration_v2_projection_runs AS run ON run.thread_id = binding.thread_id
+        JOIN exodus_runs AS run ON run.thread_id = binding.thread_id
         WHERE binding.binding_id = delivery.binding_id
           AND (run.run_id = delivery.native_run_id
             OR json_extract(run.payload_json, '$.userMessageId') = delivery.command_id)
@@ -201,7 +201,7 @@ export const interruptRemovedMemberRepliesInTx = Effect.fn(
   const activeRuns = yield* sql<Omit<RemovedMemberRunTarget, "roomId" | "botId" | "reason">>`
     SELECT binding.binding_id AS bindingId, run.thread_id AS threadId, run.run_id AS runId,
            run.status AS runStatus, json_extract(run.payload_json, '$.activeAttemptId') AS activeAttemptId
-    FROM orchestration_v2_projection_runs AS run
+    FROM exodus_runs AS run
     JOIN (${removedBindings}) AS binding ON binding.thread_id = run.thread_id
     WHERE run.status IN ${sql.in([...ACTIVE_RUN_STATUSES])}
     ORDER BY run.thread_id ASC, run.ordinal DESC

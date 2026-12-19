@@ -395,9 +395,9 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
     yield* sql`INSERT INTO live_threads (thread_id) VALUES (${threadId})`;
   }
   yield* sql`INSERT OR IGNORE INTO live_threads (thread_id)
-    SELECT r.thread_id FROM orchestration_v2_projection_runs r
+    SELECT r.thread_id FROM exodus_runs r
     WHERE r.status = 'failed' AND r.ordinal = (
-      SELECT MAX(latest.ordinal) FROM orchestration_v2_projection_runs latest
+      SELECT MAX(latest.ordinal) FROM exodus_runs latest
       WHERE latest.thread_id = r.thread_id)
     UNION
     SELECT thread_id FROM orchestration_v2_projection_threads

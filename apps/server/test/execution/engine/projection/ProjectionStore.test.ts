@@ -392,7 +392,7 @@ it.effect("routes full projection reads to readers and retains uncommitted write
         WHERE thread_id = ${threadId}
       `;
         yield* sql`
-          UPDATE orchestration_v2_projection_messages
+          UPDATE exodus_messages
           SET payload_json = json_set(payload_json, '$.text', 'Uncommitted message')
           WHERE message_id = ${messageId}
         `;
@@ -718,9 +718,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       statusOnly.runs.map((run) => run.id),
       ["run:idle-compaction:rolled-back"],
     );
-    const runQuery = statements.find((statement) =>
-      statement.includes("FROM orchestration_v2_projection_runs"),
-    );
+    const runQuery = statements.find((statement) => statement.includes("FROM exodus_runs"));
     assert.isDefined(runQuery);
     const sql = yield* SqlClient.SqlClient;
     // Read only the matching runs, not every run in ordinal order.
@@ -729,8 +727,8 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
     ))
       .map((row) => row.detail)
       .join("\n");
-    assert.notInclude(runPlan, "orchestration_v2_projection_runs_thread_ordinal_idx");
-    assert.match(runPlan, /SEARCH orchestration_v2_projection_runs USING INDEX \w*status\w*/);
+    assert.notInclude(runPlan, "exodus_runs_thread_ordinal_idx");
+    assert.match(runPlan, /SEARCH exodus_runs USING INDEX \w*status\w*/);
     // The newest runs by ordinal, whatever their status, or the run that ended last, plus older runs
     // the statuses match.
     for (const [filter, expected] of [
@@ -747,7 +745,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         [...expected],
       );
       const recentQuery = traced.statements.find((statement) =>
-        statement.includes("FROM orchestration_v2_projection_runs"),
+        statement.includes("FROM exodus_runs"),
       );
       assert.isDefined(recentQuery);
       // Fetches the chosen runs by key instead of walking every run of the thread.
@@ -755,7 +753,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${recentQuery}`))
           .map((row) => row.detail)
           .join("\n"),
-        /^SEARCH orchestration_v2_projection_runs USING INDEX \w+ \(run_id=\?\)/,
+        /^SEARCH exodus_runs USING INDEX \w+ \(run_id=\?\)/,
       );
     }
     // An id filter reads by primary key, not every row of the thread.
@@ -790,16 +788,25 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       })
       .pipe(Effect.withTracer(byId.tracer));
     for (const [table, index] of [
-      ...["runs", "nodes", "subagents", "messages", "run_attempts", "provider_turns"].map(
-        (name) => [name, `sqlite_autoindex_orchestration_v2_projection_${name}_1`] as const,
-      ),
-      ["subagents", "orchestration_v2_projection_subagents_child_thread_idx"],
-      ["turn_items", "orchestration_v2_projection_turn_items_node_ordinal_idx"],
+      ...[
+        "exodus_runs",
+        "orchestration_v2_projection_nodes",
+        "orchestration_v2_projection_subagents",
+        "exodus_messages",
+        "orchestration_v2_projection_run_attempts",
+        "orchestration_v2_projection_provider_turns",
+      ].map((name) => [name, `sqlite_autoindex_${name}_1`] as const),
+      [
+        "orchestration_v2_projection_subagents",
+        "orchestration_v2_projection_subagents_child_thread_idx",
+      ],
+      [
+        "orchestration_v2_projection_turn_items",
+        "orchestration_v2_projection_turn_items_node_ordinal_idx",
+      ],
     ] as const) {
       const plans = yield* Effect.forEach(
-        byId.statements.filter((statement) =>
-          statement.includes(`FROM orchestration_v2_projection_${table}`),
-        ),
+        byId.statements.filter((statement) => statement.includes(`FROM ${table}`)),
         (query) => sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`),
       );
       assert.isTrue(
@@ -2542,7 +2549,7 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
         "SEARCH settled USING COVERING INDEX",
         "SEARCH settled_node USING COVERING INDEX",
         "subagents_settled_idx (thread_id=?)",
-        "SEARCH run USING COVERING INDEX orchestration_v2_projection_runs_run_status_idx",
+        "SEARCH run USING COVERING INDEX exodus_runs_run_status_idx",
       ],
     ],
     [
@@ -2550,7 +2557,7 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
       [
         "SEARCH orchestration_v2_projection_provider_threads USING INTEGER PRIMARY KEY",
         "provider_threads_session_idx (provider_session_id=?)",
-        "SEARCH run USING COVERING INDEX orchestration_v2_projection_runs_run_status_idx",
+        "SEARCH run USING COVERING INDEX exodus_runs_run_status_idx",
       ],
     ],
   ] as const) {
@@ -3558,7 +3565,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
     const sql = yield* SqlClient.SqlClient;
     const query = statements.find(
       (statement) =>
-        statement.includes("FROM orchestration_v2_projection_runtime_requests AS request") &&
+        statement.includes("FROM exodus_runtime_interactions AS request") &&
         statement.includes("SELECT item.payload_json"),
     );
     assert.isDefined(query);
@@ -3567,7 +3574,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
     )).map((row) => row.detail);
     assert.include(
       plan[0],
-      "SEARCH request USING INDEX orchestration_v2_projection_runtime_requests_thread_status_idx",
+      "SEARCH request USING INDEX exodus_runtime_interactions_thread_status_idx",
     );
     assert.include(
       plan[1],
@@ -3924,7 +3931,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.deepStrictEqual(parsedPayloads, []);
       assert.deepStrictEqual(
         yield* sql`
-          SELECT created_at, updated_at FROM orchestration_v2_projection_messages
+          SELECT created_at, updated_at FROM exodus_messages
           WHERE message_id = ${messageId}
         `,
         [{ created_at: DateTime.formatIso(createdAt), updated_at: DateTime.formatIso(updatedAt) }],
@@ -4153,7 +4160,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const runId = `run:bounded-sql-history:${ordinal}`;
         const message = ordinal === 1 || ordinal === 1_000;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, provider_thread_id, status,
             requested_at, completed_at, payload_json
           ) VALUES (
@@ -4732,7 +4739,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }
       // Rows that a rolled-back run hides below the page still shift every position above them.
       const setOldRunStatus = (status: "rolled_back" | "completed") => sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 100 AND 109`;
       yield* setOldRunStatus("rolled_back");
@@ -5088,7 +5095,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           payload_json = json_set(payload_json, '$.nodeId', CASE WHEN ordinal < 990 AND ordinal <> 10 THEN 'node:bounded-sql-history:attempt-1' ELSE 'node:bounded-sql-history:attempt-2' END)
         WHERE thread_id = ${threadId}`;
       for (const status of ["completed", "running"]) {
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = ${status},
+        yield* sql`UPDATE exodus_runs SET status = ${status},
           payload_json = json_set(payload_json, '$.status', ${status}) WHERE run_id = ${sharedRunId}`;
         const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,
@@ -5132,7 +5139,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isFalse(loaded.has(TurnItemId.make("turn-item:bounded-sql-history:10")));
       }
       yield* sql`DELETE FROM orchestration_v2_projection_run_attempts WHERE thread_id = ${threadId}`;
-      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed',
+      yield* sql`UPDATE exodus_runs SET status = 'completed',
         payload_json = json_set(payload_json, '$.status', 'completed') WHERE run_id = ${sharedRunId}`;
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET node_id = NULL,
         payload_json = json_set(payload_json, '$.nodeId', NULL) WHERE thread_id = ${threadId}`;
@@ -5317,7 +5324,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // A running run folds nothing, so its newest rows are the window. Reading them must not
       // walk the rest of the turn: 999 commands here, tens of thousands after a day of work.
       const setSharedRunStatus = (status: "running" | "completed") => sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
         WHERE run_id = ${sharedRunId}`;
       yield* setSharedRunStatus("running");
@@ -5438,7 +5445,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       const hiddenRunId = RunId.make("run:bounded-sql-history:hidden-suffix");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json
         ) VALUES (
@@ -5529,7 +5536,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       const cancelledRunId = RunId.make("run:bounded-sql-history:cancelled-suffix");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json
         ) VALUES (
@@ -5658,7 +5665,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // run waits. End on cancelled for the checks below.
       for (const status of ["queued", "cancelled"] as const) {
         yield* sql`
-          UPDATE orchestration_v2_projection_runs
+          UPDATE exodus_runs
           SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
           WHERE run_id = ${cancelledRunId}
         `;
@@ -5738,7 +5745,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const interruptRequestId = TurnItemId.make("turn-item:bounded-sql-history:interrupt-request");
       const interruptResultId = TurnItemId.make("turn-item:bounded-sql-history:interrupt-result");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json
         ) VALUES (
@@ -6113,7 +6120,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json
         ) VALUES (
@@ -6666,7 +6673,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             });
         }
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, provider_thread_id, status,
             requested_at, completed_at, payload_json
           )
@@ -7119,7 +7126,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.strictEqual(new Set(trace.queryTransactions).size, 1);
       assert.isFalse(
         trace.statements.some((query) =>
-          /orchestration_v2_projection_(runs|messages|turn_items|provider_threads)/.test(query),
+          /exodus_(runs|messages)|orchestration_v2_projection_(turn_items|provider_threads)/.test(
+            query,
+          ),
         ),
       );
       const fullShell = (yield* projectionStore.getShellSnapshot()).threads.find(
@@ -7252,10 +7261,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       assert.lengthOf(activeRunLookups, 4);
       for (const lookup of activeRunLookups) {
-        assert.include(lookup, "orchestration_v2_projection_runs_thread_status_idx");
+        assert.include(lookup, "exodus_runs_thread_status_idx");
       }
       const lastExecutedIndex = plan.findIndex((detail) =>
-        detail.includes("orchestration_v2_projection_runs_last_executed_idx"),
+        detail.includes("exodus_runs_last_executed_idx"),
       );
       assert.notStrictEqual(lastExecutedIndex, -1);
       // The lookup that follows the search is the sort it no longer needs.
@@ -7343,7 +7352,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }
       for (const [ordinal, runId] of [selectedRunId, emptyRunId, siblingRunId].entries()) {
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, provider_thread_id, status,
             requested_at, completed_at, payload_json
           ) VALUES (
@@ -7673,9 +7682,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
 
         const planOf = Effect.fn("planOf")(function* (table: string) {
-          const statement = statements.find((query) =>
-            query.includes(`FROM orchestration_v2_projection_${table}`),
-          )!;
+          const statement = statements.find((query) => query.includes(`FROM ${table}`))!;
           const params = Array.from({ length: statement.split("?").length - 1 }, () => threadId);
           return (yield* sql.unsafe<{ readonly detail: string }>(
             `EXPLAIN QUERY PLAN ${statement}`,
@@ -7683,9 +7690,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           )).map((row) => row.detail);
         });
         for (const [table, index] of [
-          ["messages", "orchestration_v2_projection_messages_deferred_command_idx"],
-          ["subagents", "orchestration_v2_projection_subagents_routable_idx"],
-          ["context_transfers", "orchestration_v2_projection_context_transfers_fork_idx"],
+          ["exodus_messages", "exodus_messages_deferred_command_idx"],
+          [
+            "orchestration_v2_projection_subagents",
+            "orchestration_v2_projection_subagents_routable_idx",
+          ],
+          [
+            "orchestration_v2_projection_context_transfers",
+            "orchestration_v2_projection_context_transfers_fork_idx",
+          ],
         ] as const) {
           const plan = yield* planOf(table);
           assert.isTrue(
@@ -9088,10 +9101,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       yield* assertSummary("Plan limit reached.", "usage_limit");
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${aheadRunId}`;
-      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${queuedRunId}`;
+      yield* sql`DELETE FROM exodus_runs WHERE run_id = ${aheadRunId}`;
+      yield* sql`DELETE FROM exodus_runs WHERE run_id = ${queuedRunId}`;
       yield* assertSummary("Plan limit reached.", "usage_limit");
-      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${cancelledRunId}`;
+      yield* sql`DELETE FROM exodus_runs WHERE run_id = ${cancelledRunId}`;
       const [originalRow] = yield* sql<{
         payload_json: string;
       }>`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;
@@ -9166,7 +9179,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         now: reset,
       })).find((row) => row.id === threadId)!;
       assert.deepEqual(due.limitRecovery, recovery);
-      yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests
+      yield* sql`INSERT INTO exodus_runtime_interactions
         (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
         VALUES ('limit-shell:pending-request', ${threadId}, ${original.rootNodeId}, 'approval', 'pending', ${DateTime.formatIso(now)}, '{}')`;
       assert.isUndefined(
@@ -9174,7 +9187,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
-      yield* sql`DELETE FROM orchestration_v2_projection_runtime_requests WHERE runtime_request_id = 'limit-shell:pending-request'`;
+      yield* sql`DELETE FROM exodus_runtime_interactions WHERE runtime_request_id = 'limit-shell:pending-request'`;
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.snoozedUntil', ${DateTime.formatIso(DateTime.add(reset, { minutes: 1 }))})
         WHERE thread_id = ${threadId}`;
@@ -9819,7 +9832,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* addSecret("secret:c", 4, "completed");
 
       yield* sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET status = 'running', payload_json = json_set(payload_json, '$.status', 'running')
         WHERE run_id = ${runId}
       `;
@@ -9908,7 +9921,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         "rolled_back",
       ]) {
         yield* sql`
-          UPDATE orchestration_v2_projection_runs
+          UPDATE exodus_runs
           SET status = ${status}, payload_json = json_set(payload_json, '$.status', ${status})
           WHERE run_id = ${runId}
         `;

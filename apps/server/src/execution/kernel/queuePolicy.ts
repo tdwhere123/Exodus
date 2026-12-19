@@ -1,7 +1,9 @@
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
+  OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import {
@@ -11,8 +13,7 @@ import {
 } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
-import { isActiveRun } from "./CommandPolicy.ts";
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { isActiveRun, queuedRunsInDeliveryOrder, queuedRunModelSelection } from "./queueOrder.ts";
 
 export const hasUserStopHold = (thread: Pick<OrchestrationV2AppThread, "queuePause">) =>
   thread.queuePause?.hold != null;
@@ -128,4 +129,70 @@ export function* queuedRunCandidates(projection: QueueEvidence, now: DateTime.Ut
     }
     yield { run, executable: true } as const;
   }
+}
+
+export function queueDispositionBlockReason(
+  command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "queued-run.start" | "queue.resume" }
+  >,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
+  >,
+  nextRun: OrchestrationV2Run | undefined,
+  selectModel: typeof queuedRunModelSelection,
+): string | undefined {
+  if (command.type === "queued-run.start") {
+    const message = projection.messages.find(
+      (candidate) => candidate.id === nextRun?.userMessageId,
+    );
+    if (
+      projection.thread.queuePause?.hold != null ||
+      nextRun === undefined ||
+      nextRun.id !== command.runId ||
+      message === undefined ||
+      message.delegatedCompletion !== undefined ||
+      message.notification !== undefined ||
+      projection.runs.some(isActiveRun)
+    ) {
+      return "Only the first queued user message can start in an unpaused, idle thread.";
+    }
+  }
+  const providerId =
+    nextRun === undefined
+      ? projection.thread.providerInstanceId
+      : selectModel(projection, nextRun).instanceId;
+  if (limitingProviderRun(projection, providerId, undefined) !== undefined) {
+    return "Continue the limited thread before resuming its queue.";
+  }
+  if (unresolvedWorktreeRun(projection) !== undefined) {
+    return "Retry worktree setup or choose a workspace before resuming the queue.";
+  }
+  return undefined;
+}
+
+export function unattendedHoldsToRelease(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages" | "turnItems">,
+  held: ReadonlyArray<OrchestrationV2Run>,
+  completedRunId: RunId,
+): ReadonlyArray<OrchestrationV2Run> {
+  // Newest ended run completing is past the hold; a started successor is queue drain, not overtake.
+  if (
+    projection.thread.queuePause?.hold != null ||
+    latestExecutedRun(projection.runs.filter((run) => run.completedAt !== null))?.id !==
+      completedRunId ||
+    projection.turnItems.some(
+      (item) => item.type === "run_interrupt_request" && item.runId === completedRunId,
+    ) ||
+    unresolvedWorktreeRun(projection) !== undefined
+  )
+    return [];
+  const { messages } = projection;
+  const unattended = new Set(
+    messages
+      .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
+      .map((message) => message.id),
+  );
+  return held.filter((run) => unattended.has(run.userMessageId));
 }

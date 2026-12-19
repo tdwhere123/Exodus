@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Binding queue and execution records
+
+The kernel owns intake and thread locks, queue admission order, claims and
+advancement after terminal events. Runs, messages and runtime interactions
+are written in the event transaction. The older thread projection still
+provides lineage for search and the remaining read APIs.
+
 ### Durable command receipts and effect recovery
 
 Product and native commands share a receipt table with disjoint keys. The

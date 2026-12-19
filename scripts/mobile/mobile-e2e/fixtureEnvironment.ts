@@ -363,7 +363,7 @@ function insertThread(
   };
   database
     .prepare(
-      `INSERT INTO orchestration_v2_projection_runs (
+      `INSERT INTO exodus_runs (
         run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
         status, requested_at, completed_at, payload_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -388,7 +388,7 @@ function insertThread(
   ) => {
     database
       .prepare(
-        `INSERT INTO orchestration_v2_projection_messages (
+        `INSERT INTO exodus_messages (
           message_id, thread_id, run_id, node_id, role, streaming,
           created_at, updated_at, payload_json, search_text
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
@@ -509,7 +509,7 @@ function insertThread(
     };
     database
       .prepare(
-        `INSERT INTO orchestration_v2_projection_runtime_requests (
+        `INSERT INTO exodus_runtime_interactions (
           runtime_request_id, thread_id, node_id, provider_turn_id,
           kind, status, created_at, resolved_at, payload_json
         ) VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, ?)`,
@@ -550,18 +550,18 @@ function insertThread(
 }
 
 const SEEDED_V2_TABLES = [
-  "orchestration_v2_projection_runtime_requests",
+  "exodus_runtime_interactions",
   "orchestration_v2_projection_turn_items",
-  "orchestration_v2_projection_messages",
-  "orchestration_v2_projection_runs",
+  "exodus_messages",
+  "exodus_runs",
   "orchestration_v2_projection_threads",
 ] as const;
 
 const SEEDED_PROJECTION_TABLES = [...SEEDED_V2_TABLES, "projection_projects"] as const;
 const SEEDED_TABLE_COLUMNS = {
   orchestration_v2_projection_threads: ["provider_instance_id"],
-  orchestration_v2_projection_runs: ["provider_instance_id"],
-  orchestration_v2_projection_messages: ["search_text"],
+  exodus_runs: ["provider_instance_id"],
+  exodus_messages: ["search_text"],
   orchestration_v2_projection_turn_items: ["inline_work_output"],
 } as const;
 

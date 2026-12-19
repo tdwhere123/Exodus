@@ -16,9 +16,9 @@ export const hasRoomReservationInTx = Effect.fn("UsageBudget.hasRoomReservation"
     JOIN exodus_execution_bindings AS binding ON binding.binding_id = delivery.binding_id
     -- Removal can cancel a delivery after native acceptance but before the observer
     -- records its Run. Resolve that handoff by the attempt's immutable message id.
-    LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = COALESCE(
+    LEFT JOIN exodus_runs AS run ON run.run_id = COALESCE(
       delivery.native_run_id, CASE WHEN delivery.status IN ('cancelled', 'rejected') THEN (
-        SELECT r.run_id FROM orchestration_v2_projection_runs AS r
+        SELECT r.run_id FROM exodus_runs AS r
         WHERE r.thread_id = binding.thread_id AND json_extract(r.payload_json, '$.userMessageId') = delivery.command_id
       ) END
     )

@@ -273,7 +273,7 @@ it.effect(
       const userMessageId = MessageId.make("personal-user-msg");
       const userText = "Personal message on a binding that depends on Project B.";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           ${userMessageId}, ${originBinding.threadId}, 'user', 0,
@@ -496,7 +496,7 @@ it.effect(
         `;
       }
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES
           ('msg-unreadable-empty', ${mainCaller.threadId}, NULL, NULL, 'assistant', 0, ${now}, ${now}, '{"text":""}'),

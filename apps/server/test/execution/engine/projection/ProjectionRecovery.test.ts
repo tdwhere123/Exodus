@@ -197,11 +197,11 @@ it.effect("selects unfinished recovery work without reading settled thread histo
     });
 
     yield* sql`
-      UPDATE orchestration_v2_projection_runs SET payload_json = '{broken'
+      UPDATE exodus_runs SET payload_json = '{broken'
       WHERE thread_id = ${ThreadId.make("thread:recovery:settled-599")}
     `;
     yield* sql`
-      UPDATE orchestration_v2_projection_runs SET payload_json = '{broken'
+      UPDATE exodus_runs SET payload_json = '{broken'
       WHERE thread_id = ${queued} AND ordinal = 1
     `;
     assert.deepEqual(yield* projections.getRecoveryThreadIds("queued-runs"), [queued]);
@@ -292,7 +292,7 @@ it.effect(
         ["{}", false],
       ] as const) {
         const [payload, included] = entry;
-        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = ${payload}
+        yield* sql`UPDATE exodus_runs SET payload_json = ${payload}
         WHERE run_id = ${run}`;
         assert.deepEqual(
           yield* projections.getRecoveryThreadIds("delegated-completions"),
@@ -301,7 +301,7 @@ it.effect(
       }
       yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{broken'
       WHERE thread_id = ${parent}`;
-      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = '{broken'
+      yield* sql`UPDATE exodus_runs SET payload_json = '{broken'
       WHERE run_id = ${run}`;
       const existing = yield* createThread("index-existing", {
         lineage: { parentThreadId: child, relationshipToParent: "subagent", rootThreadId: parent },
@@ -731,12 +731,12 @@ it.effect("bounds streaming recovery reads by candidate runs and preserves messa
     }
     const foreignRun = yield* createRun(other, "running");
     yield* sql`
-      INSERT INTO orchestration_v2_projection_messages
+      INSERT INTO exodus_messages
         (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('foreign-run', ${threadId}, ${foreignRun}, 'assistant', 1, '', '', '{}')
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_messages
+      INSERT INTO exodus_messages
         (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('old-history', ${empty}, NULL, 'assistant', 1, '', '', '{}')
     `;
@@ -1008,7 +1008,7 @@ it.effect("marks fork descendants unreadable when their source is missing or cor
     });
     assert.deepEqual(yield* projections.getUnreadableThreadIds(), []);
     yield* sql`
-      UPDATE orchestration_v2_projection_runs SET payload_json = '{}'
+      UPDATE exodus_runs SET payload_json = '{}'
       WHERE run_id = ${sourceRun}
     `;
     assert.deepEqual(

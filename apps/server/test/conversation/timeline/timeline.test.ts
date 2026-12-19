@@ -125,7 +125,7 @@ function seedTurnItem(
   );
   return Effect.gen(function* () {
     yield* sql`
-      INSERT OR IGNORE INTO orchestration_v2_projection_runs (
+      INSERT OR IGNORE INTO exodus_runs (
         run_id, thread_id, ordinal, provider, provider_thread_id, status,
         requested_at, completed_at, payload_json, provider_instance_id
       ) VALUES (
@@ -374,7 +374,7 @@ describe("Exodus cross-binding timeline queries", () => {
         ), 'run-s2-2')
       `;
       expect((yield* read()).items[0]?.runLocation).toEqual({ acceptedCwd: "/alpha/worktree" });
-      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = json_set(
+      yield* sql`UPDATE exodus_runs SET payload_json = json_set(
         payload_json, '$.executionLocation', json_object('host', 'pi-test', 'cwd', '/actual')
       ) WHERE run_id = 'run-s2-2'`;
       expect((yield* read()).items[0]?.runLocation).toEqual({
@@ -414,13 +414,13 @@ describe("Exodus cross-binding timeline queries", () => {
           userRunCompleted: true,
           item: { type: "user_message", status: "completed" },
         });
-        yield* sql`UPDATE orchestration_v2_projection_runs SET completed_at = NULL WHERE run_id = 'run-s1-2'`;
+        yield* sql`UPDATE exodus_runs SET completed_at = NULL WHERE run_id = 'run-s1-2'`;
         expect((yield* read()).items[0]).not.toHaveProperty("userRunCompleted");
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'running' WHERE run_id = 'run-s1-2'`;
+        yield* sql`UPDATE exodus_runs SET status = 'running' WHERE run_id = 'run-s1-2'`;
         const running = yield* read();
         expect(running.items[0]?.item.status).toBe("completed");
         expect(running.items[0]).not.toHaveProperty("userRunCompleted");
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed', completed_at = ${isoAt(3)} WHERE run_id = 'run-s1-2'`;
+        yield* sql`UPDATE exodus_runs SET status = 'failed', completed_at = ${isoAt(3)} WHERE run_id = 'run-s1-2'`;
         expect((yield* read()).items[0]).not.toHaveProperty("userRunCompleted");
       }).pipe(Effect.provide(Layer.fresh(baseLayers))),
   );
@@ -443,7 +443,7 @@ describe("Exodus cross-binding timeline queries", () => {
           ${isoAt(0)}, ${isoAt(2)}, '{}', 'pi')
       `;
       yield* fixture.sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (${origin}, ${THREAD_1}, 'user', 0, ${isoAt(2)}, ${isoAt(2)}, '{"createdBy":"user"}')
       `;
@@ -1290,7 +1290,7 @@ describe("Exodus cross-binding timeline queries", () => {
 
         // Even after a rollback shifts displayOrder, timestamp resolution keeps the resumed anchor accurate.
         yield* sql`
-          UPDATE orchestration_v2_projection_runs
+          UPDATE exodus_runs
           SET status = 'rolled_back'
           WHERE run_id = 'run-s2-0'
         `;
@@ -1346,7 +1346,7 @@ describe("Exodus cross-binding timeline queries", () => {
         });
 
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, provider_thread_id, status,
             requested_at, completed_at, payload_json, provider_instance_id
           ) VALUES (
@@ -1364,7 +1364,7 @@ describe("Exodus cross-binding timeline queries", () => {
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runtime_requests (
+          INSERT INTO exodus_runtime_interactions (
             runtime_request_id, thread_id, node_id, provider_turn_id, kind, status,
             created_at, resolved_at, payload_json
           ) VALUES (

@@ -193,7 +193,7 @@ it.live(
           SELECT binding.binding_id AS bindingId, binding.thread_id AS threadId,
                  binding.generation, run.run_id AS runId
           FROM exodus_execution_bindings AS binding
-          JOIN orchestration_v2_projection_runs AS run ON run.thread_id = binding.thread_id
+          JOIN exodus_runs AS run ON run.thread_id = binding.thread_id
           WHERE binding.bot_id = ${botId} AND binding.conversation_id = ${room.conversationId}
             AND binding.status = 'valid' AND run.status IN ('running', 'starting')
         `;
@@ -304,7 +304,7 @@ it.live(
             orElse: () =>
               Effect.gen(function* () {
                 const timeline = yield* listRoomTimelineMessages({ roomId: room.roomId });
-                const runStatuses = yield* sql`SELECT status FROM orchestration_v2_projection_runs`;
+                const runStatuses = yield* sql`SELECT status FROM exodus_runs`;
                 return yield* Effect.die(
                   new Error(
                     JSON.stringify({

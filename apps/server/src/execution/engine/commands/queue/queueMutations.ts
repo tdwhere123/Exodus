@@ -22,19 +22,14 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun, queuedRunsInDeliveryOrder } from "../../../kernel/queueOrder.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecords,
   ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
-import {
-  limitingProviderRun,
-  pendingUnreadSteer,
-  unresolvedWorktreeRun,
-} from "../../policy/QueuedRunExecutability.ts";
+import { queueDispositionBlockReason, pendingUnreadSteer } from "../../../kernel/queuePolicy.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -228,47 +223,6 @@ interface QueueMutationCommandDeps {
     readonly run: OrchestrationV2Run;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
-}
-
-function queueDispositionBlockReason(
-  command: Extract<
-    OrchestrationV2ServerCommand,
-    { readonly type: "queued-run.start" | "queue.resume" }
-  >,
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
-  >,
-  nextRun: OrchestrationV2Run | undefined,
-  queuedRunModelSelection: QueueMutationCommandDeps["queuedRunModelSelection"],
-): string | undefined {
-  if (command.type === "queued-run.start") {
-    const message = projection.messages.find(
-      (candidate) => candidate.id === nextRun?.userMessageId,
-    );
-    if (
-      projection.thread.queuePause?.hold != null ||
-      nextRun === undefined ||
-      nextRun.id !== command.runId ||
-      message === undefined ||
-      message.delegatedCompletion !== undefined ||
-      message.notification !== undefined ||
-      projection.runs.some(isActiveRun)
-    ) {
-      return "Only the first queued user message can start in an unpaused, idle thread.";
-    }
-  }
-  const providerId =
-    nextRun === undefined
-      ? projection.thread.providerInstanceId
-      : queuedRunModelSelection(projection, nextRun).instanceId;
-  if (limitingProviderRun(projection, providerId, undefined) !== undefined) {
-    return "Continue the limited thread before resuming its queue.";
-  }
-  if (unresolvedWorktreeRun(projection) !== undefined) {
-    return "Retry worktree setup or choose a workspace before resuming the queue.";
-  }
-  return undefined;
 }
 
 const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(function* (

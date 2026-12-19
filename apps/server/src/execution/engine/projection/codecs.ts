@@ -118,15 +118,6 @@ export const encodeThreadPayload = Schema.encodeEffect(
 export const encodeThreadUpdatedAt = Schema.encodeEffect(
   OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
 );
-export const encodeRunPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema),
-);
-export const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.restartCancelledBackgroundWork),
-);
-export const encodeRunOutput = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.output),
-);
 export const encodeRunAttemptPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
 );
@@ -144,12 +135,6 @@ export const encodeProviderThreadPayload = Schema.encodeEffect(
 );
 export const encodeProviderTurnPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
-);
-export const encodeRuntimeRequestPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
-);
-export const encodeMessagePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
 );
 export const encodePlanPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),

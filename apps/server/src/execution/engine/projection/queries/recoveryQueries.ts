@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
+import { hasUserStopHold } from "../../../kernel/queuePolicy.ts";
 
 import {
   booleanInt,
@@ -101,7 +101,7 @@ type SettlementThreadRow = Pick<
 
 const hasPendingRuntimeRequest = (sql: SqlClient.SqlClient, threadId: Statement.Fragment) => sql`
   EXISTS (
-    SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+    SELECT 1 FROM exodus_runtime_interactions request
     WHERE request.thread_id = ${threadId} AND request.status = 'pending'
   )
 `;
@@ -151,8 +151,8 @@ export function makeRecoveryQueries(
               LIMIT 1
             ) AS last_error
           FROM orchestration_v2_projection_threads t
-          INNER JOIN orchestration_v2_projection_runs r ON r.run_id = (
-            SELECT latest.run_id FROM orchestration_v2_projection_runs latest
+          INNER JOIN exodus_runs r ON r.run_id = (
+            SELECT latest.run_id FROM exodus_runs latest
             WHERE latest.thread_id = t.thread_id
               AND latest.status <> 'queued'
               AND NOT (
@@ -298,18 +298,18 @@ export function makeRecoveryQueries(
         switch (kind) {
           case "queued-runs":
             return sql`
-                SELECT thread_id FROM orchestration_v2_projection_runs
+                SELECT thread_id FROM exodus_runs
                 WHERE status = 'queued'
                   AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_runs AS active
-                    WHERE active.thread_id = orchestration_v2_projection_runs.thread_id
+                    SELECT 1 FROM exodus_runs AS active
+                    WHERE active.thread_id = exodus_runs.thread_id
                       AND active.status IN ('preparing', 'starting', 'running', 'waiting')
                   )
               `;
           case "unread-steers":
             return sql`
                 SELECT item.thread_id FROM orchestration_v2_projection_turn_items AS item
-                JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+                JOIN exodus_runs AS run ON run.run_id = item.run_id
                 WHERE item.type = 'user_message' AND item.status = 'pending'
                   AND run.status IN ('completed', 'interrupted', 'failed', 'cancelled')
                   AND CASE WHEN json_valid(item.payload_json)
@@ -318,7 +318,7 @@ export function makeRecoveryQueries(
               `;
           case "delegated-completions":
             return sql`
-                SELECT thread_id FROM orchestration_v2_projection_runs
+                SELECT thread_id FROM exodus_runs
                 WHERE CASE WHEN json_valid(payload_json)
                   THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
                   ELSE 0 END
@@ -332,7 +332,7 @@ export function makeRecoveryQueries(
                   AND json_extract(child.payload_json, '$.forkedFrom.type') = 'node'
                   ELSE 0 END
                   AND (EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_runs AS requested
+                    SELECT 1 FROM exodus_runs AS requested
                     JOIN orchestration_v2_projection_subagents AS task
                       ON task.subagent_id = json_extract(requested.payload_json, '$.delegatedTaskId')
                     WHERE requested.thread_id = child.thread_id
@@ -342,7 +342,7 @@ export function makeRecoveryQueries(
                       AND json_extract(task.payload_json, '$.result') IS NULL
                   ) OR (
                     -- The original task still waits for the latest unheld work.
-                    (SELECT status FROM orchestration_v2_projection_runs
+                    (SELECT status FROM exodus_runs
                      WHERE thread_id = child.thread_id
                        AND NOT (status = 'queued' AND json_extract(payload_json, '$.queueHeld') IS 1)
                      ORDER BY ordinal DESC LIMIT 1
@@ -384,7 +384,7 @@ export function makeRecoveryQueries(
                     AND status IN ('pending', 'running', 'waiting')
                 )
                 UNION
-                SELECT thread_id FROM orchestration_v2_projection_runs
+                SELECT thread_id FROM exodus_runs
                 WHERE status = 'starting'
                   AND CASE WHEN json_valid(payload_json)
                     THEN json_extract(payload_json, '$.restartContinuationOfRunId') IS NOT NULL
@@ -400,18 +400,18 @@ export function makeRecoveryQueries(
                       THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
                       ELSE 0 END
                 )
-                SELECT thread_id FROM orchestration_v2_projection_runs
+                SELECT thread_id FROM exodus_runs
                 WHERE status IN ('preparing', 'starting', 'running', 'waiting')
                 UNION
                 -- A held queue already went through recovery; rereading it on
                 -- every boot costs a projection read per held thread.
-                SELECT thread_id FROM orchestration_v2_projection_runs
+                SELECT thread_id FROM exodus_runs
                 WHERE status = 'queued'
                   AND CASE WHEN json_valid(payload_json)
                     THEN json_extract(payload_json, '$.queueHeld') IS NOT 1
                     ELSE 1 END
                 UNION
-                SELECT thread_id FROM orchestration_v2_projection_runtime_requests
+                SELECT thread_id FROM exodus_runtime_interactions
                 WHERE status = 'pending'
                 UNION
                 -- One bound thread stops a session; the other arms select the
@@ -471,7 +471,7 @@ export function makeRecoveryQueries(
                 UNION
                 SELECT item.thread_id FROM orchestration_v2_projection_turn_items AS item
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_runs AS run
+                    SELECT 1 FROM exodus_runs AS run
                     WHERE run.run_id = item.run_id AND run.status = 'rolled_back'
                   )
                   AND type IN ('command_execution', 'dynamic_tool', 'subagent')
@@ -509,7 +509,7 @@ export function makeRecoveryQueries(
               r.completed_at AS latest_run_completed_at,
               (
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
+                FROM exodus_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
                   AND NOT ${isIdleCompactionMessage("message")}
                 ORDER BY message.updated_at DESC, message.message_id DESC
@@ -517,7 +517,7 @@ export function makeRecoveryQueries(
               ) AS latest_user_message_at,
               (
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
+                FROM exodus_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
                   AND json_extract(message.payload_json, '$.createdBy') = 'user'
                   AND NOT ${isIdleCompactionMessage("message")}
@@ -525,8 +525,8 @@ export function makeRecoveryQueries(
                 LIMIT 1
               ) AS latest_user_authored_message_at
             FROM orchestration_v2_projection_threads t
-            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
-              SELECT latest.run_id FROM orchestration_v2_projection_runs latest
+            LEFT JOIN exodus_runs r ON r.run_id = (
+              SELECT latest.run_id FROM exodus_runs latest
               WHERE latest.thread_id = t.thread_id
                 AND NOT ${isSilentShellRun("latest")}
               ORDER BY latest.ordinal DESC, latest.run_id DESC
@@ -548,7 +548,7 @@ export function makeRecoveryQueries(
                 )
               )
               AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_runs active
+                SELECT 1 FROM exodus_runs active
                 WHERE active.thread_id = t.thread_id
                   AND active.status IN ('preparing', 'starting', 'running', 'waiting')
               )
@@ -560,7 +560,7 @@ export function makeRecoveryQueries(
                   AND link.type = 'link_request' AND link.status = 'waiting'
                   -- linkCardStillAsks: once the user writes after the card, it stops asking.
                   AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_messages message
+                    SELECT 1 FROM exodus_messages message
                     WHERE message.thread_id = t.thread_id AND message.role = 'user'
                       AND json_extract(message.payload_json, '$.createdBy') = 'user'
                       AND NOT ${isIdleCompactionMessage("message")}

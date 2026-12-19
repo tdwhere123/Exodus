@@ -69,7 +69,7 @@ export async function exerciseNativeUserFork({
     const query = db.prepare(
       `SELECT f.mode, f.status, f.origin_cut_run_id AS cut, r.status AS child
        FROM exodus_forks f JOIN exodus_execution_bindings b ON b.binding_id=f.binding_id
-       JOIN orchestration_v2_projection_runs r ON r.thread_id=b.thread_id
+       JOIN exodus_runs r ON r.thread_id=b.thread_id
        WHERE f.origin_binding_id=? AND f.origin_thread_id=? AND f.origin_conversation_id=?`,
     );
     const forks = await waitForProjection(() => {

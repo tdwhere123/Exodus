@@ -71,7 +71,7 @@ import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error }
 import { makeMessageDispatchCommands } from "../dispatch/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "../queue/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
-import { queuedRunModelSelection } from "../../policy/QueuedRunOrder.ts";
+import { queuedRunModelSelection } from "../../../kernel/queueOrder.ts";
 import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";
@@ -312,7 +312,6 @@ export function makeCommandRouter({
     providerSwitchService,
     serverSettings,
     providerSessions,
-    nextRunOrdinal,
     readCommandProjection: (threadId) => readCommandProjectionRecords(projectionStore, threadId),
     nextTurnItemOrdinal,
     writeSystemEvents,

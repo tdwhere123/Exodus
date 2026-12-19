@@ -229,7 +229,7 @@ export const stopActiveRuns = Effect.fn("ExodusLifecycle.stopActiveRuns")(functi
   }>`
       SELECT thread_id AS threadId, run_id AS runId, status,
              COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS queueRevision
-      FROM orchestration_v2_projection_runs
+      FROM exodus_runs
       WHERE thread_id IN (${ownedThreads})
         AND status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
       ORDER BY thread_id, ordinal

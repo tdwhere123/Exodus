@@ -41,7 +41,7 @@ const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(f
         SELECT room_id AS roomId, message_id AS messageId,
                native_thread_id AS nativeThreadId, native_run_id AS nativeRunId,
           EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runs AS run
+            SELECT 1 FROM exodus_runs AS run
             WHERE run.run_id = message.native_run_id AND run.thread_id = message.native_thread_id
               AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
           ) AS activeRun

@@ -45,25 +45,12 @@ export const engineIndex2Ddl = [
     ON orchestration_v2_projection_context_transfers(target_thread_id)
     WHERE type = 'fork'
   `,
-  `CREATE INDEX orchestration_v2_projection_runs_delegated_task_idx
-    ON orchestration_v2_projection_runs(thread_id, json_extract(payload_json, '$.delegatedTaskId'))
-    WHERE json_valid(payload_json) AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL
-  `,
-  `CREATE INDEX orchestration_v2_projection_runs_hidden_items_idx
-    ON orchestration_v2_projection_runs(thread_id, status, run_id)
-    WHERE status IN ('rolled_back', 'queued', 'cancelled')
-  `,
   `CREATE INDEX orchestration_v2_projection_threads_worktree_path_key_idx
     ON orchestration_v2_projection_threads(
       CASE WHEN json_valid(payload_json)
         THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))
       END
     )
-  `,
-  `CREATE INDEX orchestration_v2_projection_messages_deferred_command_idx
-    ON orchestration_v2_projection_messages(thread_id, created_at, message_id)
-    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' 	
-\r                 　﻿') GLOB '/*'
   `,
   `CREATE INDEX idx_projection_projects_workspace_root_deleted_at ON projection_projects(workspace_root, deleted_at)`,
   `CREATE INDEX idx_exodus_domain_events_exodus_sequence

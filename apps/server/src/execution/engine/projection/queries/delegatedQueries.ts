@@ -149,7 +149,7 @@ export function makeDelegatedQueries(deps: {
         Effect.gen(function* () {
           const thread = yield* getThread(threadId);
           const runs = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runs
+              SELECT payload_json FROM exodus_runs
               WHERE thread_id = ${threadId} ORDER BY ordinal ASC
             `.pipe(Effect.flatMap(decodeRows(decodeRunPayload, threadId)));
           const attempts = yield* sql<PayloadRow>`
@@ -160,7 +160,7 @@ export function makeDelegatedQueries(deps: {
               SELECT payload_json FROM orchestration_v2_projection_nodes
               -- Look up the root node by key, not every node in the thread.
               INDEXED BY sqlite_autoindex_orchestration_v2_projection_nodes_1
-              WHERE thread_id = ${threadId} AND node_id IN (SELECT json_extract(payload_json, '$.rootNodeId') FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId} AND run_id = ${runId}) ORDER BY node_id ASC
+              WHERE thread_id = ${threadId} AND node_id IN (SELECT json_extract(payload_json, '$.rootNodeId') FROM exodus_runs WHERE thread_id = ${threadId} AND run_id = ${runId}) ORDER BY node_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeNodePayload, threadId)));
           // Only the completed provider-native ones are routed. A long thread holds thousands of delegated ones.
           const subagents = yield* sql<PayloadRow>`
@@ -218,16 +218,16 @@ export function makeDelegatedQueries(deps: {
           // Earlier slash command turns defer context too; isSlashCommandMessage narrows the match.
           const messages = yield* sql<PayloadRow>`
               SELECT payload_json FROM (
-                SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
+                SELECT payload_json, created_at, message_id FROM exodus_messages
                 WHERE thread_id = ${threadId} AND message_id IN ${sql.in(messageIds)}
                 UNION
-                SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
+                SELECT payload_json, created_at, message_id FROM exodus_messages
                 WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
           const conversation = yield* sql<{ present: number }>`
               SELECT EXISTS(
-                SELECT 1 FROM orchestration_v2_projection_messages
+                SELECT 1 FROM exodus_messages
                 WHERE thread_id = ${threadId} AND ${sql.literal(CONVERSATION_USER_MESSAGE_CONDITION)}
               ) AS present
             `;
@@ -280,7 +280,7 @@ export function makeDelegatedQueries(deps: {
       .withTransaction(
         Effect.gen(function* () {
           const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_runtime_requests
+          SELECT payload_json FROM exodus_runtime_interactions
           WHERE thread_id = ${threadId} AND provider_turn_id = ${providerTurnId}
             AND kind = 'user_input' AND status = 'pending'
         `;
@@ -346,7 +346,7 @@ export function makeDelegatedQueries(deps: {
         Effect.gen(function* () {
           yield* requireThread(threadId);
           const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_runtime_requests
+          SELECT payload_json FROM exodus_runtime_interactions
           WHERE thread_id = ${threadId} AND runtime_request_id = ${requestId}
         `;
           return rows[0] === undefined
@@ -405,8 +405,8 @@ export function makeDelegatedQueries(deps: {
         Effect.gen(function* () {
           yield* requireThread(threadId);
           const rows = yield* sql<PayloadRow>`
-          SELECT message.payload_json FROM orchestration_v2_projection_messages AS message
-          JOIN orchestration_v2_projection_runs AS run
+          SELECT message.payload_json FROM exodus_messages AS message
+          JOIN exodus_runs AS run
             ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
           WHERE run.thread_id = ${threadId} AND run.run_id = ${runId}
             AND message.thread_id = ${threadId}`;
@@ -434,7 +434,7 @@ export function makeDelegatedQueries(deps: {
           );
           // Spells migration 84's order and predicate so the window walks that index.
           const windowRows = yield* sql<PayloadRow & { readonly completed_at: string | null }>`
-              SELECT payload_json, completed_at FROM orchestration_v2_projection_runs
+              SELECT payload_json, completed_at FROM exodus_runs
               WHERE thread_id = ${threadId}
                 AND status <> 'queued'
                 AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL)
@@ -449,21 +449,21 @@ export function makeDelegatedQueries(deps: {
           const rest = yield* (
             last !== undefined && floor === undefined
               ? sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runs
+              SELECT payload_json FROM exodus_runs
               WHERE thread_id = ${threadId}`
               : sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runs
+              SELECT payload_json FROM exodus_runs
               WHERE thread_id = ${threadId}
                 AND status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
               UNION
-              SELECT payload_json FROM orchestration_v2_projection_runs
+              SELECT payload_json FROM exodus_runs
               WHERE thread_id = ${threadId} AND json_valid(payload_json)
                 AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL
                 AND json_extract(payload_json, '$.delegatedTaskId')
                   IN (SELECT value FROM json_each(${encodeIdList(taskIds)}))
               UNION
               -- Unstarted cancelled runs are outside the window's index.
-              SELECT payload_json FROM orchestration_v2_projection_runs
+              SELECT payload_json FROM exodus_runs
               WHERE thread_id = ${threadId} AND status = 'cancelled'
                 ${floor === undefined ? sql`` : sql`AND (completed_at IS NULL OR completed_at >= ${floorCompletedAt})`}`
           ).pipe(Effect.flatMap(decodeRows(decodeRunPayload, threadId)));
@@ -503,7 +503,7 @@ export function makeDelegatedQueries(deps: {
         Effect.gen(function* () {
           yield* requireThread(threadId);
           const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_runs
+          SELECT payload_json FROM exodus_runs
           WHERE run_id = ${runId} AND thread_id = ${threadId}`;
           return rows[0] === undefined ? undefined : yield* decodeRunPayload(rows[0].payload_json);
         }),
@@ -513,7 +513,7 @@ export function makeDelegatedQueries(deps: {
   const getMessageCount = (threadId: ThreadId) =>
     sql<{
       count: number;
-    }>`SELECT COUNT(*) AS count FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}`.pipe(
+    }>`SELECT COUNT(*) AS count FROM exodus_messages WHERE thread_id = ${threadId}`.pipe(
       Effect.map((rows) => rows[0]?.count ?? 0),
       Effect.mapError(controlReadError(threadId)),
     );
@@ -528,7 +528,7 @@ export function makeDelegatedQueries(deps: {
           WHERE thread_id = ${threadId}
             AND type IN ('command_execution', 'dynamic_tool')
             AND (run_id IS NULL OR run_id NOT IN (
-              SELECT run_id FROM orchestration_v2_projection_runs
+              SELECT run_id FROM exodus_runs
               WHERE thread_id = ${threadId} AND status = 'rolled_back'
             ))
         )
@@ -552,7 +552,7 @@ export function makeDelegatedQueries(deps: {
   const getRunCount = (threadId: ThreadId) =>
     sql<{
       count: number;
-    }>`SELECT COUNT(*) AS count FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId}`.pipe(
+    }>`SELECT COUNT(*) AS count FROM exodus_runs WHERE thread_id = ${threadId}`.pipe(
       Effect.map((rows) => rows[0]?.count ?? 0),
       Effect.mapError(controlReadError(threadId)),
     );
@@ -574,7 +574,7 @@ export function makeDelegatedQueries(deps: {
   const hasPendingDelegatedCompletion = Effect.fn("ProjectionStore.hasPendingDelegatedCompletion")(
     (childThreadId: ThreadId) =>
       sql`SELECT 1 FROM orchestration_v2_projection_subagents AS task
-        LEFT JOIN orchestration_v2_projection_runs AS owner ON owner.run_id = task.run_id
+        LEFT JOIN exodus_runs AS owner ON owner.run_id = task.run_id
         WHERE task.child_thread_id = ${childThreadId} AND task.origin = 'app_owned'
           AND (json_extract(task.payload_json, '$.result') IS NULL
             OR (task.completion_delivery_state = 'claimed'

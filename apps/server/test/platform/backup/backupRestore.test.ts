@@ -247,7 +247,7 @@ const seedHome = (baseDir: string, missingProject: string, presentProject: strin
       )
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
+      INSERT INTO exodus_messages (
         message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
       ) VALUES (
         'msg-be20', 'thread-be20', 'user', 0, ${at}, ${at}, '{"text":"hello history"}', 'hello history'
@@ -367,9 +367,7 @@ const readRestored = (databasePath: string) => {
       | { name: string }
       | undefined;
     const history = db
-      .prepare(
-        "SELECT search_text FROM orchestration_v2_projection_messages WHERE message_id = 'msg-be20'",
-      )
+      .prepare("SELECT search_text FROM exodus_messages WHERE message_id = 'msg-be20'")
       .get() as { search_text: string } | undefined;
     const cursor = db
       .prepare(

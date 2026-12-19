@@ -1,3 +1,4 @@
+import { encodeRunPayload } from "../../../../../src/execution/kernel/executionRecords.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
@@ -26,7 +27,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import {
   encodeRunAttemptPayload,
-  encodeRunPayload,
   encodeThreadPayload,
   encodeTurnItemPayload,
 } from "../../../../../src/execution/engine/projection/codecs.ts";
@@ -94,7 +94,7 @@ const seedTables = Effect.fnUntraced(function* (
     for (const run of record.runs) {
       const runJson = yield* encodeRunPayload(run);
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
           status, requested_at, completed_at, payload_json
         ) VALUES (

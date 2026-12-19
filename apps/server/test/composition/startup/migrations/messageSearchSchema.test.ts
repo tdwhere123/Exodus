@@ -47,7 +47,7 @@ it.effect.each(["inserted", "updated", "rebuilt"])(
         );
         const searchText = path === "rebuilt" ? null : normalized;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_messages
+          INSERT INTO exodus_messages
             (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
           VALUES (${String(index)}, 'thread-1', 'user', 0,
             '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z',
@@ -56,7 +56,7 @@ it.effect.each(["inserted", "updated", "rebuilt"])(
         `;
         if (path === "updated") {
           yield* sql`
-            UPDATE orchestration_v2_projection_messages
+            UPDATE exodus_messages
             SET payload_json = ${payload}, search_text = ${searchText}
             WHERE message_id = ${String(index)}
           `;
@@ -66,7 +66,7 @@ it.effect.each(["inserted", "updated", "rebuilt"])(
       const indexed = yield* sql<{ readonly messageId: string }>`
         SELECT messages.message_id AS "messageId"
         FROM orchestration_v2_message_search AS search
-        INNER JOIN orchestration_v2_projection_messages AS messages ON messages.rowid = search.rowid
+        INNER JOIN exodus_messages AS messages ON messages.rowid = search.rowid
         ORDER BY messages.rowid
       `;
       assert.deepEqual(

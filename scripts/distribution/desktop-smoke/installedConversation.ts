@@ -63,7 +63,7 @@ export function readInstalledExchange({
     const runs = db
       .prepare(
         `SELECT run_id AS id, status, json_extract(payload_json, '$.userMessageId') AS userMessageId
-         FROM orchestration_v2_projection_runs WHERE thread_id=?`,
+         FROM exodus_runs WHERE thread_id=?`,
       )
       .all(thread);
     if (!runs.some(({ status }) => status === "completed")) return undefined;
@@ -74,7 +74,7 @@ export function readInstalledExchange({
       .prepare(
         `SELECT message_id AS id, role, run_id AS runId, streaming,
              json_extract(payload_json, '$.text') AS text
-         FROM orchestration_v2_projection_messages
+         FROM exodus_messages
          WHERE thread_id=? AND (role='user' OR role='assistant') ORDER BY message_id`,
       )
       .all(thread);

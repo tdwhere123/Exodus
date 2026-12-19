@@ -373,7 +373,7 @@ it.effect("rejects a stop request naming another member's active run", () =>
     const { sql, first, second, command } = yield* seed();
     const runId = runFor(second.threadId);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_runs
+      INSERT INTO exodus_runs
         (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
       VALUES (${runId}, ${second.threadId}, 1, 'pi', 'running', ${when},
         json_object('activeAttemptId', 'active-attempt'))

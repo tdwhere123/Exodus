@@ -89,7 +89,7 @@ const insertRun = Effect.fn("UsageAttributionFixture.insertRun")(function* (inpu
   const instanceId = input.instanceId === undefined ? pi : input.instanceId;
   yield* insertThread(input.threadId, instanceId ?? pi);
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, completed_at, payload_json
     ) VALUES (
       ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', ${instanceId},

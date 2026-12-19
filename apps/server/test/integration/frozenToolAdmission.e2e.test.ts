@@ -85,7 +85,7 @@ const activateSnapshot = Effect.fn("FrozenToolAdmissionTest.activateSnapshot")(f
     cwd: snapshot.workspaceIdentity.cwd,
   });
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
     ) VALUES (${runId}, ${snapshot.t3ThreadId}, 1, 'pi', ${DEFAULT_PI_INSTANCE}, 'running', ${JOURNEY_TIME},
       '{"rootNodeId":"node:admitted-tool-turn"}')

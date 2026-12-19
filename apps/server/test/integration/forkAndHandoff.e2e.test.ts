@@ -431,7 +431,7 @@ it.effect(
         `;
       }
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES
           ('msg-empty', ${originCaller!.threadId}, 'assistant', 0, ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{"text":""}'),

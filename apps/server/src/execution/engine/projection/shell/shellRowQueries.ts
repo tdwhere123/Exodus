@@ -68,7 +68,7 @@ const pausedQueueCount = (sql: SqlClient.SqlClient, include = true) =>
   include
     ? sql`
   CASE WHEN json_type(t.payload_json, '$.queuePause.hold') = 'object' THEN (
-                SELECT COUNT(*) FROM orchestration_v2_projection_runs queued
+                SELECT COUNT(*) FROM exodus_runs queued
                 WHERE queued.thread_id = t.thread_id AND queued.status = 'queued'
               ) END`
     : sql`NULL`;
@@ -79,8 +79,8 @@ const queryShellRunItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyAr
           per_run.item_count - CASE
             WHEN EXISTS (
               SELECT 1
-              FROM orchestration_v2_projection_runs AS run
-                INDEXED BY orchestration_v2_projection_runs_run_status_idx
+              FROM exodus_runs AS run
+                INDEXED BY exodus_runs_run_status_idx
               WHERE run.run_id = per_run.run_id
                 AND (
                   run.status IN ('queued', 'cancelled')
@@ -129,8 +129,8 @@ const queryShellItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
         resolved_groups AS (
           SELECT cg.thread_id, cg.run_id, cg.raw_count, run.status AS run_status
           FROM counted_groups AS cg
-          LEFT JOIN orchestration_v2_projection_runs AS run
-            INDEXED BY orchestration_v2_projection_runs_run_status_idx
+          LEFT JOIN exodus_runs AS run
+            INDEXED BY exodus_runs_run_status_idx
             ON run.run_id = cg.run_id
           WHERE COALESCE(cg.run_id, '') = ''
             OR run.run_id IS NOT NULL
@@ -186,7 +186,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
     return sql`(
         ${run}.status <> 'failed'
         AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages prompt
+          SELECT 1 FROM exodus_messages prompt
           WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
             AND ${isIdleCompactionMessage("prompt")}
         ) AND NOT EXISTS (
@@ -201,7 +201,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   // The newest run not held or outlived before it started, matching latestUnheldRun.
   const presentedShellRunId = (threadId: Statement.Fragment) => sql`(
       SELECT candidate.run_id
-      FROM orchestration_v2_projection_runs candidate
+      FROM exodus_runs candidate
       WHERE candidate.thread_id = ${threadId}
         AND NOT (
           candidate.status = 'queued'
@@ -212,7 +212,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
           AND json_extract(candidate.payload_json, '$.startedAt') IS NULL
           AND candidate.completed_at IS NOT NULL
           AND EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runs earlier
+            SELECT 1 FROM exodus_runs earlier
             WHERE earlier.thread_id = candidate.thread_id
               AND earlier.ordinal < candidate.ordinal
               AND earlier.status <> 'queued'
@@ -233,7 +233,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   const isBackgroundWakeShellRun = (alias: string) => {
     const run = sql.literal(alias);
     return sql`EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_messages wake
+        SELECT 1 FROM exodus_messages wake
         WHERE wake.message_id = json_extract(${run}.payload_json, '$.userMessageId')
           AND json_extract(wake.payload_json, '$.notification.source.kind')
             IN ('background_task', 'background_command', 'command', 'monitor')
@@ -241,7 +241,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
           AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
           AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
       ) AND NOT EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_messages steer
+        SELECT 1 FROM exodus_messages steer
         WHERE steer.run_id = ${run}.run_id
           AND json_extract(steer.payload_json, '$.createdBy') = 'user'
       )`;
@@ -288,8 +288,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 SELECT r.status
                 -- Read active runs by status. Walking the ordinal index to skip this sort
                 -- reads every run of a thread with none active.
-                FROM orchestration_v2_projection_runs r
-                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                FROM exodus_runs r
+                  INDEXED BY exodus_runs_thread_status_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'starting', 'running', 'waiting')
                   AND NOT ${isSilentShellRun("r")}
@@ -302,8 +302,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                   json_extract(r.payload_json, '$.startedAt'),
                   r.requested_at
                 )
-                FROM orchestration_v2_projection_runs r
-                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                FROM exodus_runs r
+                  INDEXED BY exodus_runs_thread_status_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'starting', 'running', 'waiting')
                   AND NOT ${isSilentShellRun("r")}
@@ -354,7 +354,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               ) AS blocking_failure_payload_json,
               (
                 SELECT request.payload_json
-                FROM orchestration_v2_projection_runtime_requests request
+                FROM exodus_runtime_interactions request
                 WHERE request.thread_id = t.thread_id
                   AND request.status = 'pending'
                 ORDER BY (request.kind = 'user_input') ASC,
@@ -364,8 +364,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost so completed history is never scanned for a pending secret.
-                FROM orchestration_v2_projection_runs r
-                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                FROM exodus_runs r
+                  INDEXED BY exodus_runs_thread_status_idx
                 CROSS JOIN orchestration_v2_projection_turn_items secret
                   INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
                 WHERE r.thread_id = t.thread_id
@@ -386,7 +386,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               ) AS pending_link_request_payload_json,
               (
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
+                FROM exodus_messages message
                 WHERE message.thread_id = t.thread_id
                   AND message.role = 'user'
                   AND NOT ${isIdleCompactionMessage("message")}
@@ -395,7 +395,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               ) AS latest_user_message_at,
               (
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
+                FROM exodus_messages message
                 WHERE message.thread_id = t.thread_id
                   AND message.role = 'user'
                   AND json_extract(message.payload_json, '$.createdBy') = 'user'
@@ -411,21 +411,21 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                   AND plan.status = 'active'
               ) AS has_actionable_proposed_plan
             FROM orchestration_v2_projection_threads t
-            LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
+            LEFT JOIN exodus_runs active ON active.run_id = (
               SELECT r.run_id
-              FROM orchestration_v2_projection_runs r
-                INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+              FROM exodus_runs r
+                INDEXED BY exodus_runs_thread_status_idx
               WHERE r.thread_id = t.thread_id
                 AND r.status IN ('preparing', 'starting', 'running')
                 AND NOT ${isSilentShellRun("r")}
               ORDER BY r.ordinal DESC, r.run_id DESC
               LIMIT 1
             )
-            LEFT JOIN orchestration_v2_projection_runs presented
+            LEFT JOIN exodus_runs presented
               ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
-            LEFT JOIN orchestration_v2_projection_runs blocked ON blocked.run_id = (
+            LEFT JOIN exodus_runs blocked ON blocked.run_id = (
               SELECT candidate.run_id
-              FROM orchestration_v2_projection_runs candidate
+              FROM exodus_runs candidate
               WHERE candidate.thread_id = t.thread_id
                 AND candidate.status <> 'queued'
                 AND NOT (
@@ -481,12 +481,12 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
       ? sql<ShellRunRow>`
             SELECT thread_id, run_id, ordinal,
               CASE WHEN status = 'rolled_back' THEN completed_at END AS rolled_back_at
-            FROM orchestration_v2_projection_runs
+            FROM exodus_runs
           `
       : sql<ShellRunRow>`
             SELECT thread_id, run_id, ordinal,
               CASE WHEN status = 'rolled_back' THEN completed_at END AS rolled_back_at
-            FROM orchestration_v2_projection_runs
+            FROM exodus_runs
             WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
           `;
 
@@ -520,7 +520,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
         INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
       LEFT JOIN orchestration_v2_projection_provider_threads p
         ON p.provider_thread_id = i.provider_thread_id
-      LEFT JOIN orchestration_v2_projection_runs r
+      LEFT JOIN exodus_runs r
         ON r.run_id = i.run_id
       WHERE i.type IN ('command_execution', 'dynamic_tool', 'subagent')
         AND i.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')

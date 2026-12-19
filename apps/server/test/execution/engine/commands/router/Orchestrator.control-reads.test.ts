@@ -631,7 +631,7 @@ it.effect(
         assert.ok(shell);
         assert.equal(shell.autoSettleDisabledAt == null, enabled);
       }
-      yield* sql`INSERT INTO orchestration_v2_projection_messages
+      yield* sql`INSERT INTO exodus_messages
       (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('obsolete', ${threadId}, NULL, NULL, 'assistant', 0, ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
       assert.equal((yield* Effect.exit(projections.getThreadProjection(threadId)))._tag, "Failure");
@@ -955,10 +955,10 @@ it.effect("keeps the store's read failure as the cause when a command projection
         creationSource: "web",
       });
     }
-    yield* sql`INSERT INTO orchestration_v2_projection_messages
+    yield* sql`INSERT INTO exodus_messages
       (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('obsolete-user', ${unreadableMessage}, NULL, NULL, 'user', 0, ${now}, ${now}, '{"obsolete":true}')`;
-    yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests
+    yield* sql`INSERT INTO exodus_runtime_interactions
       (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
       VALUES ('request:unreadable', ${unreadableRequest}, 'node:unreadable', 'user-input', 'pending', ${now}, '{}')`;
     for (const command of [
@@ -2176,8 +2176,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
       }, 0);
     const shortSteps = readSteps();
     if (hasStat) assert.isAbove(shortSteps, 0);
-    const addHistory = (table: string, key: string, renamed: ReadonlyArray<string> = []) => {
-      const name = `orchestration_v2_projection_${table}`;
+    const addHistory = (name: string, key: string, renamed: ReadonlyArray<string> = []) => {
       const columns = copy
         .prepare(`SELECT name FROM pragma_table_info('${name}')`)
         .all()
@@ -2194,20 +2193,22 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
         SELECT ${values.join(", ")} FROM ${name}, history
         WHERE '${parentThreadId}' IN (${columns.filter((column) => column.endsWith("thread_id")).join(", ")})`);
     };
-    addHistory("nodes", "node_id");
-    addHistory("turn_items", "turn_item_id", ["node_id"]);
-    addHistory("subagents", "subagent_id", ["child_thread_id"]);
-    addHistory("context_transfers", "context_transfer_id", [
+    addHistory("orchestration_v2_projection_nodes", "node_id");
+    addHistory("orchestration_v2_projection_turn_items", "turn_item_id", ["node_id"]);
+    addHistory("orchestration_v2_projection_subagents", "subagent_id", ["child_thread_id"]);
+    addHistory("orchestration_v2_projection_context_transfers", "context_transfer_id", [
       "source_thread_id",
       "target_thread_id",
     ]);
-    addHistory("runs", "run_id");
+    addHistory("exodus_runs", "run_id");
     // The history's runs have ended; only the parent's own run is still going.
-    copy.exec(`UPDATE orchestration_v2_projection_runs
+    copy.exec(`UPDATE exodus_runs
       SET status = 'completed', completed_at = requested_at WHERE run_id LIKE '%:history:%'`);
-    addHistory("run_attempts", "attempt_id", ["run_id"]);
-    addHistory("messages", "message_id");
-    addHistory("provider_turns", "provider_turn_id", ["run_attempt_id"]);
+    addHistory("orchestration_v2_projection_run_attempts", "attempt_id", ["run_id"]);
+    addHistory("exodus_messages", "message_id");
+    addHistory("orchestration_v2_projection_provider_turns", "provider_turn_id", [
+      "run_attempt_id",
+    ]);
     if (hasStat) assert.isAtMost(readSteps(), shortSteps * 1.1);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -2345,13 +2346,12 @@ it.effect("records a secret and a link card without reading the thread's history
         );
     const short = replay();
     const history: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
-      ["runs", "run_id", []],
-      ["run_attempts", "attempt_id", ["run_id"]],
-      ["nodes", "node_id", ["run_id"]],
-      ["provider_turns", "provider_turn_id", ["run_attempt_id"]],
+      ["exodus_runs", "run_id", []],
+      ["orchestration_v2_projection_run_attempts", "attempt_id", ["run_id"]],
+      ["orchestration_v2_projection_nodes", "node_id", ["run_id"]],
+      ["orchestration_v2_projection_provider_turns", "provider_turn_id", ["run_attempt_id"]],
     ];
-    for (const [table, key, renamed] of history) {
-      const name = `orchestration_v2_projection_${table}`;
+    for (const [name, key, renamed] of history) {
       const columns = copy
         .prepare(`SELECT name FROM pragma_table_info('${name}')`)
         .all()
@@ -3023,7 +3023,7 @@ it.effect("a running provider-turn update reads only the thread's queued and run
     // The deferred-steer reactor runs in a fiber forked by the layer, so observe at layer level.
     const observe: Statement.Transformer = (statement) => {
       const compiled = statement.compile();
-      return armed && /FROM orchestration_v2_projection_runs\b/.test(compiled[0])
+      return armed && /FROM exodus_runs\b/.test(compiled[0])
         ? Deferred.succeed(runsReads, compiled).pipe(Effect.as(statement))
         : Effect.succeed(statement);
     };
@@ -3174,10 +3174,7 @@ it.effect(
         Statement.CurrentTransformer,
         (statement, _make, _fiber, _span) => {
           const [query, params] = statement.compile();
-          if (
-            query.includes("FROM orchestration_v2_projection_runs") &&
-            params.includes(parentThreadId)
-          )
+          if (query.includes("FROM exodus_runs") && params.includes(parentThreadId))
             runReads.push(query);
           return Effect.succeed(statement);
         },

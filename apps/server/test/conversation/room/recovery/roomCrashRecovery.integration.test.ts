@@ -198,7 +198,7 @@ const assertNativeDeliveries = Effect.fn("RoomCrashTest.assertNativeDeliveries")
     const rows = yield* sql`
       SELECT run.run_id AS runId, run.thread_id AS threadId,
         json_extract(snapshot.snapshot_json, '$.explicitSources[0].sourceId') AS sourceId
-      FROM orchestration_v2_projection_runs AS run
+      FROM exodus_runs AS run
       JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
       WHERE json_extract(run.payload_json, '$.userMessageId') = ${delivery.commandId}
     `;

@@ -85,7 +85,7 @@ function seedNativeTurnItem(
   });
   return Effect.gen(function* () {
     yield* sql`
-      INSERT OR IGNORE INTO orchestration_v2_projection_runs (
+      INSERT OR IGNORE INTO exodus_runs (
         run_id, thread_id, ordinal, provider, provider_thread_id, status,
         requested_at, completed_at, payload_json, provider_instance_id
       ) VALUES (

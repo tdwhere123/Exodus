@@ -111,7 +111,7 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
   if (command.delegatedCompletion !== undefined) {
     return yield* sql<{ runId: RunId; taskId: NodeId }>`
       SELECT run.run_id AS runId, task.value AS taskId
-      FROM orchestration_v2_projection_runs run,
+      FROM exodus_runs run,
         json_each(run.payload_json, '$.delegatedCompletion.delivery.taskIds') task
       WHERE run.thread_id = ${command.threadId}
         AND json_extract(run.payload_json, '$.delegatedCompletion.disposition') = 'open'
@@ -130,7 +130,7 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
   return yield* sql<{ runId: RunId; taskId: NodeId }>`
     SELECT task.run_id AS runId, task.subagent_id AS taskId
     FROM orchestration_v2_projection_subagents task
-    JOIN orchestration_v2_projection_runtime_requests request
+    JOIN exodus_runtime_interactions request
       ON request.thread_id = task.child_thread_id AND request.kind = 'user_input'
       AND request.status = 'pending' AND json_extract(request.payload_json, '$.escalatedToUserAt') IS NULL
     WHERE task.thread_id = ${command.threadId} AND task.child_thread_id = ${source.childThreadId}
@@ -188,7 +188,7 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
         const [latest] = yield* sql<{ snapshotId: ExecutionSnapshotId }>`
           SELECT snapshot.snapshot_id AS snapshotId
           FROM exodus_execution_snapshots snapshot
-          JOIN orchestration_v2_projection_runs run ON run.run_id = snapshot.run_id
+          JOIN exodus_runs run ON run.run_id = snapshot.run_id
           WHERE snapshot.binding_id = ${binding.bindingId} AND snapshot.binding_generation = ${binding.generation}
             AND json_extract(run.payload_json, '$.startedAt') IS NOT NULL
             AND snapshot.snapshot_id NOT LIKE 'worker-wake:%'

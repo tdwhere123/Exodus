@@ -33,7 +33,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 
-import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
+import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
 import { isProjectionStoreThreadNotFoundError } from "../../execution/engine/projection/errors.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";

@@ -184,7 +184,7 @@ export const prepareNativeForkInTx = Effect.fn("ExodusForkCommands.prepareNative
     } as const satisfies ForkCreateResult;
   }
   const [cutRun] = yield* sql<{ readonly status: string }>`
-        SELECT r.status FROM orchestration_v2_projection_runs AS r
+        SELECT r.status FROM exodus_runs AS r
         JOIN orchestration_v2_projection_threads AS t ON t.thread_id = r.thread_id
         WHERE r.run_id = ${payload.originCutRunId} AND r.thread_id = ${originBinding.threadId}
           AND t.deleted_at IS NULL

@@ -41,8 +41,8 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
     ${row}.status IN ('completed', 'failed', 'cancelled', 'interrupted')
     AND COALESCE(${row}.completion_delivery_state, '') IN ('acknowledged', 'delivered', 'disposed')
     AND NOT EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runs AS run
-        INDEXED BY orchestration_v2_projection_runs_run_status_idx
+      SELECT 1 FROM exodus_runs AS run
+        INDEXED BY exodus_runs_run_status_idx
       WHERE run.run_id = ${row}.run_id
         AND run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
     )
@@ -62,8 +62,8 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
   // old run. Counting those as live work drags each run's nodes and subagents into every window.
   const todoListOfSettledRun = (row: Statement.Fragment) => sql`(
     ${row}.kind = 'todo_list' AND ${row}.run_id IS NOT NULL AND NOT EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runs AS todo_run
-        INDEXED BY orchestration_v2_projection_runs_run_status_idx
+      SELECT 1 FROM exodus_runs AS todo_run
+        INDEXED BY exodus_runs_run_status_idx
       WHERE todo_run.run_id = ${row}.run_id
         AND todo_run.status IN ('queued','preparing','starting','running','waiting')
     ))`;
@@ -145,7 +145,7 @@ export function makeCanonicalRecordQueries(deps: {
           SELECT run.ordinal, run.requested_at
           FROM orchestration_v2_projection_turn_items AS item
             INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
-          INNER JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+          INNER JOIN exodus_runs AS run ON run.run_id = item.run_id
           WHERE item.thread_id = ${threadId}
             AND item.type = 'compaction' AND item.status = 'completed'
             AND item.type NOT IN ${CONVERSATION_INDEX_EXCLUDED_TYPES}
@@ -155,7 +155,7 @@ export function makeCanonicalRecordQueries(deps: {
         )
         SELECT run.run_id
         FROM compaction
-        INNER JOIN orchestration_v2_projection_runs AS run ON run.thread_id = ${threadId}
+        INNER JOIN exodus_runs AS run ON run.thread_id = ${threadId}
         WHERE run.ordinal >= compaction.ordinal
           OR run.completed_at IS NULL
           OR run.completed_at >= compaction.requested_at
@@ -163,7 +163,7 @@ export function makeCanonicalRecordQueries(deps: {
         UNION
         SELECT message.run_id
         FROM compaction
-        INNER JOIN orchestration_v2_projection_messages AS message
+        INNER JOIN exodus_messages AS message
           ON message.message_id = ${keep.keepMessageId}
         WHERE message.thread_id = ${threadId} AND message.run_id IS NOT NULL
       `;
@@ -278,9 +278,7 @@ export function makeCanonicalRecordQueries(deps: {
         : sql`AND ${sql.literal(column)} IN (SELECT value FROM json_each(${recentRunIds}))`;
     // Without the hint SQLite reads every row of the thread to find the recent runs' rows.
     const recentRunIndex = (index: string) =>
-      recentRunIds === null
-        ? sql``
-        : sql`INDEXED BY ${sql.literal(`orchestration_v2_projection_${index}`)}`;
+      recentRunIds === null ? sql`` : sql`INDEXED BY ${sql.literal(index)}`;
 
     return Effect.all([
       (fields !== undefined && !fields.includes("runs")) ||
@@ -292,7 +290,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_runs
+            FROM exodus_runs
             WHERE ${threadColumn(
               filter?.latestRunLimit === undefined && filter?.includeLatestExecutedRun !== true
                 ? filter?.runIds
@@ -303,7 +301,7 @@ export function makeCanonicalRecordQueries(deps: {
                 filter?.latestRunLimit !== undefined
                   ? sql`AND run_id IN (
                       SELECT run_id FROM (
-                        SELECT run_id FROM orchestration_v2_projection_runs
+                        SELECT run_id FROM exodus_runs
                         WHERE thread_id = ${threadId}
                         ORDER BY ordinal DESC
                         LIMIT ${filter.latestRunLimit}
@@ -312,7 +310,7 @@ export function makeCanonicalRecordQueries(deps: {
                         filter.runStatuses === undefined
                           ? sql``
                           : sql`UNION
-                      SELECT run_id FROM orchestration_v2_projection_runs
+                      SELECT run_id FROM exodus_runs
                       WHERE thread_id = ${threadId}
                         AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))`
                       }
@@ -327,12 +325,12 @@ export function makeCanonicalRecordQueries(deps: {
                     ORDER BY +ordinal ASC`
                       : filter.includeLatestExecutedRun === true
                         ? sql`AND run_id IN (
-                      SELECT run_id FROM orchestration_v2_projection_runs
+                      SELECT run_id FROM exodus_runs
                       WHERE thread_id = ${threadId}
                         AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
                       UNION
                       SELECT run_id FROM (
-                        SELECT run_id FROM orchestration_v2_projection_runs
+                        SELECT run_id FROM exodus_runs
                         WHERE thread_id = ${threadId}
                           AND status <> 'queued'
                           AND NOT (
@@ -348,7 +346,7 @@ export function makeCanonicalRecordQueries(deps: {
                     ORDER BY ordinal ASC`
                         : sql`AND (status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
                     OR run_id = (
-                      SELECT run_id FROM orchestration_v2_projection_runs
+                      SELECT run_id FROM exodus_runs
                       WHERE thread_id = ${threadId}
                         AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
                       ORDER BY ordinal DESC
@@ -379,7 +377,7 @@ export function makeCanonicalRecordQueries(deps: {
                   // node's run is always a run of its own thread, and an active run is recent.
                   sql`node.rowid IN (
                     SELECT rowid FROM orchestration_v2_projection_nodes
-                      ${recentRunIndex("nodes_thread_run_idx")}
+                      ${recentRunIndex("orchestration_v2_projection_nodes_thread_run_idx")}
                     WHERE thread_id = ${threadId}
                       AND (kind IN ('tool_call', 'assistant_message', 'reasoning')
                         AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
@@ -403,7 +401,7 @@ export function makeCanonicalRecordQueries(deps: {
                     SELECT rowid FROM orchestration_v2_projection_nodes
                     WHERE thread_id = ${threadId}
                       AND run_id IN (
-                        SELECT run_id FROM orchestration_v2_projection_runs
+                        SELECT run_id FROM exodus_runs
                         WHERE thread_id = ${threadId}
                           AND status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
                       )
@@ -536,7 +534,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_runtime_requests
+            FROM exodus_runtime_interactions
             WHERE thread_id = ${threadId}
               ${filter?.runtimeRequestStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestStatuses)}))`}
             ORDER BY created_at ASC, runtime_request_id ASC
@@ -545,8 +543,8 @@ export function makeCanonicalRecordQueries(deps: {
       matchesNothing(filter?.messageIds, filter?.messageRoles, filter?.messageRunIds)
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_messages
-            ${recentRunIndex("messages_run_idx")}
+            SELECT payload_json FROM exodus_messages
+            ${recentRunIndex("exodus_messages_run_idx")}
             WHERE ${recentRunIds === null ? threadColumn(filter?.messageIds) : sql.literal("thread_id")} = ${threadId}
               ${inRecentRuns("run_id")}
               ${filter?.messageIds === undefined ? sql`` : sql`AND message_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageIds)}))`}

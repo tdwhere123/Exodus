@@ -488,7 +488,7 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
     yield* send(parentThreadId, "parent", "start_immediately");
     const childThreadId = yield* delegate(parentThreadId, "unreadable child");
     yield* sql`
-      UPDATE orchestration_v2_projection_runs
+      UPDATE exodus_runs
       SET payload_json = '{"obsolete":true}'
       WHERE thread_id = ${childThreadId}
     `;

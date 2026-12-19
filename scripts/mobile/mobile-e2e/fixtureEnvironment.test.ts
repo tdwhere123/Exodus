@@ -66,7 +66,7 @@ function createSeedableSchema(dbPath: string): void {
         deleted_at TEXT,
         payload_json TEXT NOT NULL
       );
-      CREATE TABLE orchestration_v2_projection_runs (
+      CREATE TABLE exodus_runs (
         run_id TEXT PRIMARY KEY,
         thread_id TEXT NOT NULL,
         ordinal INTEGER NOT NULL,
@@ -78,7 +78,7 @@ function createSeedableSchema(dbPath: string): void {
         completed_at TEXT,
         payload_json TEXT NOT NULL
       );
-      CREATE TABLE orchestration_v2_projection_messages (
+      CREATE TABLE exodus_messages (
         message_id TEXT PRIMARY KEY,
         thread_id TEXT NOT NULL,
         run_id TEXT,
@@ -90,7 +90,7 @@ function createSeedableSchema(dbPath: string): void {
         payload_json TEXT NOT NULL,
         search_text TEXT
       );
-      CREATE TABLE orchestration_v2_projection_runtime_requests (
+      CREATE TABLE exodus_runtime_interactions (
         runtime_request_id TEXT PRIMARY KEY,
         thread_id TEXT NOT NULL,
         node_id TEXT NOT NULL,
@@ -214,14 +214,14 @@ describe("fixtureEnvironment", () => {
         ).toBe(true);
         expect(decoded[2]?.settledOverride).toBe("settled");
 
-        const runs = db
-          .prepare("SELECT payload_json FROM orchestration_v2_projection_runs")
-          .all() as Array<{ payload_json: string }>;
+        const runs = db.prepare("SELECT payload_json FROM exodus_runs").all() as Array<{
+          payload_json: string;
+        }>;
         expect(runs.map((row) => decodeRun(row.payload_json))).toHaveLength(3);
 
-        const messages = db
-          .prepare("SELECT payload_json FROM orchestration_v2_projection_messages")
-          .all() as Array<{ payload_json: string }>;
+        const messages = db.prepare("SELECT payload_json FROM exodus_messages").all() as Array<{
+          payload_json: string;
+        }>;
         expect(messages.map((row) => decodeMessage(row.payload_json))).toHaveLength(6);
 
         const items = db
@@ -233,7 +233,7 @@ describe("fixtureEnvironment", () => {
         const pendingApprovalRow = db
           .prepare(
             `SELECT payload_json
-             FROM orchestration_v2_projection_runtime_requests
+             FROM exodus_runtime_interactions
              WHERE thread_id = ? AND status = 'pending'
              ORDER BY (kind = 'user_input') ASC, created_at DESC, runtime_request_id DESC
              LIMIT 1`,

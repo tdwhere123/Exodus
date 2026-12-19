@@ -721,7 +721,7 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
       contextHandoffId: null,
     });
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
     ) VALUES (
       ${seedRunId}, ${caller.threadId}, 1, 'pi', 'running', ${now},
@@ -755,7 +755,7 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
   const cancelled = yield* start("Cancel before dispatch");
   const failed = yield* start("Interrupted after native rejection");
   yield* sql`
-    UPDATE orchestration_v2_projection_runs
+    UPDATE exodus_runs
     SET status = 'completed', completed_at = ${now}, payload_json = ${makeSeedRunPayload("completed")}
     WHERE run_id = ${seedRunId}
   `;

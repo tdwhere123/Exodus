@@ -219,7 +219,7 @@ const make = Effect.gen(function* () {
           }
         >`
         SELECT run.run_id AS id, run.status, frozen.run_id AS confirmedRunId
-        FROM orchestration_v2_projection_runs run
+        FROM exodus_runs run
         JOIN exodus_execution_snapshots snapshot ON snapshot.run_id = run.run_id
         JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = ${attempt.executionSnapshotId}
           AND frozen.run_id IS NOT NULL
@@ -266,7 +266,7 @@ const make = Effect.gen(function* () {
               OR ${attached.workItem.origin.initiator.kind} <> 'bot'
               OR json_extract(request.payload_json, '$.escalatedToUserAt') IS NOT NULL
             ), 0) AS needsHumanDecision
-            FROM orchestration_v2_projection_runtime_requests request
+            FROM exodus_runtime_interactions request
             JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
             WHERE request.thread_id = ${threadId} AND node.run_id = ${runId}
               AND request.status = 'pending'
@@ -432,7 +432,7 @@ const make = Effect.gen(function* () {
           const [published] = yield* sql<{ text: string }>`
             SELECT json_extract(message.payload_json, '$.text') AS text
             FROM exodus_source_refs AS source
-            JOIN orchestration_v2_projection_messages AS message
+            JOIN exodus_messages AS message
               ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
             WHERE source.source_id = ${attempt.result.sourceId} AND source.revision = ${attempt.result.revision}
               AND source.native_kind = 'thread_message' AND message.run_id = ${resultRunId}

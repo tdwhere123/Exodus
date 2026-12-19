@@ -13,7 +13,7 @@ import type * as Ref from "effect/Ref";
 
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {

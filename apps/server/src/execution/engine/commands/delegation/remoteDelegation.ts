@@ -13,7 +13,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
-import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
+import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";

@@ -690,7 +690,7 @@ it.effect(
       const childRun = RunId.make("run:priv-worker-complete");
       const childMsg = MessageId.make("msg:priv-worker-complete");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES (
           ${childMsg}, ${startedChildThreadId!}, ${childRun}, 'assistant', 0, ${t1}, ${t1},

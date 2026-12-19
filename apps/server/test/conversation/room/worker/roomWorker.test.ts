@@ -180,7 +180,7 @@ const seedRoomWorkerFixture = Effect.fn("RoomWorkerTest.seed")(function* (
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json
     ) VALUES (
       ${parentRunId}, ${roomThreadId}, 1, 'pi', NULL, 'running', ${timestamp}, NULL,
@@ -188,7 +188,7 @@ const seedRoomWorkerFixture = Effect.fn("RoomWorkerTest.seed")(function* (
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (
+    INSERT INTO exodus_messages (
       message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
     ) VALUES (
       ${parentMessageId}, ${roomThreadId}, ${parentRunId}, NULL, 'user', 0,
@@ -233,7 +233,7 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
       )
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_runs (
+      INSERT INTO exodus_runs (
         run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json
       ) VALUES (
         ${input.parentRunId}, ${parentThreadId}, 1, 'pi', NULL, 'running', ${timestamp}, NULL,
@@ -303,7 +303,7 @@ const simulateWorkerCompleted = Effect.fn("RoomWorkerTest.completeWorker")(funct
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (
+    INSERT INTO exodus_messages (
       message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
     ) VALUES (
       ${msgId}, ${input.childThreadId}, ${runId}, NULL, 'assistant', 0,

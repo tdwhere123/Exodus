@@ -1246,10 +1246,7 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
           span.end = (endTime, exit) => {
             end(endTime, exit);
             const query = span.attributes.get("db.query.text");
-            if (
-              typeof query === "string" &&
-              /SELECT[\s\S]*FROM orchestration_v2_projection_messages/i.test(query)
-            ) {
+            if (typeof query === "string" && /SELECT[\s\S]*FROM exodus_messages/i.test(query)) {
               messageReads.push(query);
             }
           };

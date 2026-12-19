@@ -5,8 +5,6 @@ import type {
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 
-import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
-
 export function queuedRunsInDeliveryOrder(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
 ): ReadonlyArray<OrchestrationV2Run> {
@@ -54,4 +52,33 @@ export function queueTailModelSelection(
         ),
     )?.modelSelection ?? projection.thread.modelSelection
   );
+}
+
+/** A run that still owns the thread's provider turn. */
+export function isActiveRun(run: OrchestrationV2Run): boolean {
+  return (
+    run.status === "preparing" ||
+    run.status === "starting" ||
+    run.status === "running" ||
+    run.status === "waiting"
+  );
+}
+
+export function isBufferedProviderNotification(
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
+  >,
+): boolean {
+  return (
+    message.createdBy === "agent" &&
+    message.creationSource === "provider" &&
+    message.notification !== undefined &&
+    message.delegatedCompletion === undefined
+  );
+}
+
+/** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
+export function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
+  return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
 }

@@ -160,7 +160,7 @@ export const layer = Layer.effectDiscard(
 
     const hasActiveRun = sql<{ readonly active: number }>`
       SELECT EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_runs
+        SELECT 1 FROM exodus_runs
         WHERE status IN ('preparing', 'starting', 'running')
       ) AS active
     `.pipe(

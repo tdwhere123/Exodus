@@ -384,7 +384,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       json_extract(run.payload_json, '$.executionLocation.host') AS started_host,
       json_extract(run.payload_json, '$.executionLocation.cwd') AS started_cwd
     FROM orchestration_v2_projection_turn_items AS item
-    LEFT JOIN orchestration_v2_projection_runs AS run
+    LEFT JOIN exodus_runs AS run
       ON item.type IN ('user_message', 'assistant_message')
       AND run.run_id = item.run_id AND run.thread_id = item.thread_id
     LEFT JOIN exodus_execution_snapshots AS snapshot
@@ -429,7 +429,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     const encodedRequestIds = encodeIdList([...runtimeRequestIds]);
     const statusRows = yield* sql<RuntimeRequestStatusRow>`
       SELECT runtime_request_id, status
-      FROM orchestration_v2_projection_runtime_requests
+      FROM exodus_runtime_interactions
       WHERE runtime_request_id IN (SELECT value FROM json_each(${encodedRequestIds}))
     `;
     for (const row of statusRows) {

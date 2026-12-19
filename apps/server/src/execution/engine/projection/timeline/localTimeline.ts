@@ -186,7 +186,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     // Only these runs and attempts can hide rows, and their columns are all visibility reads.
     const [hidingRuns, superseded] = yield* Effect.all([
       sql<{ id: RunId; status: OrchestrationV2Run["status"] }>`
-        SELECT run_id AS id, status FROM orchestration_v2_projection_runs
+        SELECT run_id AS id, status FROM exodus_runs
         WHERE thread_id = ${threadId} AND status IN ('rolled_back', 'queued', 'cancelled')`,
       sql<{ runId: RunId; rootNodeId: NodeId; status: "superseded" }>`
         SELECT run_id AS runId, root_node_id AS rootNodeId, status

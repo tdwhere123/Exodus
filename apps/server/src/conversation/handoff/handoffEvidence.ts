@@ -88,7 +88,7 @@ export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent"
     const { selection } = input;
     const admissions = yield* sql<{ readonly snapshotId: ExecutionSnapshotId }>`
       SELECT s.snapshot_id AS snapshotId FROM exodus_execution_snapshots AS s
-      LEFT JOIN orchestration_v2_projection_runs AS r ON r.run_id = s.run_id
+      LEFT JOIN exodus_runs AS r ON r.run_id = s.run_id
       WHERE s.binding_id = ${input.targetBindingId}
         AND (r.status IS NULL OR r.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
           OR json_extract(s.snapshot_json, '$.createdAt') >= ${input.now})

@@ -120,7 +120,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
           yield* sql`INSERT INTO discarded_data VALUES (zeroblob(4194304))`;
           yield* sql`DROP TABLE discarded_data`;
           yield* sql`
-            INSERT INTO orchestration_v2_projection_messages (
+            INSERT INTO exodus_messages (
               message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
             )
             VALUES (
@@ -173,7 +173,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
             yield* sql`
               SELECT messages.message_id AS "messageId"
               FROM orchestration_v2_message_search AS search
-              INNER JOIN orchestration_v2_projection_messages AS messages
+              INNER JOIN exodus_messages AS messages
                 ON messages.rowid = search.rowid
               WHERE orchestration_v2_message_search MATCH '"needle"'
             `,

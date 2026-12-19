@@ -944,7 +944,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
           ) VALUES ('rollback-obsolete-transcript', ${threadId}, ${runId(1)}, ${nodeId(1)},
             NULL, NULL, NULL, 1, 'assistant_message', 'completed', ${DateTime.formatIso(history.now)},
             '{"obsolete":"transcript"}')`;
-        yield* sql`UPDATE orchestration_v2_projection_runs
+        yield* sql`UPDATE exodus_runs
           SET payload_json = '{"obsolete":"run"}' WHERE run_id = ${runId(1)}`;
         yield* sql`UPDATE orchestration_v2_projection_nodes
           SET payload_json = '{"obsolete":"node"}' WHERE node_id = ${nodeId(1)}`;
@@ -962,7 +962,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
         assert.deepEqual(history.restored, [checkpointId(2)]);
         assert.sameMembers(history.deletedRefs, [3, 4, 5, 6].map(checkpointId));
         const runs = yield* sql<{ ordinal: number; status: string }>`
-          SELECT ordinal, status FROM orchestration_v2_projection_runs
+          SELECT ordinal, status FROM exodus_runs
           WHERE thread_id = ${threadId} ORDER BY ordinal`;
         assert.deepEqual(
           runs.map((run) => run.status),

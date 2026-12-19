@@ -162,7 +162,7 @@ const seedActiveRunPrincipal = Effect.fn("BotHistoryTest.seedActiveRunPrincipal"
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_thread_id, status,
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
@@ -289,7 +289,7 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
         },
   );
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_runs (
+    INSERT OR IGNORE INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_thread_id, status,
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
@@ -307,7 +307,7 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (
+    INSERT INTO exodus_messages (
       message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
     ) VALUES (
       ${input.messageId}, ${input.threadId}, ${input.runId}, ${input.role}, 0, ${ts}, ${ts},

@@ -4,9 +4,6 @@ export const engineIndex1Ddl = [
   `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
   `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,
   `CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`,
-  `CREATE UNIQUE INDEX orchestration_v2_projection_runs_thread_ordinal_idx ON orchestration_v2_projection_runs(thread_id, ordinal)`,
-  `CREATE INDEX orchestration_v2_projection_runs_provider_thread_idx ON orchestration_v2_projection_runs(provider_thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_runs_thread_status_idx ON orchestration_v2_projection_runs(thread_id, status)`,
   `CREATE UNIQUE INDEX orchestration_v2_projection_run_attempts_run_ordinal_idx ON orchestration_v2_projection_run_attempts(run_id, attempt_ordinal)
   `,
   `CREATE INDEX orchestration_v2_projection_run_attempts_thread_idx ON orchestration_v2_projection_run_attempts(thread_id, run_id)`,
@@ -18,11 +15,6 @@ export const engineIndex1Ddl = [
   `CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx ON orchestration_v2_projection_provider_turns(thread_id)`,
   `CREATE UNIQUE INDEX orchestration_v2_projection_provider_turns_thread_ordinal_idx ON orchestration_v2_projection_provider_turns(provider_thread_id, ordinal)
   `,
-  `CREATE INDEX orchestration_v2_projection_runtime_requests_thread_status_idx ON orchestration_v2_projection_runtime_requests(thread_id, status)
-  `,
-  `CREATE INDEX orchestration_v2_projection_messages_thread_created_idx ON orchestration_v2_projection_messages(thread_id, created_at, message_id)
-  `,
-  `CREATE INDEX orchestration_v2_projection_messages_run_idx ON orchestration_v2_projection_messages(run_id)`,
   `CREATE INDEX orchestration_v2_projection_plans_thread_idx ON orchestration_v2_projection_plans(thread_id)`,
   `CREATE INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)
   `,
@@ -59,14 +51,6 @@ export const engineIndex1Ddl = [
       AND aggregate_kind = 'thread'
       AND event_type = 'thread.created'
   `,
-  `CREATE INDEX orchestration_v2_projection_runs_recovery_idx
-    ON orchestration_v2_projection_runs(status, thread_id)
-    WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-  `,
-  `CREATE INDEX orchestration_v2_projection_requests_recovery_idx
-    ON orchestration_v2_projection_runtime_requests(thread_id)
-    WHERE status = 'pending'
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_recovery_idx
     ON orchestration_v2_projection_turn_items(thread_id)
     WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
@@ -77,10 +61,6 @@ export const engineIndex1Ddl = [
     ON orchestration_v2_projection_turn_items(thread_id, run_id)
     WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
       AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
-  `,
-  `CREATE INDEX orchestration_v2_projection_messages_latest_user_idx
-    ON orchestration_v2_projection_messages(thread_id, updated_at DESC, message_id DESC)
-    WHERE role = 'user'
   `,
   `CREATE INDEX orchestration_v2_projection_turn_items_user_message_idx
     ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)
@@ -125,12 +105,6 @@ export const engineIndex1Ddl = [
       AND json_extract(payload_json, '$.forkedFrom.type') = 'node'
       ELSE 0 END
   `,
-  `CREATE INDEX orchestration_v2_projection_runs_delegated_delivery_idx
-    ON orchestration_v2_projection_runs(thread_id)
-    WHERE CASE WHEN json_valid(payload_json)
-      THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
-      ELSE 0 END
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_conversation_idx
     ON orchestration_v2_projection_turn_items(thread_id, ordinal, type, run_id)
     WHERE type NOT IN (
@@ -148,13 +122,6 @@ export const engineIndex1Ddl = [
   `CREATE INDEX orchestration_v2_projection_context_transfers_source_thread_status_idx
     ON orchestration_v2_projection_context_transfers(source_thread_id, status)
   `,
-  `CREATE INDEX orchestration_v2_projection_runs_last_executed_idx
-    ON orchestration_v2_projection_runs(
-      thread_id, (completed_at IS NULL) DESC, completed_at DESC, ordinal DESC, run_id DESC
-    )
-    WHERE status <> 'queued'
-      AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL)
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_thread_type_idx ON orchestration_v2_projection_turn_items(thread_id, type, status)`,
   `CREATE INDEX orchestration_v2_projection_threads_worktree_path_idx
     ON orchestration_v2_projection_threads(
@@ -166,7 +133,6 @@ export const engineIndex1Ddl = [
       CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END
     )
   `,
-  `CREATE INDEX orchestration_v2_projection_runs_run_status_idx ON orchestration_v2_projection_runs(run_id, status)`,
   `CREATE INDEX orchestration_v2_projection_turn_items_queued_input_idx
     ON orchestration_v2_projection_turn_items(run_id)
     WHERE type = 'user_message'

@@ -8,7 +8,7 @@ import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { ForceStopSettlement, loadCommandProjection } from "../router/context.ts";
 

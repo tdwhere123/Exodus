@@ -132,7 +132,7 @@ const readInvitationWitnessInTx = Effect.fn("RoomInvitation.deliveryWitness")(fu
         AND json_type(parent.frozen_input_json, '$.invitationOrigin.parentDeliveryId') IS NULL
         AND parent.status IN ('dispatching', 'native_accepted')
         AND EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_runs AS parent_run
+          SELECT 1 FROM exodus_runs AS parent_run
           JOIN exodus_execution_bindings AS parent_binding ON parent_binding.binding_id = parent.binding_id
           WHERE parent_run.thread_id = parent_binding.thread_id
             AND parent_run.run_id = json_extract(delivery.frozen_input_json, '$.invitationOrigin.parentRunId')
@@ -179,13 +179,13 @@ export const isRoomReplyRunLiveInTx = Effect.fn("RoomInvitation.replyRunLive")(f
   }>`
     SELECT COALESCE(
       (SELECT json_extract(run.payload_json, '$.userMessageId')
-        FROM orchestration_v2_projection_runs AS run
+        FROM exodus_runs AS run
         WHERE run.thread_id = ${threadId} AND run.run_id = ${runId}),
       (SELECT delivery.command_id FROM exodus_recipient_deliveries AS delivery
         WHERE delivery.native_thread_id = ${threadId} AND delivery.native_run_id = ${runId})
     ) AS userMessageId,
     EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runs AS run
+      SELECT 1 FROM exodus_runs AS run
       WHERE run.thread_id = ${threadId} AND run.run_id = ${runId}
         AND run.status IN ('failed', 'interrupted', 'cancelled', 'rolled_back')
     ) AS runDefeated

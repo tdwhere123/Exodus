@@ -104,7 +104,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
             SELECT
               status,
               json_extract(payload_json, '$.activeAttemptId') AS active_attempt_id
-            FROM orchestration_v2_projection_runs
+            FROM exodus_runs
             WHERE run_id = ${writeInput.runId}
               AND thread_id = ${writeInput.threadId}
             LIMIT 1
@@ -189,7 +189,7 @@ const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
               json_extract(r.payload_json, '$.activeAttemptId') AS active_attempt_id,
               p.last_run_ordinal
             FROM orchestration_v2_projection_provider_threads p
-            JOIN orchestration_v2_projection_runs r
+            JOIN exodus_runs r
               ON r.run_id = ${writeInput.runId}
              AND r.thread_id = p.thread_id
             WHERE p.provider_thread_id = ${writeInput.providerThreadId}

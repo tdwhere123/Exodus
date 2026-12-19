@@ -721,7 +721,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         )
       `;
     yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
         ) VALUES (
           ${runId}, ${threadId}, 1, 'pi', ${piMain}, 'completed', ${now}, '{}'

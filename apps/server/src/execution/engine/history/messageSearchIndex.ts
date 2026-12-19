@@ -75,7 +75,7 @@ export const isSearchEligibleMessage = (message: {
   !isAttachmentOnlyBootstrapPrompt(message.text);
 
 /**
- * Normalized searchable text written to `orchestration_v2_projection_messages.search_text`,
+ * Normalized searchable text written to `exodus_messages.search_text`,
  * or `null` when the message is excluded from FTS5 indexing so SQLite triggers never parse JSON.
  */
 export const normalizeMessageSearchText = (
@@ -123,7 +123,7 @@ export const rebuildMessageSearch = Effect.fn("MessageSearchIndex.rebuild")(func
       yield* sql`
         INSERT INTO orchestration_v2_message_search (rowid, text)
         SELECT messages.rowid, ${foldedMessageSearchText(sql, "messages")}
-        FROM orchestration_v2_projection_messages AS messages
+        FROM exodus_messages AS messages
         WHERE ${indexedMessageCondition(sql)}
           AND json_extract(messages.payload_json, '$.text') IS NOT NULL
       `;

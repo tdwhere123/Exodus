@@ -66,9 +66,9 @@ const recentExchanges = Effect.fn("SegmentHandoff.recentExchanges")(function* (i
   return yield* sql<Exchange>`
     SELECT r.run_id AS runId, m.message_id AS messageId, b.thread_id AS threadId, b.project_id AS projectId,
       m.role, json_extract(m.payload_json, '$.text') AS text, m.updated_at AS completedAt
-    FROM orchestration_v2_projection_messages AS m
+    FROM exodus_messages AS m
     JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id
-    JOIN orchestration_v2_projection_runs AS r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
+    JOIN exodus_runs AS r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
     WHERE b.conversation_id = ${caller.conversationId} AND b.bot_id = ${caller.botId}
       AND b.kind = 'bot_main' AND b.status = 'valid'
       AND ${
@@ -127,7 +127,7 @@ const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ readonly text: string | null }>`
       SELECT json_extract(payload_json, '$.text') AS text
-      FROM orchestration_v2_projection_messages
+      FROM exodus_messages
       WHERE thread_id = ${source.locator.threadId} AND message_id = ${source.locator.messageId}
       LIMIT 1
     `;

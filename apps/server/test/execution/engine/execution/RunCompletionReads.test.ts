@@ -114,7 +114,7 @@ it.effect.each(["sqlite"] as const)(
       });
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO orchestration_v2_projection_messages
+        yield* sql`INSERT INTO exodus_messages
         (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
         VALUES ('obsolete-history', ${threadId}, NULL, NULL, 'assistant', 0, ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
         assert.equal((yield* Effect.exit(store.getThreadProjection(threadId)))._tag, "Failure");

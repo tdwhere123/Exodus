@@ -123,7 +123,7 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         yield* sql`INSERT INTO orchestration_v2_projection_threads
           (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
           VALUES (${threadId}, ${projectId}, ${threadId}, 'codex', 'full-access', 'default', '2026-08-01', ${updatedAt}, ${payload})`;
-        yield* sql`INSERT INTO orchestration_v2_projection_runs
+        yield* sql`INSERT INTO exodus_runs
           (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
           VALUES (${`run-${threadId}`}, ${threadId}, 1, 'codex', ${runStatus}, '2026-08-01', '{}')`;
         yield* sql`INSERT INTO exodus_domain_events
@@ -354,7 +354,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
           const sql = yield* SqlClient.SqlClient;
           const [archivedRows] = yield* sql<{ count: number }>`
             SELECT
-              (SELECT COUNT(*) FROM orchestration_v2_projection_runs WHERE thread_id = 'archived-thread')
+              (SELECT COUNT(*) FROM exodus_runs WHERE thread_id = 'archived-thread')
               + (SELECT COUNT(*) FROM exodus_domain_events WHERE stream_id = 'archived-thread')
               AS count`;
           const [sequence] = yield* sql<{ seq: number }>`

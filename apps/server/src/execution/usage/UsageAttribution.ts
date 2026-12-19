@@ -172,7 +172,7 @@ const make = Effect.gen(function* () {
              run.provider_instance_id AS providerInstanceId,
              binding.conversation_id AS conversationId, binding.kind AS bindingKind,
              run.thread_id AS threadId, COALESCE(run.completed_at, run.requested_at) AS usageAt
-      FROM orchestration_v2_projection_runs AS run
+      FROM exodus_runs AS run
       JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
       LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id
       WHERE run.provider_instance_id IS NOT NULL

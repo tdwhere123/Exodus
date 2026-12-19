@@ -1,5 +1,40 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusTable2Ddl = [
+  `CREATE TABLE exodus_runs (
+      run_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      ordinal INTEGER NOT NULL,
+      provider TEXT NOT NULL,
+      provider_thread_id TEXT,
+      status TEXT NOT NULL,
+      requested_at TEXT NOT NULL,
+      completed_at TEXT,
+      payload_json TEXT NOT NULL,
+      provider_instance_id TEXT
+    )`,
+  `CREATE TABLE exodus_runtime_interactions (
+      runtime_request_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      node_id TEXT NOT NULL,
+      provider_turn_id TEXT,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT,
+      payload_json TEXT NOT NULL
+    )`,
+  `CREATE TABLE exodus_messages (
+      message_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      run_id TEXT,
+      node_id TEXT,
+      role TEXT NOT NULL,
+      streaming INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      search_text TEXT
+    )`,
   `CREATE TABLE exodus_compaction_records (
       compaction_id TEXT PRIMARY KEY CHECK (length(trim(compaction_id)) > 0),
       conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),

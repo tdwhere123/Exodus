@@ -285,7 +285,7 @@ const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(f
       : { scheduledTaskId: ScheduledTaskId.make(input.scheduledTaskId) }),
   });
   yield* sql`
-    INSERT INTO orchestration_v2_projection_messages (
+    INSERT INTO exodus_messages (
       message_id, thread_id, role, streaming, created_at, updated_at, payload_json
     ) VALUES (
       ${input.messageId}, ${input.threadId}, ${input.role ?? "user"}, 0,
@@ -675,7 +675,7 @@ it.effect(
         SELECT COUNT(*) AS count FROM exodus_bots
       `;
       assert.equal(countAfterPartial?.count, 4); // Main + Helper + Alpha + Gamma
-      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+      yield* sql`UPDATE exodus_runs SET status = 'completed'
         WHERE run_id = ${mainCredential.execution.runId}`;
 
       // Spoofed actor payloads MUST fail CommandEnvelope schema decode.

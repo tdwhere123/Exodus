@@ -49,7 +49,7 @@ import { withCommandMetrics } from "../../../../platform/observability/Metrics.t
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
-import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
+import { hasUserStopHold } from "../../../kernel/queuePolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
@@ -400,6 +400,51 @@ function makeReceiptReplay(
   });
 }
 
+const commitReceiptOnly = Effect.fn("orchestrationV2.dispatch.commitReceiptOnly")(function* (
+  command: OrchestrationV2ServerCommand,
+  eventSink: Pick<EventSinkV2["Service"], "latestSequence">,
+  commandReceipts: CommandReceiptStoreV2["Service"],
+  replayCommandReceipt: ReturnType<typeof makeReceiptReplay>,
+) {
+  // A settle that ended nothing still records its receipt: a replayed Stop
+  // effect then finds it instead of settling work that appeared since.
+  const { resultSequence, inserted } = yield* Effect.gen(function* () {
+    const sequence = yield* eventSink.latestSequence({
+      threadId: commandThreadId(command),
+    });
+    const inserted = yield* commandReceipts.insertIfAbsent({
+      commandId: command.commandId,
+      threadId: commandThreadId(command),
+      commandType: command.type,
+      acceptedAt: yield* DateTime.now,
+      resultSequence: sequence,
+      status: "accepted",
+      error: null,
+    });
+    return { resultSequence: sequence, inserted };
+  }).pipe(mapDispatchError(command));
+  if (!inserted) {
+    const receipt = yield* mapDispatchError(command)(
+      commandReceipts.getByCommandId(command.commandId),
+    );
+    if (Option.isNone(receipt)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Conflicting receipt is not a thread command receipt.",
+      });
+    }
+    return {
+      result: yield* replayCommandReceipt(command, receipt.value),
+      runFollowUps: false,
+    };
+  }
+  return {
+    result: { sequence: resultSequence, storedEvents: [] },
+    runFollowUps: false,
+  };
+});
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const sourceAuthorization = Option.getOrUndefined(
@@ -513,43 +558,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
 
             if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
-              // A settle that ended nothing still records its receipt: a replayed Stop
-              // effect then finds it instead of settling work that appeared since.
-              const { resultSequence, inserted } = yield* Effect.gen(function* () {
-                const sequence = yield* eventSink.latestSequence({
-                  threadId: commandThreadId(command),
-                });
-                const inserted = yield* commandReceipts.insertIfAbsent({
-                  commandId: command.commandId,
-                  threadId: commandThreadId(command),
-                  commandType: command.type,
-                  acceptedAt: yield* DateTime.now,
-                  resultSequence: sequence,
-                  status: "accepted",
-                  error: null,
-                });
-                return { resultSequence: sequence, inserted };
-              }).pipe(mapDispatchError(command));
-              if (!inserted) {
-                const receipt = yield* mapDispatchError(command)(
-                  commandReceipts.getByCommandId(command.commandId),
-                );
-                if (Option.isNone(receipt)) {
-                  return yield* new OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause: "Conflicting receipt is not a thread command receipt.",
-                  });
-                }
-                return {
-                  result: yield* replayCommandReceipt(command, receipt.value),
-                  runFollowUps: false,
-                };
-              }
-              return {
-                result: { sequence: resultSequence, storedEvents: [] },
-                runFollowUps: false,
-              };
+              return yield* commitReceiptOnly(
+                command,
+                eventSink,
+                commandReceipts,
+                replayCommandReceipt,
+              );
             }
             const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
             const executionAttachment = yield* resolveCommandExecutionAttachment(

@@ -113,7 +113,7 @@ const runHasFinishedCleanly = Effect.fn("RoomEventObserver.runHasFinishedCleanly
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [run] = yield* sql<{ readonly status: string }>`
-    SELECT status FROM orchestration_v2_projection_runs
+    SELECT status FROM exodus_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId}
     LIMIT 1
   `;
@@ -182,8 +182,8 @@ export const reconcileFinishedRoomReplies = Effect.fn("RoomEventObserver.reconci
              json_extract(m.payload_json, '$.text') AS text, c.room_id AS roomId,
              binding.bot_id AS botId, binding.binding_id AS bindingId,
              binding.generation AS bindingGeneration
-      FROM orchestration_v2_projection_messages AS m
-      JOIN orchestration_v2_projection_runs AS run ON run.run_id = m.run_id AND run.thread_id = m.thread_id
+      FROM exodus_messages AS m
+      JOIN exodus_runs AS run ON run.run_id = m.run_id AND run.thread_id = m.thread_id
       JOIN exodus_execution_bindings AS binding ON binding.thread_id = m.thread_id
       JOIN exodus_conversations AS c ON c.conversation_id = binding.conversation_id
       WHERE m.role = 'assistant' AND m.streaming = 0 AND run.status IN ('waiting', 'completed')

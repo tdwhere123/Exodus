@@ -82,7 +82,7 @@ export const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconc
           aggregate_id = ${threadId}
           OR (${expectedType} = 'delegated_task.request' AND aggregate_id = (
             SELECT parent.thread_id FROM exodus_work_attempts attempt
-            JOIN orchestration_v2_projection_runs parent ON parent.run_id = attempt.parent_run_id
+            JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id
             WHERE attempt.child_thread_id = ${threadId}
           ))
         )
@@ -95,7 +95,7 @@ export const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconc
           ? []
           : yield* sql`
       SELECT 1 FROM exodus_execution_snapshots snapshot
-      JOIN orchestration_v2_projection_runs run
+      JOIN exodus_runs run
         ON run.run_id = snapshot.run_id AND run.thread_id = snapshot.thread_id
       WHERE snapshot.snapshot_id = ${snapshotId} AND snapshot.thread_id = ${threadId}
         AND json_extract(run.payload_json, '$.userMessageId') = ${reference?.messageId ?? null}
@@ -148,7 +148,7 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
           OR ((${restartContinuationPredicate(sql, sql`effect.effect_type`, sql`effect.payload_json`)}) AND
             ${blockedRestartThread(sql, sql`effect.thread_id`)})
           OR (effect_type = 'exodus.worker.answer' AND effect.attempt_count = 0 AND EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+            SELECT 1 FROM exodus_runtime_interactions request
             WHERE request.runtime_request_id = CASE
                 WHEN json_valid(effect.payload_json)
                 THEN json_extract(effect.payload_json, '$.requestId')

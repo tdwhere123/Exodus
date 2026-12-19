@@ -205,6 +205,30 @@
   },
   {
     "type": "index",
+    "name": "exodus_messages_deferred_command_idx",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE INDEX exodus_messages_deferred_command_idx\n    ON exodus_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f                 　﻿') GLOB '/*'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_messages_latest_user_idx",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE INDEX exodus_messages_latest_user_idx\n    ON exodus_messages(thread_id, updated_at DESC, message_id DESC)\n    WHERE role = 'user'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_messages_run_idx",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE INDEX exodus_messages_run_idx ON exodus_messages(run_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_messages_thread_created_idx",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE INDEX exodus_messages_thread_created_idx ON exodus_messages(thread_id, created_at, message_id)\n  "
+  },
+  {
+    "type": "index",
     "name": "exodus_observation_baselines_generation_idx",
     "tbl_name": "exodus_observation_baselines",
     "sql": "CREATE INDEX exodus_observation_baselines_generation_idx\n    ON exodus_observation_baselines (subscription_id, collection_generation)\n  "
@@ -298,6 +322,72 @@
     "name": "exodus_room_members_bot_idx",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE INDEX exodus_room_members_bot_idx\n    ON exodus_room_members (bot_id, status, room_id)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_delegated_delivery_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_delegated_delivery_idx\n    ON exodus_runs(thread_id)\n    WHERE CASE WHEN json_valid(payload_json)\n      THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'\n      ELSE 0 END\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_delegated_task_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_delegated_task_idx\n    ON exodus_runs(thread_id, json_extract(payload_json, '$.delegatedTaskId'))\n    WHERE json_valid(payload_json) AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_hidden_items_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_hidden_items_idx\n    ON exodus_runs(thread_id, status, run_id)\n    WHERE status IN ('rolled_back', 'queued', 'cancelled')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_last_executed_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_last_executed_idx\n    ON exodus_runs(\n      thread_id, (completed_at IS NULL) DESC, completed_at DESC, ordinal DESC, run_id DESC\n    )\n    WHERE status <> 'queued'\n      AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_provider_thread_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_provider_thread_idx ON exodus_runs(provider_thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_recovery_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_recovery_idx\n    ON exodus_runs(status, thread_id)\n    WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_run_status_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_run_status_idx ON exodus_runs(run_id, status)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_thread_ordinal_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE UNIQUE INDEX exodus_runs_thread_ordinal_idx ON exodus_runs(thread_id, ordinal)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runs_thread_status_idx",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE INDEX exodus_runs_thread_status_idx ON exodus_runs(thread_id, status)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_interactions_recovery_idx",
+    "tbl_name": "exodus_runtime_interactions",
+    "sql": "CREATE INDEX exodus_runtime_interactions_recovery_idx\n    ON exodus_runtime_interactions(thread_id)\n    WHERE status = 'pending'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_interactions_thread_status_idx",
+    "tbl_name": "exodus_runtime_interactions",
+    "sql": "CREATE INDEX exodus_runtime_interactions_thread_status_idx ON exodus_runtime_interactions(thread_id, status)\n  "
   },
   {
     "type": "index",
@@ -577,30 +667,6 @@
   },
   {
     "type": "index",
-    "name": "orchestration_v2_projection_messages_deferred_command_idx",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE INDEX orchestration_v2_projection_messages_deferred_command_idx\n    ON orchestration_v2_projection_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f                 　﻿') GLOB '/*'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_messages_latest_user_idx",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE INDEX orchestration_v2_projection_messages_latest_user_idx\n    ON orchestration_v2_projection_messages(thread_id, updated_at DESC, message_id DESC)\n    WHERE role = 'user'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_messages_run_idx",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE INDEX orchestration_v2_projection_messages_run_idx ON orchestration_v2_projection_messages(run_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_messages_thread_created_idx",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE INDEX orchestration_v2_projection_messages_thread_created_idx ON orchestration_v2_projection_messages(thread_id, created_at, message_id)\n  "
-  },
-  {
-    "type": "index",
     "name": "orchestration_v2_projection_nodes_live_idx",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": "CREATE INDEX orchestration_v2_projection_nodes_live_idx\n    ON orchestration_v2_projection_nodes(thread_id)\n    WHERE status IN ('pending', 'starting', 'running', 'waiting')\n  "
@@ -685,12 +751,6 @@
   },
   {
     "type": "index",
-    "name": "orchestration_v2_projection_requests_recovery_idx",
-    "tbl_name": "orchestration_v2_projection_runtime_requests",
-    "sql": "CREATE INDEX orchestration_v2_projection_requests_recovery_idx\n    ON orchestration_v2_projection_runtime_requests(thread_id)\n    WHERE status = 'pending'\n  "
-  },
-  {
-    "type": "index",
     "name": "orchestration_v2_projection_run_attempts_run_ordinal_idx",
     "tbl_name": "orchestration_v2_projection_run_attempts",
     "sql": "CREATE UNIQUE INDEX orchestration_v2_projection_run_attempts_run_ordinal_idx ON orchestration_v2_projection_run_attempts(run_id, attempt_ordinal)\n  "
@@ -700,66 +760,6 @@
     "name": "orchestration_v2_projection_run_attempts_thread_idx",
     "tbl_name": "orchestration_v2_projection_run_attempts",
     "sql": "CREATE INDEX orchestration_v2_projection_run_attempts_thread_idx ON orchestration_v2_projection_run_attempts(thread_id, run_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_delegated_delivery_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_delegated_delivery_idx\n    ON orchestration_v2_projection_runs(thread_id)\n    WHERE CASE WHEN json_valid(payload_json)\n      THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'\n      ELSE 0 END\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_delegated_task_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_delegated_task_idx\n    ON orchestration_v2_projection_runs(thread_id, json_extract(payload_json, '$.delegatedTaskId'))\n    WHERE json_valid(payload_json) AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_hidden_items_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_hidden_items_idx\n    ON orchestration_v2_projection_runs(thread_id, status, run_id)\n    WHERE status IN ('rolled_back', 'queued', 'cancelled')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_last_executed_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_last_executed_idx\n    ON orchestration_v2_projection_runs(\n      thread_id, (completed_at IS NULL) DESC, completed_at DESC, ordinal DESC, run_id DESC\n    )\n    WHERE status <> 'queued'\n      AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_provider_thread_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_provider_thread_idx ON orchestration_v2_projection_runs(provider_thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_recovery_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_recovery_idx\n    ON orchestration_v2_projection_runs(status, thread_id)\n    WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_run_status_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_run_status_idx ON orchestration_v2_projection_runs(run_id, status)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_thread_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE UNIQUE INDEX orchestration_v2_projection_runs_thread_ordinal_idx ON orchestration_v2_projection_runs(thread_id, ordinal)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runs_thread_status_idx",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE INDEX orchestration_v2_projection_runs_thread_status_idx ON orchestration_v2_projection_runs(thread_id, status)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_runtime_requests_thread_status_idx",
-    "tbl_name": "orchestration_v2_projection_runtime_requests",
-    "sql": "CREATE INDEX orchestration_v2_projection_runtime_requests_thread_status_idx ON orchestration_v2_projection_runtime_requests(thread_id, status)\n  "
   },
   {
     "type": "index",
@@ -1321,6 +1321,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_messages_1",
+    "tbl_name": "exodus_messages",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_observation_baselines_1",
     "tbl_name": "exodus_observation_baselines",
     "sql": null
@@ -1519,6 +1525,18 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_runs_1",
+    "tbl_name": "exodus_runs",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_runtime_interactions_1",
+    "tbl_name": "exodus_runtime_interactions",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_source_disclosure_grants_1",
     "tbl_name": "exodus_source_disclosure_grants",
     "sql": null
@@ -1675,12 +1693,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_messages_1",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_metadata_1",
     "tbl_name": "orchestration_v2_projection_metadata",
     "sql": null
@@ -1725,18 +1737,6 @@
     "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_run_attempts_1",
     "tbl_name": "orchestration_v2_projection_run_attempts",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_runs_1",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_runtime_requests_1",
-    "tbl_name": "orchestration_v2_projection_runtime_requests",
     "sql": null
   },
   {
@@ -2203,6 +2203,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_messages",
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TABLE exodus_messages (\n      message_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT,\n      role TEXT NOT NULL,\n      streaming INTEGER NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      search_text TEXT\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_observation_baselines",
     "tbl_name": "exodus_observation_baselines",
     "sql": "CREATE TABLE exodus_observation_baselines (\n      event_id TEXT PRIMARY KEY REFERENCES exodus_observation_events(event_id),\n      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),\n      collection_generation INTEGER NOT NULL CHECK (collection_generation >= 1)\n    ) STRICT\n  "
@@ -2326,6 +2332,18 @@
     "name": "exodus_rooms",
     "tbl_name": "exodus_rooms",
     "sql": "CREATE TABLE exodus_rooms (\n      room_id TEXT PRIMARY KEY CHECK (length(trim(room_id)) > 0),\n      conversation_id TEXT NOT NULL UNIQUE REFERENCES exodus_conversations(conversation_id),\n      name TEXT NOT NULL CHECK (length(trim(name)) > 0),\n      coordinator_bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n      project_id TEXT CHECK (project_id IS NULL OR length(trim(project_id)) > 0),\n      next_seq INTEGER NOT NULL DEFAULT 1 CHECK (next_seq >= 1),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      conversation_kind TEXT GENERATED ALWAYS AS ('room') VIRTUAL,\n      FOREIGN KEY (conversation_id, conversation_kind)\n        REFERENCES exodus_conversations(conversation_id, kind)\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_runs",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE TABLE exodus_runs (\n      run_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      ordinal INTEGER NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT,\n      status TEXT NOT NULL,\n      requested_at TEXT NOT NULL,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_runtime_interactions",
+    "tbl_name": "exodus_runtime_interactions",
+    "sql": "CREATE TABLE exodus_runtime_interactions (\n      runtime_request_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      provider_turn_id TEXT,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      resolved_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
   },
   {
     "type": "table",
@@ -2509,12 +2527,6 @@
   },
   {
     "type": "table",
-    "name": "orchestration_v2_projection_messages",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE TABLE orchestration_v2_projection_messages (\n      message_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT,\n      role TEXT NOT NULL,\n      streaming INTEGER NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      search_text TEXT\n    )"
-  },
-  {
-    "type": "table",
     "name": "orchestration_v2_projection_metadata",
     "tbl_name": "orchestration_v2_projection_metadata",
     "sql": "CREATE TABLE orchestration_v2_projection_metadata (\n      projection_name TEXT PRIMARY KEY,\n      schema_version INTEGER NOT NULL,\n      last_sequence INTEGER NOT NULL,\n      updated_at TEXT NOT NULL\n    )"
@@ -2560,18 +2572,6 @@
     "name": "orchestration_v2_projection_run_attempts",
     "tbl_name": "orchestration_v2_projection_run_attempts",
     "sql": "CREATE TABLE orchestration_v2_projection_run_attempts (\n      attempt_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT NOT NULL,\n      attempt_ordinal INTEGER NOT NULL,\n      root_node_id TEXT NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT NOT NULL,\n      provider_turn_id TEXT,\n      status TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_runs",
-    "tbl_name": "orchestration_v2_projection_runs",
-    "sql": "CREATE TABLE orchestration_v2_projection_runs (\n      run_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      ordinal INTEGER NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT,\n      status TEXT NOT NULL,\n      requested_at TEXT NOT NULL,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_runtime_requests",
-    "tbl_name": "orchestration_v2_projection_runtime_requests",
-    "sql": "CREATE TABLE orchestration_v2_projection_runtime_requests (\n      runtime_request_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      provider_turn_id TEXT,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      resolved_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
   },
   {
     "type": "table",
@@ -2954,19 +2954,19 @@
   {
     "type": "trigger",
     "name": "orchestration_v2_message_search_delete",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_delete\n    AFTER DELETE ON orchestration_v2_projection_messages\n    WHEN old.streaming = 0 AND old.search_text IS NOT NULL\n    BEGIN\n      DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid;\n    END"
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER orchestration_v2_message_search_delete\n    AFTER DELETE ON exodus_messages\n    WHEN old.streaming = 0 AND old.search_text IS NOT NULL\n    BEGIN\n      DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid;\n    END"
   },
   {
     "type": "trigger",
     "name": "orchestration_v2_message_search_insert",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_insert\n    AFTER INSERT ON orchestration_v2_projection_messages\n    WHEN new.streaming = 0\n      AND new.search_text IS NOT NULL\n    BEGIN\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      VALUES (new.rowid, new.search_text);\n    END"
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER orchestration_v2_message_search_insert\n    AFTER INSERT ON exodus_messages\n    WHEN new.streaming = 0\n      AND new.search_text IS NOT NULL\n    BEGIN\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      VALUES (new.rowid, new.search_text);\n    END"
   },
   {
     "type": "trigger",
     "name": "orchestration_v2_message_search_update",
-    "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE TRIGGER orchestration_v2_message_search_update\n    AFTER UPDATE ON orchestration_v2_projection_messages\n    WHEN (old.streaming = 0 OR new.streaming = 0)\n      AND (\n        old.streaming IS NOT new.streaming\n        OR old.search_text IS NOT new.search_text\n      )\n    BEGIN\n      DELETE FROM orchestration_v2_message_search\n      WHERE rowid = old.rowid AND old.streaming = 0 AND old.search_text IS NOT NULL;\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      SELECT new.rowid, new.search_text\n      WHERE new.streaming = 0 AND new.search_text IS NOT NULL;\n    END"
+    "tbl_name": "exodus_messages",
+    "sql": "CREATE TRIGGER orchestration_v2_message_search_update\n    AFTER UPDATE ON exodus_messages\n    WHEN (old.streaming = 0 OR new.streaming = 0)\n      AND (\n        old.streaming IS NOT new.streaming\n        OR old.search_text IS NOT new.search_text\n      )\n    BEGIN\n      DELETE FROM orchestration_v2_message_search\n      WHERE rowid = old.rowid AND old.streaming = 0 AND old.search_text IS NOT NULL;\n      INSERT INTO orchestration_v2_message_search (rowid, text)\n      SELECT new.rowid, new.search_text\n      WHERE new.streaming = 0 AND new.search_text IS NOT NULL;\n    END"
   }
 ]

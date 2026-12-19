@@ -78,7 +78,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json
         ) VALUES (
           ${runId}, ${workerCaller.threadId}, 1, 'pi', 'running', ${now}, '{}'
@@ -125,7 +125,7 @@ it.effect(
       expect(yield* Ref.get(stops)).toBeGreaterThanOrEqual(2);
       expect(
         yield* sql<{ readonly status: string }>`
-          SELECT status FROM orchestration_v2_projection_runs WHERE run_id = ${runId}
+          SELECT status FROM exodus_runs WHERE run_id = ${runId}
         `,
       ).toEqual([{ status: "interrupted" }]);
     }).pipe(
@@ -148,7 +148,7 @@ it.effect(
                     const current = yield* Ref.get(sqlHolder);
                     if (current === undefined) return yield* Effect.die("SQLite client is missing");
                     yield* current`
-                      UPDATE orchestration_v2_projection_runs
+                      UPDATE exodus_runs
                       SET status = 'interrupted'
                       WHERE run_id = ${runId}
                     `.pipe(Effect.orDie);

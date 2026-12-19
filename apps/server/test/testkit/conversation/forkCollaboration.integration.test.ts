@@ -648,7 +648,7 @@ it.live(
         expect(forkAssistantReply).toBeDefined();
         const requestsBeforeBringBack = pi.endpoint.requestCount;
         const mainRunsBeforeBringBack = (yield* sql<{ readonly cnt: number }>`
-            SELECT COUNT(*) AS cnt FROM orchestration_v2_projection_runs WHERE thread_id = ${send1.threadId}
+            SELECT COUNT(*) AS cnt FROM exodus_runs WHERE thread_id = ${send1.threadId}
           `)[0]!.cnt;
 
         const bringBackReceipt = yield* dispatch({
@@ -671,7 +671,7 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(requestsBeforeBringBack);
 
         const mainRunsAfterBringBack = (yield* sql<{ readonly cnt: number }>`
-            SELECT COUNT(*) AS cnt FROM orchestration_v2_projection_runs WHERE thread_id = ${send1.threadId}
+            SELECT COUNT(*) AS cnt FROM exodus_runs WHERE thread_id = ${send1.threadId}
           `)[0]!.cnt;
         expect(mainRunsAfterBringBack).toBe(mainRunsBeforeBringBack);
 
@@ -1197,7 +1197,7 @@ it.live(
         const runA = yield* awaitRunStatus(sendA.threadId, sendA.messageId, terminalStatuses);
         expect(runA.status).toBe("completed");
         const [replyA] = yield* sql<{ readonly message_id: string }>`
-          SELECT message_id FROM orchestration_v2_projection_messages
+          SELECT message_id FROM exodus_messages
           WHERE thread_id = ${sendA.threadId} AND run_id = ${runA.id}
             AND role = 'assistant' AND streaming = 0
         `;

@@ -118,7 +118,7 @@ function durableWorker(databasePath, conversationId) {
     NodeAssert.ok(row.resultSource);
     NodeAssert.notEqual(row.childThread, row.originThread);
     const settled = db.prepare(
-      `SELECT COUNT(*) AS n FROM orchestration_v2_projection_messages
+      `SELECT COUNT(*) AS n FROM exodus_messages
        WHERE thread_id=? AND role='assistant' AND streaming=0
          AND json_extract(payload_json, '$.text')=?`,
     );

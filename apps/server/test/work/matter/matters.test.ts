@@ -110,9 +110,7 @@ it.effect("previews without storage and admits a confirmed chat matter once with
     });
     expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_matters`).toEqual([{ n: 1 }]);
     expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_effect_outbox`).toEqual([{ n: 0 }]);
-    expect(yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_runs`).toEqual([
-      { n: 0 },
-    ]);
+    expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_runs`).toEqual([{ n: 0 }]);
   }).pipe(Effect.provide(runtime)),
 );
 

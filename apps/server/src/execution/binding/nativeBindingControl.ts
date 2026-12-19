@@ -19,7 +19,7 @@ import {
   type BindingControlCommand,
 } from "../engine/commands/router/dispatchPlan.ts";
 import { readNativeControlReceipt } from "../engine/journal/CommandReceiptStore.ts";
-import { isActiveRun } from "../engine/policy/CommandPolicy.ts";
+import { isActiveRun } from "../kernel/queueOrder.ts";
 import { isProjectionStoreThreadNotFoundError } from "../engine/projection/errors.ts";
 import type { ThreadManagementService } from "../engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";

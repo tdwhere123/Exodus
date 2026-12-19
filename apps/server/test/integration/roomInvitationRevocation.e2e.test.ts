@@ -113,7 +113,7 @@ it.effect(
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
           ) VALUES (
             ${runId}, ${threadId}, 1, 'pi', 'running', ${JOURNEY_TIME},
@@ -121,7 +121,7 @@ it.effect(
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_messages (
+          INSERT INTO exodus_messages (
             message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
           ) VALUES (
             ${commandId}, ${threadId}, ${runId}, 'user', 0, ${JOURNEY_TIME}, ${JOURNEY_TIME},
@@ -207,23 +207,23 @@ it.effect(
       });
       expect(yield* isRoomInvitationDeliveryLiveInTx(reverse!.commandId)).toBe(true);
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'interrupted'
+        UPDATE exodus_runs SET status = 'interrupted'
         WHERE run_id = ${recipient.execution.runId}
       `;
       expect(yield* isRoomInvitationDeliveryLiveInTx(reverse!.commandId)).toBe(false);
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'running'
+        UPDATE exodus_runs SET status = 'running'
         WHERE run_id = ${recipient.execution.runId}
       `;
 
       const replacement = CommandId.make("room-delivery:fixture-retry:1");
       const replacementRun = RunId.make("invite:fixture-retried-provider");
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'interrupted'
+        UPDATE exodus_runs SET status = 'interrupted'
         WHERE run_id = ${recipient.execution.runId}
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
         ) VALUES (
           ${replacementRun}, ${recipient.threadId}, 2, 'pi', 'running', ${JOURNEY_TIME},
@@ -237,7 +237,7 @@ it.effect(
         WHERE delivery_id = ${delivery!.deliveryId}
       `;
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET payload_json = json_object('userMessageId', ${replacement})
+        UPDATE exodus_runs SET payload_json = json_object('userMessageId', ${replacement})
         WHERE run_id = ${replacementRun}
       `;
       // A newly valid native retry under the same stable Delivery still cannot inherit it.
@@ -247,9 +247,9 @@ it.effect(
         UPDATE exodus_recipient_deliveries SET command_id = ${delivery!.commandId}
         WHERE delivery_id = ${delivery!.deliveryId}
       `;
-      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${replacementRun}`;
+      yield* sql`DELETE FROM exodus_runs WHERE run_id = ${replacementRun}`;
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'running'
+        UPDATE exodus_runs SET status = 'running'
         WHERE run_id = ${recipient.execution.runId}
       `;
       expect(yield* isRoomInvitationDeliveryLiveInTx(reverse!.commandId)).toBe(true);
@@ -263,7 +263,7 @@ it.effect(
         nativeRunId: recipient.execution.runId,
       };
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'interrupted'
+        UPDATE exodus_runs SET status = 'interrupted'
         WHERE run_id = ${recipient.execution.runId}
       `;
       const delayed = yield* beginRoomReply({
@@ -278,7 +278,7 @@ it.effect(
         ),
       ).toBe(false);
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'running'
+        UPDATE exodus_runs SET status = 'running'
         WHERE run_id = ${recipient.execution.runId}
       `;
       const active = yield* beginRoomReply({
@@ -301,19 +301,19 @@ it.effect(
       // A projected system/native chat with no delivery prefix retains ordinary
       // authorization; a native Room delivery ID with no row does not.
       yield* sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET payload_json = json_set(payload_json, '$.userMessageId', 'room-delivery:fixture-missing:0')
         WHERE run_id = ${recipient.execution.runId}
       `;
       expect(yield* auth.authorizeExecution(recipient)).toMatchObject({ decision: "deny" });
       yield* sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET payload_json = json_set(payload_json, '$.userMessageId', 'fixture-native-normal-turn')
         WHERE run_id = ${recipient.execution.runId}
       `;
       expect(yield* auth.authorizeExecution(recipient)).toMatchObject({ decision: "allow" });
       yield* sql`
-        UPDATE orchestration_v2_projection_runs
+        UPDATE exodus_runs
         SET payload_json = json_set(payload_json, '$.userMessageId', ${delivery!.commandId})
         WHERE run_id = ${recipient.execution.runId}
       `;
@@ -385,13 +385,13 @@ it.effect(
 
       // Terminal replay also encounters a never-published late native assistant block.
       yield* sql`
-        INSERT INTO orchestration_v2_projection_messages (
+        INSERT INTO exodus_messages (
           message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
         ) VALUES ('fixture-late-assistant', ${delivery!.threadId}, ${recipient.execution.runId},
           'assistant', 0, ${JOURNEY_TIME}, ${JOURNEY_TIME}, json_object('text', 'Late private fixture tail'))
       `;
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        UPDATE exodus_runs SET status = 'completed'
         WHERE run_id = ${recipient.execution.runId}
       `;
       yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
@@ -406,7 +406,7 @@ it.effect(
       `,
       ).toEqual([{ status: "interrupted" }, { status: "interrupted" }]);
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'running'
+        UPDATE exodus_runs SET status = 'running'
         WHERE run_id = ${recipient.execution.runId}
       `;
       yield* dispatchRoomDelivery(
@@ -459,7 +459,7 @@ it.effect(
         status: "accepted",
       });
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'failed' WHERE run_id = ${recipient.execution.runId}
+        UPDATE exodus_runs SET status = 'failed' WHERE run_id = ${recipient.execution.runId}
       `;
       const retried = yield* Effect.result(
         dispatchAsHuman({

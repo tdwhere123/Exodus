@@ -38,7 +38,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   run.status AS run_status,
                   attempt.attempt_id, attempt.status AS attempt_status
                 FROM orchestration_v2_projection_turn_items AS item
-                LEFT JOIN orchestration_v2_projection_runs AS run
+                LEFT JOIN exodus_runs AS run
                   ON run.run_id = item.run_id
                 LEFT JOIN orchestration_v2_projection_nodes AS node
                   ON ${window.deferWork ? 1 : 0} = 1 AND node.node_id = item.node_id
@@ -86,7 +86,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     OR (
                       run.ordinal <= (
                         SELECT required_run.ordinal
-                        FROM orchestration_v2_projection_runs AS required_run
+                        FROM exodus_runs AS required_run
                         WHERE required_run.thread_id = item.thread_id
                           AND required_run.run_id = ${window.requiredRunId ?? null}
                         LIMIT 1
@@ -132,7 +132,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 -- the runs as the outer loop, and each probe reads only the
                 -- first rows of a run.
                 SELECT start.ordinal, start.type
-                FROM orchestration_v2_projection_runs AS recent_run
+                FROM exodus_runs AS recent_run
                 CROSS JOIN eligible AS start ON start.item_rowid = (
                   SELECT first_input.rowid
                   FROM orchestration_v2_projection_turn_items AS first_input
@@ -146,7 +146,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     (
                       SELECT anchor_run.ordinal
                       FROM orchestration_v2_projection_turn_items AS anchor_item
-                      JOIN orchestration_v2_projection_runs AS anchor_run
+                      JOIN exodus_runs AS anchor_run
                         ON anchor_run.run_id = anchor_item.run_id
                       WHERE anchor_item.thread_id = ${threadId}
                         AND anchor_item.turn_item_id = ${window.anchorItemId ?? null}
@@ -205,7 +205,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     }>`
               ${eligible}, live_run AS (
                 -- The oldest live run is the one at work; queued runs follow it.
-                SELECT live.run_id FROM orchestration_v2_projection_runs AS live
+                SELECT live.run_id FROM exodus_runs AS live
                 WHERE live.thread_id = ${threadId}
                   AND live.status IN ('queued','preparing','starting','running','waiting')
                   AND ${window.requiredRunId ?? null} IS NULL
@@ -265,7 +265,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 -- Only a completed run or a superseded attempt folds work, and folding is
                 -- what needs the whole segment. Any other run keeps every row.
                 WHEN (
-                  SELECT status FROM orchestration_v2_projection_runs
+                  SELECT status FROM exodus_runs
                   WHERE run_id = tail_runs.run_id
                 ) IS NOT 'completed' AND NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_run_attempts
@@ -403,7 +403,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
         FROM orchestration_v2_projection_context_transfers AS transfer
         JOIN orchestration_v2_projection_threads AS fork
           ON fork.thread_id = transfer.target_thread_id
-        JOIN orchestration_v2_projection_runs AS fork_run
+        JOIN exodus_runs AS fork_run
           ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
         WHERE transfer.source_thread_id = ${threadId}
           AND transfer.type = 'fork'
@@ -432,7 +432,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
   // A row with no run predates every run (-1), so any live fork shows it.
   const runOrdinalBetween = (runIdColumn: string, from: number, through: number) => sql`
     COALESCE((
-      SELECT run.ordinal FROM orchestration_v2_projection_runs AS run
+      SELECT run.ordinal FROM exodus_runs AS run
       WHERE run.run_id = ${sql.literal(runIdColumn)}
     ), -1) BETWEEN ${from} AND ${through}
   `;
@@ -445,7 +445,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     const [messages, renders, answerFiles] = yield* Effect.all([
       sql<{ id: string }>`
     SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-    FROM orchestration_v2_projection_messages AS message,
+    FROM exodus_messages AS message,
       json_each(message.payload_json, '$.attachments') AS attachment
     WHERE message.thread_id = ${threadId}
       AND ${runOrdinalBetween("message.run_id", from, through)}

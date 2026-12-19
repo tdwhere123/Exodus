@@ -911,13 +911,13 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
           'succeeded', ${old}, ${old}, ${old}, ${old}, 'succeeded')
       `;
         yield* sql`
-        INSERT INTO orchestration_v2_projection_runs
+        INSERT INTO exodus_runs
           (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
         VALUES ('run:retained-recovery', 'thread:retained-recovery', 1, 'codex', ${status}, ${timestamp},
           '{"restartContinuationOfRunId":"run:retained-source"}')
       `;
         assert.equal(yield* outbox.pruneSettled, 0);
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run:retained-recovery'`;
+        yield* sql`UPDATE exodus_runs SET status = 'completed' WHERE run_id = 'run:retained-recovery'`;
         assert.equal(yield* outbox.pruneSettled, 1);
       }).pipe(
         Effect.provide(layerIsolatedOutbox),

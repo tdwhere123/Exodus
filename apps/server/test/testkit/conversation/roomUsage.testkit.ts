@@ -48,7 +48,7 @@ export const checkRoomUsage = Effect.fn("RoomTest.checkUsage")(function* (
   const { runs, timeline } = yield* Effect.gen(function* () {
     const runs = yield* sql<{ botId: BotId; runId: string; status: string }>`
       SELECT b.bot_id AS botId, r.run_id AS runId, r.status
-      FROM orchestration_v2_projection_runs r
+      FROM exodus_runs r
       JOIN exodus_execution_bindings b ON b.thread_id = r.thread_id
     `;
     const timeline = yield* listRoomTimelineMessages({ roomId });

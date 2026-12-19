@@ -74,9 +74,7 @@ it.live(
           yield* sql`SELECT COUNT(*) AS n FROM exodus_recipient_deliveries WHERE status='accepted'`,
           [{ n: 2 }],
         );
-        assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_runs`, [
-          { n: 0 },
-        ]);
+        assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM exodus_runs`, [{ n: 0 }]);
       }).pipe(Effect.provide(globalBudget.pipe(Layer.provideMerge(recoveryLayer(directory)))));
     }),
 );
@@ -100,7 +98,7 @@ it.live(
         yield* sql`UPDATE exodus_effect_outbox SET status='cancelled', outcome_code='unknown_native_effect'
         WHERE effect_type='exodus.native.dispatch'`;
         assert.equal((yield* check(cedar))?.kind, "unknown");
-        yield* sql`INSERT INTO orchestration_v2_projection_runs
+        yield* sql`INSERT INTO exodus_runs
         (run_id,thread_id,ordinal,provider,provider_instance_id,status,requested_at,payload_json)
         SELECT 'queued',binding.thread_id,1,'pi','pi','cancelled',d.created_at,
           json_object('userMessageId',d.command_id,'startedAt',NULL,'queueRevision',1)
@@ -110,7 +108,7 @@ it.live(
           yield* sql`SELECT token_state, input_tokens, output_tokens FROM exodus_usage_cost_ledger`,
           [{ token_state: "known", input_tokens: 0, output_tokens: 0 }],
         );
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status='failed'`;
+        yield* sql`UPDATE exodus_runs SET status='failed'`;
         assert.equal((yield* check(cedar))?.kind, "unknown");
         assert.deepEqual(
           yield* sql`SELECT token_state, input_tokens, output_tokens FROM exodus_usage_cost_ledger`,

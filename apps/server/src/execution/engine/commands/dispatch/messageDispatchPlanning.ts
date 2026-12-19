@@ -1,7 +1,9 @@
 import {
   followsCurrentConversation,
   queueTailModelSelection,
-} from "../../policy/QueuedRunOrder.ts";
+  isActiveRun,
+  isBufferedProviderNotification,
+} from "../../../kernel/queueOrder.ts";
 import {
   latestProviderTurnForAttempt,
   type OrchestrationV2Command,
@@ -13,17 +15,15 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 
 import {
-  isActiveRun,
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
 } from "../../policy/CommandPolicy.ts";
-import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
 import {
   bindingQueueBarrier,
   limitingProviderRun,
   queuedRunCandidates,
   unresolvedWorktreeRun,
-} from "../../policy/QueuedRunExecutability.ts";
+} from "../../../kernel/queuePolicy.ts";
 
 export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,

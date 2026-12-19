@@ -17,7 +17,8 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { type CommandPolicyV2, isActiveRun } from "../../policy/CommandPolicy.ts";
+import { type CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import {
   type ContextHandoffServiceV2,
   readForkHistoryItems,

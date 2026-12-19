@@ -66,7 +66,7 @@ export const readFrozenWorkerPrompt = Effect.fn("WorkerAdmission.readFrozenPromp
          AND json_valid(payload_json) = 1
          AND json_extract(payload_json, '$.message.worker.attemptId') = ${attempt.attemptId}
        ORDER BY rowid DESC LIMIT 1),
-      (SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages
+      (SELECT json_extract(payload_json, '$.text') FROM exodus_messages
        WHERE thread_id = ${attempt.childThreadId} AND message_id = ${messageId} AND role = 'user')
     ) AS text
   `;

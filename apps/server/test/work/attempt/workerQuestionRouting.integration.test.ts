@@ -805,7 +805,7 @@ it.live(
         );
         // Re-read committed SQLite data, not the live command or a UI draft.
         const [stored] = yield* db<{ readonly projection: string }>`
-          SELECT payload_json AS projection FROM orchestration_v2_projection_messages
+          SELECT payload_json AS projection FROM exodus_messages
           WHERE thread_id = ${childThreadId} AND message_id = ${overrides[0]!.id}
         `;
         expect(yield* decodeMessagePayload(stored!.projection)).toMatchObject({

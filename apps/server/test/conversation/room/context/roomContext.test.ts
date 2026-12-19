@@ -234,7 +234,7 @@ it.effect(
 
       // Private native transcript on Alpha's thread MUST NOT appear in Beta's Room context.
       yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
+      INSERT INTO exodus_messages (
         message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
       ) VALUES (
         'alpha-private-native-1', ${alphaBinding.threadId}, NULL, NULL, 'assistant',

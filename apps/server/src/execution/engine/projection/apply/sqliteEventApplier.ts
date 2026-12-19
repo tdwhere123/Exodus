@@ -28,7 +28,6 @@ import {
   encodeCheckpointScopePayload,
   encodeContextHandoffPayload,
   encodeContextTransferPayload,
-  encodeMessagePayload,
   encodePayloadTimestamp,
   encodePlanPayload,
   encodeThreadPayload,
@@ -39,6 +38,7 @@ import {
   stringField,
 } from "../codecs.ts";
 import { ProjectionStoreApplyEventError, type ProjectionStoreV2Error } from "../errors.ts";
+import * as records from "../../../kernel/executionRecords.ts";
 import { makeSqliteRunWriter } from "./sqliteRunWriter.ts";
 
 // The provider batch owns the writer, so no other write can change these rows before it commits.
@@ -216,52 +216,6 @@ export function makeSqliteEventApplier(deps: {
 }) {
   const { sql, getThread, invalidateThread } = deps;
   const { writeExecutionEvent } = makeSqliteRunWriter(sql);
-
-  const upsertMessageRow = Effect.fnUntraced(function* (
-    message: OrchestrationV2ConversationMessage,
-  ) {
-    const payloadJson = yield* encodeMessagePayload(message);
-    const createdAt = yield* encodePayloadTimestamp(message.createdAt);
-    const updatedAt = yield* encodePayloadTimestamp(message.updatedAt);
-    const searchText = yield* resolveMessageSearchText(sql, message);
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_messages (
-        message_id,
-        thread_id,
-        run_id,
-        node_id,
-        role,
-        streaming,
-        created_at,
-        updated_at,
-        payload_json,
-        search_text
-      )
-      VALUES (
-        ${message.id},
-        ${message.threadId},
-        ${message.runId},
-        ${message.nodeId},
-        ${message.role},
-        ${booleanInt(message.streaming)},
-        ${createdAt},
-        ${updatedAt},
-        ${payloadJson},
-        ${searchText}
-      )
-      ON CONFLICT(message_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        node_id = excluded.node_id,
-        role = excluded.role,
-        streaming = excluded.streaming,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json,
-        search_text = excluded.search_text
-    `;
-  });
 
   const upsertPlanRow = Effect.fnUntraced(function* (plan: OrchestrationV2PlanArtifact) {
     const payloadJson = yield* encodePlanPayload(plan);
@@ -571,8 +525,14 @@ export function makeSqliteEventApplier(deps: {
             break;
           case "run.created":
           case "run.updated":
+            yield* records.upsertRun(sql, event);
+            break;
           case "run.background-work-cancelled":
+            yield* records.cancelRunBackgroundWork(sql, event);
+            break;
           case "run.output-submitted":
+            yield* records.submitRunOutput(sql, event);
+            break;
           case "run-attempt.created":
           case "run-attempt.updated":
           case "node.updated":
@@ -582,11 +542,17 @@ export function makeSqliteEventApplier(deps: {
           case "provider-session.detached":
           case "provider-thread.updated":
           case "provider-turn.updated":
-          case "runtime-request.updated":
             yield* writeExecutionEvent(event, batch?.nodeReads);
             break;
+          case "runtime-request.updated":
+            yield* records.upsertRuntimeRequest(sql, event);
+            break;
           case "message.updated":
-            yield* upsertMessageRow(event.payload);
+            yield* records.upsertMessageRow(
+              sql,
+              event.payload,
+              yield* resolveMessageSearchText(sql, event.payload),
+            );
             break;
           case "plan.updated":
             yield* upsertPlanRow(event.payload);

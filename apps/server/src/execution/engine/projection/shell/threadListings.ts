@@ -142,11 +142,11 @@ export function makeThreadListings(deps: {
           -- through its partial index, so finished threads cost no lookups.
           (
             t.thread_id IN (
-              SELECT r.thread_id FROM orchestration_v2_projection_runs r
+              SELECT r.thread_id FROM exodus_runs r
               WHERE r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
             )
             OR t.thread_id IN (
-              SELECT request.thread_id FROM orchestration_v2_projection_runtime_requests request
+              SELECT request.thread_id FROM exodus_runtime_interactions request
               WHERE request.status = 'pending'
             )
             -- Same predicates as the shell's pending item and link reads, for their partial indexes.

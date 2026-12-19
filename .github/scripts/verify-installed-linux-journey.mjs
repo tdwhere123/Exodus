@@ -274,7 +274,7 @@ function historyEvidence(database) {
     const rows = db
       .prepare(
         `SELECT message_id AS id, role, streaming, json_extract(payload_json, '$.text') AS text
-       FROM orchestration_v2_projection_messages WHERE thread_id=? ORDER BY message_id`,
+       FROM exodus_messages WHERE thread_id=? ORDER BY message_id`,
       )
       .all(bindings[0].thread);
     if (rows.some((row) => row.streaming !== 0) || rows.length < 2) return undefined;
@@ -449,7 +449,7 @@ function readFirstSendLedger(database) {
         .get(bot.conversationId, bot.id).n,
       projectedUserRows: db
         .prepare(
-          `SELECT COUNT(*) AS n FROM orchestration_v2_projection_messages m
+          `SELECT COUNT(*) AS n FROM exodus_messages m
            WHERE m.role='user' AND EXISTS (
              SELECT 1 FROM exodus_execution_bindings b
              WHERE b.thread_id=m.thread_id AND b.conversation_id=? AND b.bot_id=?

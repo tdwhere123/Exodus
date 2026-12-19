@@ -54,7 +54,7 @@ const readThreadMessageBody = Effect.fn("UnifiedSourceReader.readThreadMessage")
   const [row] = yield* sql<{ readonly text: string | null; readonly textType: string | null }>`
     SELECT json_extract(payload_json, '$.text') AS text,
            json_type(payload_json, '$.text') AS textType
-    FROM orchestration_v2_projection_messages
+    FROM exodus_messages
     WHERE thread_id = ${source.locator.threadId} AND message_id = ${source.locator.messageId}
     LIMIT 1
   `;

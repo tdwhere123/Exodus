@@ -234,7 +234,7 @@ it.effect(
       const cedarRun2 = RunId.make("run:room-cedar-inflight");
       const cedarAttempt2 = RunAttemptId.make("attempt:room-cedar-inflight");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json
         ) VALUES (
           ${cedarRun2}, ${cedarDelivery.threadId}, 2, 'pi', 'running', ${JOURNEY_TIME},
@@ -420,7 +420,7 @@ it.effect(
         status: "accepted",
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json, provider_instance_id
         ) VALUES (${acceptedRunId}, ${retried!.threadId}, 1, 'pi', 'failed', ${JOURNEY_TIME}, ${JOURNEY_TIME},
           json_object('userMessageId', ${retried!.commandId}), ${DEFAULT_PI_INSTANCE})

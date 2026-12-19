@@ -204,7 +204,7 @@ it.effect(
       const runAlpha = RunId.make("run-alpha-active");
       const attemptAlpha = RunAttemptId.make("attempt-alpha-active");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, provider_thread_id, status,
           requested_at, completed_at, payload_json, provider_instance_id
         ) VALUES (

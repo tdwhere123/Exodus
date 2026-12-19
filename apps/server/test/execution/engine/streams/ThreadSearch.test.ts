@@ -221,7 +221,7 @@ it.effect.each([true, false])(
       ]) {
         yield* sql`
           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${indexed ? 10_000 : 2000})
-          INSERT INTO orchestration_v2_projection_messages
+          INSERT INTO exodus_messages
             (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
           SELECT 'attachment-limit:' || i, ${threadId}, 'user', 0,
             ${DateTime.formatIso(at(5))}, ${DateTime.formatIso(at(5))}, json_object('text', ${text})
@@ -232,7 +232,7 @@ it.effect.each([true, false])(
           [MessageId.make("ordinary")],
         );
         yield* sql`
-          DELETE FROM orchestration_v2_projection_messages WHERE message_id LIKE 'attachment-limit:%'
+          DELETE FROM exodus_messages WHERE message_id LIKE 'attachment-limit:%'
         `;
       }
     }).pipe(Effect.provide(layerTest)),
@@ -250,7 +250,7 @@ it.effect("ThreadSearch excludes legacy placeholders still in the index", () =>
     yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_insert
-      AFTER INSERT ON orchestration_v2_projection_messages
+      AFTER INSERT ON exodus_messages
       BEGIN
         INSERT INTO orchestration_v2_message_search (rowid, text)
         VALUES (new.rowid, json_extract(new.payload_json, '$.text'));
@@ -548,7 +548,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       const indexedThreads = sql<{ readonly threadId: string }>`
         SELECT messages.thread_id AS "threadId"
         FROM orchestration_v2_message_search AS search
-        INNER JOIN orchestration_v2_projection_messages AS messages
+        INNER JOIN exodus_messages AS messages
           ON messages.rowid = search.rowid
         WHERE messages.thread_id IN (${parent}, ${subagent})
       `.pipe(Effect.map((rows) => rows.map((row) => row.threadId)));
@@ -560,7 +560,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       );
       const before = yield* changes;
       yield* sql`
-        UPDATE orchestration_v2_projection_messages
+        UPDATE exodus_messages
         SET payload_json = json_set(payload_json, '$.updatedAt', '2026-09-27T01:00:00.000Z')
         WHERE message_id = 'index-parent'
       `;
@@ -974,7 +974,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       );
       const insertBusy = (count: number) => sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count})
-        INSERT INTO orchestration_v2_projection_messages
+        INSERT INTO exodus_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'kestrel-busy-' || i, ${busy}, 'assistant', 0, ${DateTime.formatIso(at(5))},
           ${DateTime.formatIso(at(5))}, json_object('text', 'kestrel packages'), 'kestrel packages'
@@ -984,7 +984,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
         search.search({ query }).pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
       yield* insertBusy(9_999);
       assert.deepEqual(yield* threadIds("kestrel ci"), [old]);
-      yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id = ${busy}`;
+      yield* sql`DELETE FROM exodus_messages WHERE thread_id = ${busy}`;
       yield* insertBusy(10_000);
       assert.deepEqual(yield* threadIds("kestrel ci"), []);
     }),
@@ -1023,7 +1023,7 @@ it.effect.each([true, false])(
       // More newer hits for the long word than one read holds, none with the short one.
       yield* sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
-        INSERT INTO orchestration_v2_projection_messages
+        INSERT INTO exodus_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'short-newer-' || i || '-' || word, ${newer}, 'assistant', 0,
           ${DateTime.formatIso(at(5))}, ${DateTime.formatIso(at(5))}, json_object('text', text), text
@@ -1408,7 +1408,7 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
       // Newer hits than one read holds, all in the titled thread.
       yield* sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
-        INSERT INTO orchestration_v2_projection_messages
+        INSERT INTO exodus_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'grebe-titled-' || i, ${titled}, 'assistant', 0, ${DateTime.formatIso(at(5))},
           ${DateTime.formatIso(at(5))}, json_object('text', 'grebe again'), 'grebe again'

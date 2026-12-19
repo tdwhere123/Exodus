@@ -400,7 +400,7 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
   const sql = yield* SqlClient.SqlClient;
   const [message] = yield* sql<{ id: MessageId; text: string }>`
       SELECT message_id AS id, json_extract(payload_json, '$.text') AS text
-      FROM orchestration_v2_projection_messages
+      FROM exodus_messages
       WHERE run_id = ${runId} AND thread_id = ${threadId} AND role = 'assistant'
         AND streaming = 0 AND length(trim(json_extract(payload_json, '$.text'))) > 0
       ORDER BY rowid DESC LIMIT 1

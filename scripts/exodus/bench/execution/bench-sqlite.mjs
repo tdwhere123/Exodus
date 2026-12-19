@@ -236,7 +236,7 @@ if (!mode) {
             NodeAssert.strictEqual(terminal.status, "completed");
             NodeAssert.deepStrictEqual(stages, ["setup", "arm", "send", "stream", "settle", "off"]);
             const messages = yield* sql.unsafe(
-              "SELECT role, json_extract(payload_json,'$.text') AS text, streaming FROM orchestration_v2_projection_messages WHERE thread_id=? ORDER BY created_at,message_id",
+              "SELECT role, json_extract(payload_json,'$.text') AS text, streaming FROM exodus_messages WHERE thread_id=? ORDER BY created_at,message_id",
               [threadId],
             );
             const assistant = messages

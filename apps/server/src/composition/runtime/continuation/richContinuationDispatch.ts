@@ -50,7 +50,7 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
       )
         return yield* stale();
       const [answered] = yield* sql`
-        SELECT 1 FROM orchestration_v2_projection_runtime_requests
+        SELECT 1 FROM exodus_runtime_interactions
         WHERE thread_id = ${effect.threadId} AND runtime_request_id = ${request.requestId}
           AND kind = 'user_input' AND status = 'resolved'
           AND json_extract(payload_json, '$.responseCapability.type') = 'message'

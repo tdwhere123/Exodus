@@ -38,8 +38,8 @@ export const readParentWorkerCausality = Effect.fn("WorkerCausality.readParent")
       MAX(COALESCE(json_extract(causal.value, '$.depth'),
         json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth)) AS depth
     FROM exodus_execution_snapshots snapshot
-    JOIN orchestration_v2_projection_runs run ON run.run_id = snapshot.run_id
-    LEFT JOIN orchestration_v2_projection_messages message
+    JOIN exodus_runs run ON run.run_id = snapshot.run_id
+    LEFT JOIN exodus_messages message
       ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
       AND message.thread_id = run.thread_id
     JOIN exodus_work_attempts attempt ON attempt.binding_id = snapshot.binding_id OR EXISTS (
@@ -106,7 +106,7 @@ const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function*
     JOIN orchestration_v2_projection_subagents task ON task.child_thread_id = attempt.child_thread_id
       AND task.run_id = attempt.parent_run_id AND task.origin = 'app_owned'
     JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
-    JOIN orchestration_v2_projection_messages message ON message.thread_id = binding.thread_id
+    JOIN exodus_messages message ON message.thread_id = binding.thread_id
     LEFT JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
     WHERE message.message_id <> ${excludingMessageId}
       AND (work.causal_root_id = ${rootId} OR EXISTS (

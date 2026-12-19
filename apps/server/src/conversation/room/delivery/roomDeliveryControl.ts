@@ -193,7 +193,7 @@ export const reconcileRoomNativeDelivery = Effect.fn("RoomDelivery.reconcileNati
   if (receipt?.status === "accepted") {
     // Projection maintenance can prune the original run.created event.
     const [projected] = yield* sql<{ runId: RunId }>`
-      SELECT run_id AS runId FROM orchestration_v2_projection_runs
+      SELECT run_id AS runId FROM exodus_runs
       WHERE thread_id = ${delivery.threadId}
         AND json_extract(payload_json, '$.userMessageId') = ${roomNativeMessageId(delivery.commandId)}
     `;

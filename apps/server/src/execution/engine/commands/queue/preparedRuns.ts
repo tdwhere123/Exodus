@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type {
   ProjectionRecordField,

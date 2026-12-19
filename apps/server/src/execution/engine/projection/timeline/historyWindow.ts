@@ -499,7 +499,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
       const rows = yield* sql<PayloadRow>`
         SELECT message.payload_json
         FROM json_each(${encodeIdList([...new Set(messageIds)])}) AS requested
-        CROSS JOIN orchestration_v2_projection_messages AS message
+        CROSS JOIN exodus_messages AS message
           ON message.message_id = requested.value
         WHERE message.thread_id = ${threadId}
       `;

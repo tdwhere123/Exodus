@@ -4,8 +4,10 @@ import * as Effect from "effect/Effect";
 import type * as EffectOutbox from "../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { restartContinuationBlocked, restartStopRequested } from "../RestartContinuation.ts";
-import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
-import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
+import {
+  isBufferedProviderNotification,
+  queuedRunsInDeliveryOrder,
+} from "../../../kernel/queueOrder.ts";
 import { neverStarted } from "../../policy/messages/RestartBackgroundNote.ts";
 import { ProviderRuntimeRecoveryError } from "./runtimeRecoveryError.ts";
 import { MAX_RESENDS } from "./runtimeRecoveryDecisions.ts";

@@ -41,7 +41,7 @@ import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 // rank recency; agent notices in the user role do not count.
 const latestUserMessageAt = (sql: SqlClient.SqlClient) => sql`(
   SELECT messages.updated_at
-  FROM orchestration_v2_projection_messages AS messages
+  FROM exodus_messages AS messages
   WHERE messages.thread_id = threads.thread_id
     AND messages.role = 'user'
     AND COALESCE(json_extract(messages.payload_json, '$.createdBy'), 'user') = 'user'
@@ -242,12 +242,12 @@ export const messageHitsQuery = (
             messages.role AS source,
             ${messageSearchText(sql)} AS text,
             messages.created_at AS "messageCreatedAt"
-          FROM orchestration_v2_projection_messages AS messages
+          FROM exodus_messages AS messages
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
           WHERE ${indexedMessageCondition(sql)}
             -- A scan reads every message it passes, so it stops at the newest ones.
             AND messages.rowid > (
-              SELECT coalesce(max(rowid), 0) FROM orchestration_v2_projection_messages
+              SELECT coalesce(max(rowid), 0) FROM exodus_messages
             ) - ${MESSAGE_SCAN_LIMIT}
         `
         : sql`
@@ -260,7 +260,7 @@ export const messageHitsQuery = (
             ${messageSearchText(sql)} AS text,
             messages.created_at AS "messageCreatedAt"
           FROM orchestration_v2_message_search
-          INNER JOIN orchestration_v2_projection_messages AS messages
+          INNER JOIN exodus_messages AS messages
             ON messages.rowid = orchestration_v2_message_search.rowid
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
           WHERE orchestration_v2_message_search MATCH ${match}
@@ -279,7 +279,7 @@ export const messageHitsQuery = (
       -- Nor can they reach a rolled-back turn, or a message of a stopped turn
       -- that no shown item carries, such as a queued prompt that never ran.
       AND NOT EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_runs AS runs
+        SELECT 1 FROM exodus_runs AS runs
         WHERE runs.run_id = messages.run_id
           AND (
             runs.status = 'rolled_back'

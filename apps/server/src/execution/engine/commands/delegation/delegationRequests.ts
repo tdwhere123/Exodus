@@ -28,7 +28,8 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
-import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
+import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";

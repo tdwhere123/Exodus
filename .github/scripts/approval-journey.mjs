@@ -64,7 +64,7 @@ export function approvalRequests(databasePath, workspace) {
            AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
          ORDER BY item.ordinal DESC LIMIT 1
        ) AS itemKind
-       FROM orchestration_v2_projection_runtime_requests AS request
+       FROM exodus_runtime_interactions AS request
        JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
        JOIN exodus_rooms AS room_row ON room_row.conversation_id = binding.conversation_id
        LEFT JOIN exodus_bot_project_grants AS grant_row

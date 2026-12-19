@@ -171,7 +171,7 @@ export const readEligibleBotBatchResultsInTx = Effect.fn("ExodusBotBatch.eligibl
         AND julianday(source.updated_at) < julianday(batch.created_at)
         AND source.native_scope_id = binding.thread_id
         AND json_extract(source.metadata_json, '$.location') IS NULL
-      JOIN orchestration_v2_projection_messages AS message ON message.message_id = source.native_id
+      JOIN exodus_messages AS message ON message.message_id = source.native_id
         AND message.thread_id = binding.thread_id AND message.role = 'user' AND message.streaming = 0
         AND json_extract(message.payload_json, '$.createdBy') = 'user'
         AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL

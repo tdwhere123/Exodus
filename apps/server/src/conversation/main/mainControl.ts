@@ -44,7 +44,7 @@ import {
   type BindingControlCommand,
 } from "../../execution/engine/commands/router/dispatchPlan.ts";
 import { readNativeControlReceipt } from "../../execution/engine/journal/CommandReceiptStore.ts";
-import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
+import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";

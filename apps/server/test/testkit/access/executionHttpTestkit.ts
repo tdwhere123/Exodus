@@ -117,7 +117,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
       'full-access', 'default', ${now}, ${now}, '{}')
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
     ) VALUES (${runId}, ${threadId}, ${ordinal}, 'pi', ${modelSelection.instanceId}, 'running', ${now}, '{}')
   `;

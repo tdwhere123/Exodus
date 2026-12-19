@@ -66,7 +66,7 @@ const readVerifiedMessageBody = Effect.fn("ExodusForkHandoff.readVerifiedMessage
     readonly text: string;
   }>`
     SELECT json_extract(m.payload_json, '$.text') AS text
-    FROM orchestration_v2_projection_messages AS m
+    FROM exodus_messages AS m
     JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id AND b.status = 'valid'
     WHERE m.thread_id = ${source.locator.threadId} AND m.message_id = ${source.locator.messageId}
       AND m.streaming = 0 AND json_type(m.payload_json, '$.text') = 'text'
@@ -173,9 +173,9 @@ const selectContinuationExchanges = Effect.fn("ExodusForkHandoff.selectExchanges
     SELECT r.run_id AS runId, m.message_id AS messageId, b.thread_id AS threadId,
            b.project_id AS projectId, m.role, json_extract(m.payload_json, '$.text') AS text,
            m.updated_at AS completedAt
-    FROM orchestration_v2_projection_messages AS m
+    FROM exodus_messages AS m
     JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id
-    JOIN orchestration_v2_projection_runs AS r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
+    JOIN exodus_runs AS r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
     WHERE b.conversation_id = ${origin.conversationId} AND b.binding_id = ${origin.bindingId}
       AND b.kind IN ('bot_main', 'bot_fork') AND b.status = 'valid'
       AND ${coveredThrough === undefined ? sql`1 = 1` : sql`r.ordinal > ${coveredThrough}`}

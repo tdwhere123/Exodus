@@ -115,7 +115,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
     const requestId = RequestId.make("worker-answer-key");
     const time = "2026-11-26T00:00:00.000Z";
     yield* sql`
-      INSERT INTO orchestration_v2_projection_runtime_requests (
+      INSERT INTO exodus_runtime_interactions (
         runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json
       ) VALUES (
         ${runtimeRequestId}, ${attempt.childThreadId}, 'question', 'user_input', 'pending', ${time}, '{}'
@@ -250,7 +250,7 @@ it.effect(
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
           ) VALUES (
             ${RunId.make(`run:${caller.threadId}`)}, ${caller.threadId}, 1, 'pi', 'running',
@@ -587,7 +587,7 @@ it.effect(
       `;
       const parentRunId = RunId.make(`run:${mainCaller.threadId}`);
       yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
+        INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
         ) VALUES (
           ${parentRunId}, ${mainCaller.threadId}, 1, 'pi', 'running',

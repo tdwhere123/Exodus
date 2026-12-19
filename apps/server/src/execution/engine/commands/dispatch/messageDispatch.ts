@@ -20,12 +20,9 @@ import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.t
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import {
-  type CommandPolicyV2,
-  isActiveRun,
-  isNativeMaintenanceCommand,
-} from "../../policy/CommandPolicy.ts";
-import { bindingQueueBarrier, hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
+import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { bindingQueueBarrier, hasUserStopHold } from "../../../kernel/queuePolicy.ts";
 import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
 import type { CancelUnsettledEffectsSpec } from "../router/dispatchPlan.ts";

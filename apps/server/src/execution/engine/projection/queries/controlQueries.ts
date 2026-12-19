@@ -17,7 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
+import { hasUserStopHold } from "../../../kernel/queuePolicy.ts";
 
 import {
   decodeMessagePayload,
@@ -104,12 +104,12 @@ export function makeControlQueries(deps: {
       // One worker round trip and one SQLite snapshot; decisions still read after the prior commit.
       const queries = {
         runs: sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runs AS run
+              SELECT payload_json FROM exodus_runs AS run
               WHERE run.thread_id = ${threadId}
                 AND (
                   run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   OR run.run_id = (
-                    SELECT latest.run_id FROM orchestration_v2_projection_runs AS latest
+                    SELECT latest.run_id FROM exodus_runs AS latest
                     WHERE latest.thread_id = ${threadId}
                     ORDER BY latest.ordinal DESC LIMIT 1
                   )
@@ -118,7 +118,7 @@ export function makeControlQueries(deps: {
                   -- unfinished run is read above and may prove never started.
                   OR run.run_id IN (
                     SELECT (
-                      SELECT ended.run_id FROM orchestration_v2_projection_runs AS ended
+                      SELECT ended.run_id FROM exodus_runs AS ended
                       WHERE ended.thread_id = ${threadId}
                         AND ended.provider_thread_id = roster.provider_thread_id
                         AND ended.status NOT IN (
@@ -154,7 +154,7 @@ export function makeControlQueries(deps: {
               FROM orchestration_v2_projection_run_attempts AS attempt
               WHERE attempt.thread_id = ${threadId}
                 AND attempt.run_id IN (
-                  SELECT run_id FROM orchestration_v2_projection_runs
+                  SELECT run_id FROM exodus_runs
                   WHERE thread_id = ${threadId}
                     AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                 )
@@ -168,11 +168,11 @@ export function makeControlQueries(deps: {
                 AND (
                   (node.run_id IS NULL AND node.kind = 'root_turn')
                   OR node.node_id IN (
-                    SELECT node_id FROM orchestration_v2_projection_runtime_requests
+                    SELECT node_id FROM exodus_runtime_interactions
                     WHERE thread_id = ${threadId} AND status = 'pending' AND kind = 'user_input'
                   )
                   OR node.run_id IN (
-                    SELECT run_id FROM orchestration_v2_projection_runs
+                    SELECT run_id FROM exodus_runs
                     WHERE thread_id = ${threadId}
                       AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   )
@@ -203,7 +203,7 @@ export function makeControlQueries(deps: {
                 AND (
                   subagent.origin = 'provider_native'
                   OR subagent.run_id IN (
-                    SELECT run_id FROM orchestration_v2_projection_runs
+                    SELECT run_id FROM exodus_runs
                     WHERE thread_id = ${threadId}
                       AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   )
@@ -235,7 +235,7 @@ export function makeControlQueries(deps: {
                       FROM orchestration_v2_projection_provider_threads AS provider_thread
                       WHERE provider_thread.provider_thread_id IN (
                         SELECT run.provider_thread_id
-                        FROM orchestration_v2_projection_runs AS run
+                        FROM exodus_runs AS run
                         WHERE run.thread_id = ${threadId}
                           AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                       )
@@ -279,7 +279,7 @@ export function makeControlQueries(deps: {
                     THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
                     ELSE 0 END
                   OR provider_thread.provider_thread_id IN (
-                    SELECT run.provider_thread_id FROM orchestration_v2_projection_runs AS run
+                    SELECT run.provider_thread_id FROM exodus_runs AS run
                     WHERE run.thread_id = ${threadId}
                       AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   )
@@ -294,7 +294,7 @@ export function makeControlQueries(deps: {
                   OR provider_thread.provider_thread_id IN (
                     SELECT run.provider_thread_id
                     FROM orchestration_v2_projection_turn_items AS item
-                    JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+                    JOIN exodus_runs AS run ON run.run_id = item.run_id
                     WHERE item.thread_id = ${threadId}
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
@@ -311,7 +311,7 @@ export function makeControlQueries(deps: {
                     SELECT attempt_id FROM orchestration_v2_projection_run_attempts
                     WHERE thread_id = ${threadId}
                       AND run_id IN (
-                        SELECT run_id FROM orchestration_v2_projection_runs
+                        SELECT run_id FROM exodus_runs
                         WHERE thread_id = ${threadId}
                           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                       )
@@ -330,15 +330,15 @@ export function makeControlQueries(deps: {
               ORDER BY provider_turn.provider_thread_id ASC, provider_turn.ordinal ASC
             `,
         runtimeRequests: sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runtime_requests
+              SELECT payload_json FROM exodus_runtime_interactions
               WHERE thread_id = ${threadId} AND status = 'pending'
               ORDER BY created_at ASC, runtime_request_id ASC
             `,
         // CROSS JOIN keeps empty run cohorts out of message history; the run index bounds each lookup.
         messages: sql<PayloadRow>`
-              SELECT message.payload_json FROM orchestration_v2_projection_runs AS message_run
-              CROSS JOIN orchestration_v2_projection_messages AS message
-                INDEXED BY orchestration_v2_projection_messages_run_idx ON message.run_id = message_run.run_id
+              SELECT message.payload_json FROM exodus_runs AS message_run
+              CROSS JOIN exodus_messages AS message
+                INDEXED BY exodus_messages_run_idx ON message.run_id = message_run.run_id
               WHERE message_run.thread_id = ${threadId}
                 AND message_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                 AND message.thread_id = ${threadId} AND message.streaming = 1
@@ -350,7 +350,7 @@ export function makeControlQueries(deps: {
                 AND item.status IN ('pending', 'running', 'waiting')
                 AND (
                   item.run_id IN (
-                    SELECT run_id FROM orchestration_v2_projection_runs
+                    SELECT run_id FROM exodus_runs
                     WHERE thread_id = ${threadId}
                       AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   )
@@ -358,7 +358,7 @@ export function makeControlQueries(deps: {
                   OR (
                     item.type = 'user_input_request'
                     AND json_extract(item.payload_json, '$.requestId') IN (
-                      SELECT runtime_request_id FROM orchestration_v2_projection_runtime_requests
+                      SELECT runtime_request_id FROM exodus_runtime_interactions
                       WHERE thread_id = ${threadId} AND status = 'pending' AND kind = 'user_input'
                     )
                   )
@@ -536,7 +536,7 @@ export function makeControlQueries(deps: {
               WHERE thread_id = ${threadId} AND attempt_id = ${target.attemptId}`,
             target.messageId === undefined
               ? Effect.succeed([] as ReadonlyArray<PayloadRow>)
-              : sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_messages
+              : sql<PayloadRow>`SELECT payload_json FROM exodus_messages
               WHERE thread_id = ${threadId} AND message_id = ${target.messageId}`,
           ]);
           const providerThread =
@@ -557,8 +557,7 @@ export function makeControlQueries(deps: {
               : yield* decodeMessagePayload(messageRows[0].payload_json);
           let run: OrchestrationV2Run | undefined;
           if (target.messageId !== undefined && providerTurn !== undefined) {
-            const rows =
-              yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+            const rows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_runs
             WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.activeAttemptId') IS ${providerTurn.runAttemptId}
             ORDER BY ordinal ASC LIMIT 1`;
             if (rows[0] !== undefined) run = yield* decodeRunPayload(rows[0].payload_json);
@@ -573,8 +572,7 @@ export function makeControlQueries(deps: {
       .withTransaction(
         Effect.gen(function* () {
           yield* requireThread(threadId);
-          const rows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+          const rows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_runs
           WHERE thread_id = ${threadId} AND status = 'running' ORDER BY ordinal ASC LIMIT 1`;
           const run =
             rows[0] === undefined ? undefined : yield* decodeRunPayload(rows[0].payload_json);
@@ -655,10 +653,10 @@ export function makeControlQueries(deps: {
             return false;
           const rows = yield* sql<{ readonly ready: number }>`
           SELECT 1 AS ready
-          WHERE EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
+          WHERE EXISTS (SELECT 1 FROM exodus_runs
               WHERE thread_id = ${threadId} AND status = 'queued'
                 AND json_extract(payload_json, '$.queueHeld') IS NOT 1)
-            AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
+            AND NOT EXISTS (SELECT 1 FROM exodus_runs
               WHERE thread_id = ${threadId}
                 AND status IN ('preparing', 'starting', 'running', 'waiting'))`;
           return rows.length > 0;
@@ -667,7 +665,7 @@ export function makeControlQueries(deps: {
       .pipe(Effect.mapError(controlReadError(threadId)));
   const getHeldQueuedRuns = (threadId: ThreadId) =>
     sql<PayloadRow>`
-        SELECT payload_json FROM orchestration_v2_projection_runs
+        SELECT payload_json FROM exodus_runs
         WHERE thread_id = ${threadId} AND status = 'queued'
           AND json_extract(payload_json, '$.queueHeld') IS 1
         ORDER BY ordinal ASC

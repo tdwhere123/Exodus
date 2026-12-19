@@ -257,7 +257,7 @@ const seedMainOriginRun = Effect.fn("GrantRequestTest.seedMainOriginRun")(functi
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_runs (
+    INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
     ) VALUES (
       ${runId}, ${mainCaller.threadId}, 1, 'pi', ${status},
@@ -480,7 +480,7 @@ it.effect(
       ).toEqual([]);
 
       yield* sql`
-        UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${parentRunId}
+        UPDATE exodus_runs SET status = 'completed' WHERE run_id = ${parentRunId}
       `;
       const approvePostTurn = yield* dispatch({
         requestId: RequestId.make("req-approve-post-turn"),

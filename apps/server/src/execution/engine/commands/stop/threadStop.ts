@@ -21,12 +21,11 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { isActiveRun, isBufferedProviderNotification } from "../../../kernel/queueOrder.ts";
 import type {
   EffectOutboxError,
   PendingOrchestrationEffectV2,
 } from "../../journal/EffectOutbox.ts";
-import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
 import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
 import {

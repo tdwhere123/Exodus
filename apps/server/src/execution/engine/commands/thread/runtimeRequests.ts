@@ -251,7 +251,7 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
         const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
         if (Option.isSome(sql)) {
           const [latest] = yield* sql.value<{ readonly payload: string }>`
-            SELECT payload_json AS payload FROM orchestration_v2_projection_messages
+            SELECT payload_json AS payload FROM exodus_messages
             WHERE thread_id = ${humanWorkerThreadId} AND role = 'user'
               AND json_extract(payload_json, '$.createdBy') = 'user'
               AND json_extract(payload_json, '$.creationSource') = 'server'

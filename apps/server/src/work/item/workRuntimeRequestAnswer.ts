@@ -42,7 +42,7 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
             AND attempt.phase <> 'result_committed'
             AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
             THEN 1 ELSE 0 END AS active
-        FROM orchestration_v2_projection_runtime_requests AS request
+        FROM exodus_runtime_interactions AS request
         JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
         JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
         JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id

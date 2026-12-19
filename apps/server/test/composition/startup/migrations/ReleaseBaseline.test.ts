@@ -109,7 +109,7 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
+          INSERT INTO exodus_runs (
             run_id, thread_id, ordinal, provider, status, requested_at, payload_json
           ) VALUES
             ('run-completed', ${threadId}, 1, 'pi', 'completed', ${now}, '{}'),
@@ -176,6 +176,7 @@ it.effect(
           "ExodusV010",
           "ExodusV010DomainEvents",
           "ExodusV010CommandReceipts",
+          "ExodusV010EffectOutbox",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");
@@ -194,7 +195,8 @@ it.effect(
                 name === "closed EX02 unknown #" ||
                 name === "ExodusV010" ||
                 name === "ExodusV010DomainEvents" ||
-                name === "ExodusV010CommandReceipts"
+                name === "ExodusV010CommandReceipts" ||
+                name === "ExodusV010EffectOutbox"
               )
                 open.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
               open.exec(
