@@ -52,7 +52,6 @@ import {
 } from "../step/stepServices.ts";
 import {
   makeOpenedTriggerSweep,
-  makeScheduleTriggerSweep,
   type TriggerAdmission,
   makeTriggerAccounting,
 } from "../observation/triggerAccounting.ts";
@@ -71,6 +70,10 @@ import * as WorkflowStore from "./WorkflowStore.ts";
 import { authorizeHumanWorkflowStart } from "./humanWorkflowStart.ts";
 import { workflowTargetProblem } from "../signal/workflowTargetValidation.ts";
 import { makeWorkflowCausality } from "../signal/workflowCausality.ts";
+import {
+  registerWorkflowSchedules,
+  scheduledWorkflowInput,
+} from "../observation/workflowScheduleSubscriptions.ts";
 import { makeWorkflowSignals } from "../signal/workflowSignals.ts";
 import { makePullRequestWaitSweep } from "../observation/pullRequestFeedWait.ts";
 
@@ -207,7 +210,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       (!admit ||
         (authorization.subscriptionId &&
           (yield* observations
-            .ownsSubscription(name, latest(name)?.[0].triggers ?? [], authorization.subscriptionId)
+            .ownsDirectTrigger(name, latest(name)?.[0].triggers ?? [], authorization.subscriptionId)
             .pipe(Effect.mapError(observationError)))))
     )
       return yield* new WorkflowInputError({
@@ -291,7 +294,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     }
     const payloadCodec = Schema.toCodecJson(definition.payload);
     const encode = Schema.encodeUnknownEffect(payloadCodec);
-    const encoded = yield* encode(input).pipe(
+    const encoded = yield* encode(scheduledWorkflowInput(definition, authorization, input)).pipe(
       Effect.mapError(
         (error) =>
           new WorkflowInputError({
@@ -333,20 +336,17 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const latestDefinitions = [...new Set(registered.map(([definition]) => definition.name))].map(
     (name) => latest(name)![0],
   );
-  // A schedule taken out and put back is new again: its first run is one interval away.
+  // Only direct tracker triggers keep workflow-local polling cursors.
   yield* store.triggersKeep(
     latestDefinitions.flatMap((definition) =>
       definition.triggers.flatMap((trigger) =>
-        trigger.kind === "webhook" ? [] : [`${definition.name}/${trigger.id}`],
+        trigger.kind === "webhook" || trigger.kind === "schedule"
+          ? []
+          : [`${definition.name}/${trigger.id}`],
       ),
     ),
   );
-  const fireSchedules = makeScheduleTriggerSweep({
-    store,
-    definitions: latestDefinitions,
-    recordPolled: observations.recordPolled,
-    start,
-  });
+  yield* registerWorkflowSchedules(latestDefinitions);
 
   const fireOpened = makeOpenedTriggerSweep({
     store,
@@ -618,7 +618,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     // A run that ended without its parent hearing of it. Telling twice is harmless.
     for (const child of yield* store.untold) yield* ended(child.run_id);
     yield* store.mailExpire;
-    yield* fireSchedules;
     yield* fireOpened;
     yield* fireWatches;
     const at = yield* DateTime.now;

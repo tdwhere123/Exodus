@@ -5,7 +5,6 @@ import {
   Revision,
   type ObservationRuleId,
 } from "@exodus/contracts/protocol/identity";
-import { ScheduledTaskSchedule } from "@exodus/contracts/observation";
 import {
   ObservationSubscription,
   type ObservationInstant,
@@ -41,6 +40,7 @@ import {
   readObservationRuleInTx,
   readSubscriptionInTx,
   upsertCursorInTx,
+  encodeSchedule,
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
@@ -80,7 +80,6 @@ const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const resetReason = "Subscription identity or credential scope changed; new baseline required";
 const decodeSubscription = Schema.decodeUnknownEffect(ObservationSubscription);
-const encodeSchedule = Schema.encodeEffect(Schema.fromJsonString(ScheduledTaskSchedule));
 const decodeWebhookTarget = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ hookId: Schema.String })),
 );
@@ -407,6 +406,14 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
   const current = yield* readForMutation(envelope);
   let nextDueAt: ObservationInstant | null = null;
   if (envelope.command === "observation.subscription.resume") {
+    if (
+      isHostSubscription(current.subscriptionId) &&
+      canonicalObservationSourceKind(current.sourceKind) ===
+        BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
+      current.schedule === null
+    ) {
+      return yield* Effect.fail(invalidated);
+    }
     if (!isSupportedObservationSourceKind(current.sourceKind, registry)) {
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
@@ -421,18 +428,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     ) {
       return yield* Effect.fail(invalidated);
     }
-    const workflowSchedule =
-      canonicalObservationSourceKind(current.sourceKind) ===
-        BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
-      workflowTriggerSubscriptionPrefixes.some((prefix) =>
-        current.subscriptionId.startsWith(prefix),
-      );
-    if (!workflowSchedule) {
-      nextDueAt =
-        envelope.payload.nextDueAt === undefined
-          ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
-          : envelope.payload.nextDueAt;
-    }
+    nextDueAt =
+      envelope.payload.nextDueAt === undefined
+        ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
+        : envelope.payload.nextDueAt;
   }
   const subscription: ObservationSubscription = {
     ...current,

@@ -39,7 +39,7 @@
 
 ### 功能卡与完成条件
 
-**首卡优先复验离线恢复。** 区分用户主动暂停与监听启用期间宿主离线。后者已复现重启差异漏标离线并进入授权检查，撤权时被拒，授权有效时是否误执行待验。两种授权状态分别测关机改文件、重启对账、再次重启和在线新改动。默认离线只补事实，旧变更产生的 Worker、模型请求和报告均为零。授权有效的在线新事件按规则触发一次，已撤权时为零。显式补做另按产品规则验收。
+**首卡离线边界已复验，正式界面仍待验。** 当前监听启动对账已将离线差异标为 `offlineBatch`，不再进入默认在线执行。2026-12-19 在 Node 26.13.1 隔离目录与本地 Pi 端点运行 `pnpm --dir apps/server exec vp test run test/workspace/files/observation/workspaceFileAutomation.integration.test.ts --maxWorkers 1`：3/3 通过（48.22s）。随附、发布源、私有包均覆盖授权有效和撤权后的关机改文件、重启对账、再次重启及在线新改动；离线只补事实，旧变更没有新增 Worker、模型请求或报告，有效授权的在线事件只触发一次。此次另补主动暂停后释放整个生产 runtime、关机改文件、新 Host 保持暂停、正式命令恢复的边界；两段暂停变更均无历史补投，恢复后重建基线并保留已闭合缺口。配置保存、实际原生挂载与 Pi 请求分别取证。浏览器操作、桌面及非 Linux 平台、显式补做仍为 `NOT_VERIFIED`。
 
 集中验收时从正式界面保存监听，在隔离的真实目录中制造变化，沿同一来源核对宿主挂载、事实、动态、授权和执行回执。静默关注与浏览不调用模型，主动告知按约定送达，持续推进仅在授权内触发一次。覆盖拒绝、撤权、更新失败、重复变化、重启与离线缺口。配置已保存、插件已就绪、订阅已挂载分别取证。每批记录版本、可复跑步骤、实测结果和未验范围。
 
@@ -56,6 +56,17 @@
 ## 跨插件验收
 
 用官方文档提取插件向翻译插件提供服务，再切换到兼容的第三方实现。核对消费方无需改动，原提供者可卸载，服务缺失或版本不兼容时有明确提示。用两位权限不同的 Bot 访问同一文档，核对直读与经插件转读的权限一致。切换场景后核对实际送给模型的工具定义，撤权后重试不得沿用旧权限。
+
+2026-12-19 SDK 换源实测：`pnpm --dir apps/server exec vp test run test/observation/extensionSdk.integration.test.ts --maxWorkers 1`，1/1 通过（5.39s）。独立作者目录用随附 SDK 构建并测试两个同服务主版本的提供者，经回环发布源交干净 SQLite Host 安装。保持计数消费包的 ID、摘要及修订不变，显式切换上游，再卸载原提供者并撤回原发行版：旧绑定拒绝，新绑定结果保持一致。此用例也覆盖 TypeScript 隔离字符串服务与被动 badge 输出。它证明本地 SDK/安装/执行调用，不能代替官方文档→翻译的双 Bot 权限与正式界面旅程；后者仍为 `NOT_VERIFIED`。
+
+2026-12-19 主区联验通过。仓库根目录 `pnpm --dir apps/server exec vp test run --maxWorkers 2 extensionObservation.integration.test.ts documentServices.test.ts documentRegistry.test.ts documentWorker.test.ts extensionSdk.integration.test.ts extensionCatalog.integration.test.ts workspaceFileAutomation.integration.test.ts workerQuestionRouting.integration.test.ts workService.test.ts`，9 个文件 40 项通过。
+
+- 服务调用每一跳重新核对原调用者对整条链的授权。在上游运行中撤权，下游调用为零，重新授权后恢复。
+- QuickJS 只处理纯字符串。8 MiB 分配超过 4 MiB 限额后受控退出，后续独立调用可用。未开放任意 Node 插件。
+- 关闭回环发布源并重开 SQLite 后，可离线预览和卸载。再次重开后保留发行历史，原绑定及 Bot 授权已失效。
+- 脚本审批覆盖批准、拒绝、重开与回放。拒绝路径没有启动工作线程、安装或授权。
+- 三来源观察、游标、删除、撤权和重装已跑。跨 Bot 正式界面、自然语言创作质量、公网发行与跨平台打包仍待验。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 piEditorDisclosure.integration.test.ts piExtensionRequests.integration.test.ts isolatedText.test.ts workerExecution.integration.test.ts` 通过 4 文件 16 项，使用隔离本地端点。
 
 ## 复审与统一集成
 

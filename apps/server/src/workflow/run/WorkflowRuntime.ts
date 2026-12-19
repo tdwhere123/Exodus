@@ -1,3 +1,5 @@
+import * as SqlClient from "effect/sql/SqlClient";
+import { registerWorkflowSchedules } from "../observation/workflowScheduleSubscriptions.ts";
 import { definitionProblems } from "../definition/registry.ts";
 import { compileWorkflowPlan } from "../definition/plan.ts";
 // Workflows in the running server: every file in one folder defines some, and the folder can
@@ -261,6 +263,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const store = yield* WorkflowStore.WorkflowStore;
+  const sql = yield* SqlClient.SqlClient;
   const dormant = Workflows.dormant(store);
   const target = path.resolve(where);
   const single = DEFINITION_FILE.test(path.basename(target));
@@ -343,8 +346,14 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
       engineScope = undefined;
       running = [];
       if (definitions.length === 0 && !(yield* hasActiveRuns)) {
+        const cleared = yield* registerWorkflowSchedules([]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.exit,
+        );
         yield* Deferred.succeed(next, dormant);
-        return null;
+        return Exit.isFailure(cleared)
+          ? `Could not retire workflow schedules: ${Cause.pretty(cleared.cause)}`
+          : null;
       }
       const built = yield* build(definitions);
       if (Exit.isSuccess(built)) {

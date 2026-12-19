@@ -128,6 +128,7 @@ it.live("runs only a fresh string transform in the worker, drains failures and r
       for (const [source, reason] of [
         ["s => {for(;;){}}", "work_limit"],
         ["s => {throw Error(s)}", "invalid_program"],
+        ["s => 'x'.repeat(8 * 1024 * 1024)", "invalid_program"],
         ["s => 'x'.repeat(100000)", "output_limit"],
       ] as const) {
         const failed = yield* Effect.flip(
@@ -140,7 +141,7 @@ it.live("runs only a fresh string transform in the worker, drains failures and r
         yield* runDocumentWorker({ operation: "run", json: upper, text: "after" }),
       ).toMatchObject({ _tag: "run", text: "AFTER" });
       expect(post.mock.contexts).toEqual(
-        Array.from({ length: 5 }, () => expect.objectContaining({ threadId: -1 })),
+        Array.from({ length: 6 }, () => expect.objectContaining({ threadId: -1 })),
       );
     } finally {
       post.mockRestore();

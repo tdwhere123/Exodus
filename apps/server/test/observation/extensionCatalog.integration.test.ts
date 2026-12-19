@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - The test publisher listens only on loopback.
 import * as NodeHttp from "node:http";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -8,9 +9,14 @@ import {
 } from "@exodus/contracts/access";
 import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
 import { BotId } from "@exodus/contracts/protocol/identity";
-import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
+import {
+  buildDocumentPackage,
+  parseDocumentPackage,
+} from "@exodus/observation-core/documentPackage";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
 import {
   makeDocumentExecutor,
@@ -22,6 +28,7 @@ import {
 } from "../../src/observation/documentRegistry.ts";
 import * as Sqlite from "../../src/platform/sqlite/Sqlite.ts";
 import { insertBot } from "../access/session/Authorization.testkit.ts";
+import { startExtensionPublisher } from "./extensionPublisher.testkit.ts";
 
 const id = "studio.alerts";
 function release(version: string, summary: boolean, expected = "WARN disk") {
@@ -43,6 +50,97 @@ function release(version: string, summary: boolean, expected = "WARN disk") {
   });
   return { json, record: { id, version, digest: documentPackageDigest(json), withdrawn: false } };
 }
+
+it.live(
+  "reopens a marketplace installation offline and durably uninstalls it without restoring grants",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "marketplace-restart-",
+      });
+      const filename = (yield* Path.Path).join(directory, "host.sqlite");
+      const owner = verifyHumanOperatePrincipal({
+        sessionId: "marketplace-owner",
+        subject: "owner",
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
+      const pkg = release("1.0.0", false);
+      const digest = pkg.record.digest;
+      const botId = BotId.make("bot:durable-marketplace");
+      const { config, revision } = yield* Effect.gen(function* () {
+        const { config } = yield* startExtensionPublisher([parseDocumentPackage(pkg.json)]);
+        const revision = yield* Effect.gen(function* () {
+          const executor = yield* makeDocumentExecutor();
+          const manage = (input: DocumentExtensionRequest) =>
+            manageDocumentExtensions(owner, input, executor).pipe(
+              Effect.provideService(ConfigProvider.ConfigProvider, config),
+            );
+          const state = Effect.fn("MarketplaceRestart.state")(function* (
+            input: DocumentExtensionRequest,
+          ) {
+            const response = yield* manage(input);
+            if (response.kind !== "catalog") throw new Error("Expected marketplace catalog");
+            const entry = response.extensions.find((item) => item.id === id);
+            if (!entry) throw new Error("Expected published extension");
+            return entry;
+          });
+          yield* insertBot(botId);
+          let installed = yield* state({ action: "discover" });
+          installed = yield* state({
+            action: "install",
+            id,
+            digest,
+            expectedRevision: installed.revision,
+            acceptPreview: true,
+          });
+          installed = yield* state({ action: "enable", id, expectedRevision: installed.revision });
+          installed = yield* state({
+            action: "grant",
+            id,
+            botId,
+            expectedRevision: installed.revision,
+          });
+          expect(installed).toMatchObject({
+            installedDigest: digest,
+            enabled: true,
+            botIds: [botId],
+          });
+          return installed.revision;
+        }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
+        return { config, revision };
+      }).pipe(Effect.scoped);
+      // The publishing process has exited; only this Host's SQLite checkpoint remains.
+      for (const installed of [true, false]) {
+        yield* Effect.gen(function* () {
+          const executor = yield* makeDocumentExecutor();
+          const manage = (input: DocumentExtensionRequest) =>
+            manageDocumentExtensions(owner, input, executor).pipe(
+              Effect.provideService(ConfigProvider.ConfigProvider, config),
+            );
+          const preview = {
+            action: "preview",
+            id,
+            digest,
+            expectedRevision: revision,
+            text: "WARN disk",
+          } as const;
+          if (installed) {
+            expect(yield* manage(preview)).toMatchObject({ kind: "preview", text: "WARN disk" });
+            yield* manage({ action: "uninstall", id, expectedRevision: revision });
+          } else {
+            expect(yield* manage(preview)).toMatchObject({ kind: "rejected", reason: "conflict" });
+            const [state] = yield* listDocumentExtensions(id);
+            expect(state).toMatchObject({
+              installedDigest: null,
+              enabled: false,
+              botIds: [],
+              releases: [{ digest }],
+            });
+          }
+        }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.live(
   "discovers remote releases and preserves the working installation until an approved upgrade",

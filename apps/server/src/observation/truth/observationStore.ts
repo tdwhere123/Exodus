@@ -57,7 +57,7 @@ const decodeEvent = Schema.decodeUnknownEffect(ObservationEvent);
 const decodeRule = Schema.decodeUnknownEffect(ObservationRule);
 const decodeCorrelation = Schema.decodeUnknownEffect(ObservationCorrelation);
 const decodeDelivery = Schema.decodeUnknownEffect(ObservationDelivery);
-const encodeSchedule = Schema.encodeEffect(
+export const encodeSchedule = Schema.encodeEffect(
   Schema.fromJsonString(ObservationSubscription.fields.schedule),
 );
 const encodeEventIds = Schema.encodeEffect(
@@ -298,14 +298,9 @@ interface DueKey {
 }
 
 const scheduleKinds = sourceKindAliases(builtins.schedule);
-const [namedWorkflowTriggerPrefix, serializedWorkflowTriggerPrefix] =
-  workflowTriggerSubscriptionPrefixes;
 const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
   sql`source_kind IN ${sql.in(scheduleKinds)}
-  AND instr(subscription_id, ${namedWorkflowTriggerPrefix}) <> 1
-  AND instr(subscription_id, ${serializedWorkflowTriggerPrefix}) <> 1
   AND instr(subscription_id, '["scheduled-task",') <> 1`;
-
 export const activeOwningBotsFilter = (sql: SqlClient.SqlClient) => sql`
   (
     exodus_observation_subscriptions.exclusive_bot_id IS NULL

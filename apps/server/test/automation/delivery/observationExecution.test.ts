@@ -1,3 +1,5 @@
+import { WorkflowInputError } from "../../../src/workflow/run/Workflows.ts";
+import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
 import { expect, it } from "@effect/vitest";
 import {
   AutomationGrantId,
@@ -72,11 +74,21 @@ const decodeThinObservationWakeHeaderEffect = Schema.decodeUnknownEffect(
 const decodeThinObservationWakeHeaderSync = Schema.decodeUnknownSync(ThinObservationWakeHeaderJson);
 const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   ownerKind: "project" | "user_private" = "project",
+  workflow = false,
 ) {
   yield* seedMainBot();
   yield* grantProject("grant-project-for-observation");
   const grants = yield* AutomationGrants;
   const audience = { kind: "bot_private", botId } as const;
+  const allowedAction = workflow
+    ? ({
+        schemaVersion: 1,
+        executorKind: "deterministic_workflow",
+        workflowName: "scheduled-work",
+        workflowVersion: PositiveInt.make(1),
+        audience,
+      } as const)
+    : ({ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience } as const);
   const grant = yield* grants.dispatchCommand({
     command: "automation.putGrant",
     requestId: RequestId.make("grant-automation"),
@@ -90,8 +102,8 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
         sourceSelectors: [
           ownerKind === "project" ? { ownerKind, projectId: projectA } : { ownerKind },
         ],
-        triggers: ["webhook"],
-        allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+        triggers: [workflow ? "schedule" : "webhook"],
+        allowedActions: [allowedAction],
         allowedToolIds: [],
         runtimeCeiling: { maxRuntimeMode: "approval-required" },
         allowedAudiences: [audience],
@@ -112,16 +124,16 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   const subscription = yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make("webhook"),
-    sourceKind: "webhook",
+    sourceKind: workflow ? "schedule" : "webhook",
     targetKey: "webhook",
-    credentialScopeKey: "project:observation",
+    credentialScopeKey: workflow ? "workflow" : "project:observation",
     filterDigest: "all",
     ownerKind,
     ownerId: ownerKind === "project" ? projectA : "user",
     projectId: ownerKind === "project" ? projectA : null,
     exclusiveBotId: null,
-    schedule: null,
-    nextDueAt: null,
+    schedule: workflow ? { type: "interval", everyMs: 60_000 } : null,
+    nextDueAt: workflow ? now : null,
     status: "active",
     createdAt: now,
     updatedAt: now,
@@ -129,16 +141,17 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   const rule = yield* createRuleInTx({
     ruleId: ObservationRuleId.make("webhook-rule"),
     subscriptionId: subscription.subscriptionId,
-    executorKind: "bot_worker",
+    executorKind: allowedAction.executorKind,
     responsibleBotId: botId,
     targetProjectId: projectA,
-    workflowName: null,
+    workflowName: workflow ? "scheduled-work" : null,
     creatorKind: "bot",
     grantId,
     grantRevision: Revision.make(1),
     action: {
+      ...(workflow ? { workflowVersion: 1 } : {}),
       schemaVersion: 1,
-      executorKind: "bot_worker",
+      executorKind: allowedAction.executorKind,
       subject: "Inspect changes",
       params: {},
       toolIds: [],
@@ -168,7 +181,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
         expiresAt,
       }),
     );
-  return { sql, grants, rule, record };
+  return { sql, grants, rule, record, now, subscription };
 });
 
 it.effect("does not start a task when the only hard budget cannot be read", () =>
@@ -938,5 +951,71 @@ it.effect(
       expect(header.windowStartAt).toBe(isoAt(0));
       expect(header.windowEndAt).toBe(isoAt(64));
       expect(header.occurredAt).toBe(isoAt(64));
+    }).pipe(Effect.provide(claimRuntime)),
+);
+
+it.effect.each(["active", "revoked", "removed"] as const)(
+  "claims clock occurrence time and rechecks %s authority before Workflow admission",
+  (state) =>
+    Effect.gen(function* () {
+      const { sql, rule, grants, now, subscription } = yield* fixture("project", true);
+      yield* TestClock.adjust("30 seconds");
+      yield* makeScheduledObservation().runDueWork();
+      const [fact] = yield* sql<{
+        occurredAt: string;
+        receivedAt: string;
+      }>`SELECT occurred_at AS occurredAt,
+        received_at AS receivedAt FROM exodus_observation_events WHERE subscription_id = ${subscription.subscriptionId}`;
+      expect(fact?.occurredAt).toBe(now);
+      expect(fact?.receivedAt).not.toBe(now);
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+      let starts = 0;
+      let attempts = 0;
+      yield* makeObservationExecution({
+        work: {
+          startWorker: () => Effect.die("A deterministic workflow must not dispatch a model"),
+        },
+        workflows: {
+          start: (_name, _input, options) =>
+            Effect.gen(function* () {
+              attempts++;
+              const authorization = yield* AuthorizedObservationWorkflow;
+              expect(authorization?.scheduledAt).toBe(now);
+              expect(authorization?.key).toBe(options.idempotencyKey);
+              if (authorization === undefined)
+                return yield* Effect.die("Missing Automation admission");
+              if (state === "revoked") {
+                const receipt = yield* grants
+                  .dispatchCommand({
+                    command: "automation.revokeGrant",
+                    requestId: RequestId.make("revoke-workflow-grant"),
+                    expectedVersion: Revision.make(1),
+                    payload: { grantId, botId, projectId: projectA },
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      () => new WorkflowInputError({ problem: "Grant revocation failed" }),
+                    ),
+                  );
+                expect(receipt.outcome.kind).toBe("success");
+              }
+              if (state === "removed")
+                yield* sql`UPDATE exodus_observation_subscriptions
+                SET schedule_json = NULL, next_due_at = NULL, status = 'paused', version = version + 1
+                WHERE subscription_id = ${subscription.subscriptionId}`;
+              yield* sql
+                .withTransaction(authorization.claimInTx("workflow:occurrence"))
+                .pipe(Effect.mapError(() => new WorkflowInputError({ problem: "Grant revoked" })));
+              starts++;
+              return { runId: "workflow:occurrence" };
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        },
+      }).drain();
+      expect(attempts).toBe(1);
+      expect(starts).toBe(state === "active" ? 1 : 0);
+      const [delivery] = yield* sql<{
+        status: string;
+      }>`SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}`;
+      expect(delivery?.status).toBe(state === "active" ? "admitted" : "denied_auth");
     }).pipe(Effect.provide(claimRuntime)),
 );

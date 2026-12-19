@@ -309,10 +309,26 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
         (yield* readObservationLedgerCursor(subscriptionId))?.historyGap?.gapThroughAt,
       ).toBeNull();
       yield* fs.writeFileString(path.join(root, "paused.txt"), "do not replay");
+      return {
+        bot,
+        mainConversation,
+        pausedRevision: paused.outcome.value.subscription.version,
+        grantId,
+        summaryTransform,
+      };
+    }).pipe(Effect.provide(boot("setup")));
+    // A paused subscription must remain stopped across Host lifetimes. Resume
+    // establishes current inventory, rather than replaying edits from either lifetime.
+    yield* fs.writeFileString(path.join(root, "paused-offline.txt"), "do not replay either");
+    const revision = yield* Effect.gen(function* () {
+      const watch = yield* WorkspaceFileWatchReadout;
+      const sql = yield* SqlClient.SqlClient;
+      expect(watch.readReceipt(subscriptionId, setup.pausedRevision)).toBeUndefined();
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
       const resumed = yield* dispatch<"observation.subscription.resume">({
         command: "observation.subscription.resume",
         requestId: RequestId.make("resume-files"),
-        expectedVersion: paused.outcome.value.subscription.version,
+        expectedVersion: setup.pausedRevision,
         payload: { subscriptionId },
       });
       if (resumed.outcome.kind !== "success") return yield* Effect.die(resumed.outcome);
@@ -328,15 +344,19 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
       expect(
         yield* sql`SELECT source_id FROM exodus_observation_events
         WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
-          AND payload_json LIKE '%paused.txt%'`,
+          AND json_extract(payload_json, '$.relativePath') IN ('paused.txt', 'paused-offline.txt')`,
       ).toEqual([]);
       yield* drainAutomationFeed();
-      yield* execution.drain();
+      yield* makeObservationExecution({
+        work: yield* WorkService,
+        documents: yield* DocumentExecutor,
+      }).drain();
       expect(pi.endpoint.requestCount).toBe(0);
-
-      return { bot, mainConversation, revision, grantId, summaryTransform };
-    }).pipe(Effect.provide(boot("setup")));
-    const { bot, mainConversation, revision, grantId, summaryTransform } = setup;
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
+      expect(yield* sql`SELECT report_id FROM exodus_automation_reports`).toEqual([]);
+      return revision;
+    }).pipe(Effect.provide(boot("resume")));
+    const { bot, mainConversation, grantId, summaryTransform } = setup;
     const checkRecovery = (file: string, expectedCalls: number) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;

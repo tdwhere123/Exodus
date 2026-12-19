@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Scheduled workflows and extension grants
+
+Workflow definitions register schedule subscriptions. Automation owns the due
+clock and claims runs under an explicit rule and grant. A schedule declaration
+alone only collects facts. Document services recheck the provider chain before
+passing material across each plugin boundary.
+
 ### Single event journal
 
 `platform/sqlite/DomainEvents.ts` owns appends to `exodus_domain_events`.

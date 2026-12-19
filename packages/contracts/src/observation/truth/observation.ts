@@ -55,9 +55,15 @@ export const ObservationSubscription = Schema.Struct({
     { expected: "canonical subscription owner" },
   ),
   Schema.makeFilter(
-    ({ sourceKind, schedule }) =>
+    ({ sourceKind, schedule, credentialScopeKey, nextDueAt, status }) =>
       (sourceKind !== "schedule" && sourceKind !== "builtin.schedule") ||
-      (schedule !== null && schedule.type !== "webhook"),
+      (schedule !== null && schedule.type !== "webhook") ||
+      // Retain historical facts after the host removes a workflow's timed declaration.
+      // Collection and execution reject this state until the declaration is registered again.
+      (credentialScopeKey === "workflow" &&
+        schedule === null &&
+        nextDueAt === null &&
+        status !== "active"),
     { expected: "a time-based schedule for schedule subscriptions" },
   ),
 );

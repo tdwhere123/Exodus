@@ -20,6 +20,8 @@ export class AuthorizedObservationWorkflow extends Context.Reference<
       readonly version: number;
       readonly key: string;
       readonly subscriptionId?: string;
+      /** Time of the formal occurrence, never a model-supplied payload. */
+      readonly scheduledAt?: string;
       readonly claimInTx: (
         runId: string,
       ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>;

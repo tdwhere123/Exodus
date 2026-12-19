@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import type { DocumentServiceManifest } from "@exodus/observation-core/extension";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import { extractDocument } from "../../../src/composition/runtime/documentProviders/extract.ts";
 import { translateDocument } from "../../../src/composition/runtime/documentProviders/translate.ts";
 import { makeDocumentServices } from "../../../src/composition/runtime/documentServices.ts";
@@ -114,6 +116,56 @@ it.live("checks the original caller on direct reads, delegated reads and return"
     expect(yield* Effect.flip(docs.call(translate, grant("A")))).toBe("denied");
     expect(yield* Effect.flip(docs.call(extract, grant("A")))).toBe("denied");
     expect(reads).toBe(2);
+  }),
+);
+
+it.live("withholds an upstream result from the consumer when its grant is revoked in flight", () =>
+  Effect.gen(function* () {
+    const docs = makeDocumentServices(yield* makeSourceExtensions());
+    const entered = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let permitted = true;
+    const forwarded: string[] = [];
+    docs.install(
+      {
+        ...extractDocument,
+        activate: () => (text) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+            return text;
+          }),
+      },
+      settings,
+    );
+    docs.install(
+      {
+        ...translateDocument,
+        activate: () => (text) => {
+          forwarded.push(text);
+          return text;
+        },
+      },
+      dictionary,
+    );
+    yield* Effect.promise(() => docs.select(extract, extractDocument.id));
+    yield* Effect.promise(() => docs.select(translate, translateDocument.id));
+    const authorized = {
+      authorize: (manifest: DocumentServiceManifest) =>
+        Effect.suspend(() =>
+          manifest.id === extractDocument.id && !permitted ? Effect.fail("denied") : Effect.void,
+        ),
+      read: Effect.succeed("private selection"),
+    };
+    const pending = yield* docs.call(translate, authorized).pipe(Effect.result, Effect.forkScoped);
+    yield* Deferred.await(entered);
+    permitted = false;
+    yield* Deferred.succeed(release, undefined);
+    expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "Failure", failure: "denied" });
+    expect(forwarded).toEqual([]);
+    permitted = true;
+    expect(yield* docs.call(translate, authorized)).toBe("private selection");
+    expect(forwarded).toEqual(["private selection"]);
   }),
 );
 

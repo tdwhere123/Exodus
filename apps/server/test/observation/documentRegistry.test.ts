@@ -58,9 +58,9 @@ const first = release("1.0.0");
 const second = release("2.0.0");
 const target = { id, botId, digest: first.digest };
 
-it.live(
-  "keeps script approval pending on missing consent and replays the decision after reopening SQLite",
-  () =>
+it.live.each(["approve", "reject"] as const)(
+  "keeps script approval pending on missing consent and replays %s after reopening SQLite",
+  (decisionKind) =>
     Effect.gen(function* () {
       const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
         prefix: "extension-approval-",
@@ -100,9 +100,10 @@ it.live(
           yield* Effect.flip(manageDocumentExtensions(owner, decision, executor)),
         ).toMatchObject({ reason: "confirmation_required" });
         expect(yield* listDocumentExtensions()).toEqual([]);
-        return { ...decision, acceptScript: true as const };
+        return { ...decision, decision: decisionKind, acceptScript: true as const };
       }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
-      for (const status of ["pending", "approved"]) {
+      const decidedStatus = decisionKind === "approve" ? "approved" : "rejected";
+      for (const status of ["pending", decidedStatus]) {
         yield* Effect.gen(function* () {
           const executor = yield* makeDocumentExecutor();
           const lookup = {
@@ -115,13 +116,26 @@ it.live(
             kind: "requests",
             items: [{ status, runtime: "quickjs", json }],
           });
-          expect(yield* manageDocumentExtensions(owner, accept, executor)).toMatchObject({
+          const decisionExecutor =
+            decisionKind === "reject"
+              ? { execute: () => Effect.die("Rejection must never start a worker") }
+              : executor;
+          expect(yield* manageDocumentExtensions(owner, accept, decisionExecutor)).toMatchObject({
             kind: "decision",
-            status: "approved",
+            status: decidedStatus,
           });
-          expect(yield* listDocumentExtensions()).toMatchObject([
-            { revision: 1, installedDigest: accept.digest, enabled: false, botIds: [] },
-          ]);
+          expect(
+            yield* manageDocumentExtensions(
+              owner,
+              { ...accept, decision: decisionKind === "approve" ? "reject" : "approve" },
+              decisionExecutor,
+            ),
+          ).toMatchObject({ kind: "rejected", reason: "conflict" });
+          expect(yield* listDocumentExtensions()).toMatchObject(
+            decisionKind === "approve"
+              ? [{ revision: 1, installedDigest: accept.digest, enabled: false, botIds: [] }]
+              : [],
+          );
         }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
       }
     }).pipe(Effect.provide(NodeServices.layer)),

@@ -32,12 +32,13 @@ const totals = {
   step: { op: "countLines" },
   example: { input: "a\na", expected: "2 × a" },
 } as const;
+const alternate = { ...events, id: "independent.events" };
 
 it.live("installs and composes signed declarative and TypeScript services on a clean Host", () =>
   Effect.gen(function* () {
     const { config, withdraw } = yield* startExtensionPublisher(
       [
-        ...[events, totals].map(
+        ...[events, totals, alternate].map(
           ({ id, provides, input, step, example }) =>
             ({
               manifest: { apiVersion: 1, id, version: "1.0.0", provides, input },
@@ -164,6 +165,22 @@ it.live("installs and composes signed declarative and TypeScript services on a c
       text: "12",
       component: ["badge", { id: "extension-result", label: "12" }],
     });
+    const replacement = yield* activate(alternate.id);
+    // The consumer stays pinned. Only its explicitly chosen upstream changes.
+    const switched = { ...request, provider: replacement };
+    expect(yield* manage(switched)).toMatchObject({
+      kind: "preview",
+      text: "2 × bug\n1 × task",
+    });
+    yield* manage({ action: "uninstall", id: provider.id, expectedRevision: provider.revision });
+    expect(yield* manage({ ...request, provider })).toMatchObject({
+      kind: "rejected",
+      reason: "conflict",
+    });
+    expect(yield* manage(switched)).toMatchObject({
+      kind: "preview",
+      text: "2 × bug\n1 × task",
+    });
     withdraw(events.id, "1.0.0");
     const refreshed = yield* manage({ action: "discover" });
     if (refreshed.kind !== "catalog") throw new Error("Refresh rejected");
@@ -176,6 +193,10 @@ it.live("installs and composes signed declarative and TypeScript services on a c
     expect(yield* manage({ ...request, provider })).toMatchObject({
       kind: "rejected",
       reason: "conflict",
+    });
+    expect(yield* manage(switched)).toMatchObject({
+      kind: "preview",
+      text: "2 × bug\n1 × task",
     });
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

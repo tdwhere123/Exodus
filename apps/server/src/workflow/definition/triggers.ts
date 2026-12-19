@@ -51,10 +51,10 @@ export type Trigger<Fires> = (ScheduleTrigger | WebhookTrigger | OpenedTrigger) 
   readonly fires?: (value: Fires) => void;
 };
 
-/** A run every so often, counted from when the last one was started. At least a minute. */
+/** Declare a periodic Automation source. Execution requires an authorized Automation rule. */
 export const every = (interval: Duration.Input): Trigger<Tick> => {
   const everyMs = Duration.toMillis(durationOf(`every(${JSON.stringify(interval)})`, interval));
-  // The sweep would quietly stretch a shorter one to a minute.
+  // Continuous work has a minimum one-minute cadence.
   if (everyMs < 60_000) {
     throw new Error(`every(${JSON.stringify(interval)}) is shorter than the shortest, one minute.`);
   }
@@ -63,7 +63,7 @@ export const every = (interval: Duration.Input): Trigger<Tick> => {
 
 /**
  * A run at a time of day (`"09:00"`) on the server's clock, on every day or on the given weekdays
- * (0 is Sunday). A time missed by more than ten minutes, for a server that was down, is skipped.
+ * (0 is Sunday). Automation owns catch-up, authorization and delivery.
  */
 export const daily = (
   timeOfDay: string,

@@ -1,3 +1,4 @@
+import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -818,14 +819,12 @@ const fakeAgents = () => {
   };
 };
 
-/** While set, `nightly` turns down every tick, so its start fails. */
-const ticks = { refused: false };
 const triggered = [
   workflow(
     "nightly",
     {
       version: 1,
-      payload: Tick.check(Schema.makeFilter(() => !ticks.refused || "not now")),
+      payload: Tick,
       returns: Schema.String,
       triggers: [every("1 hour")],
     },
@@ -2314,55 +2313,97 @@ it.effect("a watcher is sent the runs again when one changes", () =>
 );
 
 it.effect(
-  "a schedule starts one run when it is due, and one for all the times a restart missed",
+  "scheduled sources record facts through Automation and start only through claimed admission",
   () =>
     Effect.gen(function* () {
-      const { boot } = yield* harness();
-      const nightly = (workflows: Workflows.Workflows["Service"]) =>
-        Effect.map(workflows.list(), (runs) => runs.filter((run) => run.workflow === "nightly"));
+      const { boot } = yield* harness(undefined, true);
+      let nextDueAt: string;
       yield* boot(
         Effect.gen(function* () {
           const workflows = yield* Workflows.Workflows;
-          // The first look only notes when it is next due.
-          yield* workflows.sweep;
-          assert.deepStrictEqual(yield* nightly(workflows), []);
-          // A start that fails is tried again, not passed over for the next time it is due.
-          ticks.refused = true;
+          const sql = yield* SqlClient.SqlClient;
+          const [subscription] = yield* sql<{ id: string; due: string }>`
+        SELECT subscription_id AS id, next_due_at AS due FROM exodus_observation_subscriptions WHERE source_kind = 'schedule'
+      `;
+          assert.isDefined(subscription);
           yield* TestClock.adjust("61 minutes");
           yield* workflows.sweep;
-          assert.deepStrictEqual(yield* nightly(workflows), []);
-          ticks.refused = false;
-          yield* workflows.sweep;
-          yield* workflows.sweep;
-          const [run] = yield* nightly(workflows);
-          assert.equal((yield* nightly(workflows)).length, 1);
-          const done = yield* workflows.waitFor(run!.runId, status("completed"));
-          assert.match(String(done.result), /^1970-01-01T01:/);
+          assert.deepStrictEqual(yield* workflows.list(), []);
+          yield* makeScheduledObservation()
+            .runDueWork()
+            .pipe(
+              Effect.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(EventStore.layer))),
+            );
+          // Observation alone carries no authority to execute.
+          assert.deepStrictEqual(yield* workflows.list(), []);
+          const facts = yield* sql<{ occurredAt: string }>`SELECT occurred_at AS occurredAt
+        FROM exodus_observation_events WHERE subscription_id = ${subscription!.id}`;
+          assert.equal(facts.length, 1);
+          const scheduledAt = facts[0]!.occurredAt;
+          let claims = 0;
+          const start = workflows
+            .start(
+              "nightly",
+              { scheduledAt: "untrusted" },
+              {
+                version: 1,
+                idempotencyKey: "observation:schedule-claim",
+              },
+            )
+            .pipe(
+              Effect.provideService(AuthorizedObservationWorkflow, {
+                name: "nightly",
+                version: 1,
+                key: "observation:schedule-claim",
+                subscriptionId: subscription!.id,
+                scheduledAt,
+                claimInTx: () =>
+                  Effect.sync(() => {
+                    claims++;
+                  }),
+              }),
+            );
+          const first = yield* start;
+          assert.deepStrictEqual(yield* start, first);
+          const done = yield* workflows.waitFor(first.runId, status("completed"));
+          assert.equal(done.result, scheduledAt);
+          assert.isAtLeast(claims, 1);
+          const denied = yield* workflows
+            .start(
+              "nightly",
+              {},
+              {
+                version: 1,
+                idempotencyKey: "observation:revoked-schedule",
+              },
+            )
+            .pipe(
+              Effect.provideService(AuthorizedObservationWorkflow, {
+                name: "nightly",
+                version: 1,
+                key: "observation:revoked-schedule",
+                subscriptionId: subscription!.id,
+                scheduledAt,
+                claimInTx: () => Effect.fail({ _tag: "permission_denied" } as const),
+              }),
+              Effect.flip,
+            );
+          assert.include(denied.message, "Could not account for workflow trigger");
+          assert.equal((yield* workflows.list()).length, 1);
+          const [current] = yield* sql<{ due: string }>`SELECT next_due_at AS due
+        FROM exodus_observation_subscriptions WHERE subscription_id = ${subscription!.id}`;
+          nextDueAt = current!.due;
         }),
+        triggered.filter(({ name }) => name === "nightly"),
       );
-      yield* TestClock.adjust("3 hours");
       yield* boot(
         Effect.gen(function* () {
-          const workflows = yield* Workflows.Workflows;
-          yield* workflows.sweep;
-          yield* workflows.sweep;
-          assert.equal((yield* nightly(workflows)).length, 2);
+          const sql = yield* SqlClient.SqlClient;
+          const [current] = yield* sql<{ due: string }>`SELECT next_due_at AS due
+        FROM exodus_observation_subscriptions WHERE source_kind = 'schedule'`;
+          assert.equal(current!.due, nextDueAt!);
         }),
-      );
-      // Taken out of the file and put back long after it was due: due one interval from then.
-      const others = triggered.filter((definition) => definition.name !== "nightly");
-      yield* boot(
-        Effect.flatMap(Workflows.Workflows, (workflows) => workflows.sweep),
-        others,
-      );
-      yield* TestClock.adjust("3 hours");
-      yield* boot(
-        Effect.gen(function* () {
-          const workflows = yield* Workflows.Workflows;
-          yield* workflows.sweep;
-          yield* workflows.sweep;
-          assert.equal((yield* nightly(workflows)).length, 2);
-        }),
+        triggered.filter(({ name }) => name === "nightly"),
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
@@ -3170,72 +3211,43 @@ it.effect("admits a PR published after a scan in the same provider second only o
 );
 
 it.effect(
-  "records 3-state trigger cursor coverage for scheduled interval and fixed-time catchup",
+  "removed schedules leave the Automation clock and reloading preserves paused sources",
   () =>
     Effect.gen(function* () {
       const { boot } = yield* harness(undefined, true);
-      const nightlyTriggerId = firstTriggerId(triggered[0]!);
-      const morningTriggerId = firstTriggerId(triggered[1]!);
       yield* boot(
         Effect.gen(function* () {
-          const workflows = yield* Workflows.Workflows;
-          yield* workflows.sweep;
-          assert.equal(
-            (yield* workflows.triggerCursorCoverage(nightlyTriggerId))[0]?.coverageMode,
-            "latest_snapshot",
-          );
-          assert.equal(
-            (yield* workflows.triggerCursorCoverage(morningTriggerId))[0]?.coverageMode,
-            "latest_snapshot",
-          );
-
-          yield* TestClock.adjust("61 minutes");
-          yield* workflows.sweep;
-          const [nightlyCatchup] = yield* workflows.triggerCursorCoverage(nightlyTriggerId);
-          assert.equal(nightlyCatchup?.coverageMode, "full_catchup");
-          assert.isNull(nightlyCatchup?.gapReason);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE exodus_observation_subscriptions SET status = 'paused', next_due_at = NULL
+        WHERE source_kind = 'schedule'`;
         }),
         triggered,
       );
-
-      // Multi-hour downtime misses intermediate hourly intervals and misses fixed-time grace window.
-      yield* TestClock.adjust("36 hours");
       yield* boot(
         Effect.gen(function* () {
-          const workflows = yield* Workflows.Workflows;
-          yield* workflows.sweep;
-          const [nightlyGap] = yield* workflows.triggerCursorCoverage(nightlyTriggerId);
-          const [morningGap] = yield* workflows.triggerCursorCoverage(morningTriggerId);
-          assert.equal(nightlyGap?.coverageMode, "history_gap");
-          assert.equal(nightlyGap?.gapReason, "missed_schedule_intervals");
-          assert.equal(morningGap?.coverageMode, "history_gap");
-          assert.equal(morningGap?.gapReason, "missed_fixed_time_window");
           const sql = yield* SqlClient.SqlClient;
-          const scheduled = yield* sql`
-            SELECT sub.owner_kind, c.coverage_mode, c.gap_reason, COUNT(*) as facts
-            FROM exodus_observation_cursors c JOIN exodus_observation_subscriptions sub USING (subscription_id)
-            JOIN exodus_observation_events event USING (subscription_id)
-            JOIN exodus_source_refs source USING (source_id)
-            WHERE sub.source_kind = 'schedule' AND source.native_kind = 'environment_event'
-              AND event.occurred_at IN (${nightlyGap?.coveredFromAt ?? null}, ${morningGap?.gapFromAt ?? null})
-            GROUP BY c.gap_reason ORDER BY c.gap_reason
-          `;
-          assert.deepStrictEqual(scheduled, [
-            {
-              owner_kind: "user_private",
-              coverage_mode: "history_gap",
-              gap_reason: "missed_fixed_time_window",
-              facts: 1,
-            },
-            {
-              owner_kind: "user_private",
-              coverage_mode: "history_gap",
-              gap_reason: "missed_schedule_intervals",
-              facts: 1,
-            },
-          ]);
+          const rows = yield* sql<{
+            status: string;
+            due: string | null;
+          }>`SELECT status, next_due_at AS due
+        FROM exodus_observation_subscriptions WHERE source_kind = 'schedule'`;
+          assert.equal(rows.length, 2);
+          for (const row of rows) assert.deepStrictEqual(row, { status: "paused", due: null });
+          yield* sql`UPDATE exodus_observation_subscriptions SET status = 'active',
+            next_due_at = '2099-01-01T00:00:00.000Z' WHERE source_kind = 'schedule'`;
         }),
         triggered,
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          assert.deepStrictEqual(
+            yield* sql`SELECT 1 FROM exodus_observation_subscriptions
+        WHERE source_kind = 'schedule' AND next_due_at IS NOT NULL`,
+            [],
+          );
+        }),
+        [],
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

@@ -7,6 +7,7 @@ import {
   LEGACY_OBSERVATION_SOURCE_KINDS,
   ObservationCrudCommands,
   ObservationSourceKind,
+  ObservationSubscription,
   ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
@@ -410,3 +411,41 @@ it("round trips each observation CRUD envelope and rejects excess fields", () =>
     );
   }
 });
+
+it.each(["schedule", "builtin.schedule"])(
+  "retains removed host %s declarations only while inactive and unscheduled",
+  (sourceKind) => {
+    const valid = Schema.is(ObservationSubscription);
+    const host = {
+      subscriptionId: "host-schedule",
+      sourceKind,
+      targetKey: "workflow:review",
+      credentialScopeKey: "workflow",
+      filterDigest: "review",
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
+      exclusiveBotId: null,
+      schedule: null,
+      nextDueAt: null,
+      status: "paused",
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    assert.isTrue(valid(host));
+    assert.isFalse(valid({ ...host, status: "active" }));
+    assert.isFalse(valid({ ...host, nextDueAt: now }));
+    assert.isFalse(valid({ ...host, credentialScopeKey: "user:personal" }));
+    assert.isFalse(valid({ ...host, credentialScopeKey: "user:personal", status: "active" }));
+    assert.isTrue(
+      valid({
+        ...host,
+        credentialScopeKey: "user:personal",
+        status: "active",
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: now,
+      }),
+    );
+  },
+);

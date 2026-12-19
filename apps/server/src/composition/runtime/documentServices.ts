@@ -196,7 +196,9 @@ export function makeDocumentServices(
       return yield* new DocumentServiceError({ service: service.name, reason: "changed" });
     let text = yield* access.read;
     for (const stage of chain) {
-      yield* access.authorize(stage.manifest);
+      // An upstream grant can be revoked while its transform is running. Recheck
+      // the whole delegation before forwarding that material to the next provider.
+      for (const member of chain) yield* access.authorize(member.manifest);
       if (changed())
         return yield* new DocumentServiceError({ service: service.name, reason: "changed" });
       const result = yield* Effect.try({

@@ -6,7 +6,7 @@ import {
   type PullRequest,
   type WorkflowForge,
 } from "./WorkflowForge.ts";
-// Workflow trigger observation accounting and schedule cursor coverage.
+// Observe forge and webhook events. Automation owns the schedule clock.
 import {
   EntityVersion,
   ObservationSubscriptionId,
@@ -26,10 +26,6 @@ import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  isMissedFixedTimeRun,
-  nextScheduledRunAt,
-} from "../../host/perception/scheduleClockPrimitives.ts";
 import { recordObservationThroughSinkInTx } from "../../observation/fact-sink/observationCommit.ts";
 import { matchesWorkflowSubscriptionAuthority } from "../../observation/fact-sink/workflowMilestoneFacts.ts";
 import {
@@ -46,14 +42,11 @@ import {
   WorkflowInputError,
   type Workflows,
 } from "../run/Workflows.ts";
-import type {
-  TriggerCoverageMode,
-  TriggerCursorCoverageInput,
-  WorkflowStore,
-} from "../run/WorkflowStore.ts";
+import type { TriggerCursorCoverageInput, WorkflowStore } from "../run/WorkflowStore.ts";
 import { readWorkflowRunScope } from "../signal/runScope.ts";
 import type { WorkflowAgentAssignment } from "../step/WorkflowAgents.ts";
 
+import { triggerTarget, triggerSubscription } from "./workflowScheduleSubscriptions.ts";
 type ObservedTrigger = ScheduleTrigger | WebhookTrigger | OpenedTrigger;
 export interface TriggerAdmission {
   readonly checkInTx: Effect.Effect<void, WorkflowInputError, SqlClient.SqlClient>;
@@ -65,11 +58,6 @@ interface TriggerFact {
   readonly title: string;
   readonly payload: Schema.Json;
 }
-
-const triggerTarget = (workflow: string, trigger: ObservedTrigger) =>
-  JSON.stringify([workflow, trigger.kind, trigger.kind === "webhook" ? trigger.name : trigger.id]);
-const triggerSubscription = (target: string, projectId: ProjectId | null) =>
-  ObservationSubscriptionId.make(JSON.stringify([target, projectId]));
 
 const observationCoverage = (coverage: TriggerCursorCoverageInput) => ({
   coverageMode:
@@ -125,7 +113,7 @@ const commitTriggerCoverageInTx = Effect.fn("WorkflowTriggers.commitCoverage")(f
 
 const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")(function* (
   workflow: string,
-  trigger: ObservedTrigger,
+  trigger: WebhookTrigger | OpenedTrigger,
   projectId: ProjectId | null,
   coverage: TriggerCursorCoverageInput,
   fact?: TriggerFact,
@@ -166,16 +154,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
         (yield* createSubscriptionInTx({
           ...authority,
           subscriptionId,
-          schedule:
-            trigger.kind === "schedule"
-              ? {
-                  ...trigger.schedule,
-                  ...("weekdays" in trigger.schedule && trigger.schedule.weekdays !== undefined
-                    ? { weekdays: [...trigger.schedule.weekdays] }
-                    : {}),
-                }
-              : null,
-          // The workflow sweep already owns due processing for this subscription.
+          schedule: null,
           nextDueAt: null,
           status: "active",
           createdAt: receivedAt,
@@ -258,7 +237,7 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
 
   const record = Effect.fn("WorkflowTriggers.record")(function* (
     workflow: string,
-    trigger: ObservedTrigger,
+    trigger: WebhookTrigger | OpenedTrigger,
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
   ) {
@@ -289,12 +268,13 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
   return {
     record,
     recordPolled,
-    ownsSubscription: Effect.fn("WorkflowTriggers.ownsSubscription")(function* (
+    ownsDirectTrigger: Effect.fn("WorkflowTriggers.ownsDirectTrigger")(function* (
       workflow: string,
       triggers: ReadonlyArray<ObservedTrigger>,
       subscriptionId: string,
     ) {
       for (const trigger of triggers) {
+        if (trigger.kind === "schedule") continue;
         const project = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
         if (
           project !== undefined &&
@@ -311,149 +291,23 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
   };
 });
 
-const scheduleCursorCoverage = (
-  schedule: ScheduleTrigger["schedule"],
-  now: DateTime.Zoned,
-  due: string | undefined,
-  missedFixed: boolean,
-): { readonly nextUtc: string; readonly coverage: TriggerCursorCoverageInput } | undefined => {
-  const next = nextScheduledRunAt(schedule, now);
-  if (next === null) return undefined;
-  const nextUtc = DateTime.formatIso(DateTime.toUtc(next));
-  const nowUtc = DateTime.formatIso(DateTime.toUtc(now));
-  const build = (
-    coverageMode: TriggerCoverageMode,
-    gapReason: string | null,
-    coveredFromAt: string,
-    coveredToAt: string,
-    gapFromAt: string | null = null,
-    gapToAt: string | null = null,
-  ): TriggerCursorCoverageInput => ({
-    watermarkAt: nextUtc,
-    coverageMode,
-    gapReason,
-    coveredFromAt,
-    coveredToAt,
-    gapFromAt,
-    gapToAt,
-    observedCount: null,
-    updatedAt: nowUtc,
-  });
-  if (due === undefined)
-    return { nextUtc, coverage: build("latest_snapshot", null, nowUtc, nowUtc) };
-  if (missedFixed) {
-    return {
-      nextUtc,
-      coverage: build("history_gap", "missed_fixed_time_window", nowUtc, nowUtc, due, nowUtc),
-    };
-  }
-  const dueAt = DateTime.makeUnsafe(due);
-  const missedIntervals =
-    schedule.type === "interval" &&
-    DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) >= schedule.everyMs;
-  const firstMissed =
-    missedIntervals && schedule.type === "interval"
-      ? DateTime.formatIso(
-          DateTime.addDuration(DateTime.toUtc(dueAt), Duration.millis(schedule.everyMs)),
-        )
-      : null;
-  return {
-    nextUtc,
-    coverage: build(
-      missedIntervals ? "history_gap" : "full_catchup",
-      missedIntervals ? "missed_schedule_intervals" : null,
-      due,
-      missedIntervals ? due : nowUtc,
-      firstMissed,
-      missedIntervals ? nowUtc : null,
-    ),
-  };
-};
+const LOOK_EVERY = Duration.minutes(1);
+const LOOK_AT_MOST = 100;
 
-// Times of day are the server's own, as they are for scheduled tasks.
-const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
-
-/** Start what each schedule is due for, once, however long ago that was. */
-export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(function* (input: {
+/** Issues and PRs share admitted-run accounting, but keep their own page coverage contracts. */
+export function makeOpenedTriggerSweep(input: {
   readonly store: WorkflowStore["Service"];
   readonly definitions: ReadonlyArray<{
     readonly name: string;
     readonly triggers: ReadonlyArray<ObservedTrigger>;
   }>;
-  readonly recordPolled: (
-    workflow: string,
-    trigger: ObservedTrigger,
-    coverage: TriggerCursorCoverageInput,
-    fact?: TriggerFact,
-  ) => Effect.Effect<false | TriggerAdmission>;
+  readonly recordPolled: Effect.Success<ReturnType<typeof makeTriggerAccounting>>["recordPolled"];
   readonly start: (
     ...args: [...Parameters<Workflows["Service"]["start"]>, TriggerAdmission]
   ) => ReturnType<Workflows["Service"]["start"]>;
+  readonly forge: WorkflowForge["Service"];
+  readonly record: Effect.Success<ReturnType<typeof makeTriggerAccounting>>["record"];
 }) {
-  const now = yield* localNow;
-  for (const definition of input.definitions) {
-    for (const trigger of definition.triggers) {
-      if (trigger.kind !== "schedule") continue;
-      const id = `${definition.name}/${trigger.id}`;
-      const due = (yield* input.store.triggerCursor(id))?.at;
-      const missedFixed =
-        due !== undefined && isMissedFixedTimeRun(trigger.schedule, DateTime.makeUnsafe(due), now);
-      if (due !== undefined && DateTime.isLessThan(now, DateTime.makeUnsafe(due))) continue;
-      const cursor = scheduleCursorCoverage(trigger.schedule, now, due, missedFixed);
-      if (cursor === undefined) continue;
-      const recorded = yield* input.recordPolled(
-        definition.name,
-        trigger,
-        cursor.coverage,
-        due === undefined
-          ? undefined
-          : {
-              key: due,
-              occurredAt: due,
-              title: "Workflow schedule due",
-              payload: { scheduledAt: due },
-            },
-      );
-      if (!recorded) continue;
-      if (due !== undefined && !missedFixed) {
-        // The key is the time it was due, so a crash before the next line starts no second run.
-        const started = yield* input
-          .start(
-            definition.name,
-            { scheduledAt: due },
-            { idempotencyKey: `trigger:${id}:${due}` },
-            recorded,
-          )
-          .pipe(
-            Effect.as(true),
-            Effect.catch((error) =>
-              Effect.as(
-                Effect.logWarning("A scheduled workflow run did not start", {
-                  trigger: id,
-                  error,
-                }),
-                false,
-              ),
-            ),
-          );
-        // Not moved past a time it has not started: the next sweep tries that one again.
-        if (!started) continue;
-      }
-      yield* input.store.triggerSet(id, cursor.nextUtc, cursor.coverage);
-    }
-  }
-});
-
-const LOOK_EVERY = Duration.minutes(1);
-const LOOK_AT_MOST = 100;
-
-/** Issues and PRs share admitted-run accounting, but keep their own page coverage contracts. */
-export function makeOpenedTriggerSweep(
-  input: Parameters<typeof makeScheduleTriggerSweep>[0] & {
-    readonly forge: WorkflowForge["Service"];
-    readonly record: Effect.Success<ReturnType<typeof makeTriggerAccounting>>["record"];
-  },
-) {
   const { store, definitions, forge, recordPolled, record, start } = input;
   // Trackers and hosts count requests, and nothing here is in that much of a hurry.
   const lookedAt = new Map<string, number>();

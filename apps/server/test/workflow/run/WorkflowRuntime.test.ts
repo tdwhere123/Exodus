@@ -881,3 +881,31 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect("removing the last definition retires its schedule before entering dormant mode", () =>
+  Effect.gen(function* () {
+    const { fileSystem, at, runtime, database } = yield* setup();
+    yield* fileSystem.remove(at("hold.ts"));
+    yield* fileSystem.writeFileString(
+      at("scheduled.ts"),
+      `
+      Exodus.workflow("scheduled", { version: 1, payload: Exodus.Tick,
+        triggers: [Exodus.every("1 hour")] }, () => Effect.void);
+    `,
+    );
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const sql = yield* SqlClient.SqlClient;
+      const before = yield* sql`SELECT 1 FROM exodus_observation_subscriptions
+        WHERE source_kind = 'schedule' AND next_due_at IS NOT NULL`;
+      assert.equal(before.length, 1);
+      const removed = yield* definitions.remove("scheduled.ts");
+      assert.isTrue(removed.changed);
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM exodus_observation_subscriptions
+        WHERE source_kind = 'schedule' AND next_due_at IS NOT NULL`,
+        [],
+      );
+    }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(database))));
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

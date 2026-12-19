@@ -439,7 +439,7 @@ it.effect("rate limits first-class webhook facts per hook before committing to S
 );
 
 const workflowPollSubscriptionId = ObservationSubscriptionId.make(
-  JSON.stringify([JSON.stringify(["coverage", "schedule", "poll"]), null]),
+  JSON.stringify([JSON.stringify(["coverage", "issues", "poll"]), "project:coverage"]),
 );
 
 it.effect("keeps original gap bounds on empty and duplicate workflow polls", () =>
@@ -448,9 +448,9 @@ it.effect("keeps original gap bounds on empty and duplicate workflow polls", () 
     const accounting = yield* makeTriggerAccounting(store, new Map());
     const truth = yield* ObservationTruthQuery;
     const trigger = {
-      kind: "schedule",
+      kind: "issues",
       id: "poll",
-      schedule: { type: "interval", everyMs: 60_000 },
+      project: "project:coverage",
     } as const;
     const coverage = {
       watermarkAt: thirdDue,
@@ -539,9 +539,9 @@ it.effect("fails closed when committing trigger coverage without an observation 
       .record(
         "coverage",
         {
-          kind: "schedule",
+          kind: "issues",
           id: "poll",
-          schedule: { type: "interval", everyMs: 60_000 },
+          project: "project:coverage",
         },
         {
           watermarkAt: thirdDue,

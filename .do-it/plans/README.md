@@ -16,6 +16,8 @@
 2. **[执行内核替换](execution-kernel.md)。** 彻底退役继承自 T3 的 `execution/engine`。事件日志、命令回执、Outbox、Worker 生命周期、运行时协议与投影各自只留一个权威。同期把 Workflow 的定时触发交给 Automation，保持 Automation 是唯一的持续自动工作入口。
 3. **[前端状态、体积与渲染](web-client.md)。** Composer 状态与投影订阅收进 client-runtime，减小启动包，设置按分区取数。
 
+**定时工作流已接入 Automation。** `every` 和 `daily` 声明采集来源，只有显式规则和有效授权才会触发运行。移除声明后不能恢复该来源，重新加载保留暂停。以到期时间构造 Tick。服务端 `pnpm exec vp test run --maxWorkers 2 test/automation/delivery/observationExecution.test.ts test/observation/subscription/observationCrud.test.ts test/observation/truth/observation.test.ts test/workflow/run/Workflows.test.ts test/workflow/run/WorkflowRuntime.test.ts` 通过 100 项。contracts 包 `pnpm exec vp test run --maxWorkers 2 test/observation/truth/observation.test.ts` 通过 7 项。
+
 扩展平台按[专项](extension-platform.md)继续。[单主宿主与身份](host-identity.md)的 Web 缓存分区和未知态展示待接。
 
 ## 收件箱、全部动态与后台工作 · 正式入口已接入，待整窗联验

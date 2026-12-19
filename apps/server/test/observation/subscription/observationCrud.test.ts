@@ -1,3 +1,4 @@
+import { registerWorkflowSchedules } from "../../../src/workflow/observation/workflowScheduleSubscriptions.ts";
 import { expect, it } from "@effect/vitest";
 import {
   GMAIL_CONNECTOR_KIND,
@@ -66,6 +67,7 @@ import {
   listDueSubscriptionsInTx,
   readObservationDeliveryInTx,
   readObservationRuleInTx,
+  readSubscriptionInTx,
   recordDeliveryInTx,
 } from "../../../src/observation/truth/observationStore.ts";
 import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
@@ -181,7 +183,7 @@ function success<R extends CommandReceipt>(receipt: R): CommandResultFor<R["comm
 }
 
 it.effect.each(["computed", "explicit"] as const)(
-  "keeps a workflow-owned schedule off the independent clock on resume with %s due time",
+  "resumes a workflow schedule on the Automation clock with %s due time",
   (dueTime) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -212,7 +214,8 @@ it.effect.each(["computed", "explicit"] as const)(
           payload: { subscriptionId, ...(dueTime === "explicit" ? { nextDueAt: observedAt } : {}) },
         }),
       );
-      expect(resumed.subscription).toMatchObject({ status: "active", nextDueAt: null });
+      expect(resumed.subscription.status).toBe("active");
+      expect(resumed.subscription.nextDueAt).not.toBeNull();
       const update = yield* dispatch({
         command: "observation.subscription.update",
         requestId: request("update-workflow-schedule"),
@@ -220,12 +223,8 @@ it.effect.each(["computed", "explicit"] as const)(
         payload: { subscriptionId, nextDueAt: observedAt },
       });
       expect(update.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
-      expect(yield* listDueSubscriptionsInTx(observedAt, { limit: 10 })).toEqual([]);
-      expect(
-        yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true }),
-      ).toEqual([]);
 
-      // Persisted values left by older versions can still be due on the generic list.
+      // The same persisted deadline is visible to the sole Automation clock.
       yield* sql`
         UPDATE exodus_observation_subscriptions SET next_due_at = ${observedAt}
         WHERE subscription_id = ${subscriptionId}
@@ -236,8 +235,63 @@ it.effect.each(["computed", "explicit"] as const)(
         ),
       ).toEqual([subscriptionId]);
       expect(
-        yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true }),
-      ).toEqual([]);
+        (yield* listDueSubscriptionsInTx(observedAt, { limit: 10, botlessScheduleOnly: true })).map(
+          (sub) => sub.subscriptionId,
+        ),
+      ).toEqual([subscriptionId]);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["computed", "explicit"] as const)(
+  "does not revive a removed workflow schedule through %s resume and preserves pause on reload",
+  (dueTime) =>
+    Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch(principal);
+      const trigger = {
+        kind: "schedule",
+        id: "every:60000",
+        schedule: { type: "interval", everyMs: 60_000 },
+      } as const;
+      const definitions = [{ name: "removed", triggers: [trigger] }];
+      const target = JSON.stringify(["removed", "schedule", "every:60000"]);
+      const subscriptionId = ObservationSubscriptionId.make(JSON.stringify([target, null]));
+      yield* registerWorkflowSchedules(definitions);
+      const sub = (yield* readSubscriptionInTx(subscriptionId))!;
+      success(
+        yield* dispatch<"observation.subscription.pause">({
+          command: "observation.subscription.pause",
+          requestId: request("pause-removed-workflow"),
+          expectedVersion: sub.version,
+          payload: { subscriptionId },
+        }),
+      );
+      yield* registerWorkflowSchedules([]);
+      const removed = (yield* readSubscriptionInTx(subscriptionId))!;
+      expect(removed).toMatchObject({ status: "paused", schedule: null, nextDueAt: null });
+      const resume = yield* dispatch<"observation.subscription.resume">({
+        command: "observation.subscription.resume",
+        requestId: request("resume-removed-workflow"),
+        expectedVersion: removed.version,
+        payload: { subscriptionId, ...(dueTime === "explicit" ? { nextDueAt: observedAt } : {}) },
+      });
+      expect(resume.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+      yield* registerWorkflowSchedules(definitions);
+      const reloaded = (yield* readSubscriptionInTx(subscriptionId))!;
+      expect(reloaded).toMatchObject({
+        status: "paused",
+        schedule: trigger.schedule,
+        nextDueAt: null,
+      });
+      const resumed = success(
+        yield* dispatch<"observation.subscription.resume">({
+          command: "observation.subscription.resume",
+          requestId: request("resume-reloaded-workflow"),
+          expectedVersion: reloaded.version,
+          payload: { subscriptionId },
+        }),
+      );
+      expect(resumed.subscription.status).toBe("active");
+      expect(resumed.subscription.nextDueAt).not.toBeNull();
     }).pipe(Effect.provide(services)),
 );
 
