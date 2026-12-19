@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { registerProjectInSettings } from "./project-fixture-journey.mjs";
+import { accessWorkspace, probeAccess } from "./project-execution-journey.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const composer = (page) => page.locator('[data-slot="composer-input"]:visible');
@@ -134,16 +135,52 @@ export async function exerciseDailyFiles({ app, bot, prompt, reopen, markStage }
   NodeAssert.equal((await editor(files).innerText()).trim(), prompt);
 }
 
-export async function exerciseAccess({ app, bot, temp, databasePath, reopen, markStage }) {
-  const projectName = "access-journey";
-  const workspace = NodePath.join(NodeFS.realpathSync(temp), projectName);
+async function createProjectBot(page, profile, databasePath) {
+  await page.getByRole("combobox", { name: "Default model", exact: true }).click();
+  await page.getByRole("option", { name: /deterministic/i }).click();
+  await button(page, "Continue").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(profile.name);
+  await button(page, "Create Bot").click();
+  await composer(page).waitFor();
+  const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const bot = db
+      .prepare("SELECT bot_id AS id, name FROM exodus_bots WHERE name=?")
+      .get(profile.name);
+    NodeAssert.ok(bot);
+    return bot;
+  } finally {
+    db.close();
+  }
+}
+
+export async function exerciseAccess({
+  app,
+  bot: profile,
+  temp,
+  databasePath,
+  reopen,
+  markStage,
+  endpoint,
+}) {
+  const workspace = accessWorkspace(temp);
+  const projectName = NodePath.basename(workspace);
   NodeFS.mkdirSync(workspace, { mode: 0o700 });
   const { page } = app;
+  markStage("project-access-onboarding");
+  const bot = await createProjectBot(page, profile, databasePath);
+  const probe = (target, phase) =>
+    probeAccess({ page: target, phase, workspace, databasePath, endpoint, bot, markStage });
+  async function openProjects(target) {
+    await target.getByTestId("shell-cluster-settings").click();
+    await target.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
+  }
   const project = await registerProjectInSettings(page, workspace, markStage);
   const advanced = page.locator("details").filter({ hasText: "Advanced development settings" });
   await advanced.waitFor();
   NodeAssert.equal(await advanced.evaluate((details) => details.open), false);
-  await project.locator('[data-slot="project-folder-expand"]').click();
+  const expand = project.locator('[data-slot="project-folder-expand"]');
+  await expand.click();
   const grant = project.getByRole("combobox", {
     name: `Grant ${bot.name} access to ${projectName}`,
     exact: true,
@@ -163,10 +200,10 @@ export async function exerciseAccess({ app, bot, temp, databasePath, reopen, mar
     }
   }
   await project.getByText("No Bots granted").waitFor();
-  for (const [revision, access] of [
-    [1, "read"],
-    [2, "work"],
-    [3, "read"],
+  for (const [revision, access, phase] of [
+    [1, "read", "read"],
+    [2, "work", "work"],
+    [3, "read", "downgrade"],
   ]) {
     markStage(`project-access-${revision}-${access}`);
     const name = access === "read" ? "Read only" : "Can work";
@@ -174,19 +211,23 @@ export async function exerciseAccess({ app, bot, temp, databasePath, reopen, mar
     await page.getByRole("option", { name, exact: true }).click();
     await grant.getByText(name, { exact: true }).waitFor();
     checkGrant("active", access, revision);
+    await probe(page, phase);
+    await openProjects(page);
+    if ((await expand.getAttribute("aria-expanded")) === "false") await expand.click();
   }
   markStage("project-access-revoke");
   await button(project, "Remove access").click();
   await project.getByText("No Bots granted").waitFor();
   checkGrant("revoked", "read", 4);
+  await probe(page, "revoked");
   markStage("project-access-restart");
   const fresh = await reopen();
-  await fresh.page.getByTestId("shell-cluster-settings").click();
-  await fresh.page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
+  await openProjects(fresh.page);
   await fresh.page
     .locator('[data-slot="project-folder-item"]')
     .filter({ hasText: workspace })
     .getByText("No Bots granted")
     .waitFor();
   checkGrant("revoked", "read", 4);
+  await probe(fresh.page, "restart");
 }

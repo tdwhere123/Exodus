@@ -49,3 +49,5 @@ Room 头部直接使用领域成员和项目。管理弹窗与内联伙伴卡复
 仓库根执行 `pnpm --dir apps/web exec vp test run --maxWorkers 2 hotspotRegressions ConnectedSettingsOverlay SettingsRail.browser SettingsMotion.browser SpacesSettings.browser SettingsSurface.test settingsProjection.test googleSignInFeedback useProviderAuthController.test composerWritingSurface ConnectedExodusComposer exodus.test.ts useSettings.test.ts useSettings.favorites MessageReadAloudButton ConversationTimelineView Matter.browser textDirection.test ConversationHeader.test BackupSettingsSection`，22 文件 235 项通过，包含 Chromium 组件回归。正式整窗交互另见[验收记录](acceptance.md#本地正式-web-复跑)。
 
 Room 记录与投递条、热点、日常文件视图在 `apps/web` 执行 `pnpm exec vp test run --maxWorkers 2 roomTimelineRecords ConnectedRoomDeliveryStrip RoomPendingApprovals hotspotRegressions DailyFilesView.browser`，6 文件 27 项通过。加入 Room 和身份分区后按同一构建清单统计入口静态依赖，153 块，JS gzip 1355.8 KiB，CSS gzip 124.8 KiB。长列表滚动和 Room 实际渲染次数仍待单独测量。
+
+正式 Web 执行 `node .github/scripts/verify-conversation-journey.mjs . --browser settings` 通过。常规分区修改终端关闭确认并等待已保存，切换到备份分区后才发出存储请求，返回后保留滚动位置。Escape 返回设置入口焦点，刷新与同一浏览器上下文第二页读到相同值，480px 窄窗和减少动态效果下可操作。模型请求为零。

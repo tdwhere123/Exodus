@@ -253,6 +253,9 @@ export class JourneyHarness extends Context.Service<
     ) => void;
     readonly getThreadProjection: (threadId: ThreadId) => Record<string, unknown> | undefined;
     readonly setDispatchOverride: (handler: ThreadDispatchOverride | undefined) => void;
+    readonly onWorkerCompletion: (
+      handler: BindingExecution["Service"]["reconcileWorkerCompletion"],
+    ) => void;
     readonly setHostSample: (sample: ResourceSample) => void;
   }
 >()("@exodus/server/test/integration/journeyTestkit/JourneyHarness") {}
@@ -417,6 +420,8 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       let currentProviders = options.initialProviders ?? [makeReadyProvider()];
       let currentSample = options.initialSample ?? makeDefaultResourceSample();
       let dispatchOverride: ThreadDispatchOverride | undefined;
+      let recoverWorker: BindingExecution["Service"]["reconcileWorkerCompletion"] = () =>
+        Effect.die("Unexpected Worker completion recovery");
       let eventSequence = 0;
       const dispatchedCommands: Array<OrchestrationV2ServerCommand> = [];
       const threadProjections = new Map<string, Record<string, unknown>>();
@@ -437,6 +442,9 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         getThreadProjection: (threadId) => threadProjections.get(threadId),
         setDispatchOverride: (handler) => {
           dispatchOverride = handler;
+        },
+        onWorkerCompletion: (handler) => {
+          recoverWorker = handler;
         },
         setHostSample: (sample) => {
           currentSample = sample;
@@ -530,7 +538,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           writeBinding,
           writeBinding,
           () => Effect.die("Unexpected Worker delegation"),
-          () => Effect.die("Unexpected Worker completion recovery"),
+          (threadId) => recoverWorker(threadId),
         ),
       );
 

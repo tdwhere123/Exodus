@@ -22,6 +22,7 @@ import {
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
 import { exerciseAllowedApproval } from "./approval-allow-journey.mjs";
+import { accessModelReplies } from "./project-execution-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
 import { exerciseNativeUserFork } from "./main-fork-journey.mjs";
 import {
@@ -42,6 +43,7 @@ import {
 } from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
 import { exerciseFileListener } from "./file-listener-journey.mjs";
+import { exerciseSettings } from "./settings-journey.mjs";
 import {
   exerciseAccess,
   exerciseDailyFiles,
@@ -59,6 +61,7 @@ NodeAssert.ok(
     "main",
     "onboarding",
     "inbox",
+    "settings",
     "daily-files",
     "project-access",
     "file-listener",
@@ -94,9 +97,11 @@ const richMode = journey === "rich";
 const workerMode = journey === "worker";
 const roomDraft = journey === "room-draft";
 const handoffMode = journey === "room-handoff";
-const freshSchema = onboarding || richMode || workerMode || reconnectMode;
+const accessMode = journey === "project-access";
+const freshSchema = onboarding || accessMode || richMode || workerMode || reconnectMode;
 if (
   freshSchema ||
+  journey === "settings" ||
   workspaceJourney ||
   mainStopMode ||
   retryMode ||
@@ -294,7 +299,7 @@ function configureModel() {
   NodeFS.writeFileSync(
     NodePath.join(home, "userdata", "settings.json"),
     JSON.stringify({
-      ...(onboarding ? {} : { defaultModelSelection: modelSelection }),
+      ...(onboarding || accessMode ? {} : { defaultModelSelection: modelSelection }),
       providerInstances: Object.fromEntries(
         otherDrivers.map((id) => [id, { driver: id, enabled: false }]),
       ),
@@ -732,6 +737,8 @@ try {
       endpoint = await fixture.startLocalModelEndpoint(
         ...richModelReplies({ title: richTitle, reply }),
       );
+    } else if (accessMode) {
+      endpoint = await fixture.startLocalModelEndpoint(...accessModelReplies(temp));
     } else if (approvalMode) {
       endpoint = await fixture.startLocalModelEndpoint(
         ...approvalModelReplies(reply, approvalWrite),
@@ -765,11 +772,17 @@ try {
       console.log(
         "PASS: unconfigured Bot kept its first draft and sent once after model selection.",
       );
+    } else if (journey === "settings") {
+      await exerciseSettings({ openBot, initialLink, rpcFramePackets, withTimeout, markStage });
+      NodeAssert.equal(endpoint.requestCount, 0);
+      console.log("PASS: settings survived reload and a second page with zero model requests.");
     } else if (workspaceJourney) {
       stage = "workspace-pairing";
-      const app = await openBot(initialLink);
+      const openWorkspace = accessMode ? openPairedWindow : openBot;
+      const app = await openWorkspace(initialLink);
       await workspaceJourney({
         app,
+        endpoint,
         page: app.page,
         bot,
         prompt,
@@ -780,11 +793,17 @@ try {
           await app.context.close();
           await stopHost();
           await whileStopped?.();
-          return openBot(await startHost());
+          return openWorkspace(await startHost());
         },
       });
-      NodeAssert.equal(endpoint.requestCount, 0);
-      console.log(`PASS: ${journey} completed with zero model requests.`);
+      if (accessMode) {
+        console.log(
+          "PASS: Pi project access tracked grant, downgrade and revocation across restart.",
+        );
+      } else {
+        NodeAssert.equal(endpoint.requestCount, 0);
+        console.log(`PASS: ${journey} completed with zero model requests.`);
+      }
     } else if (reconnectMode) {
       await stopHost();
       stage = "main-reconnect-seed-unbound-bot";

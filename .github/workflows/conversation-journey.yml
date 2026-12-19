@@ -7,17 +7,7 @@ on:
     types: [opened, reopened, synchronize]
     paths:
       - ".github/workflows/conversation-journey.yml"
-      - ".github/scripts/verify-conversation-journey.mjs"
-      - ".github/scripts/main-fork-journey.mjs"
-      - ".github/scripts/main-reconnect-journey.mjs"
-      - ".github/scripts/main-stop-journey.mjs"
-      - ".github/scripts/room-journey.mjs"
-      - ".github/scripts/approval-journey.mjs"
-      - ".github/scripts/approval-allow-journey.mjs"
-      - ".github/scripts/rich-journey.mjs"
-      - ".github/scripts/files-journey.mjs"
-      - ".github/scripts/project-fixture-journey.mjs"
-      - ".github/scripts/worker-journey.mjs"
+      - ".github/scripts/*-journey.mjs"
       - "apps/server/**"
       - "apps/web/**"
       - "packages/**"
@@ -42,7 +32,7 @@ jobs:
     # Playwright supports this runner image with its standard Chromium sandbox. If the runner
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
-    # Ten journey caps total 68 minutes; reserve 18 more for setup and build.
+    # Bound total runtime even when several isolated journeys time out.
     timeout-minutes: 86
     name: Main, Room, Approval, Rich View, Project Files, and Worker browser journeys
     steps:
@@ -157,7 +147,7 @@ jobs:
         timeout-minutes: 7
         run: node source/.github/scripts/verify-conversation-journey.mjs source --browser files
 
-      - name: Open and read a completed local Worker and its returned Main result
+      - name: Verify two independent Worker results and their Main and Inbox views
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 6
         run: node source/.github/scripts/verify-conversation-journey.mjs source --browser worker
@@ -171,3 +161,27 @@ jobs:
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
         run: node source/.github/scripts/verify-conversation-journey.mjs source --browser main-reconnect
+
+      - name: Recover a lost Main receipt and verify Room drafts, reconnection and handoffs
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 16
+        run: |
+          failed=0
+          for journey in main-retry room-draft room-reconnect room-handoff; do
+            echo "::group::$journey"
+            node source/.github/scripts/verify-conversation-journey.mjs source --browser "$journey" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - name: Check first launch, settings, Inbox, documents, project access and file listeners
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          failed=0
+          for journey in onboarding settings inbox daily-files project-access file-listener; do
+            echo "::group::$journey"
+            node source/.github/scripts/verify-conversation-journey.mjs source --browser "$journey" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"

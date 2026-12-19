@@ -240,11 +240,22 @@ it.effect(
       const effects = yield* outbox.listByCommandId(admissionEffectCommandId(convStart.receiptId));
       const effect = effects.find((item) => item.threadId === convWork.childThreadId);
       assert(effect?.request.type === "exodus.native.dispatch");
+      const recovered: string[] = [];
+      harness.onWorkerCompletion((childThreadId) =>
+        Effect.gen(function* () {
+          const attempt = yield* readWorkAttemptInTx(convWork.attempt.attemptId);
+          expect(attempt?.phase).toBe("result_committed");
+          const item = yield* readWorkItemInTx(convWork.workItem.workItemId);
+          expect(item?.result?.sourceId).toBe(`worker-result:${childMsgId}`);
+          recovered.push(childThreadId);
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      );
       yield* reconciler.dispatch(
         { id: effect.id, threadId: effect.threadId, request: effect.request },
         false,
         () => Effect.die("A completed delegation must not start another Worker."),
       );
+      expect(recovered).toEqual([convWork.childThreadId]);
       const settledConvItem = yield* readWorkItemInTx(convWork.workItem.workItemId);
       expect(settledConvItem?.status).toBe("completed");
       expect(settledConvItem?.result?.sourceId).toBe(`worker-result:${childMsgId}`);
