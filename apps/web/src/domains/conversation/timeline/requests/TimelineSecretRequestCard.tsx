@@ -16,14 +16,18 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 
 import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { ArrowSquareOut, Eye, EyeSlash } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {
@@ -98,7 +102,7 @@ function PendingSecretRequestForm({
   const gt = useGT();
   const resolve = useMessages();
   const baseId = useId();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [mode, setMode] = useState<"value" | "reference">(defaultMode);
   const [values, setValues] = useState<Record<string, string>>({});
   const [revealedByKey, setRevealedByKey] = useState<Record<string, boolean>>({});
@@ -448,7 +452,7 @@ export function TimelineSecretRequestCard({
   onAnswer,
 }: TimelineSecretRequestCardProps) {
   const resolve = useMessages();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const display = secretRequestDisplay(item, visibility, resolve);
   const isPending = display.kind === "pending";
 

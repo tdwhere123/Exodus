@@ -1,6 +1,6 @@
 import { ProjectAccessSelect } from "./ProjectAccessSelect";
 import { T, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { WarningCircle } from "~/ui/icons";
@@ -9,7 +9,11 @@ import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
@@ -47,7 +51,7 @@ type Section = NonNullable<BotModalSettingsProps["initialSection"]>;
 
 function BotSettings(props: BotModalSettingsProps) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [section, setSection] = useState<Section>(props.initialSection ?? "general");
   const accessTab = useRef<HTMLButtonElement>(null);
   const isReadOnly =

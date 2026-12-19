@@ -245,6 +245,10 @@ describe("UI crates interactive browser behavior", () => {
 
     await screen.getByRole("button", { name: "Swap body" }).click();
     await expect.element(screen.getByTestId("body-inbox")).toBeVisible();
+    const body = screen.container.querySelector<HTMLElement>(
+      '[data-slot="floating-details-body"][data-content-key="inbox"]',
+    )!;
+    expect(getComputedStyle(body).transform).toBe("none");
     await expect
       .poll(() => screen.container.querySelector('[data-testid="body-companion"]'))
       .toBeNull();

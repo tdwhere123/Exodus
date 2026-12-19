@@ -4,7 +4,7 @@ import type {
   ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
 import { T, Var, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, type ReactNode } from "react";
 import { ContextRing } from "~/domains/relations/companion/CompanionCard";
 import {
@@ -17,7 +17,11 @@ import "./composerContext.css";
 import { ComposerSend, Paperclip } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
@@ -90,7 +94,7 @@ export function ComposerFooter({
   onTranscriptInserted,
 }: ComposerFooterProps) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const showAttachControl = onAttachFiles !== undefined || conversationId !== null;
 

@@ -1,10 +1,14 @@
 import { T, useGT, Var } from "gt-react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useState, type ReactNode } from "react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { ArrowSquareOut, Check, CircleNotch } from "~/ui/icons";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -86,7 +90,7 @@ export function ProviderInlineSetupTray({
 }: ProviderInlineSetupTrayProps) {
   const gt = useGT();
   const isPresent = useIsPresent();
-  const rm = useReducedMotion() === true;
+  const rm = useExodusReducedMotion();
   const effOpen = open && isPresent;
 
   const [selId, setSelId] = useState(() => defMethod(provider));

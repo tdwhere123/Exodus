@@ -21,8 +21,8 @@ import { cn } from "../cn";
 import { CaretDown, CaretUp } from "../icons";
 import { ScrollArea } from "../layout/scroll-area";
 import {
-  CARD_EXIT_TRANSITION,
-  CARD_TRANSITION,
+  PAGE_ENTER,
+  PAGE_EXIT,
   INSTANT_TRANSITION,
   SPRING_SNAP,
   useExodusReducedMotion,
@@ -230,7 +230,6 @@ export function FloatingDetailsCard({
           portalContainer={portalContainer}
           ariaLabel={ariaLabel}
           placement={placement}
-          topInset={topInset}
           density={density}
           className={dockedClassName}
         >
@@ -324,16 +323,15 @@ function FloatingDetailsBody({
               return () => onElementChange((current) => (current === element ? null : current));
             }}
             className="p-1.5"
-            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+            initial={reducedMotion ? false : { opacity: 0 }}
             animate={{
               opacity: 1,
-              y: 0,
-              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+              transition: reducedMotion ? INSTANT_TRANSITION : PAGE_ENTER,
             }}
             exit={
               reducedMotion
                 ? { opacity: 0, transition: INSTANT_TRANSITION }
-                : { opacity: 0, y: -4, transition: CARD_EXIT_TRANSITION }
+                : { opacity: 0, transition: PAGE_EXIT }
             }
             data-content-key={contentKey}
             data-slot="floating-details-body"
@@ -350,7 +348,6 @@ function FloatingDetailsDock({
   portalContainer,
   ariaLabel,
   placement,
-  topInset,
   density,
   className,
   children,
@@ -358,7 +355,6 @@ function FloatingDetailsDock({
   readonly portalContainer: HTMLElement | null;
   readonly ariaLabel: string | undefined;
   readonly placement: FloatingDetailsCardPlacement | null;
-  readonly topInset: number;
   readonly density: FloatingDetailsDensity;
   readonly className: string | undefined;
   readonly children: ReactNode;
@@ -371,13 +367,7 @@ function FloatingDetailsDock({
     <motion.aside
       inert={!present}
       aria-label={ariaLabel}
-      className={cn(
-        "z-20",
-        placement && "absolute",
-        topInset > 0 &&
-          "transition-[top] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) motion-reduce:transition-none",
-        className,
-      )}
+      className={cn("z-20", placement && "absolute", className)}
       style={
         placement
           ? {

@@ -1,6 +1,10 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 
 // Inter-component layer: a crisp frosted settle from the rail side, gliding smoothly across nodes.
 const CARD_ENTER_EXIT_OFFSET = { opacity: 0, x: 10, scale: 0.96 } as const;
@@ -22,7 +26,7 @@ export function BranchRailPreviewCard({
   readonly landmarkLabel: string | undefined;
   readonly top: number;
 }) {
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
 
   return (
     <motion.div

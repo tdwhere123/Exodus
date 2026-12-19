@@ -15,12 +15,16 @@ import { AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { PeerLinkRequestAnswerInput } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type Ref } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {
@@ -624,7 +628,7 @@ export function TimelineLinkRequestCard({
 }: TimelineLinkRequestCardProps) {
   const gt = useGT();
   const resolve = useMessages();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const display = linkRequestDisplay(
     item,
     visibility,

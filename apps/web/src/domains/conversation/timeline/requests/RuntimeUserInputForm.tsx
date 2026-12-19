@@ -11,11 +11,15 @@ import type {
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
 import { T, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState } from "react";
 
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 
@@ -66,7 +70,7 @@ export function RuntimeUserInputForm({
 }) {
   const gt = useGT();
   const formId = useId();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [status, setStatus] = useState<SubmissionStatus>("idle");
   const [activeIndex, setActiveIndex] = useState(0);
   const [stepDirection, setStepDirection] = useState<1 | -1>(1);

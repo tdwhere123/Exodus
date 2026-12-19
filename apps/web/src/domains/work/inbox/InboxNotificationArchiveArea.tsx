@@ -4,7 +4,11 @@ import { T, useGT, useLocale } from "gt-react";
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import { Archive, CaretDown } from "~/ui/icons";
-import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
+import {
+  PANEL_TRANSITION,
+  CARD_EXIT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { InboxNotificationCard } from "./InboxNotificationCard";
 import { useArchivedInboxNotifications, type SaveArchive } from "./inboxArchiveController";
@@ -132,6 +136,7 @@ function uniformFlip(
   before: ReadonlyMap<Element, DOMRect>,
   opening: boolean,
 ) {
+  const transition = opening ? PANEL_TRANSITION : CARD_EXIT_TRANSITION;
   for (const element of list.children) {
     const old = before.get(element);
     if (!old || !(element instanceof HTMLElement) || element.hidden) continue;
@@ -151,8 +156,8 @@ function uniformFlip(
     element.animate(
       [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: end }],
       {
-        duration: opening ? 320 : 245,
-        easing: opening ? "cubic-bezier(.2,.78,.2,1)" : "cubic-bezier(.32,.72,0,1)",
+        duration: transition.duration * 1000,
+        easing: `cubic-bezier(${transition.ease.join(", ")})`,
       },
     );
   }

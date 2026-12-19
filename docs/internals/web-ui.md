@@ -174,6 +174,15 @@ A local draft, open menu, or layout preference is not a second business store.
   run them. Do not combine two transition owners on one element. Treat
   [Chromium-only or experimental techniques](../../.agents/skills/frontend-design/references/techniques.md)
   as progressive enhancements with a plain fallback.
+- Settings keeps its scroll owner and Presence boundary mounted across page
+  changes. The page key belongs to the animated child, which uses `PAGE_EXIT`
+  before `PAGE_ENTER`; rapid selection resolves to the latest page. Floating
+  details owns spatial motion at the dock or popup, while body changes fade
+  using the page tokens without a second translation. Inbox deck FLIP uses the
+  shared panel-enter and card-exit timing. Production Motion consumers read
+  `useExodusReducedMotion` so app, OS, and MotionConfig preferences agree.
+  Chromium regressions cover Settings continuity, rapid selection, live app
+  preference changes, branch-preview final geometry, and floating-body swaps.
 - Motion stays interruptible, never decides whether a domain command commits,
   and never takes precedence over readability, focus, caret, or input response.
   Streaming, virtualized scrolling, and drag must not drop frames.

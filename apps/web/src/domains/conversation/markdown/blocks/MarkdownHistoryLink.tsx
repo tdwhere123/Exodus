@@ -6,7 +6,7 @@ import { parseComposerContextHref } from "@exodus/shared/composerContextReferenc
 import { parseHistoryLinkHref, type HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { parseThreadLinkHref } from "@exodus/shared/threadLinks";
 import { T, useLocale } from "gt-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { use, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { isMarkdownAlertKind, MarkdownAlertCallout } from "../markdownCalloutAndTemplate";
@@ -19,7 +19,11 @@ import type {
   ReadHistoryPreview,
 } from "../../history/historyCitation";
 import { MarkdownThreadLink } from "./MarkdownThreadLink";
-import { INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 
 export interface ChatMarkdownContextReference {
@@ -32,11 +36,6 @@ export interface ChatMarkdownContextReference {
 
 const HOVER_OPEN_DELAY_MS = 120;
 const HOVER_CLOSE_DELAY_MS = 90;
-
-const CITATION_POPOVER_TRANSITION = {
-  duration: 0.14,
-  ease: [0.23, 1, 0.32, 1],
-} as const;
 
 let readingFontsRequested = false;
 
@@ -97,7 +96,7 @@ function InlineCitation({
   readonly label: ReactNode;
   readonly children: ReactNode;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useExodusReducedMotion();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -127,7 +126,7 @@ function InlineCitation({
           animate={{ opacity: 1, scale: 1 }}
           data-slot="markdown-citation-preview"
           initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
-          transition={reducedMotion ? INSTANT_TRANSITION : CITATION_POPOVER_TRANSITION}
+          transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
         >
           {children}
         </motion.div>

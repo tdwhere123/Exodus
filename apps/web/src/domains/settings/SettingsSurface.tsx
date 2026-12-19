@@ -10,7 +10,12 @@ import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import { ArrowBendUpLeft, CaretRight, MagnifyingGlass, TreeStructure, X } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Skeleton } from "~/ui/layout/skeleton";
-import { EXODUS_EASE_CRISP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
+import {
+  PAGE_ENTER,
+  PAGE_EXIT,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import {
   computeHorizontalOverflowState,
   isSameOverflowState,
@@ -549,9 +554,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     onSelectNavSection?.(next);
     onSelectSection?.(next);
   };
-  const paneTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.18, ease: EXODUS_EASE_CRISP };
+  const paneTransition = prefersReducedMotion ? INSTANT_TRANSITION : PAGE_ENTER;
 
   return (
     <TooltipProvider delay={180}>
@@ -596,7 +599,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
             className="mr-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
             data-slot="settings-main"
           >
-            <TooltipScrollDismissArea key={page?.id ?? section} data-slot="settings-scroll">
+            <TooltipScrollDismissArea data-slot="settings-scroll">
               <div className="mx-auto w-full max-w-3xl min-w-0" data-slot="settings-content">
                 {status === "ready" ? (
                   <AnimatePresence mode="wait" initial={false}>
@@ -606,10 +609,12 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                       animate={{ opacity: 1, y: 0 }}
                       exit={
                         prefersReducedMotion
-                          ? { opacity: 1 }
-                          : { opacity: 0, y: -4, transition: { duration: 0.12 } }
+                          ? { opacity: 1, transition: INSTANT_TRANSITION }
+                          : { opacity: 0, y: -4, transition: PAGE_EXIT }
                       }
                       transition={paneTransition}
+                      data-slot="settings-page"
+                      data-page={page?.id ?? section}
                     >
                       {section !== "profile" && (
                         <header

@@ -12,7 +12,7 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { RequestId, type BotId, type EntityVersion } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
@@ -23,7 +23,11 @@ import {
   useExodusDomainProjection,
 } from "~/environments/exodus";
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import {
   Dialog,
   DialogDescription,
@@ -104,7 +108,7 @@ export function RestartSummaryConfirmationCard({
     recentTurnLabel,
   ];
 
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const isStandalone = Boolean(onConfirm);
 
   return (
