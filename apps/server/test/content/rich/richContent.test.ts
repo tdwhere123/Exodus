@@ -302,6 +302,14 @@ it.effect("replays submitted fields from the committed revision until access is 
       if (receipt.actionKind === "continue") expect(receipt.continuationDispatch).toBe("not_sent");
     }
     expect(yield* service.invalidateView(viewId)).toBe(true);
+    expect(
+      yield* service.reviseView({
+        viewId,
+        expectedVersion: EntityVersion.make(2),
+        state,
+        nodes: buttons("second"),
+      }),
+    ).toBeUndefined();
     const retired = yield* service.listViews(query);
     expect(retired.views).toMatchObject([{ viewId, status: "invalidated", nodes: [] }]);
     expect(retired.actionReceipts).toEqual(history.actionReceipts);

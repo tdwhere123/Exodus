@@ -309,7 +309,7 @@ export const updateViewRevision = Effect.fn("RichContentStore.updateViewRevision
       updated_at = ${input.updatedAt}
     WHERE view_id = ${input.viewId}
       AND source_version = ${input.expectedVersion}
-      AND status <> 'deleted'
+      AND status = 'active'
     RETURNING ${sql.unsafe(VIEW_SELECT_COLUMNS)}
   `;
     return row === undefined ? undefined : decodeViewRow(row);

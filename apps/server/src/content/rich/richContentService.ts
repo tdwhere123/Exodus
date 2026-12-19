@@ -273,7 +273,7 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   const existing = yield* findViewById(input.viewId);
   if (
     existing === undefined ||
-    existing.status === "deleted" ||
+    existing.status !== "active" ||
     existing.sourceVersion !== input.expectedVersion
   ) {
     return undefined;
