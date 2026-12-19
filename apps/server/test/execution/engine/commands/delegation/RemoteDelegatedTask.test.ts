@@ -71,7 +71,6 @@ const layerTest = Layer.mergeAll(
         Effect.map((offers) => ({
           offer: (request: ProviderContinuationRequests.ProviderContinuationRequest) =>
             Ref.update(offers, (seen) => [...seen, request]),
-          take: Effect.never,
         })),
       ),
     ),

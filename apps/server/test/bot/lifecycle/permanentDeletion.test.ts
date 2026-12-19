@@ -629,7 +629,7 @@ it.effect(
       WHERE binding_id = ${fork.bindingId}
     `;
       yield* sql`
-      INSERT INTO orchestration_v2_effect_outbox (
+      INSERT INTO exodus_effect_outbox (
         effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at
       ) VALUES
         ('private-pending', 'pending', ${main.threadId}, 'test.fixture', '{}', 'pending', ${timestamp}, ${timestamp}, ${timestamp}),
@@ -709,7 +709,7 @@ it.effect(
       );
       assert.deepStrictEqual(
         yield* sql`
-      SELECT effect_id AS id, status FROM orchestration_v2_effect_outbox ORDER BY effect_id
+      SELECT effect_id AS id, status FROM exodus_effect_outbox ORDER BY effect_id
     `,
         [
           { id: "private-pending", status: "cancelled" },

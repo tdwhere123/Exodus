@@ -518,8 +518,7 @@ const cleanupFixture = (
                         }),
                       },
                     ]
-                  : outboxStatus !== null &&
-                      strings.join("").includes("orchestration_v2_effect_outbox")
+                  : outboxStatus !== null && strings.join("").includes("exodus_effect_outbox")
                     ? [{ status: outboxStatus }]
                     : strings.join("").includes("deleted_at IS NOT NULL")
                       ? deletedThreads.map((thread) => ({
@@ -812,7 +811,7 @@ describe("checkpoint ref cleanup", () => {
       Effect.gen(function* () {
         const { service, sql, addThread, listRefs } = yield* checkpointCleanupFixture();
         const refs = yield* addThread("capturing", { deleted: true });
-        yield* sql`INSERT INTO orchestration_v2_effect_outbox ${sql.insert({
+        yield* sql`INSERT INTO exodus_effect_outbox ${sql.insert({
           effect_id: "capture",
           command_id: "capture",
           thread_id: "capturing",
@@ -825,7 +824,7 @@ describe("checkpoint ref cleanup", () => {
         })}`;
         yield* service.runNow;
         expect(yield* listRefs()).toEqual(refs.toSorted());
-        yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'succeeded', outcome_code = 'succeeded'`;
+        yield* sql`UPDATE exodus_effect_outbox SET status = 'succeeded', outcome_code = 'succeeded'`;
         yield* service.runNow;
         expect(yield* listRefs()).toEqual([]);
       }).pipe(Effect.provide(Sqlite.layerMemory)),

@@ -96,7 +96,7 @@ const readDeliveryStates = Effect.fn("RoomCrashTest.readDeliveries")(function* (
            delivery.native_thread_id AS nativeThreadId, delivery.native_run_id AS nativeRunId,
            effect.status AS effectStatus, effect.attempt_count AS attemptCount
     FROM exodus_recipient_deliveries AS delivery
-    JOIN orchestration_v2_effect_outbox AS effect
+    JOIN exodus_effect_outbox AS effect
       ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
     WHERE effect.effect_type = 'exodus.native.dispatch'
     ORDER BY delivery.rowid
@@ -132,7 +132,7 @@ const assertReservations = Effect.fn("RoomCrashTest.assertReservations")(functio
       (SELECT count(*) FROM exodus_source_refs) AS sources,
       (SELECT count(*) FROM exodus_recipient_deliveries) AS deliveries,
       (SELECT count(*) FROM exodus_command_receipts, json_each(native_commands_json)) AS nativeRefs,
-      (SELECT count(*) FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch') AS effects
+      (SELECT count(*) FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch') AS effects
   `;
   const messageCount =
     phase === "before-admission-commit" ? 0 : phase === "during-reply-publication" ? 2 : 1;
@@ -253,7 +253,7 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
       if (phase === "after-native-dispatch") {
         yield* sql`
           CREATE TRIGGER reject_room_effect_settlement
-          BEFORE UPDATE OF status ON orchestration_v2_effect_outbox
+          BEFORE UPDATE OF status ON exodus_effect_outbox
           WHEN OLD.effect_type = 'exodus.native.dispatch' AND NEW.status = 'succeeded'
           BEGIN SELECT RAISE(ABORT, 'Outbox settlement fixture'); END
         `;

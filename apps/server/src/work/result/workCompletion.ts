@@ -61,7 +61,7 @@ export const readFrozenWorkerPrompt = Effect.fn("WorkerAdmission.readFrozenPromp
   const [row] = yield* sql<{ readonly text: string | null }>`
     SELECT COALESCE(
       (SELECT json_extract(payload_json, '$.message.text')
-       FROM orchestration_v2_effect_outbox
+       FROM exodus_effect_outbox
        WHERE thread_id = ${attempt.childThreadId} AND effect_type = 'exodus.native.dispatch'
          AND json_valid(payload_json) = 1
          AND json_extract(payload_json, '$.message.worker.attemptId') = ${attempt.attemptId}

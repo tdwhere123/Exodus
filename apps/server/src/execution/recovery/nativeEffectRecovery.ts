@@ -3,7 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { transitionEffectInTx } from "../engine/journal/effectOutboxWrites.ts";
+import {
+  restartContinuationPredicate,
+  transitionEffectInTx,
+} from "../engine/journal/effectOutboxWrites.ts";
 import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../engine/journal/effectRequests.ts";
 import {
   ExodusDispatchEffect,
@@ -18,22 +21,30 @@ const decodeRequest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Union([ExodusDispatchEffect, ExodusWorkerAnswerEffect])),
 );
 
-const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNative")(function* (
-  sql: SqlClient.SqlClient,
-  now: string,
-) {
-  const rows = yield* sql<{
-    id: string;
-    threadId: ThreadId;
-    payload: string;
-    held: 0 | 1;
-  }>`
+export const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNative")(
+  function* (
+    sql: SqlClient.SqlClient,
+    now: string,
+    claim?: { readonly effectId: string; readonly workerId: string },
+  ) {
+    const rows = yield* sql<{
+      id: string;
+      threadId: ThreadId;
+      payload: string;
+      held: 0 | 1;
+    }>`
     SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload,
       (status = 'cancelled') AS held
-    FROM orchestration_v2_effect_outbox effect
+    FROM exodus_effect_outbox effect
     WHERE (status = 'running' OR (status = 'pending' AND attempt_count > 0)
       OR (status = 'cancelled' AND outcome_code = 'unknown_native_effect'))
       AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
+      AND ${
+        claim === undefined
+          ? sql`1 = 1`
+          : sql`effect_id = ${claim.effectId}
+        AND status = 'running' AND lease_owner = ${claim.workerId}`
+      }
       AND NOT (effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery
         JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id
@@ -46,23 +57,25 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
       ))
     ORDER BY effect_id
   `;
-  const settled: string[] = [];
-  let cancelled = 0;
-  for (const { id, threadId, payload, held } of rows) {
-    const decoded = yield* Effect.result(decodeRequest(payload));
-    const request = Result.isSuccess(decoded) ? decoded.success : undefined;
-    const reference =
-      request === undefined ? undefined : nativeCommandReferences({ id, threadId, request }).at(-1);
-    const expectedType =
-      request?.type === "exodus.worker.answer"
-        ? "runtime-request.respond"
-        : request?.message.worker?.launchMode === "parent_run_delegation"
-          ? "delegated_task.request"
-          : "message.dispatch";
-    const [receipt] =
-      reference === undefined
-        ? []
-        : yield* sql<{ status: string; error: string | null }>`
+    const settled: string[] = [];
+    let cancelled = 0;
+    for (const { id, threadId, payload, held } of rows) {
+      const decoded = yield* Effect.result(decodeRequest(payload));
+      const request = Result.isSuccess(decoded) ? decoded.success : undefined;
+      const reference =
+        request === undefined
+          ? undefined
+          : nativeCommandReferences({ id, threadId, request }).at(-1);
+      const expectedType =
+        request?.type === "exodus.worker.answer"
+          ? "runtime-request.respond"
+          : request?.message.worker?.launchMode === "parent_run_delegation"
+            ? "delegated_task.request"
+            : "message.dispatch";
+      const [receipt] =
+        reference === undefined
+          ? []
+          : yield* sql<{ status: string; error: string | null }>`
       SELECT status, error FROM exodus_command_receipts
       WHERE command_id = ${reference.commandId} AND aggregate_kind = 'thread'
         AND command_type = ${expectedType} AND (
@@ -74,46 +87,48 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
           ))
         )
     `;
-    const rejected = receipt?.status === "rejected";
-    const snapshotId = request?.type === "exodus.native.dispatch" ? request.snapshotId : undefined;
-    const [admitted] =
-      rejected || snapshotId === undefined
-        ? []
-        : yield* sql`
+      const rejected = receipt?.status === "rejected";
+      const snapshotId =
+        request?.type === "exodus.native.dispatch" ? request.snapshotId : undefined;
+      const [admitted] =
+        rejected || snapshotId === undefined
+          ? []
+          : yield* sql`
       SELECT 1 FROM exodus_execution_snapshots snapshot
       JOIN orchestration_v2_projection_runs run
         ON run.run_id = snapshot.run_id AND run.thread_id = snapshot.thread_id
       WHERE snapshot.snapshot_id = ${snapshotId} AND snapshot.thread_id = ${threadId}
         AND json_extract(run.payload_json, '$.userMessageId') = ${reference?.messageId ?? null}
     `;
-    const accepted = receipt?.status === "accepted" || admitted !== undefined;
-    if (held === 1 && !accepted && !rejected) continue;
-    yield* transitionEffectInTx(
-      sql,
-      sql`effect_id = ${id}`,
-      accepted
-        ? { status: "succeeded", outcomeCode: "succeeded", lastError: null }
-        : rejected
-          ? {
-              status: "failed",
-              outcomeCode: "failed",
-              lastError:
-                receipt.error === null
-                  ? nativeRejectionPrefix
-                  : `${nativeRejectionPrefix} ${receipt.error}`,
-            }
-          : {
-              status: "cancelled",
-              outcomeCode: "unknown_native_effect",
-              lastError: unknownNativeEffectReason,
-            },
-      { at: now, discardIds: true },
-    );
-    settled.push(id);
-    if (!accepted && !rejected) cancelled++;
-  }
-  return { settled, cancelled };
-});
+      const accepted = receipt?.status === "accepted" || admitted !== undefined;
+      if (held === 1 && !accepted && !rejected) continue;
+      yield* transitionEffectInTx(
+        sql,
+        sql`effect_id = ${id}`,
+        accepted
+          ? { status: "succeeded", outcomeCode: "succeeded", lastError: null }
+          : rejected
+            ? {
+                status: "failed",
+                outcomeCode: "denied",
+                lastError:
+                  receipt.error === null
+                    ? nativeRejectionPrefix
+                    : `${nativeRejectionPrefix} ${receipt.error}`,
+              }
+            : {
+                status: "cancelled",
+                outcomeCode: "unknown_native_effect",
+                lastError: unknownNativeEffectReason,
+              },
+        { at: now, discardIds: true },
+      );
+      settled.push(id);
+      if (!accepted && !rejected) cancelled++;
+    }
+    return { settled, cancelled };
+  },
+);
 
 export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.reconcileOutbox")(
   function* (
@@ -130,7 +145,7 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
           sql,
           sql`status IN ('pending', 'running') AND (
           effect_type IN ${sql.in(types.processBound)}
-          OR (effect_type = 'provider-runtime.continue' AND
+          OR ((${restartContinuationPredicate(sql, sql`effect.effect_type`, sql`effect.payload_json`)}) AND
             ${blockedRestartThread(sql, sql`effect.thread_id`)})
           OR (effect_type = 'exodus.worker.answer' AND effect.attempt_count = 0 AND EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runtime_requests request

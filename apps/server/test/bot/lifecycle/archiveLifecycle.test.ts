@@ -242,10 +242,9 @@ it.effect(
       assert.equal(updatedOther?.version, 2);
 
       // Zero outbox effects emitted on archive.
-      assert.deepStrictEqual(
-        yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`,
-        [{ count: 0 }],
-      );
+      assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`, [
+        { count: 0 },
+      ]);
 
       // Projection snapshot reflects both archived bot and promoted Main Bot.
       const streamItems = yield* subscribe({ after: null }).pipe(
@@ -974,10 +973,9 @@ it.effect(
         SELECT status FROM exodus_work_items WHERE work_item_id = ${cancelledWorkId}
       `;
       assert.equal(workAfterRestore?.status, "cancelled");
-      assert.deepStrictEqual(
-        yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`,
-        [{ count: 0 }],
-      );
+      assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`, [
+        { count: 0 },
+      ]);
 
       // Deleting / deletion-barrier Bots cannot be inspected, archived, or restored, and deletion job store reads work cleanly.
       const deleting = yield* sql.withTransaction(

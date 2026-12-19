@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Durable command receipts and effect recovery
+
+Product and native commands share a receipt table with disjoint keys. The
+product outbox owns continuation scheduling and native dispatch evidence.
+Startup reconciles held effects before retrying, and only confirmed terminal
+outcomes qualify for cleanup. Superseded release ledgers are refused.
+
 ### Client identity, settings and delivery views
 
 Verified local subjects partition retained queries, live subscriptions and

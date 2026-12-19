@@ -47,7 +47,7 @@ export const makeCleanCheckpointRefs = (input: {
       WHERE t.deleted_at IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM retained_checkpoint_threads WHERE thread_id = t.thread_id)
         AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_effect_outbox e
+          SELECT 1 FROM exodus_effect_outbox e
           WHERE e.thread_id = t.thread_id AND e.status IN ('pending', 'running')
         )
     `.pipe(NodeSqliteClient.readOnly);

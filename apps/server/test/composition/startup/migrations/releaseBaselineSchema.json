@@ -121,6 +121,24 @@
   },
   {
     "type": "index",
+    "name": "exodus_effect_outbox_claim_idx",
+    "tbl_name": "exodus_effect_outbox",
+    "sql": "CREATE INDEX exodus_effect_outbox_claim_idx ON exodus_effect_outbox(status, available_at, lease_expires_at, created_at)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_effect_outbox_command_idx",
+    "tbl_name": "exodus_effect_outbox",
+    "sql": "CREATE INDEX exodus_effect_outbox_command_idx ON exodus_effect_outbox(command_id, effect_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_effect_outbox_thread_status_idx",
+    "tbl_name": "exodus_effect_outbox",
+    "sql": "CREATE INDEX exodus_effect_outbox_thread_status_idx ON exodus_effect_outbox(thread_id, status, effect_type)"
+  },
+  {
+    "type": "index",
     "name": "exodus_execution_adoptions_run_idx",
     "tbl_name": "exodus_execution_adoptions",
     "sql": "CREATE INDEX exodus_execution_adoptions_run_idx\n    ON exodus_execution_adoptions (run_id, observation_id)\n  "
@@ -514,24 +532,6 @@
     "name": "idx_task_folders_real_root",
     "tbl_name": "task_folders",
     "sql": "CREATE INDEX idx_task_folders_real_root ON task_folders (real_root)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_effect_outbox_claim_idx",
-    "tbl_name": "orchestration_v2_effect_outbox",
-    "sql": "CREATE INDEX orchestration_v2_effect_outbox_claim_idx ON orchestration_v2_effect_outbox(status, available_at, lease_expires_at, created_at)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_effect_outbox_command_idx",
-    "tbl_name": "orchestration_v2_effect_outbox",
-    "sql": "CREATE INDEX orchestration_v2_effect_outbox_command_idx ON orchestration_v2_effect_outbox(command_id, effect_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_effect_outbox_thread_status_idx",
-    "tbl_name": "orchestration_v2_effect_outbox",
-    "sql": "CREATE INDEX orchestration_v2_effect_outbox_thread_status_idx ON orchestration_v2_effect_outbox(thread_id, status, effect_type)"
   },
   {
     "type": "index",
@@ -1159,6 +1159,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_effect_outbox_1",
+    "tbl_name": "exodus_effect_outbox",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_execution_bindings_1",
     "tbl_name": "exodus_execution_bindings",
     "sql": null
@@ -1645,12 +1651,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_effect_outbox_1",
-    "tbl_name": "orchestration_v2_effect_outbox",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_checkpoint_scopes_1",
     "tbl_name": "orchestration_v2_projection_checkpoint_scopes",
     "sql": null
@@ -2077,6 +2077,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_effect_outbox",
+    "tbl_name": "exodus_effect_outbox",
+    "sql": "CREATE TABLE \"exodus_effect_outbox\" (\n      effect_id TEXT PRIMARY KEY,\n      command_id TEXT NOT NULL,\n      thread_id TEXT NOT NULL,\n      effect_type TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (\n        status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')\n      ),\n      outcome_code TEXT CHECK (\n        outcome_code IS NULL OR outcome_code IN (\n          'succeeded', 'denied', 'failed', 'cancelled', 'unreadable', 'unknown_native_effect'\n        )\n      ),\n      attempt_count INTEGER NOT NULL DEFAULT 0,\n      available_at TEXT NOT NULL,\n      lease_owner TEXT,\n      lease_expires_at TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      completed_at TEXT,\n      last_error TEXT,\n      CHECK ((\n        (status IN ('pending', 'running') AND outcome_code IS NULL)\n        OR (status = 'succeeded' AND outcome_code = 'succeeded')\n        OR (status = 'failed' AND outcome_code IN ('failed', 'denied', 'unreadable'))\n        OR (status = 'cancelled' AND outcome_code IN ('cancelled', 'denied', 'unknown_native_effect'))\n      ) IS TRUE)\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_execution_adoptions",
     "tbl_name": "exodus_execution_adoptions",
     "sql": "CREATE TABLE exodus_execution_adoptions (\n      observation_id INTEGER PRIMARY KEY,\n      run_id TEXT NOT NULL REFERENCES exodus_execution_snapshots(run_id),\n      adoption_json TEXT NOT NULL CHECK (json_valid(adoption_json)),\n      CHECK (run_id IS json_extract(adoption_json, '$.runId'))\n    ) STRICT\n  "
@@ -2446,12 +2452,6 @@
     "name": "issue_tracker_bindings",
     "tbl_name": "issue_tracker_bindings",
     "sql": "CREATE TABLE issue_tracker_bindings (\n      project_id TEXT PRIMARY KEY,\n      tracker TEXT NOT NULL,\n      scope TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      additional_scopes TEXT NOT NULL DEFAULT '[]',\n      account_id TEXT\n    ) WITHOUT ROWID\n  "
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_effect_outbox",
-    "tbl_name": "orchestration_v2_effect_outbox",
-    "sql": "CREATE TABLE \"orchestration_v2_effect_outbox\" (\n      effect_id TEXT PRIMARY KEY,\n      command_id TEXT NOT NULL,\n      thread_id TEXT NOT NULL,\n      effect_type TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (\n        status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')\n      ),\n      outcome_code TEXT CHECK (\n        outcome_code IS NULL OR outcome_code IN (\n          'succeeded', 'denied', 'failed', 'cancelled', 'unreadable', 'unknown_native_effect'\n        )\n      ),\n      attempt_count INTEGER NOT NULL DEFAULT 0,\n      available_at TEXT NOT NULL,\n      lease_owner TEXT,\n      lease_expires_at TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      completed_at TEXT,\n      last_error TEXT,\n      CHECK ((\n        (status IN ('pending', 'running') AND outcome_code IS NULL)\n        OR (status = 'succeeded' AND outcome_code = 'succeeded')\n        OR (status = 'failed' AND outcome_code IN ('failed', 'denied', 'unreadable'))\n        OR (status = 'cancelled' AND outcome_code IN ('cancelled', 'denied', 'unknown_native_effect'))\n      ) IS TRUE)\n    )"
   },
   {
     "type": "table",

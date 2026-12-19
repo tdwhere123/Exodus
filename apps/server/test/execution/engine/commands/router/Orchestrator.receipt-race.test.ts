@@ -588,7 +588,7 @@ it.effect("ignores a recovery terminal and advances a later committed terminal o
     assert.isTrue(Option.isSome(started));
     yield* TestClock.adjust("0 seconds");
     const rows = yield* sql<{ readonly count: number }>`
-      SELECT count(*) AS count FROM orchestration_v2_effect_outbox
+      SELECT count(*) AS count FROM exodus_effect_outbox
       WHERE thread_id = ${threadId} AND effect_type = 'provider-turn.start'
         AND json_extract(payload_json, '$.runId') = ${next.id}
     `;

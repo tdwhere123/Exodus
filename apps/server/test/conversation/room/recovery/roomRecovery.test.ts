@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   MessageId,
+  ProviderThreadId,
   PositiveInt,
   RunId,
   RequestId,
@@ -87,7 +88,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
         assert.equal(receipt.outcome.kind, "success");
         const [effect] = yield* sql<{ id: string; threadId: ThreadId; payload: string }>`
           SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload
-          FROM orchestration_v2_effect_outbox WHERE effect_id = ${receipt.receiptId + ":0"}
+          FROM exodus_effect_outbox WHERE effect_id = ${receipt.receiptId + ":0"}
         `;
         const request = yield* decodeRoomEffect(effect!.payload);
         yield* dispatchRoomDelivery({ ...effect!, request }, sendBinding, "5 seconds");
@@ -137,48 +138,74 @@ it.live("clears a held Room queue only with the matching explicit pause version"
   }),
 );
 
-it.live("resumes a lost lease before the dispatch fence and cancels the archived recipient", () =>
-  Effect.gen(function* () {
-    const directory = yield* makeRecoveryDirectory;
-    yield* Effect.gen(function* () {
-      const roomId = yield* seedRoom();
-      const receipt = yield* admitRoomMessage(roomSend(roomId));
-      assert.equal(receipt.outcome.kind, "success");
-      const outbox = yield* EffectOutboxV2;
-      const claim = yield* outbox.claimNext({ workerId: "previous-process" });
-      assert.isTrue(Option.isSome(claim));
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${birch}`;
-      assert.deepEqual(yield* reconcileRoomRecoveries({ processLost: true }), {
-        deliveriesChanged: 1,
-        effectsSettled: 1,
-        effectsRequeued: 1,
-        repliesInterrupted: 0,
-      });
-      assert.isTrue(yield* runRoomEffect());
-      assert.deepEqual(
-        yield* sql`
-          SELECT delivery.recipient_bot_id AS botId, delivery.status, effect.status AS effectStatus
+it.live.each(["lost process", "live settlement failure"] as const)(
+  "resumes a %s before the dispatch fence and cancels the archived recipient",
+  (failure) =>
+    Effect.gen(function* () {
+      const directory = yield* makeRecoveryDirectory;
+      yield* Effect.gen(function* () {
+        const roomId = yield* seedRoom();
+        const receipt = yield* admitRoomMessage(roomSend(roomId));
+        assert.equal(receipt.outcome.kind, "success");
+        const outbox = yield* EffectOutboxV2;
+        const claim = yield* outbox.claimNext({ workerId: "previous-process" });
+        assert.isTrue(Option.isSome(claim));
+        if (failure === "live settlement failure") {
+          const effectId = Option.getOrThrow(claim).id;
+          assert.isTrue(yield* outbox.reconcileClaim({ effectId, workerId: "previous-process" }));
+          assert.equal(
+            Option.getOrThrow(yield* outbox.get(effectId)).outcomeCode,
+            "unknown_native_effect",
+          );
+          const other = Option.getOrThrow(yield* outbox.claimNext({ workerId: "second" }));
+          assert.isTrue(yield* outbox.reconcileClaim({ effectId: other.id, workerId: "second" }));
+        }
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${birch}`;
+        assert.deepEqual(
+          yield* reconcileRoomRecoveries({ processLost: failure === "lost process" }),
+          {
+            deliveriesChanged: 1,
+            effectsSettled: 1,
+            effectsRequeued: 1,
+            repliesInterrupted: 0,
+          },
+        );
+        assert.isTrue(yield* runRoomEffect());
+        assert.deepEqual(
+          yield* sql`
+          SELECT delivery.recipient_bot_id AS botId, delivery.status, effect.status AS effectStatus,
+            effect.outcome_code AS outcomeCode
           FROM exodus_recipient_deliveries AS delivery
-          JOIN orchestration_v2_effect_outbox AS effect
+          JOIN exodus_effect_outbox AS effect
             ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
           WHERE effect.effect_type = 'exodus.native.dispatch'
           ORDER BY delivery.rowid
         `,
-        [
-          { botId: cedar, status: "native_accepted", effectStatus: "succeeded" },
-          { botId: birch, status: "cancelled", effectStatus: "cancelled" },
-        ],
-      );
-      assert.deepEqual(
-        yield* sql`
+          [
+            {
+              botId: cedar,
+              status: "native_accepted",
+              effectStatus: "succeeded",
+              outcomeCode: "succeeded",
+            },
+            {
+              botId: birch,
+              status: "cancelled",
+              effectStatus: "cancelled",
+              outcomeCode: "cancelled",
+            },
+          ],
+        );
+        assert.deepEqual(
+          yield* sql`
         SELECT count(*) AS count FROM exodus_command_receipts
         WHERE command_type = 'message.dispatch' AND status = 'accepted'
       `,
-        [{ count: 1 }],
-      );
-    }).pipe(Effect.provide(recoveryLayer(directory)));
-  }),
+          [{ count: 1 }],
+        );
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+    }),
 );
 
 it.live(
@@ -281,7 +308,7 @@ it.effect("settles a timed-out native Room effect as unknown without resubmittin
       assert.deepEqual(
         yield* sql`
           SELECT status, outcome_code AS outcomeCode, attempt_count AS attempts
-          FROM orchestration_v2_effect_outbox
+          FROM exodus_effect_outbox
           WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
         `,
         [{ status: "succeeded", outcomeCode: "succeeded", attempts: 1 }],
@@ -315,12 +342,105 @@ it.live("skips native dispatch when the claimed Room delivery belongs to a remov
         yield* sql`
           SELECT delivery.status, effect.status AS effectStatus, effect.outcome_code AS outcomeCode
           FROM exodus_recipient_deliveries AS delivery
-          JOIN orchestration_v2_effect_outbox AS effect
+          JOIN exodus_effect_outbox AS effect
             ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
           WHERE delivery.recipient_bot_id = ${cedar}
         `,
         [{ status: "cancelled", effectStatus: "succeeded", outcomeCode: "succeeded" }],
       );
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
+);
+
+it.live(
+  "restart barriers leave delegated completion and unreadable continuation for their owners",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* makeRecoveryDirectory;
+      yield* Effect.gen(function* () {
+        const roomId = yield* seedRoom();
+        yield* admitRoomMessage(roomSend(roomId));
+        assert.isTrue(yield* runRoomEffect());
+        const sql = yield* SqlClient.SqlClient;
+        const outbox = yield* EffectOutboxV2;
+        const [delivery] = yield* sql<{ threadId: ThreadId; runId: RunId }>`
+        SELECT native_thread_id AS threadId, native_run_id AS runId FROM exodus_recipient_deliveries
+        WHERE recipient_bot_id = ${cedar}`;
+        yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+        json_set(payload_json, '$.queuePause', json_object('version', 1, 'hold', json_object(
+          'reason', 'user_stop', 'runId', ${delivery!.runId}, 'interruptCommandId', 'stop-room-run',
+          'steerClear', json_object('status', 'reconciled', 'messageIds', json_array()))))
+        WHERE thread_id = ${delivery!.threadId}`;
+        for (const kind of ["restart", "delegated", "corrupt"] as const) {
+          const id = `effect:barrier-continuation:${kind}`;
+          yield* outbox.enqueue([
+            {
+              id,
+              commandId: CommandId.make(`command:${id}`),
+              threadId: delivery!.threadId,
+              request: {
+                type: "provider-runtime.continue",
+                sourceRunId: delivery!.runId,
+                ...(kind === "delegated"
+                  ? {
+                      delegatedCompletion: {
+                        generation: 1,
+                        messageId: MessageId.make("message:completion"),
+                        providerThreadId: ProviderThreadId.make("provider-thread:completion"),
+                      },
+                    }
+                  : {}),
+              },
+            },
+          ]);
+          if (kind === "corrupt") {
+            yield* sql`UPDATE exodus_effect_outbox SET payload_json = '{' WHERE effect_id = ${id}`;
+          }
+        }
+        yield* outbox.reconcileAfterProcessLoss;
+        const rows = yield* sql<{ id: string; status: string }>`SELECT effect_id AS id, status
+        FROM exodus_effect_outbox WHERE effect_id LIKE 'effect:barrier-continuation:%'
+        ORDER BY effect_id`;
+        assert.deepEqual(rows, [
+          { id: "effect:barrier-continuation:corrupt", status: "pending" },
+          { id: "effect:barrier-continuation:delegated", status: "pending" },
+          { id: "effect:barrier-continuation:restart", status: "cancelled" },
+        ]);
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+    }),
+);
+
+it.live("online settlement loss releases only its Room lease for domain reconciliation", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      yield* admitRoomMessage(roomSend(roomId));
+      assert.isTrue(yield* runRoomEffect());
+      const sql = yield* SqlClient.SqlClient;
+      const outbox = yield* EffectOutboxV2;
+      const [row] = yield* sql<{ commandId: CommandId; id: string }>`
+        SELECT delivery.command_id AS commandId, effect.effect_id AS id
+        FROM exodus_recipient_deliveries delivery
+        JOIN exodus_effect_outbox effect
+          ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
+        WHERE delivery.recipient_bot_id = ${cedar}
+      `;
+      const before = yield* readRoomDelivery(row!);
+      assert.equal(before?.status, "native_accepted");
+      yield* sql`UPDATE exodus_effect_outbox
+        SET status = 'running', outcome_code = NULL, lease_owner = 'online', completed_at = NULL
+        WHERE effect_id = ${row!.id}`;
+      assert.isFalse(yield* outbox.reconcileClaim({ effectId: row!.id, workerId: "other" }));
+      assert.equal(Option.getOrThrow(yield* outbox.get(row!.id)).status, "running");
+      assert.isTrue(yield* outbox.reconcileClaim({ effectId: row!.id, workerId: "online" }));
+      assert.equal(
+        Option.getOrThrow(yield* outbox.get(row!.id)).outcomeCode,
+        "unknown_native_effect",
+      );
+      yield* reconcileRoomRecoveries({});
+      assert.equal(Option.getOrThrow(yield* outbox.get(row!.id)).outcomeCode, "succeeded");
+      assert.equal((yield* readRoomDelivery(row!))?.nativeRunId, before?.nativeRunId);
     }).pipe(Effect.provide(recoveryLayer(directory)));
   }),
 );
@@ -343,7 +463,7 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
         WHERE command_id = ${row!.commandId}
       `;
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET status = 'running', outcome_code = NULL, lease_owner = 'lost-worker', completed_at = NULL
         WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
       `;
@@ -375,7 +495,7 @@ it.live("runtime startup reconciles a durable native acceptance before the worke
             nativeRunId: beforeRestart!.nativeRunId,
           });
           const [effect] = yield* sql<{ status: string }>`
-            SELECT status FROM orchestration_v2_effect_outbox
+            SELECT status FROM exodus_effect_outbox
             WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
           `;
           assert.equal(effect?.status, "succeeded");

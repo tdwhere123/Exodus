@@ -24,7 +24,7 @@ import {
 } from "./ProviderDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderHostLive from "../host/ProviderHostLive.ts";
 
 export const deriveProviderInstanceConfigMap = (
@@ -132,10 +132,7 @@ export const layer = Layer.unwrap(
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers,
       configMap: initialConfigMap,
-    }).pipe(
-      Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
-      Layer.provide(providerHostLayer),
-    );
+    }).pipe(Layer.provide(IdAllocator.layer), Layer.provide(providerHostLayer));
 
     return layerSettingsWatcher(settingsChanges, initialSettings, drivers).pipe(
       Layer.provideMerge(layerMutable),

@@ -148,7 +148,7 @@ export function makeDelegatedDeliveryOffers({
 }) {
   const offerDelegatedCompletionDelivery =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* (threadId: ThreadId, parentRunId: RunId) {
+    Effect.fnUntraced(function* (threadId: ThreadId, parentRunId: RunId, recovery?: "startup") {
       const controls = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
         runIds: [parentRunId],
       });
@@ -194,6 +194,7 @@ export function makeDelegatedDeliveryOffers({
           : providerThreads.find((candidate) => candidate.id === parentRun.providerThreadId);
       if (providerThread === undefined) return;
       yield* continuationRequests.offer({
+        ...(recovery === undefined ? {} : { recovery }),
         threadId,
         providerThreadId: providerThread.id,
         delegatedCompletion: {

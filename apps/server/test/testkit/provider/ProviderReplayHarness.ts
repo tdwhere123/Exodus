@@ -67,7 +67,6 @@ import * as ProjectionStore from "../../../src/execution/engine/projection/Proje
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAuthService from "../../../src/execution/provider/credentials/ProviderAuthService.ts";
-import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProviderContinuationService from "../../../src/execution/engine/reactions/ProviderContinuationService.ts";
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../../src/execution/provider/installation/ProviderInstallationGate.ts";
@@ -390,9 +389,17 @@ export function layerWithRegistry<Error>(
             Layer.succeed(McpSessionRegistry.McpSessionRegistry, options.executionMcp.registry),
           ),
         );
-  // Share one continuation queue across adapters, orchestrator, and worker through layer memoization.
+  // Persist completion delivery directly in the same Outbox as all other effects.
   const layerContinuationRequests =
-    options.runContinuationWorker === true ? ProviderContinuationRequests.layer : Layer.empty;
+    options.runContinuationWorker === true
+      ? ProviderContinuationService.layer.pipe(
+          Layer.provide(
+            Layer.merge(EffectOutbox.layer, ProjectionStore.layer).pipe(
+              Layer.provide(layerDatabase),
+            ),
+          ),
+        )
+      : Layer.empty;
   const layerProvidedRegistry = registryLayer.pipe(
     Layer.provide(Layer.merge(layerContinuationRequests, layerMcpSessions)),
   );
@@ -671,18 +678,6 @@ export function layerWithRegistry<Error>(
       });
     }),
   ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));
-  const layerContinuationWorkerProvided =
-    options.runContinuationWorker === true
-      ? ProviderContinuationService.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              layerContinuationRequests,
-              layerThreadManagementProvided,
-              IdAllocator.layer,
-            ),
-          ),
-        )
-      : Layer.empty;
   const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -715,7 +710,6 @@ export function layerWithRegistry<Error>(
     layerEffectWorkerProvided,
     layerEventSinkProvided,
     layerProjectionsProvided,
-    layerContinuationWorkerProvided,
     layerCommandOutputHubProvided,
     ThreadCommandExecutor.layer,
   ).pipe(

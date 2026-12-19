@@ -57,6 +57,9 @@ export const exodusIndex1Ddl = [
   `CREATE INDEX exodus_handoff_evidence_target_run_idx
     ON exodus_handoff_evidence (target_run_id)
   `,
+  `CREATE INDEX exodus_effect_outbox_claim_idx ON exodus_effect_outbox(status, available_at, lease_expires_at, created_at)`,
+  `CREATE INDEX exodus_effect_outbox_command_idx ON exodus_effect_outbox(command_id, effect_id)`,
+  `CREATE INDEX exodus_effect_outbox_thread_status_idx ON exodus_effect_outbox(thread_id, status, effect_type)`,
   `CREATE INDEX exodus_command_receipts_attempt_idx
     ON exodus_command_receipts (attempt_id) WHERE attempt_id IS NOT NULL
   `,

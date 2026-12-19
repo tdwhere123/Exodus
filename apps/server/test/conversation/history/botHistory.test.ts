@@ -661,8 +661,7 @@ describe("BotHistoryService", () => {
         const beforeCursors =
           yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_conversation_read_cursors`;
         const beforeWork = yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_work_items`;
-        const beforeOutbox =
-          yield* fixture.sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`;
+        const beforeOutbox = yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`;
         const beforeDeps =
           yield* fixture.sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`;
 
@@ -839,9 +838,9 @@ describe("BotHistoryService", () => {
         expect(yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_work_items`).toEqual(
           beforeWork,
         );
-        expect(
-          yield* fixture.sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`,
-        ).toEqual(beforeOutbox);
+        expect(yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`).toEqual(
+          beforeOutbox,
+        );
         expect(
           yield* fixture.sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`,
         ).toEqual(beforeDeps);

@@ -97,7 +97,7 @@ it.live(
         yield* sql`UPDATE exodus_recipient_deliveries SET status='rejected'`;
         assert.isUndefined(yield* check(cedar));
         yield* sql`UPDATE exodus_recipient_deliveries SET status='cancelled'`;
-        yield* sql`UPDATE orchestration_v2_effect_outbox SET status='cancelled', outcome_code='unknown_native_effect'
+        yield* sql`UPDATE exodus_effect_outbox SET status='cancelled', outcome_code='unknown_native_effect'
         WHERE effect_type='exodus.native.dispatch'`;
         assert.equal((yield* check(cedar))?.kind, "unknown");
         yield* sql`INSERT INTO orchestration_v2_projection_runs
@@ -136,7 +136,7 @@ it.live("transfers only the reconciled delivery reservation to a manual retry", 
       const [pending] = yield* sql<{
         deliveryId: DeliveryId;
       }>`UPDATE exodus_recipient_deliveries SET status='unknown' RETURNING delivery_id AS deliveryId`;
-      yield* sql`UPDATE orchestration_v2_effect_outbox SET status='failed',outcome_code='failed',lease_owner=NULL WHERE effect_type='exodus.native.dispatch'`;
+      yield* sql`UPDATE exodus_effect_outbox SET status='failed',outcome_code='failed',lease_owner=NULL WHERE effect_type='exodus.native.dispatch'`;
       const retry = yield* dispatchRoomDeliveryCommand({
         command: RoomRetryDeliveryCommand,
         requestId: RequestId.make("retry"),

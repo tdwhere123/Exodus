@@ -259,7 +259,7 @@ it.effect("loads durable barriers before releasing startup waiters or admitting 
     assert.isTrue(registry.isBlocked({ botId: BotId.make("bot:archived") }));
     assert.isTrue(registry.isBlocked({ workItemId: workItem.workItemId }));
     assert.deepEqual(
-      yield* sql`SELECT status FROM orchestration_v2_effect_outbox`,
+      yield* sql`SELECT status FROM exodus_effect_outbox`,
       targets.map(() => ({ status: "cancelled" })),
     );
 
@@ -1049,7 +1049,7 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       }
       const previousLeaseExpiry = "2100-01-01T00:00:00.000Z";
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox SET lease_expires_at = ${previousLeaseExpiry}
+        UPDATE exodus_effect_outbox SET lease_expires_at = ${previousLeaseExpiry}
         WHERE effect_id = ${effect.id}
       `;
       yield* establishDeletionBarrierInTx({ botId });
@@ -1062,7 +1062,7 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       const effectState = sql`
       SELECT status, outcome_code AS outcomeCode, last_error AS reason,
         lease_expires_at AS leaseExpiry, lease_owner AS leaseOwner
-      FROM orchestration_v2_effect_outbox WHERE effect_id = ${effect.id}
+      FROM exodus_effect_outbox WHERE effect_id = ${effect.id}
     `;
       assert.deepEqual(yield* effectState, [
         dispatchState === "pending"
@@ -1352,7 +1352,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`
-      INSERT INTO orchestration_v2_effect_outbox (
+      INSERT INTO exodus_effect_outbox (
         effect_id, command_id, thread_id, effect_type, payload_json, status,
         attempt_count, available_at, created_at, updated_at
       ) VALUES (

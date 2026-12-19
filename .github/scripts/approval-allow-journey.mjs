@@ -20,7 +20,7 @@ function responseEffects(databasePath, request) {
       .prepare(
         `SELECT effect_id AS id, status, outcome_code AS outcome, attempt_count AS attempts,
           json_extract(payload_json, '$.decision') AS decision
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         WHERE thread_id = ? AND effect_type = 'runtime-request.respond'
           AND json_extract(payload_json, '$.requestId') = ?
         ORDER BY effect_id`,

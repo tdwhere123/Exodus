@@ -102,7 +102,7 @@ it.effect("reports a wait error when the outbox cannot decode a restart continua
       { id: effectId, commandId, threadId, request: { type: "terminal.cleanup" } },
     ]);
     yield* sql`
-      UPDATE orchestration_v2_effect_outbox SET payload_json = 'unreadable'
+      UPDATE exodus_effect_outbox SET payload_json = 'unreadable'
       WHERE effect_id = ${effectId}
     `;
 

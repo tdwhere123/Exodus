@@ -182,7 +182,7 @@ const admitUnknownWorker = (name: string) =>
       now: t1,
     });
     yield* sql`
-      INSERT INTO orchestration_v2_effect_outbox (
+      INSERT INTO exodus_effect_outbox (
         effect_id, command_id, thread_id, effect_type, payload_json, status,
         available_at, created_at, updated_at
       ) VALUES (
@@ -703,7 +703,7 @@ it.effect(
       assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
       const sql = yield* SqlClient.SqlClient;
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET status = 'failed', outcome_code = 'failed', last_error = 'worker process exited'
         WHERE effect_id = ${`effect-${"rewritten"}`}
       `;
@@ -754,7 +754,7 @@ it.effect.each(["user", "bot-deletion"] as const)(
       yield* seedPlatform;
       const sql = yield* SqlClient.SqlClient;
       const worker = yield* admitUnknownWorker("cancel-before-start");
-      yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
+      yield* sql`UPDATE exodus_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
       const cancel =
         owner === "user"
           ? cancelWorkItemInTx({
@@ -795,7 +795,7 @@ it.effect(
           yield* seedPlatform;
           const sql = yield* SqlClient.SqlClient;
           const worker = yield* admitUnknownWorker("reopen");
-          yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
+          yield* sql`UPDATE exodus_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
           yield* sql.withTransaction(
             cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null, now: t1 }),
           );

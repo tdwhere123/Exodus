@@ -533,7 +533,7 @@ it.live(
       const beforeCursors =
         yield* sql`SELECT COUNT(*) AS count FROM exodus_conversation_read_cursors`;
       const beforeWork = yield* sql`SELECT COUNT(*) AS count FROM exodus_work_items`;
-      const beforeOutbox = yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`;
+      const beforeOutbox = yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`;
       const beforeDeps = yield* sql`
         SELECT binding_id, project_id, recorded_at
         FROM exodus_binding_source_dependencies
@@ -614,9 +614,7 @@ it.live(
         beforeCursors,
       );
       expect(yield* sql`SELECT COUNT(*) AS count FROM exodus_work_items`).toEqual(beforeWork);
-      expect(yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`).toEqual(
-        beforeOutbox,
-      );
+      expect(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`).toEqual(beforeOutbox);
       expect(
         yield* sql`
           SELECT binding_id, project_id, recorded_at

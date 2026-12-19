@@ -141,7 +141,7 @@ it.effect(
       assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_execution_bindings`, [
         { count: 0 },
       ]);
-      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`, [
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`, [
         { count: 0 },
       ]);
 
@@ -491,7 +491,7 @@ it.effect(
       );
 
       // Zero outbox effects emitted by any Room CRUD command.
-      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`, [
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`, [
         { count: 0 },
       ]);
 

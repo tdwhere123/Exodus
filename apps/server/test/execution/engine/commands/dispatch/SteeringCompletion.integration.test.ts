@@ -2213,7 +2213,6 @@ it.effect(
       const offers: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const requests = Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
         offer: (request) => Effect.sync(() => void offers.push(request)),
-        take: Effect.never,
       });
       yield* Effect.gen(function* () {
         const projectionReads = yield* ProjectionStoreV2;

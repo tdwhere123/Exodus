@@ -150,7 +150,7 @@ export function makeDelegationRecovery({
                       run.delegatedCompletion?.delivery !== null &&
                       run.delegatedCompletion !== undefined
                     ) {
-                      yield* offerDelegatedCompletionDelivery(threadId, run.id);
+                      yield* offerDelegatedCompletionDelivery(threadId, run.id, "startup");
                     }
                   }
                 }),

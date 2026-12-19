@@ -455,7 +455,7 @@ export const getContinuationDispatchStatus = Effect.fn(
     readonly commandStatus: string | null;
   }>`
       SELECT
-        (SELECT status FROM orchestration_v2_effect_outbox WHERE effect_id = ${id}) AS effectStatus,
+        (SELECT status FROM exodus_effect_outbox WHERE effect_id = ${id}) AS effectStatus,
         (SELECT json_extract(outcome_json, '$.kind') FROM exodus_command_receipts WHERE request_id = ${id}) AS commandStatus
     `;
   return withContinuationDispatch(receipt, row?.effectStatus ?? null, row?.commandStatus ?? null);
@@ -476,7 +476,7 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
         json_extract(command.outcome_json, '$.kind') AS commandStatus
       FROM exodus_ui_action_receipts AS receipt
       JOIN exodus_ui_views AS view ON view.view_id = receipt.view_id
-      LEFT JOIN orchestration_v2_effect_outbox AS effect ON effect.effect_id = ${richContinuationEffectIdPrefix} || receipt.action_id
+      LEFT JOIN exodus_effect_outbox AS effect ON effect.effect_id = ${richContinuationEffectIdPrefix} || receipt.action_id
       LEFT JOIN exodus_command_receipts AS command ON command.request_id = ${richContinuationEffectIdPrefix} || receipt.action_id
       WHERE receipt.view_id IN ${sql.in(viewIds)}
       ORDER BY receipt.created_at

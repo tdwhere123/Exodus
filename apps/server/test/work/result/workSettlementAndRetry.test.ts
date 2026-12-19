@@ -367,7 +367,7 @@ it.effect(
         )
       `;
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET status = 'succeeded', outcome_code = 'succeeded'
         WHERE thread_id = ${recovered.attempt.childThreadId} AND effect_type = 'exodus.native.dispatch'
       `;
@@ -450,7 +450,7 @@ it.effect.each([
       };
       const [secondDispatch] = yield* sql<{ readonly text: string }>`
         SELECT json_extract(payload_json, '$.message.text') AS text
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         WHERE thread_id = ${secondAttempt.attempt.childThreadId}
           AND effect_type = 'exodus.native.dispatch'
       `;
@@ -495,7 +495,7 @@ it.effect.each([
       ).attempt;
       const [thirdDispatch] = yield* sql<{ readonly text: string }>`
         SELECT json_extract(payload_json, '$.message.text') AS text
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         WHERE thread_id = ${thirdAttempt.childThreadId}
           AND effect_type = 'exodus.native.dispatch'
       `;

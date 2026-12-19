@@ -294,7 +294,7 @@ describe("main runtime unit and control contracts", () => {
           expect(
             yield* sql<{ message_id: string }>`
               SELECT json_extract(payload_json, '$.message.messageId') AS message_id
-              FROM orchestration_v2_effect_outbox
+              FROM exodus_effect_outbox
               WHERE thread_id = ${accepted.result.threadId} AND effect_type = 'exodus.native.dispatch'
             `,
           ).toEqual([{ message_id: accepted.result.messageId }]);

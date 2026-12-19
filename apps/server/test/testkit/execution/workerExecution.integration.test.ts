@@ -311,7 +311,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id = ${prelaunch.childThreadId}`,
       ).toEqual([]);
       expect(
-        yield* sql`SELECT status FROM orchestration_v2_effect_outbox WHERE thread_id = ${prelaunch.childThreadId}`,
+        yield* sql`SELECT status FROM exodus_effect_outbox WHERE thread_id = ${prelaunch.childThreadId}`,
       ).toEqual([{ status: "succeeded" }]);
       expect(pi.endpoint.requests).toHaveLength(0);
       const daemon = yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
@@ -1009,7 +1009,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       yield* worker.drain();
       const effects = yield* sql`
         SELECT effect_type AS type, status, last_error AS error
-        FROM orchestration_v2_effect_outbox WHERE thread_id = ${childThreadId}
+        FROM exodus_effect_outbox WHERE thread_id = ${childThreadId}
       `;
       expect(effects).toContainEqual({
         type: "exodus.worker.answer",
@@ -1042,7 +1042,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       });
       expect(
         yield* sql`
-        SELECT status FROM orchestration_v2_effect_outbox
+        SELECT status FROM exodus_effect_outbox
         WHERE thread_id = ${childThreadId} AND effect_type = 'exodus.worker.answer'
       `,
       ).toEqual([{ status: "succeeded" }]);

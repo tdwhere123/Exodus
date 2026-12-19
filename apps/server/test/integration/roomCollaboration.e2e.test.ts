@@ -357,7 +357,7 @@ it.effect(
                e.effect_id AS effectId
         FROM exodus_recipient_deliveries AS d
         JOIN exodus_execution_bindings AS b ON b.binding_id = d.binding_id
-        JOIN orchestration_v2_effect_outbox AS e ON e.thread_id = b.thread_id
+        JOIN exodus_effect_outbox AS e ON e.thread_id = b.thread_id
           AND e.effect_type = 'exodus.native.dispatch'
         JOIN exodus_command_receipts AS r ON r.request_id = ${sendReceipt.requestId}
         JOIN json_each(r.native_commands_json) AS native ON json_extract(native.value, '$.messageId') = d.command_id
@@ -385,7 +385,7 @@ it.effect(
         readonly status: string;
         readonly outcomeCode: string;
       }>`
-        SELECT status, outcome_code AS outcomeCode FROM orchestration_v2_effect_outbox
+        SELECT status, outcome_code AS outcomeCode FROM exodus_effect_outbox
         WHERE effect_id = ${row!.effectId}
       `;
       expect(outboxAfterReject).toEqual({ status: "succeeded", outcomeCode: "succeeded" });

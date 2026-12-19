@@ -16,10 +16,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import {
   reconcileEffectsAfterProcessLoss,
-  unknownNativeEffectReason,
+  reconcileNativeEffectsInTx,
 } from "../../recovery/nativeEffectRecovery.ts";
-import { blockedUnknownEffectReason } from "../../recovery/startupBarriers.ts";
-import { transitionEffectInTx, type TerminalEffectOutcome } from "./effectOutboxWrites.ts";
+import {
+  restartContinuationPredicate,
+  transitionEffectInTx,
+  type TerminalEffectOutcome,
+} from "./effectOutboxWrites.ts";
 import {
   OrchestrationEffectRequestV2,
   PROCESS_BOUND_EFFECT_TYPES,
@@ -31,8 +34,6 @@ export {
   EFFECT_RECOVERY_CLASS,
   OrchestrationEffectRequestV2,
   PROCESS_BOUND_EFFECT_TYPES,
-  RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
-  REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
   type EffectRecoveryClass,
 } from "./effectRequests.ts";
 
@@ -71,6 +72,8 @@ export interface PendingOrchestrationEffectV2 {
   readonly threadId: ThreadId;
   readonly request: OrchestrationEffectRequestV2;
   readonly availableAt?: DateTime.Utc;
+  /** Only the startup scan of a still-open, undelivered cohort may reopen an exhausted wake. */
+  readonly recoverCompletion?: true;
 }
 
 export class EffectOutboxError extends Schema.TaggedError<EffectOutboxError>()(
@@ -120,23 +123,23 @@ export const settleRecoveredDispatchInTx = Effect.fn("EffectOutbox.settleRecover
     const match = sql`effect_id = ${effect.id} AND status = ${effect.status}
       AND effect_type = 'exodus.native.dispatch'`;
     if (outcome === "retry") {
-      if (effect.status !== "running") return;
+      // A live worker may have released its lease before the domain proved no send.
+      if (effect.status !== "running" && effect.status !== "cancelled") return;
       const now = DateTime.formatIso(yield* DateTime.now);
       const [requeued] = yield* transitionEffectInTx(
         sql,
-        match,
+        sql`${match} AND (status = 'running' OR outcome_code = 'unknown_native_effect')`,
         { status: "pending", availableAt: now },
         { at: now },
       );
       return requeued?.effect_id;
     }
-    if (
-      outcome.status === "cancelled" &&
-      effect.status !== "pending" &&
-      effect.status !== "running"
-    )
-      return;
-    const [settled] = yield* transitionEffectInTx(sql, match, outcome);
+    const eligible =
+      outcome.status !== "cancelled"
+        ? match
+        : sql`${match} AND (status IN ('pending', 'running') OR
+        (outcome_code = 'unknown_native_effect' AND ${outcome.outcomeCode} = 'cancelled'))`;
+    const [settled] = yield* transitionEffectInTx(sql, eligible, outcome);
     return settled?.effect_id;
   },
 );
@@ -170,6 +173,11 @@ export interface EffectOutboxV2Shape {
     { readonly requeued: number; readonly cancelled: number },
     EffectOutboxError
   >;
+  /** Reconcile only this lease. Room deliveries retain their domain-owned fence. */
+  readonly reconcileClaim: (input: {
+    readonly effectId: string;
+    readonly workerId: string;
+  }) => Effect.Effect<boolean, EffectOutboxError>;
   readonly claimNext: (input: {
     readonly workerId: string;
     readonly excludeRestartContinuations?: boolean;
@@ -182,11 +190,18 @@ export interface EffectOutboxV2Shape {
     readonly effectId: string;
     readonly workerId: string;
   }) => Effect.Effect<boolean, EffectOutboxError>;
+  readonly holdUnknown: (input: {
+    readonly effectId: string;
+    readonly workerId: string;
+    readonly error: string;
+  }) => Effect.Effect<boolean, EffectOutboxError>;
   readonly retry: (input: {
     readonly effectId: string;
     readonly workerId: string;
     readonly error: string;
     readonly delayMs: number;
+    /** The worker failed before invoking the executor. */
+    readonly notExecuted?: true;
   }) => Effect.Effect<boolean, EffectOutboxError>;
   readonly fail: (input: {
     readonly effectId: string;
@@ -302,7 +317,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         AND candidate.status = 'pending'
         AND NOT EXISTS (
           SELECT 1
-          FROM orchestration_v2_effect_outbox AS active
+          FROM exodus_effect_outbox AS active
           WHERE active.thread_id = candidate.thread_id
             AND (
               active.status = 'running'
@@ -311,7 +326,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 AND active.rowid < candidate.rowid
                 AND ${
                   excludeRestartContinuations
-                    ? sql`active.effect_type != 'provider-runtime.continue'`
+                    ? sql`NOT (${restartContinuationPredicate(sql, sql`active.effect_type`, sql`active.payload_json`)})`
                     : sql`1 = 1`
                 }
               )
@@ -329,7 +344,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 candidate.effect_type != 'thread-title.generate'
                 OR (
                   SELECT COUNT(*)
-                  FROM orchestration_v2_effect_outbox AS running_title
+                  FROM exodus_effect_outbox AS running_title
                   WHERE running_title.status = 'running'
                     AND running_title.effect_type = 'thread-title.generate'
                 ) < ${maxRunningTitleGenerations}
@@ -354,7 +369,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     const settleClaimedEffect = Effect.fn("EffectOutbox.settleClaimedEffect")(function* (
       effectId: string,
       workerId: string,
-      outcome: Exclude<TerminalEffectOutcome, { status: "cancelled" }>,
+      outcome: TerminalEffectOutcome,
     ) {
       const rows = yield* transitionEffectInTx(
         sql,
@@ -377,14 +392,25 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           yield* Effect.forEach(
             effects,
             (effect) => sql`
-              INSERT INTO orchestration_v2_effect_outbox (
+              INSERT INTO exodus_effect_outbox (
                 effect_id, command_id, thread_id, effect_type, payload_json,
                 status, outcome_code, attempt_count, available_at, created_at, updated_at
               ) VALUES (
                 ${effect.id}, ${effect.commandId}, ${effect.threadId}, ${effect.request.type},
                 ${encodeRequest(effect.request)}, 'pending', NULL, 0,
                 ${DateTime.formatIso(effect.availableAt ?? now)}, ${nowIso}, ${nowIso}
-              ) ON CONFLICT(effect_id) DO NOTHING
+              ) ON CONFLICT(effect_id) DO ${
+                effect.recoverCompletion &&
+                effect.request.type === "provider-runtime.continue" &&
+                effect.request.delegatedCompletion !== undefined
+                  ? sql`UPDATE SET status = 'pending', outcome_code = NULL, completed_at = NULL,
+                    available_at = excluded.available_at, updated_at = excluded.updated_at,
+                    lease_owner = NULL, lease_expires_at = NULL
+                  WHERE status = 'failed' AND outcome_code = 'failed'
+                    AND command_id = excluded.command_id AND thread_id = excluded.thread_id
+                    AND effect_type = excluded.effect_type AND payload_json = excluded.payload_json`
+                  : sql`NOTHING`
+              }
             `,
             { concurrency: 1, discard: true },
           );
@@ -395,7 +421,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       get: (effectId) =>
         sql<EffectRow>`
           SELECT *
-          FROM orchestration_v2_effect_outbox
+          FROM exodus_effect_outbox
           WHERE effect_id = ${effectId}
           LIMIT 1
         `.pipe(
@@ -413,7 +439,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       listByCommandId: (commandId) =>
         sql<EffectRow>`
           SELECT *
-          FROM orchestration_v2_effect_outbox
+          FROM exodus_effect_outbox
           WHERE command_id = ${commandId}
           ORDER BY created_at ASC, effect_id ASC
         `.pipe(
@@ -466,6 +492,36 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         }
         yield* signalSettled([effectId]);
       }),
+      reconcileClaim: Effect.fn("EffectOutbox.reconcileClaim")(
+        function* (claim) {
+          const now = DateTime.formatIso(yield* DateTime.now);
+          const settled = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const native = yield* reconcileNativeEffectsInTx(sql, now, claim);
+              if (native.settled.length > 0) return native.settled;
+              // Execution has ended. Release only our Room lease into quarantine so
+              // the Room reconciler can inspect its fence without replaying the send.
+              const held = yield* transitionEffectInTx(
+                sql,
+                sql`effect_id = ${claim.effectId} AND status = 'running'
+                AND lease_owner = ${claim.workerId}
+                AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}`,
+                {
+                  status: "cancelled",
+                  outcomeCode: "unknown_native_effect",
+                  lastError: "Native effect requires domain reconciliation after online execution.",
+                },
+                { at: now },
+              );
+              return held.map(({ effect_id }) => effect_id);
+            }),
+          );
+          yield* service.signalCancellations(settled);
+          // Room evidence and finality remain owned by its domain reconciler.
+          return settled.length === 1;
+        },
+        Effect.mapError((cause) => new EffectOutboxError({ operation: "reconcile-claim", cause })),
+      ),
       reconcileAfterProcessLoss: Effect.gen(function* () {
         const now = DateTime.formatIso(yield* DateTime.now);
         const { settled, requeued, cancelled } = yield* reconcileEffectsAfterProcessLoss(sql, now, {
@@ -487,7 +543,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const nowIso = DateTime.formatIso(now);
           // Idle claims return empty; tracing their full SQL on every poll overwhelms useful traces.
           const claimStatement = sql<EffectRow>`
-            UPDATE orchestration_v2_effect_outbox
+            UPDATE exodus_effect_outbox
             SET
               status = 'running',
               outcome_code = NULL,
@@ -497,13 +553,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               last_error = NULL
             WHERE effect_id = (
               SELECT candidate.effect_id
-              FROM orchestration_v2_effect_outbox AS candidate
+              FROM exodus_effect_outbox AS candidate
               WHERE ${claimableCandidatePredicate(
                 nowIso,
                 excludeRestartContinuations,
                 maxRunningTitleGenerations,
               )}
-                AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
+                AND ${excludeRestartContinuations ? sql`NOT (${restartContinuationPredicate(sql, sql`candidate.effect_type`, sql`candidate.payload_json`)})` : sql`1 = 1`}
               ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
               LIMIT 1
             )
@@ -544,7 +600,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT MIN(CASE WHEN ${invalidCandidateSchedule} THEN ${nowIso}
                             ELSE candidate.available_at END) AS available_at
-            FROM orchestration_v2_effect_outbox AS candidate
+            FROM exodus_effect_outbox AS candidate
             WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
           const availableAt = rows[0]?.available_at;
@@ -564,6 +620,16 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : new EffectOutboxError({ operation: "next-claimable", cause }),
         ),
       ),
+      holdUnknown: Effect.fn("EffectOutbox.holdUnknown")(
+        function* ({ effectId, workerId, error }) {
+          return yield* settleClaimedEffect(effectId, workerId, {
+            status: "cancelled",
+            outcomeCode: "unknown_native_effect",
+            lastError: error,
+          });
+        },
+        Effect.mapError((cause) => new EffectOutboxError({ operation: "hold-unknown", cause })),
+      ),
       succeed: Effect.fn("EffectOutbox.succeed")(
         function* ({ effectId, workerId }) {
           return yield* settleClaimedEffect(effectId, workerId, {
@@ -580,7 +646,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           ),
       ),
       retry: Effect.fn("EffectOutbox.retry")(
-        function* ({ effectId, workerId, error, delayMs }) {
+        function* ({ effectId, workerId, error, delayMs, notExecuted }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
           const availableAt = DateTime.formatIso(
@@ -588,7 +654,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           );
           const rows = yield* transitionEffectInTx(
             sql,
-            sql`effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}`,
+            sql`effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}
+              AND (${notExecuted === true} OR effect_type NOT IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)})`,
             { status: "pending", availableAt, lastError: error },
             { at: nowIso },
           );
@@ -627,24 +694,23 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         // Live continuations retain their preceding intent's cumulative crash budget.
         // Separate batch statements release the write lock between batches.
         const deleteBatch = sql<{ readonly effect_id: string }>`
-          DELETE FROM orchestration_v2_effect_outbox
+          DELETE FROM exodus_effect_outbox
           WHERE rowid IN (
             SELECT rowid
-            FROM orchestration_v2_effect_outbox
+            FROM exodus_effect_outbox
             WHERE status IN ('succeeded', 'cancelled')
               AND completed_at < ${cutoff}
               AND outcome_code IS NOT 'unknown_native_effect'
-              AND last_error IS NOT ${unknownNativeEffectReason}
-              AND last_error IS NOT ${blockedUnknownEffectReason}
               AND NOT (
-                effect_type = 'provider-runtime.continue'
+                (${restartContinuationPredicate(sql, sql`effect_type`, sql`payload_json`)})
                 AND EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_runs AS recovery_run
-                  WHERE recovery_run.thread_id = orchestration_v2_effect_outbox.thread_id
+                  WHERE recovery_run.thread_id = exodus_effect_outbox.thread_id
                     AND recovery_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-                    AND json_valid(orchestration_v2_effect_outbox.payload_json) = 1
-                    AND json_extract(recovery_run.payload_json, '$.restartContinuationOfRunId') =
-                      json_extract(orchestration_v2_effect_outbox.payload_json, '$.sourceRunId')
+                    AND CASE WHEN json_valid(recovery_run.payload_json)
+                      THEN json_extract(recovery_run.payload_json, '$.restartContinuationOfRunId') END =
+                      CASE WHEN json_valid(exodus_effect_outbox.payload_json)
+                        THEN json_extract(exodus_effect_outbox.payload_json, '$.sourceRunId') END
                 )
               )
             LIMIT ${PRUNE_BATCH_SIZE}

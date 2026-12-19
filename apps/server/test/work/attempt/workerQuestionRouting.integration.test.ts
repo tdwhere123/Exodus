@@ -711,9 +711,9 @@ it.live(
         const db = yield* SqlClient.SqlClient;
         yield* db`
           CREATE TRIGGER hold_worker_answers_until_test_releases_queue
-          AFTER INSERT ON orchestration_v2_effect_outbox WHEN NEW.effect_type = 'exodus.worker.answer'
+          AFTER INSERT ON exodus_effect_outbox WHEN NEW.effect_type = 'exodus.worker.answer'
           BEGIN
-            UPDATE orchestration_v2_effect_outbox SET available_at = '2099-12-31T00:00:00.000Z'
+            UPDATE exodus_effect_outbox SET available_at = '2099-12-31T00:00:00.000Z'
             WHERE effect_id = NEW.effect_id;
           END
         `;
@@ -746,7 +746,7 @@ it.live(
         });
         yield* db`DROP TRIGGER hold_worker_answers_until_test_releases_queue`;
         yield* db`
-          UPDATE orchestration_v2_effect_outbox SET available_at = ${DateTime.formatIso(yield* DateTime.now)}
+          UPDATE exodus_effect_outbox SET available_at = ${DateTime.formatIso(yield* DateTime.now)}
           WHERE thread_id = ${childThreadId} AND effect_type = 'exodus.worker.answer' AND status = 'pending'
         `;
         const queued = yield* waitForThread(childThreadId, ({ messages }) =>

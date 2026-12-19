@@ -23,8 +23,8 @@ import {
   isOrchestrationEffectExecutionError,
   OrchestrationEffectExecutorV2,
   boundExecution,
-  isNonRetryableProviderTurnControlFailure,
 } from "./EffectExecutor.ts";
+import { EFFECT_RECOVERY_CLASS } from "../journal/effectRequests.ts";
 export {
   OrchestrationEffectExecutionError,
   OrchestrationEffectExecutorV2,
@@ -90,6 +90,98 @@ export interface OrchestrationEffectWorkerOptions {
   readonly maxAttempts?: number;
 }
 
+function makeClaimRecovery(outbox: EffectOutbox.EffectOutboxV2Shape, workerId: string) {
+  const requeueClaim = (
+    effect: EffectOutbox.OrchestrationEffectV2,
+    cause: Cause.Cause<unknown>,
+    notExecuted = false,
+  ) =>
+    Cause.hasInterruptsOnly(cause)
+      ? Effect.void
+      : outbox
+          .retry({
+            effectId: effect.id,
+            workerId,
+            error: `Worker failed before settling the claimed effect: ${Cause.pretty(cause)}`,
+            delayMs: 0,
+            ...(notExecuted ? { notExecuted: true as const } : {}),
+          })
+          .pipe(
+            retryWhileLocked,
+            Effect.flatMap((requeued) =>
+              requeued
+                ? Effect.logWarning("Requeued effect after unexpected worker failure", {
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                  })
+                : Effect.logWarning("Could not requeue effect after worker lost its lease", {
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                  }),
+            ),
+            Effect.catchCause((requeueCause) =>
+              Effect.logError("Failed to requeue effect after unexpected worker failure", {
+                effectId: effect.id,
+                effectType: effect.request.type,
+                error: Cause.pretty(requeueCause),
+              }),
+            ),
+          );
+  const holdUnsettledClaim = (
+    effect: EffectOutbox.OrchestrationEffectV2,
+    cause: Cause.Cause<unknown>,
+  ) => {
+    if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+    return outbox
+      .holdUnknown({
+        effectId: effect.id,
+        workerId,
+        error: `Worker failed to settle a process-bound effect after execution started: ${Cause.pretty(cause)}`,
+      })
+      .pipe(
+        retryWhileLocked,
+        Effect.flatMap((failed) =>
+          failed
+            ? Effect.logError("Held effect outcome unknown after settlement failure", {
+                effectId: effect.id,
+                effectType: effect.request.type,
+              })
+            : Effect.logWarning("Could not hold effect outcome after worker lost its lease", {
+                effectId: effect.id,
+                effectType: effect.request.type,
+              }),
+        ),
+        Effect.catchCause((failCause) =>
+          Effect.logError("Failed to hold effect outcome after settlement failure", {
+            effectId: effect.id,
+            effectType: effect.request.type,
+            error: Cause.pretty(failCause),
+          }),
+        ),
+      );
+  };
+  const recoverPostSuccessSettlement = (
+    effect: EffectOutbox.OrchestrationEffectV2,
+    cause: Cause.Cause<unknown>,
+  ) =>
+    EFFECT_RECOVERY_CLASS[effect.request.type] === "reconcile_before_retry"
+      ? outbox.reconcileClaim({ effectId: effect.id, workerId }).pipe(
+          retryWhileLocked,
+          Effect.asVoid,
+          Effect.catchCause((failure) =>
+            Effect.logError("Failed to reconcile effect after settlement failure", {
+              effectId: effect.id,
+              error: Cause.pretty(failure),
+            }),
+          ),
+        )
+      : EFFECT_RECOVERY_CLASS[effect.request.type] === "replay_safe"
+        ? requeueClaim(effect, cause)
+        : holdUnsettledClaim(effect, cause);
+
+  return { requeueClaim, holdUnsettledClaim, recoverPostSuccessSettlement };
+}
+
 export const layerWithOptions = (
   options: OrchestrationEffectWorkerOptions = {},
 ): Layer.Layer<
@@ -113,90 +205,10 @@ export const layerWithOptions = (
             }),
           ),
         );
-      const requeueClaim = (
-        effect: EffectOutbox.OrchestrationEffectV2,
-        cause: Cause.Cause<unknown>,
-      ) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : outbox
-              .retry({
-                effectId: effect.id,
-                workerId,
-                error: `Worker failed before settling the claimed effect: ${Cause.pretty(cause)}`,
-                delayMs: 0,
-              })
-              .pipe(
-                retryWhileLocked,
-                Effect.flatMap((requeued) =>
-                  requeued
-                    ? Effect.logWarning("Requeued effect after unexpected worker failure", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      })
-                    : Effect.logWarning("Could not requeue effect after worker lost its lease", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      }),
-                ),
-                Effect.catchCause((requeueCause) =>
-                  Effect.logError("Failed to requeue effect after unexpected worker failure", {
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    error: Cause.pretty(requeueCause),
-                  }),
-                ),
-              );
-      const terminalizeClaim = (
-        effect: EffectOutbox.OrchestrationEffectV2,
-        cause: Cause.Cause<unknown>,
-      ) => {
-        if (Cause.hasInterruptsOnly(cause)) return Effect.void;
-        return outbox
-          .fail({
-            effectId: effect.id,
-            workerId,
-            error: `Worker failed to settle a process-bound effect after execution started: ${Cause.pretty(cause)}`,
-          })
-          .pipe(
-            retryWhileLocked,
-            Effect.flatMap((failed) =>
-              failed
-                ? Effect.logError("Terminalized process-bound effect after settlement failure", {
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                  })
-                : Effect.logWarning(
-                    "Could not terminalize process-bound effect after worker lost its lease",
-                    {
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                    },
-                  ),
-            ),
-            Effect.catchCause((failCause) =>
-              Effect.logError(
-                "Failed to terminalize process-bound effect after settlement failure",
-                {
-                  effectId: effect.id,
-                  effectType: effect.request.type,
-                  error: Cause.pretty(failCause),
-                },
-              ),
-            ),
-          );
-      };
-      const recoverPostSuccessSettlement = (
-        effect: EffectOutbox.OrchestrationEffectV2,
-        cause: Cause.Cause<unknown>,
-      ) =>
-        [
-          ...EffectOutbox.REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
-          ...EffectOutbox.RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
-        ].some((effectType) => effectType === effect.request.type)
-          ? requeueClaim(effect, cause)
-          : terminalizeClaim(effect, cause);
-
+      const { requeueClaim, holdUnsettledClaim, recoverPostSuccessSettlement } = makeClaimRecovery(
+        outbox,
+        workerId,
+      );
       // The worker probes for work repeatedly, including when the outbox is empty.
       const runOnce = Effect.fnUntraced(
         function* (filter: ClaimFilter = {}) {
@@ -237,7 +249,7 @@ export const layerWithOptions = (
               return true;
             }
             return false;
-          }).pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
+          }).pipe(Effect.onError((cause) => requeueClaim(effect, cause, true)));
           if (cancelledBeforeExecution) return true;
 
           const execution = executor
@@ -265,31 +277,47 @@ export const layerWithOptions = (
           }
 
           const error = Cause.pretty(exit.cause);
-          const nonRetryable = isNonRetryableProviderTurnControlFailure(effect.request.type, error);
+          const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          const failureClass = isOrchestrationEffectExecutionError(failure)
+            ? failure.failureClass
+            : "unknown";
           yield* Effect.logWarning("Orchestration effect execution failed", {
             effectId: effect.id,
             effectType: effect.request.type,
             attemptCount: effect.attemptCount,
-            nonRetryable,
+            failureClass,
             error,
           });
-          const updated = nonRetryable
-            ? yield* outbox
-                .succeed({ effectId: effect.id, workerId })
-                .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
-            : effect.attemptCount >= maxAttempts &&
-                (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause))
+          // Native commands may have committed before any transport, timeout or settlement
+          // failure. Only durable evidence can decide their outcome; attempts are not proof.
+          if (EFFECT_RECOVERY_CLASS[effect.request.type] === "reconcile_before_retry") {
+            yield* outbox.reconcileClaim({ effectId: effect.id, workerId }).pipe(retryWhileLocked);
+            return true;
+          }
+          const updated =
+            failureClass === "denied"
               ? yield* outbox
-                  .fail({ effectId: effect.id, workerId, error })
-                  .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
-              : yield* outbox
-                  .retry({
-                    effectId: effect.id,
-                    workerId,
-                    error,
-                    delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
-                  })
-                  .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
+                  .fail({ effectId: effect.id, workerId, error, outcomeCode: "denied" })
+                  .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
+              : failureClass === "unknown" &&
+                  EFFECT_RECOVERY_CLASS[effect.request.type] !== "replay_safe" &&
+                  !ownsStartingRun(effect.request.type)
+                ? yield* outbox
+                    .holdUnknown({ effectId: effect.id, workerId, error })
+                    .pipe(retryWhileLocked)
+                : effect.attemptCount >= maxAttempts &&
+                    (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause))
+                  ? yield* outbox
+                      .fail({ effectId: effect.id, workerId, error })
+                      .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
+                  : yield* outbox
+                      .retry({
+                        effectId: effect.id,
+                        workerId,
+                        error,
+                        delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
+                      })
+                      .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
           if (!updated) {
             if (yield* wasCancelled(effect.id)) return true;
             return yield* new OrchestrationEffectWorkerError({

@@ -751,7 +751,7 @@ export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeleti
           SELECT 1 FROM exodus_execution_snapshots snapshot
           WHERE snapshot.snapshot_id = attempt.execution_snapshot_id AND snapshot.run_id IS NOT NULL
         ) OR EXISTS (
-          SELECT 1 FROM orchestration_v2_effect_outbox effect
+          SELECT 1 FROM exodus_effect_outbox effect
           WHERE effect.thread_id = attempt.child_thread_id AND effect.effect_type = 'exodus.native.dispatch'
             AND json_extract(effect.payload_json, '$.message.worker.attemptId') = attempt.attempt_id
             AND (effect.attempt_count > 0 OR effect.status IN ('running', 'succeeded'))

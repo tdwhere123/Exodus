@@ -320,7 +320,7 @@ it.effect(
 
       const [job] = yield* sql<{ id: string; requestJson: string }>`
         SELECT effect_id AS id, payload_json AS requestJson
-        FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+        FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
           AND json_extract(payload_json, '$.message.messageId') = ${delivery!.commandId}
       `;
       expect(job).toBeDefined();
@@ -432,7 +432,7 @@ it.effect(
       expect(yield* isRoomInvitationDeliveryLiveInTx(reverse!.commandId)).toBe(false);
       const [reverseJob] = yield* sql<{ id: string; requestJson: string }>`
         SELECT effect_id AS id, payload_json AS requestJson
-        FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+        FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
           AND json_extract(payload_json, '$.message.messageId') = ${reverse!.commandId}
       `;
       expect(reverseJob).toBeDefined();
@@ -476,7 +476,7 @@ it.effect(
             : undefined;
       expect(rejectedRetry).toMatchObject({ _tag: "target_invalidated" });
       const [count] = yield* sql<{ effects: number }>`
-        SELECT COUNT(*) AS effects FROM orchestration_v2_effect_outbox
+        SELECT COUNT(*) AS effects FROM exodus_effect_outbox
         WHERE thread_id = ${delivery!.threadId} AND effect_type = 'exodus.native.dispatch'
       `;
       expect(count?.effects).toBe(1);

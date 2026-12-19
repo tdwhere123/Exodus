@@ -5,35 +5,6 @@ export const engineTable2Ddl = [
       thread_id TEXT NOT NULL,
       PRIMARY KEY (provider_session_id, thread_id)
     )`,
-  `CREATE TABLE "orchestration_v2_effect_outbox" (
-      effect_id TEXT PRIMARY KEY,
-      command_id TEXT NOT NULL,
-      thread_id TEXT NOT NULL,
-      effect_type TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (
-        status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')
-      ),
-      outcome_code TEXT CHECK (
-        outcome_code IS NULL OR outcome_code IN (
-          'succeeded', 'denied', 'failed', 'cancelled', 'unreadable', 'unknown_native_effect'
-        )
-      ),
-      attempt_count INTEGER NOT NULL DEFAULT 0,
-      available_at TEXT NOT NULL,
-      lease_owner TEXT,
-      lease_expires_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      completed_at TEXT,
-      last_error TEXT,
-      CHECK ((
-        (status IN ('pending', 'running') AND outcome_code IS NULL)
-        OR (status = 'succeeded' AND outcome_code = 'succeeded')
-        OR (status = 'failed' AND outcome_code IN ('failed', 'denied', 'unreadable'))
-        OR (status = 'cancelled' AND outcome_code IN ('cancelled', 'denied', 'unknown_native_effect'))
-      ) IS TRUE)
-    )`,
   `CREATE VIRTUAL TABLE orchestration_v2_message_search USING fts5(
       text,
       content = '',

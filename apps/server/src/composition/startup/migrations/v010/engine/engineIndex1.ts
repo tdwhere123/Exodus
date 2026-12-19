@@ -44,9 +44,6 @@ export const engineIndex1Ddl = [
     ON orchestration_v2_projection_provider_session_bindings(thread_id)
   `,
   `CREATE INDEX idx_exodus_domain_events_application_sequence ON exodus_domain_events(application_event_version, sequence)`,
-  `CREATE INDEX orchestration_v2_effect_outbox_claim_idx ON orchestration_v2_effect_outbox(status, available_at, lease_expires_at, created_at)`,
-  `CREATE INDEX orchestration_v2_effect_outbox_command_idx ON orchestration_v2_effect_outbox(command_id, effect_id)`,
-  `CREATE INDEX orchestration_v2_effect_outbox_thread_status_idx ON orchestration_v2_effect_outbox(thread_id, status, effect_type)`,
   `CREATE INDEX idx_exodus_domain_events_application_high_water
     ON exodus_domain_events(sequence)
     WHERE aggregate_kind = 'project'

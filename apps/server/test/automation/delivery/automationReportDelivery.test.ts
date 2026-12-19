@@ -456,7 +456,7 @@ it.effect(
             entry.event.change.entity.value.reportId === reports[0]!.reportId,
         ),
       ).toBe(true);
-      expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toHaveLength(0);
+      expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toHaveLength(0);
       expect(
         yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
@@ -910,7 +910,7 @@ it.effect(
         kind: "page",
         text: "# Workflow Report\n\nDeterministic workflow processed `abc123`.",
       });
-      expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toHaveLength(0);
+      expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toHaveLength(0);
       expect(
         yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);

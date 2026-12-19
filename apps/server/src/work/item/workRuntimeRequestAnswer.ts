@@ -92,7 +92,7 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
           // The projection may still show Blue while an accepted Green is waiting for
           // the native answer lane. Let the executor compare again in admission order.
           const [inFlight] = yield* tx<{ readonly id: string }>`
-            SELECT effect_id AS id FROM orchestration_v2_effect_outbox
+            SELECT effect_id AS id FROM exodus_effect_outbox
             WHERE thread_id = ${payload.childThreadId} AND effect_type = 'exodus.worker.answer'
               AND status IN ('pending', 'running')
               AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}

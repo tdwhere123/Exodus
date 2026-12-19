@@ -20,6 +20,7 @@ import * as RuntimeRequestService from "../execution/RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
+import { dispatchDelegatedCompletion } from "../reactions/ProviderContinuationService.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
 import { dispatchExodusEffect } from "../../binding/DispatchEffect.ts";
 import { BindingSend } from "../commands/dispatch/bindingSend.ts";
@@ -32,35 +33,23 @@ import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 import { OutboxEffectHandlers } from "./outboxEffectHandlers.ts";
-
-/**
- * Do not apply this to `provider-turn.restart`: that compound effect also runs
- * detach and start. Swallowing a start failure that happens to mention
- * "is not active" would drop the outbox item without ever starting the
- * replacement turn.
- */
-export function isNonRetryableProviderTurnControlFailure(
-  effectType: string,
-  errorText: string,
-): boolean {
-  if (effectType !== "provider-turn.interrupt") {
-    return false;
-  }
-  return (
-    /is not active/i.test(errorText) ||
-    /hard teardown is already in progress/i.test(errorText) ||
-    /treating as already interrupted/i.test(errorText) ||
-    /treating as already stopped/i.test(errorText)
-  );
-}
+import { EFFECT_RECOVERY_CLASS } from "../journal/effectRequests.ts";
+import {
+  OrchestratorCommandRejectedError,
+  OrchestratorCommandPreviouslyRejectedError,
+} from "../commands/router/errors.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
+const isRejected = Schema.is(
+  Schema.Union([OrchestratorCommandRejectedError, OrchestratorCommandPreviouslyRejectedError]),
+);
 
 export class OrchestrationEffectExecutionError extends Schema.TaggedError<OrchestrationEffectExecutionError>()(
   "OrchestrationEffectExecutionError",
   {
     effectId: Schema.String,
     effectType: Schema.String,
+    failureClass: Schema.Literals(["denied", "retryable", "unknown"]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -70,6 +59,13 @@ const mapEffectFailure = (effect: EffectOutbox.OrchestrationEffectV2) => (cause:
   new OrchestrationEffectExecutionError({
     effectId: effect.id,
     effectType: effect.request.type,
+    failureClass: isRejected(cause)
+      ? "denied"
+      : EFFECT_RECOVERY_CLASS[effect.request.type] === "replay_safe" ||
+          effect.request.type === "provider-turn.start" ||
+          effect.request.type === "provider-turn.restart"
+        ? "retryable"
+        : "unknown",
     cause,
   });
 
@@ -147,12 +143,36 @@ export const layerExecutor = Layer.effect(
             ),
         ),
       );
+    type Continuation = Extract<
+      EffectOutbox.OrchestrationEffectV2["request"],
+      { type: "provider-runtime.continue" }
+    >;
+    function deliverCompletion(
+      effect: EffectOutbox.OrchestrationEffectV2,
+      sourceRunId: Continuation["sourceRunId"],
+      completion: NonNullable<Continuation["delegatedCompletion"]>,
+    ) {
+      const { providerThreadId, ...delegatedCompletion } = completion;
+      return dispatchDelegatedCompletion({
+        threadId: effect.threadId,
+        providerThreadId,
+        delegatedCompletion: {
+          ...delegatedCompletion,
+          parentRunId: sourceRunId,
+        },
+      }).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        Effect.mapError(mapEffectFailure(effect)),
+      );
+    }
     return OrchestrationEffectExecutorV2.of({
       execute: Effect.fn("OrchestrationEffectExecutorV2.execute")(function (effect, options) {
         const willRetry = options?.willRetry ?? false;
         switch (effect.request.type) {
           case "provider-runtime.continue": {
-            const sourceRunId = effect.request.sourceRunId;
+            const { sourceRunId, delegatedCompletion } = effect.request;
+            if (delegatedCompletion !== undefined)
+              return deliverCompletion(effect, sourceRunId, delegatedCompletion);
             return continueRestartedRun({
               threadId: effect.threadId,
               sourceRunId,
@@ -234,12 +254,7 @@ export const layerExecutor = Layer.effect(
                   () => Effect.succeed({ unresponsive: true, outcome: undefined } as const),
                 ),
                 Effect.catchIf(
-                  (cause) =>
-                    request.subagent === undefined &&
-                    isNonRetryableProviderTurnControlFailure(
-                      request.type,
-                      Cause.pretty(Cause.fail(cause)),
-                    ),
+                  (cause) => request.subagent === undefined && cause.turnCompleted === true,
                   () => Effect.succeed({ unresponsive: false, outcome: undefined } as const),
                 ),
                 Effect.tap(({ outcome }) =>
@@ -605,7 +620,7 @@ export const layerExecutor = Layer.effect(
 );
 
 // A running effect blocks its lane on this thread. Bound these calls so a hung operation
-// reaches the normal retry/fail path instead of holding its lease indefinitely.
+// reaches settlement or reconciliation instead of holding its lease indefinitely.
 export const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
@@ -621,6 +636,7 @@ export const boundExecution =
                 new OrchestrationEffectExecutionError({
                   effectId: effect.id,
                   effectType: effect.request.type,
+                  failureClass: "unknown",
                   cause: `Timed out after ${Duration.format(OUTBOX_EFFECT_TIMEOUT)}.`,
                 }),
               ),

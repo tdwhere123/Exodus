@@ -84,7 +84,7 @@ try:
                 db.execute(f'DELETE FROM "{table}"')
             elif table.startswith('projection_thread') or table == 'projection_projects':
                 db.execute(f'DELETE FROM "{table}"')
-        db.execute("UPDATE orchestration_v2_effect_outbox SET status='cancelled' WHERE status IN ('pending','running')")
+        db.execute("UPDATE exodus_effect_outbox SET status='cancelled', outcome_code='cancelled' WHERE status IN ('pending','running')")
         for table, rows in fixture.items():
             for row in rows:
                 row = shift(dict(row), delta)

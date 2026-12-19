@@ -162,7 +162,6 @@ const makeLaptopWith = (
       Layer.provide(
         Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
           offer: () => Effect.void,
-          take: Effect.never,
         }),
       ),
     );

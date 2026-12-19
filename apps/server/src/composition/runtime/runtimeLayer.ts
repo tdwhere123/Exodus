@@ -86,7 +86,6 @@ import * as ProjectionStore from "../../execution/engine/projection/ProjectionSt
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProviderContinuationService from "../../execution/engine/reactions/ProviderContinuationService.ts";
 import * as ThreadTitleRegenerationService from "../../execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderEventIngestor from "../../execution/engine/commit/ProviderEventIngestor.ts";
@@ -354,8 +353,6 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       ProjectStore.layer,
       TaskFolderStore.layer,
       ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-      // Reuse the continuation worker's layer reference so memoization shares one request queue.
-      ProviderContinuationRequests.layer,
       layerProviderEventIngestorProvided,
       layerRuntimePolicyProvided,
       layerProviderSessionManagerProvided,
@@ -429,15 +426,6 @@ export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
 export const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(
     AccessHostPorts.layerSecretRequestThreadPort.pipe(Layer.provide(layerThreadManagementProvided)),
-  ),
-);
-const layerProviderContinuationWorkerProvided = ProviderContinuationService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      ProviderContinuationRequests.layer,
-      layerThreadManagementProvided,
-      IdAllocator.layer,
-    ),
   ),
 );
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
@@ -785,7 +773,6 @@ export const layerProduction = Layer.merge(
         ),
       ),
     ),
-    layerProviderContinuationWorkerProvided,
     layerObservationCollectors.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -796,4 +783,11 @@ export const layerProduction = Layer.merge(
       ),
     ),
   ),
-).pipe(withRuntimeInfrastructure);
+).pipe(
+  withRuntimeInfrastructure,
+  Layer.provide(
+    ProviderContinuationService.layer.pipe(
+      Layer.provide(Layer.merge(EffectOutbox.layer, ProjectionStore.layer)),
+    ),
+  ),
+);

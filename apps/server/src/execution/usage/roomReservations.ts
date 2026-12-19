@@ -32,7 +32,7 @@ export const hasRoomReservationInTx = Effect.fn("UsageBudget.hasRoomReservation"
           ledger.run_id IS NULL OR run.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
         ))
         OR (delivery.status = 'cancelled' AND delivery.native_run_id IS NULL AND run.run_id IS NULL AND EXISTS (
-          SELECT 1 FROM orchestration_v2_effect_outbox AS effect
+          SELECT 1 FROM exodus_effect_outbox AS effect
           WHERE effect.thread_id = binding.thread_id AND effect.effect_type = 'exodus.native.dispatch'
             AND (effect.status = 'running' OR effect.outcome_code = 'unknown_native_effect')
             AND json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id

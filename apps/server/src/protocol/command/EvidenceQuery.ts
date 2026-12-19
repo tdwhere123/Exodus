@@ -39,7 +39,7 @@ export const makeEvidenceQuery = Effect.fn("ExodusEvidenceQuery.make")(function*
     const { nativeCommands, ...receipt } = yield* decodeReceipt(row);
     const effects = yield* sql`
       SELECT effect_id AS effectId, status
-      FROM orchestration_v2_effect_outbox
+      FROM exodus_effect_outbox
       WHERE command_id = ${admissionEffectCommandId(receipt.receiptId)}
       ORDER BY effect_id
     `;

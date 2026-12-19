@@ -394,7 +394,7 @@ it.effect(
         expectedRevision: fixture.room.revision,
       });
 
-      yield* sql`DELETE FROM orchestration_v2_effect_outbox`;
+      yield* sql`DELETE FROM exodus_effect_outbox`;
       const workerSourceId = yield* simulateWorkerCompleted({
         workItemId: workItem.workItemId,
         childThreadId: attempt.childThreadId,
@@ -413,7 +413,7 @@ it.effect(
         FROM exodus_source_refs WHERE source_id = ${workerSourceId}
       `,
       ).toEqual([{ ownerKind: "restricted_work", ownerId: workItem.workItemId }]);
-      expect(yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`).toEqual([
+      expect(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`).toEqual([
         { count: 0 },
       ]);
     }).pipe(Effect.provide(testLayer)),

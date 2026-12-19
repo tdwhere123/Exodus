@@ -175,6 +175,7 @@ it.effect(
           "EX01",
           "ExodusV010",
           "ExodusV010DomainEvents",
+          "ExodusV010CommandReceipts",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");
@@ -192,7 +193,8 @@ it.effect(
               if (
                 name === "closed EX02 unknown #" ||
                 name === "ExodusV010" ||
-                name === "ExodusV010DomainEvents"
+                name === "ExodusV010DomainEvents" ||
+                name === "ExodusV010CommandReceipts"
               )
                 open.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
               open.exec(

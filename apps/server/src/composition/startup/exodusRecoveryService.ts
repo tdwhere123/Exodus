@@ -43,7 +43,7 @@ const recover = Effect.fnUntraced(function* (readyWork?: Effect.Effect<unknown>)
   const domainMono = yield* Clock.monotonicTimeNanos;
   const [held] = yield* sql<{ count: number }>`
     SELECT
-      (SELECT count(*) FROM orchestration_v2_effect_outbox effect
+      (SELECT count(*) FROM exodus_effect_outbox effect
        WHERE effect.status = 'cancelled'
          AND effect.outcome_code = 'unknown_native_effect'
          AND NOT (effect.effect_type = 'exodus.native.dispatch' AND EXISTS (

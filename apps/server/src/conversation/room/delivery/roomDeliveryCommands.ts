@@ -134,7 +134,7 @@ const readRetryDisposition = Effect.fn("RoomDeliveryCommands.retryDisposition")(
   if (native.kind === "absent") {
     const sql = yield* SqlClient.SqlClient;
     const [settled] = yield* sql`
-      SELECT 1 FROM orchestration_v2_effect_outbox
+      SELECT 1 FROM exodus_effect_outbox
       WHERE effect_type = 'exodus.native.dispatch' AND thread_id = ${delivery.threadId}
         AND json_extract(payload_json, '$.message.messageId') = ${roomNativeMessageId(delivery.commandId)}
         AND status IN ('succeeded', 'failed', 'cancelled') AND lease_owner IS NULL

@@ -89,10 +89,10 @@ import { ThreadManagementService } from "../../../../../src/execution/engine/thr
 import * as ThreadCommandExecutor from "../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import { limitRecoveryCommand } from "../../../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as ProviderTurnStartServiceTestkit from "../../../../testkit/execution/ProviderTurnStartService.testkit.ts";
-import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
+import * as ProviderContinuationService from "../../../../../src/execution/engine/reactions/ProviderContinuationService.ts";
+import * as ProviderContinuationRequests from "../../../../testkit/provider/ProviderContinuationRequests.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subagentProjection";
-import * as ProviderContinuationService from "../../../../../src/execution/engine/reactions/ProviderContinuationService.ts";
 
 const layerPlatformTest = Layer.merge(
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
@@ -204,10 +204,20 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-// ProviderContinuationService consumes the orchestrator's continuation queue, as in production.
-const layerContinuationWorkerTest = ProviderContinuationService.layer.pipe(
-  Layer.provide(Layer.merge(ProviderContinuationRequests.layer, IdAllocator.layer)),
-  Layer.provideMerge(layerTest),
+// Exercise the durable offer and the existing Outbox worker.
+const layerContinuationWorkerTest = Layer.effectDiscard(
+  EffectWorker.runDaemon.pipe(Effect.forkScoped),
+).pipe(
+  Layer.provideMerge(
+    layerTest.pipe(
+      Layer.provide(
+        ProviderContinuationService.layer.pipe(
+          Layer.provide(Layer.merge(EffectOutbox.layer, projectionStoreLayer)),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
+    ),
+  ),
 );
 
 const seedParentWithTerminalTask = (input: {
@@ -1651,7 +1661,12 @@ const reconcileCommandId = (name: string) => CommandId.make(`command:runtime-rec
 const parentProviderThreadId = (threadId: ThreadId) =>
   ProviderThreadId.make(`provider-thread:${String(threadId).replace("thread:", "")}`);
 
-it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
+const layerObservedCompletions = layerTest.pipe(
+  Layer.provideMerge(ProviderContinuationRequests.layer),
+);
+// Child runs here are driven by explicit terminal events. Consume only the observed wake
+// so a background worker cannot start the intentionally absent provider.
+it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
   it.effect.each([
     { wake: "always", workerFirst: true, outcome: "completed" },
     { wake: "settled_only", workerFirst: true, outcome: "failed" },
@@ -1934,6 +1949,10 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
         }
         const afterSequence = yield* sink.latestSequence();
         yield* terminal(sibling, "completed");
+        const completions = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        const completion = yield* completions.take;
+        assert.equal(completion.threadId, threadId);
+        yield* ProviderContinuationService.dispatchDelegatedCompletion(completion);
         yield* sink.stream({ afterSequence, eventType: "message.updated" }).pipe(
           Stream.filter(
             ({ event }) =>
@@ -2698,8 +2717,8 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
   );
 });
 
-it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
-  "subagent follow-ups",
+it.layer(layerObservedCompletions)(
+  "subagent follow-ups with observed completion requests",
   (it) => {
     it.effect(
       "clears an open Worker completion cohort before its continuation enters the queue",

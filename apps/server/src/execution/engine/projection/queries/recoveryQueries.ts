@@ -477,7 +477,7 @@ export function makeRecoveryQueries(
                   AND type IN ('command_execution', 'dynamic_tool', 'subagent')
                   AND status IN ('pending', 'running', 'waiting')
                 UNION
-                SELECT thread_id FROM orchestration_v2_effect_outbox
+                SELECT thread_id FROM exodus_effect_outbox
                 WHERE status IN ('pending', 'running')
               `;
         }

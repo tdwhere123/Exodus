@@ -114,7 +114,7 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
       ["cancelled", "unknown_native_effect"],
     ] as const) {
       yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox (
+        INSERT INTO exodus_effect_outbox (
           effect_id, command_id, thread_id, effect_type, payload_json, status, outcome_code,
           available_at, created_at, updated_at
         ) VALUES (
@@ -148,7 +148,7 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
       ["cancelled", "unreadable"],
     ] as const) {
       yield* Effect.flip(sql`
-        INSERT INTO orchestration_v2_effect_outbox (
+        INSERT INTO exodus_effect_outbox (
           effect_id, command_id, thread_id, effect_type, payload_json, status, outcome_code,
           attempt_count, available_at, created_at, updated_at
         ) VALUES (
@@ -161,7 +161,7 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
     const indexes = yield* sql<{ name: string }>`
       SELECT name FROM sqlite_master
       WHERE type = 'index'
-        AND tbl_name IN ('exodus_command_receipts', 'orchestration_v2_effect_outbox')
+        AND tbl_name IN ('exodus_command_receipts', 'exodus_effect_outbox')
         AND name NOT LIKE 'sqlite_%'
       ORDER BY name
     `;
@@ -169,11 +169,11 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
       indexes.map((row) => row.name),
       [
         "exodus_command_receipts_attempt_idx",
+        "exodus_effect_outbox_claim_idx",
+        "exodus_effect_outbox_command_idx",
+        "exodus_effect_outbox_thread_status_idx",
         "idx_exodus_command_receipts_aggregate",
         "idx_exodus_command_receipts_sequence",
-        "orchestration_v2_effect_outbox_claim_idx",
-        "orchestration_v2_effect_outbox_command_idx",
-        "orchestration_v2_effect_outbox_thread_status_idx",
       ],
     );
     assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);

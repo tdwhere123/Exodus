@@ -157,7 +157,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
     expect(
       yield* sql`
       SELECT status, json_extract(payload_json, '$.response.answers.choice') AS choice
-      FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.worker.answer'
+      FROM exodus_effect_outbox WHERE effect_type = 'exodus.worker.answer'
     `,
     ).toEqual([{ status: "pending", choice: ["one", "two"][winner] }]);
   }).pipe(
@@ -353,7 +353,7 @@ it.effect(
         readonly payloadJson: string;
       }>`
         SELECT effect_id AS id, payload_json AS payloadJson
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         WHERE effect_type = 'exodus.native.dispatch'
       `;
       expect(JSON.parse(outboxEffect!.payloadJson)).toMatchObject({
@@ -442,7 +442,7 @@ it.effect(
       const rejectedThreadId = rejectedDecoded.childThreadId;
       dispatchMode = "reject";
       const [rejectedEffect] = yield* sql<{ readonly payloadJson: string }>`
-        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+        SELECT payload_json AS payloadJson FROM exodus_effect_outbox
         WHERE effect_type = 'exodus.native.dispatch' AND thread_id = ${rejectedThreadId}
       `;
       yield* dispatchHost(
@@ -469,7 +469,7 @@ it.effect(
       const unconfirmedDecoded = decodeStartWorkerResult(unconfirmedStart.outcome.value);
       dispatchMode = "unconfirmed";
       const [unconfirmedEffect] = yield* sql<{ readonly payloadJson: string }>`
-        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+        SELECT payload_json AS payloadJson FROM exodus_effect_outbox
         WHERE effect_type = 'exodus.native.dispatch' AND thread_id = ${unconfirmedDecoded.childThreadId}
       `;
       const unconfirmedExit = yield* dispatchHost(
@@ -642,7 +642,7 @@ it.effect(
         yield* sql`SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${pending.workItem.workItemId}`,
       ).toEqual([]);
       expect(
-        yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
+        yield* sql`SELECT effect_id FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
       ).toEqual([]);
 
       const cancelled = yield* service.dispatch({
@@ -815,7 +815,7 @@ it.effect(
       const { attempt, childThreadId } = decodeStartWorkerResult(allowed.outcome.value);
       const [queued] = yield* sql<{ id: string; payloadJson: string }>`
         SELECT effect_id AS id, payload_json AS payloadJson
-        FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+        FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
       `;
       if (queued === undefined) return yield* Effect.die("Expected a durable dispatch request");
       const decodeDispatchRequest = Schema.decodeUnknownEffect(

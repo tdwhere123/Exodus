@@ -800,7 +800,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
         type === "thread.stop",
       );
       const effects = yield* sql<{ readonly effect_type: string }>`
-      SELECT effect_type FROM orchestration_v2_effect_outbox WHERE command_id = ${stopCommandId}
+      SELECT effect_type FROM exodus_effect_outbox WHERE command_id = ${stopCommandId}
     `;
       assert.equal(
         effects.some((row) => row.effect_type === "delegated-tasks.stop"),
@@ -818,7 +818,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       assert.deepEqual((yield* threadState(childThreadId)).runs, ["interrupted", "queued:held"]);
       // The walk stops each level itself, so the child stops it sends queue no walk of their own.
       const walks = yield* sql<{ readonly command_id: string }>`
-      SELECT command_id FROM orchestration_v2_effect_outbox
+      SELECT command_id FROM exodus_effect_outbox
       WHERE effect_type = 'delegated-tasks.stop'
     `;
       assert.deepEqual(
@@ -862,7 +862,7 @@ it.effect("a repeated Stop that changes nothing still stops the delegated tasks"
     });
     assert.lengthOf(again.storedEvents, 0);
     const walks = yield* sql<{ readonly command_id: string }>`
-      SELECT command_id FROM orchestration_v2_effect_outbox
+      SELECT command_id FROM exodus_effect_outbox
       WHERE effect_type = 'delegated-tasks.stop'
     `;
     assert.deepEqual(
@@ -1225,7 +1225,7 @@ it.effect("thread.stop keeps a restart continuation of the stopped run from star
     });
     const at = DateTime.formatIso(now);
     yield* sql`
-      INSERT INTO orchestration_v2_effect_outbox (
+      INSERT INTO exodus_effect_outbox (
         effect_id, command_id, thread_id, effect_type, payload_json, status,
         attempt_count, available_at, created_at, updated_at
       ) VALUES (
@@ -1297,7 +1297,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       });
       const at = DateTime.formatIso(now);
       yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox (
+        INSERT INTO exodus_effect_outbox (
           effect_id, command_id, thread_id, effect_type, payload_json, status,
           attempt_count, available_at, created_at, updated_at
         ) VALUES (
@@ -1621,7 +1621,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       });
       assert.deepEqual(yield* threadState(threadId), stateBefore);
       const effects = yield* sql<{ payload_json: string }>`
-      SELECT payload_json FROM orchestration_v2_effect_outbox WHERE command_id = ${commandId}
+      SELECT payload_json FROM exodus_effect_outbox WHERE command_id = ${commandId}
     `;
       assert.equal(effects.length, 1);
       assert.deepEqual(JSON.parse(effects[0]!.payload_json), {
@@ -1646,7 +1646,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       );
       assert.isTrue(Exit.isFailure(unrelated));
       yield* TestClock.adjust("1 second");
-      yield* sql`DELETE FROM orchestration_v2_effect_outbox WHERE command_id != ${commandId}`;
+      yield* sql`DELETE FROM exodus_effect_outbox WHERE command_id != ${commandId}`;
       if (providerState === "missing session") {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* worker.drain();

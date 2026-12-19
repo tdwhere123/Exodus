@@ -243,7 +243,7 @@ const RECOVERY_KINDS: ReadonlyArray<ProjectionStore.ProjectionRecoveryKind> = [
 ];
 
 const CLEARED_TABLES: ReadonlyArray<string> = [
-  "orchestration_v2_effect_outbox",
+  "exodus_effect_outbox",
   "auth_sessions",
   "auth_pairing_links",
   "peer_environment_links",

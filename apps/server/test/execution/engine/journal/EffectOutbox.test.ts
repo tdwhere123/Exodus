@@ -40,6 +40,100 @@ const withScheduleTestClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const oldCompletedAt = "2020-01-01T00:00:00.000Z";
 
+it.effect.each(["execution-failure", "settlement-failure", "timeout"] as const)(
+  "reconciles live native %s using receipts and holds missing evidence unknown",
+  (failure) =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutboxV2;
+      const sql = yield* SqlClient.SqlClient;
+      for (const evidence of ["accepted", "rejected", "absent"] as const) {
+        const id = `effect:online:${failure}:${evidence}`;
+        const input = {
+          id,
+          commandId: CommandId.make(`command:${id}`),
+          threadId: ThreadId.make(`thread:${id}`),
+          request: {
+            type: "exodus.worker.answer" as const,
+            requestId: RuntimeRequestId.make(`request:${id}`),
+            response: { kind: "approval" as const, decision: "accept" as const },
+          },
+        };
+        yield* outbox.enqueue([input]);
+        const wrongLeaseResult = yield* Ref.make<boolean | undefined>(undefined);
+        if (evidence !== "absent") {
+          yield* sql`INSERT INTO exodus_command_receipts (
+            command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type, error
+          ) VALUES (${nativeCommandReferences(input)[0]!.commandId}, 'thread', ${input.threadId},
+            ${scheduleTestTime}, 0, ${evidence}, 'runtime-request.respond', NULL)`;
+        }
+        const workerLayer = EffectWorker.layerWithOptions({
+          workerId: "online",
+          maxAttempts: 1,
+        }).pipe(
+          Layer.provide(
+            Layer.succeed(EffectOutboxV2, {
+              ...outbox,
+              ...(failure === "settlement-failure"
+                ? {
+                    succeed: () =>
+                      Effect.fail(new EffectOutbox.EffectOutboxError({ operation: "succeed" })),
+                  }
+                : {}),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, {
+              execute: (effect) =>
+                Effect.gen(function* () {
+                  yield* Ref.set(
+                    wrongLeaseResult,
+                    yield* outbox
+                      .reconcileClaim({ effectId: id, workerId: "other" })
+                      .pipe(Effect.orDie),
+                  );
+                  return yield* failure === "timeout"
+                    ? Effect.never
+                    : failure === "execution-failure"
+                      ? Effect.fail(
+                          new EffectWorker.OrchestrationEffectExecutionError({
+                            effectId: effect.id,
+                            effectType: effect.request.type,
+                            failureClass: "unknown",
+                          }),
+                        )
+                      : Effect.void;
+                }),
+            }),
+          ),
+        );
+        const attempt = yield* EffectWorker.OrchestrationEffectWorkerV2.pipe(
+          Effect.flatMap((worker) => worker.runOnce()),
+          Effect.exit,
+          Effect.provide(workerLayer),
+          Effect.forkChild,
+        );
+        if (failure === "timeout") yield* TestClock.adjust(Duration.seconds(31));
+        yield* Fiber.join(attempt);
+        assert.isFalse(yield* Ref.get(wrongLeaseResult));
+        const settled = Option.getOrThrow(yield* outbox.get(id));
+        assert.equal(
+          settled.outcomeCode,
+          evidence === "accepted"
+            ? "succeeded"
+            : evidence === "rejected"
+              ? "denied"
+              : "unknown_native_effect",
+        );
+        assert.equal(settled.attemptCount, 1);
+        assert.isNull(settled.leaseOwner);
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "next" })));
+      }
+    }).pipe(
+      Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+      withScheduleTestClock,
+    ),
+);
+
 it.effect.each(["000-corrupt", "zzz-corrupt"])(
   "claims an unreadable schedule (%s) and unblocks later work in the same lane",
   (availableAt) =>
@@ -57,7 +151,7 @@ it.effect.each(["000-corrupt", "zzz-corrupt"])(
         { ...pending, id: "effect:scheduled-next" },
       ]);
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox SET available_at = ${availableAt}
+        UPDATE exodus_effect_outbox SET available_at = ${availableAt}
         WHERE effect_id = 'effect:unreadable-schedule'
       `;
 
@@ -111,12 +205,12 @@ it.effect(
 
       // Corrupt timestamps sort ahead of valid ISO timestamps and must not stall valid same-lane work.
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET available_at = '0000-not-a-timestamp'
         WHERE effect_id = 'effect:bad-available'
       `;
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET available_at = '0000-01-01T00:00:00.000Z', created_at = 'not-created-time'
         WHERE effect_id = 'effect:bad-created'
       `;
@@ -158,7 +252,7 @@ it.effect(
       const cancelledIds = yield* outbox.cancelUnsettled({
         threadId,
         effectTypes: ["terminal.cleanup"],
-        reason: "obsolete",
+        reason: unknownNativeEffectReason,
       });
       assert.deepEqual(cancelledIds, ["effect:prune-normal"]);
       yield* outbox.cancelUnsettled({
@@ -168,7 +262,7 @@ it.effect(
         outcomeCode: "unknown_native_effect",
       });
       yield* sql`
-        UPDATE orchestration_v2_effect_outbox
+        UPDATE exodus_effect_outbox
         SET completed_at = ${oldCompletedAt}
         WHERE effect_id IN ('effect:prune-normal', 'effect:keep-unknown')
       `;
@@ -212,12 +306,17 @@ it.effect(
           next.id,
         );
       }
-      yield* outbox.retry({
-        effectId: retried.id,
-        workerId: "lost",
-        error: "lost response",
-        delayMs: 0,
-      });
+      assert.isFalse(
+        yield* outbox.retry({
+          effectId: retried.id,
+          workerId: "lost",
+          error: "lost response",
+          delayMs: 0,
+        }),
+      );
+      // A pre-upgrade retry row must also be reconciled after restart.
+      yield* sql`UPDATE exodus_effect_outbox SET status = 'pending', lease_owner = NULL
+        WHERE effect_id = ${retried.id}`;
       const at = "2026-11-26T00:00:00.000Z";
       const recordReceipt = Effect.fnUntraced(function* (
         effect: typeof acknowledged,
@@ -237,7 +336,7 @@ it.effect(
       assert.equal(Option.getOrUndefined(yield* outbox.get(acknowledged.id))?.status, "succeeded");
       assert.include(Option.getOrUndefined(yield* outbox.get(refused.id)), {
         status: "failed",
-        outcomeCode: "failed",
+        outcomeCode: "denied",
         lastError: "Native command was rejected. Request was not pending.",
         leaseOwner: null,
       });
@@ -696,7 +795,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         const createdAt = DateTime.formatIso(now);
         return sql`
           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count})
-          INSERT INTO orchestration_v2_effect_outbox (
+          INSERT INTO exodus_effect_outbox (
             effect_id, command_id, thread_id, effect_type, payload_json, status,
             available_at, created_at, updated_at, completed_at, outcome_code
           )
@@ -718,7 +817,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
       assert.equal(yield* outbox.pruneSettled, 1_203);
 
       const remaining = yield* sql<{ readonly effect_id: string }>`
-        SELECT effect_id FROM orchestration_v2_effect_outbox ORDER BY effect_id
+        SELECT effect_id FROM exodus_effect_outbox ORDER BY effect_id
       `;
       assert.deepEqual(
         remaining.map((row) => row.effect_id),
@@ -741,7 +840,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
       const commandId = CommandId.make("command:foundation-undecodable");
       const threadId = ThreadId.make("thread:foundation-undecodable");
       yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox (
+        INSERT INTO exodus_effect_outbox (
           effect_id, command_id, thread_id, effect_type, payload_json, status,
           available_at, created_at, updated_at
         )
@@ -769,7 +868,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         readonly last_error: string | null;
       }>`
         SELECT effect_id, status, outcome_code, lease_owner, last_error
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         ORDER BY effect_id
       `;
       assert.deepEqual(rows, [
@@ -805,7 +904,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         const old = DateTime.formatIso(DateTime.subtractDuration(now, Duration.days(8)));
         const timestamp = DateTime.formatIso(now);
         yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox
+        INSERT INTO exodus_effect_outbox
           (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at, completed_at, outcome_code)
         VALUES ('effect:retained-recovery', 'command:retained-recovery', 'thread:retained-recovery',
           'provider-runtime.continue', '{"type":"provider-runtime.continue","sourceRunId":"run:retained-source","processLossCount":3}',
@@ -1217,7 +1316,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         const firstFiber = yield* worker.runOnce().pipe(Effect.forkChild);
         yield* Deferred.await(firstStarted);
         yield* sql`
-          UPDATE orchestration_v2_effect_outbox
+          UPDATE exodus_effect_outbox
           SET lease_expires_at = '1970-01-01T00:00:00.000Z'
           WHERE effect_id = ${firstEffectId}
         `;
@@ -1457,6 +1556,64 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     }),
   );
 
+  it.effect.each(["delegated", "corrupt"] as const)(
+    "keeps %s continuation in the recovery claim lane",
+    (kind) =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutboxV2;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`thread:completion-lane:${kind}`);
+        const commandId = CommandId.make(`command:completion-lane:${kind}`);
+        const id = `effect:completion-lane:${kind}`;
+        const runId = RunId.make(`run:completion-lane:${kind}`);
+        yield* outbox.enqueue([
+          {
+            id,
+            commandId,
+            threadId,
+            availableAt: DateTime.add(now, { minutes: 1 }),
+            request: { type: "provider-runtime.continue", sourceRunId: runId },
+          },
+          { id: `${id}:cleanup`, commandId, threadId, request: { type: "terminal.cleanup" } },
+        ]);
+        if (kind === "delegated") {
+          yield* sql`UPDATE exodus_effect_outbox SET payload_json =
+          json_set(payload_json, '$.delegatedCompletion', json_object(
+            'parentRunId', ${runId}, 'generation', 1,
+            'messageId', 'message:completion', 'providerThreadId', 'provider-thread:completion'))
+          WHERE effect_id = ${id}`;
+        } else {
+          yield* sql`UPDATE exodus_effect_outbox SET payload_json = '{' WHERE effect_id = ${id}`;
+        }
+        // A pending completion still owns ordering even during the restart-free drain.
+        assert.isTrue(
+          Option.isNone(
+            yield* outbox.claimNext({ workerId: "recovery", excludeRestartContinuations: true }),
+          ),
+        );
+        yield* sql`UPDATE exodus_effect_outbox SET available_at = ${DateTime.formatIso(now)}
+        WHERE effect_id = ${id}`;
+        const next = Option.getOrThrow(
+          yield* outbox.claimNext({ workerId: "recovery", excludeRestartContinuations: true }),
+        );
+        assert.equal(next.id, kind === "delegated" ? id : `${id}:cleanup`);
+        if (kind === "corrupt") {
+          const [bad] = yield* sql<{ outcome: string }>`SELECT outcome_code AS outcome
+          FROM exodus_effect_outbox WHERE effect_id = ${id}`;
+          assert.equal(bad?.outcome, "unreadable");
+        }
+        yield* outbox.succeed({ effectId: next.id, workerId: "recovery" });
+        if (kind === "delegated") {
+          const cleanup = Option.getOrThrow(
+            yield* outbox.claimNext({ workerId: "recovery", excludeRestartContinuations: true }),
+          );
+          assert.equal(cleanup.id, `${id}:cleanup`);
+          yield* outbox.succeed({ effectId: cleanup.id, workerId: "recovery" });
+        }
+      }),
+  );
+
   it.effect.each([
     { type: "terminal.cleanup" },
     { type: "provider-runtime.continue", sourceRunId: RunId.make("run:restart-replay") },
@@ -1489,7 +1646,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
         yield* sql`
-          CREATE TEMP TRIGGER fail_requeue BEFORE UPDATE ON orchestration_v2_effect_outbox
+          CREATE TEMP TRIGGER fail_requeue BEFORE UPDATE ON exodus_effect_outbox
           WHEN OLD.status = 'running' AND NEW.status = 'pending'
           BEGIN SELECT RAISE(ABORT, 'requeue rolled back'); END
         `;

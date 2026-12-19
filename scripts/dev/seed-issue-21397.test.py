@@ -61,8 +61,8 @@ class SeederTest(unittest.TestCase):
         db.execute("INSERT INTO orchestration_v2_projection_metadata VALUES ('kept')")
         db.execute('CREATE TABLE projection_thread_messages (id)')
         db.execute("INSERT INTO projection_thread_messages VALUES ('sentinel')")
-        db.execute('CREATE TABLE orchestration_v2_effect_outbox (status)')
-        db.executemany('INSERT INTO orchestration_v2_effect_outbox VALUES (?)', [('pending',), ('done',)])
+        db.execute('CREATE TABLE exodus_effect_outbox (status, outcome_code)')
+        db.executemany('INSERT INTO exodus_effect_outbox (status) VALUES (?)', [('pending',), ('done',)])
         db.commit()
         db.close()
         (self.source_home / 'settings.json').write_text('{"sentinel": true}\n')
@@ -80,8 +80,8 @@ class SeederTest(unittest.TestCase):
         with sqlite3.connect(home / 'userdata/statev2.sqlite') as db:
             self.assertEqual(db.execute('SELECT count(*) FROM projection_thread_messages').fetchone(), (0,))
             self.assertEqual(db.execute('SELECT key FROM orchestration_v2_projection_metadata').fetchall(), [('kept',)])
-            self.assertEqual(db.execute('SELECT status FROM orchestration_v2_effect_outbox ORDER BY 1').fetchall(),
-                             [('cancelled',), ('done',)])
+            self.assertEqual(db.execute('SELECT status, outcome_code FROM exodus_effect_outbox ORDER BY 1').fetchall(),
+                             [('cancelled', 'cancelled'), ('done', None)])
             rows = db.execute('SELECT thread_id, payload_json FROM orchestration_v2_projection_threads').fetchall()
         self.assertEqual(len(rows), 1)
         self.assertNotEqual(rows[0][0], 'sentinel')
@@ -166,13 +166,13 @@ class SeederTest(unittest.TestCase):
 
     def test_failed_seed_removes_only_its_new_home(self):
         with sqlite3.connect(self.source) as db:
-            db.execute('DROP TABLE orchestration_v2_effect_outbox')
+            db.execute('DROP TABLE exodus_effect_outbox')
         db.close()
         self.before = snapshot(self.source_home)
         home = self.tmp / 'broken'
         result = self.run_seeder('--home', str(home), probe=('-c', OPEN_DB_PROBE))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('orchestration_v2_effect_outbox', result.stderr)
+        self.assertIn('exodus_effect_outbox', result.stderr)
         self.assertFalse(home.exists(), result.stderr)
         self.assertSourceUnchanged()
 

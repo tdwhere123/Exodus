@@ -282,7 +282,7 @@ it.effect.each([
     const ownEffect = Effect.gen(function* () {
       const [row] = yield* sql<{ effectId: string; json: string }>`
             SELECT effect_id AS effectId, payload_json AS json
-            FROM orchestration_v2_effect_outbox
+            FROM exodus_effect_outbox
             WHERE thread_id = ${workerThread} AND effect_type = 'exodus.native.dispatch'
           `;
       if (row === undefined)
@@ -375,7 +375,7 @@ it.effect.each([
       assert.deepStrictEqual(turn, { threadId: workerThread, turnId: continuedRunId });
       assert.deepStrictEqual(yield* agents.start(input), turn);
       assert.lengthOf(
-        yield* sql`SELECT 1 FROM orchestration_v2_effect_outbox WHERE thread_id = ${workerThread}`,
+        yield* sql`SELECT 1 FROM exodus_effect_outbox WHERE thread_id = ${workerThread}`,
         1,
       );
       assert.match(

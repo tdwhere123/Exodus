@@ -50,6 +50,10 @@
 
 **K0 遗留。** 新增的守卫规则在立规时一次性登记现有违规为豁免，此后只减不增；过期检查保证豁免条目都是真实违规。`scripts/exodus/bench/execution/bench-projection.mjs` 与 `scripts/fixtures/desktop-launch/statev2.sqlite` 仍是 EX01 固定数据，基准脚本只做原始 SQLite 读写，桌面启动测试在副本上改写为 EX02；重新生成固定数据随 K7 换表时一并处理。
 
+**K3 集成。** 产品表 `exodus_effect_outbox` 收口派发与续投。启动恢复按证据结算，原生结果未知时保留，Room 只在证明没有跨过发送边界时重新排队或确定取消。续投按命令身份与完整载荷恢复，耗尽后仅由启动恢复重新接纳。移除进程内续投队列、旧基础设施层、按错误文案判断中断和清理资格的逻辑及 5 条 SQL 豁免。基线 `1_ExodusV010EffectOutbox`。源码 +519/−418，测试 +836/−686。
+
+服务端 `pnpm exec vp test run --maxWorkers 2` 分批执行。使用 `EffectWorker.test.ts EffectOutbox.test.ts RemoteDelegatedTask.test SteeringCompletion.integration.test PeerLinkRequests.test RemoteDelegation.test --testTimeout 15000` 通过 205 项，`DelegatedCompletionDelivery.test.ts ProviderContinuationService.test.ts --testTimeout 7500 --bail 1` 通过 87 项，`roomRecovery.test.ts runtimeLayer.lifecycleQueue runtimeLayer.queueRecovery workerCompletionWake.integration` 通过 75 项。补齐 held 取消与清理回归后，`roomRecovery.test.ts EffectOutbox.test.ts test/composition/startup/recovery.test.ts ProviderContinuationService.test.ts` 通过 71 项。批次有重叠。根目录 `python3 scripts/dev/seed-issue-21397.test.py` 4 项、服务端类型检查和结构检查通过。正式 Web 17 项见[验收](acceptance.md#本地正式-web-复跑)，未覆盖全部崩溃点及 S20、S26、S29 完整矩阵。
+
 **K2 集成。** 产品请求与原生命令各自使用唯一键，互斥行约束保留两类回执的完整字段。删除旧回执表及索引，Room、Work、恢复和 EvidenceQuery 使用产品表。当前基线 `1_ExodusV010CommandReceipts`。源码 +61/−42，测试 +168/−83。服务端 `pnpm exec vp test run --maxWorkers 2 ReleaseBaseline.test Migrations.test CommandReceiptStore.test EventSink.test Orchestrator.receipt-race CommandAdmission.test EvidenceQuery.test roomRecovery.test roomDelivery.test roomCrashRecovery.integration workRuntimeRequestAnswer fork.test.ts ProjectService.test.ts migrate-dev-db.test.ts` 匹配 13 文件 149 项通过。未独立匹配的 Work 回答及 S04、S20、S26 整场待复验。
 
 **K1b 验证。** 单一基线更新为 `1_ExodusV010DomainEvents`，相同 EX02 文件头但旧账本名的库也会被拒绝。EX01 投影基准继续读原固定样本。服务端 `pnpm exec vp test run --maxWorkers 2 ReleaseBaseline.test Migrations.test serviceLauncherBackupProfile.test OrchestrationEventStore eventJournal.boundary.test ProjectionStream.test migrate-dev-db.test PhysicalResourceProjection.test` 通过（9 文件 69 项），覆盖旧库拒绝、并发追加、回滚、重开和投影重同步。完整 S04、S29、S31 仍待同候选联验。

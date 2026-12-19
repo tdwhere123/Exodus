@@ -196,7 +196,7 @@ it.effect("retries a partial project deletion without repeating child events or 
         readonly effect_type: string;
       }>`
         SELECT effect_id, thread_id, command_id, effect_type
-        FROM orchestration_v2_effect_outbox
+        FROM exodus_effect_outbox
         WHERE thread_id IN (${threadIds[0]}, ${threadIds[1]})
         ORDER BY effect_id ASC
       `;
@@ -323,7 +323,7 @@ it.effect("queues attachment cleanup when deleting a project and its threads", (
       readonly status: string;
     }>`
       SELECT command_id, payload_json, status
-      FROM orchestration_v2_effect_outbox
+      FROM exodus_effect_outbox
       WHERE thread_id = ${threadId} AND effect_type = 'attachment.cleanup'
     `;
     assert.lengthOf(cleanup, 1);
@@ -380,7 +380,7 @@ it.effect("rejects a child deletion command ID already accepted for an unrelated
       `;
       assert.deepEqual(deletions, []);
       const cleanup = yield* sql`
-        SELECT effect_id FROM orchestration_v2_effect_outbox
+        SELECT effect_id FROM exodus_effect_outbox
         WHERE thread_id = ${threadId}
       `;
       assert.deepEqual(cleanup, []);

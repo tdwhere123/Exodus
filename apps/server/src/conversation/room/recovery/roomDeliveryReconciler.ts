@@ -23,6 +23,7 @@ import {
 type RoomEffect = {
   readonly id: string;
   readonly status: OrchestrationEffectStatusV2;
+  readonly held: number;
 };
 
 const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* (
@@ -36,7 +37,7 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
   const stored = yield* lookup(sql, delivery.frozenInput.dispatchRequestId);
   if (stored?.receipt.outcome.kind !== "success") return undefined;
   const [effect] = yield* sql<RoomEffect>`
-    SELECT effect_id AS id, status FROM orchestration_v2_effect_outbox
+    SELECT effect_id AS id, status, (outcome_code IS 'unknown_native_effect') AS held FROM exodus_effect_outbox
     WHERE command_id = ${admissionEffectCommandId(stored.receipt.receiptId)}
       AND thread_id = ${delivery.threadId} AND effect_type = 'exodus.native.dispatch'
       AND json_valid(payload_json) = 1
@@ -112,7 +113,7 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
       };
     }
     if (effect?.status === "pending") return {};
-    if (effect?.status === "running") {
+    if (effect?.status === "running" || (effect?.status === "cancelled" && effect.held)) {
       // The outbox claimed the effect, but the Room dispatch fence was never crossed.
       return { requeued: (yield* settleRecoveredDispatchInTx(effect, "retry")) !== undefined };
     }
@@ -184,13 +185,15 @@ export const reconcileRoomDeliveries = Effect.fn("RoomDeliveryReconciler.reconci
       WHERE status IN ('accepted', 'dispatching', 'unknown') ${roomFilter}
       UNION
       SELECT delivery.command_id AS commandId
-      FROM orchestration_v2_effect_outbox AS effect
+      FROM exodus_effect_outbox AS effect
       JOIN exodus_recipient_deliveries AS delivery
         ON delivery.command_id = CASE
           WHEN json_valid(effect.payload_json)
           THEN json_extract(effect.payload_json, '$.message.messageId')
         END
-      WHERE effect.effect_type = 'exodus.native.dispatch' AND effect.status IN ('pending', 'running')
+      WHERE effect.effect_type = 'exodus.native.dispatch' AND (
+        effect.status IN ('pending', 'running') OR
+        (effect.status = 'cancelled' AND effect.outcome_code = 'unknown_native_effect'))
         AND delivery.status = 'native_accepted' ${roomFilter}
     `;
     let deliveriesChanged = 0;

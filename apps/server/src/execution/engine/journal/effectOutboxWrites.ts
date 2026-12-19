@@ -4,6 +4,14 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "./effectRequests.ts";
 
+// Delegated completion shares the continuation effect type, but not restart policy.
+export const restartContinuationPredicate = (
+  sql: SqlClient.SqlClient,
+  effectType: Fragment,
+  payload: Fragment,
+) => sql`${effectType} = 'provider-runtime.continue' AND CASE WHEN json_valid(${payload})
+  THEN json_type(${payload}, '$.delegatedCompletion') IS NULL ELSE 0 END`;
+
 export type TerminalEffectOutcome =
   | { readonly status: "succeeded"; readonly outcomeCode: "succeeded"; readonly lastError: null }
   | {
@@ -43,7 +51,7 @@ export const transitionEffectInTx = Effect.fn("EffectOutbox.transitionInTx")(fun
   const now = options?.at ?? DateTime.formatIso(yield* DateTime.now);
   let fields: Fragment;
   if (outcome.status === "pending") {
-    fields = sql`outcome_code = NULL, available_at = ${outcome.availableAt}
+    fields = sql`outcome_code = NULL, completed_at = NULL, lease_expires_at = NULL, available_at = ${outcome.availableAt}
       ${outcome.lastError === undefined ? sql`` : sql`, last_error = ${outcome.lastError}`}`;
   } else if (outcome.outcomeCode === "startup-barrier") {
     const possiblyRan = sql`(attempt_count > 0 OR status = 'running')
@@ -57,7 +65,7 @@ export const transitionEffectInTx = Effect.fn("EffectOutbox.transitionInTx")(fun
       ${outcome.status === "cancelled" && outcome.clearLeaseExpiry ? sql`, lease_expires_at = NULL` : sql``}`;
   }
   return yield* sql<{ readonly effect_id: string }>`
-    UPDATE orchestration_v2_effect_outbox AS effect
+    UPDATE exodus_effect_outbox AS effect
     SET status = ${outcome.status}, lease_owner = NULL, updated_at = ${now}, ${fields}
     WHERE ${match}
     ${options?.discardIds === true ? sql`` : sql`RETURNING effect_id`}

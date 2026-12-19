@@ -297,7 +297,7 @@ it.effect(
         const messageIds = [mainSend.result.messageId, forkSend.result.messageId];
         for (const messageId of messageIds) {
           const [outbox] = yield* sql<{ readonly payloadJson: string }>`
-          SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+          SELECT payload_json AS payloadJson FROM exodus_effect_outbox
           WHERE effect_type = 'exodus.native.dispatch'
             AND json_extract(payload_json, '$.message.messageId') = ${messageId}
         `;
@@ -484,7 +484,7 @@ it.effect(
       });
 
       const forkRows = yield* sql`SELECT fork_conversation_id FROM exodus_forks`;
-      const outboxRows = yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`;
+      const outboxRows = yield* sql`SELECT effect_id FROM exodus_effect_outbox`;
       expect(forkRows).toEqual([]);
       expect(outboxRows).toEqual([]);
     }).pipe(Effect.provide(forkTestLayer)),
@@ -624,7 +624,7 @@ it.effect(
       expect(
         handoffRows[0]?.excludedSources.some((item) => item.source.sourceId === projASourceId),
       ).toBe(true);
-      expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toEqual([]);
+      expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toEqual([]);
     }).pipe(Effect.provide(forkTestLayer)),
 );
 
@@ -781,7 +781,7 @@ it.effect(
       expect(yield* sql`SELECT bring_back_id FROM exodus_fork_bring_backs`).toEqual([]);
 
       const runsBefore = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
-      const outboxBefore = yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`;
+      const outboxBefore = yield* sql`SELECT effect_id FROM exodus_effect_outbox`;
       const timeline = yield* TimelineQuery.TimelineQuery;
       const origin = { conversationId: mainCaller.conversationId };
       const before = yield* timeline.readRuler(origin);
@@ -822,7 +822,7 @@ it.effect(
       });
 
       const runsAfter = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
-      const outboxAfter = yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`;
+      const outboxAfter = yield* sql`SELECT effect_id FROM exodus_effect_outbox`;
       expect(runsAfter).toEqual(runsBefore);
       expect(outboxAfter).toEqual(outboxBefore);
 
@@ -890,7 +890,7 @@ it.effect("rejects Fork send when the provider registry is empty", () =>
       }),
     );
     expect(error.reason).toBe("configuration_unavailable");
-    expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toEqual([]);
+    expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toEqual([]);
   }).pipe(
     Effect.provide(
       ForkServiceModule.layer.pipe(
@@ -993,7 +993,7 @@ it.effect(
       );
       expect(err.reason).toBe("target_invalidated");
       expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
-      expect(yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`).toEqual([]);
+      expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toEqual([]);
     }).pipe(Effect.provide(forkTestLayer)),
 );
 

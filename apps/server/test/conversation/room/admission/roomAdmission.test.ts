@@ -178,7 +178,7 @@ it.effect(
       assert.notEqual(bindings[0]!.cwd, bindings[1]!.cwd);
       assert.deepEqual(
         yield* sql`
-      SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox
+      SELECT COUNT(*) AS count FROM exodus_effect_outbox
       WHERE effect_type = 'exodus.native.dispatch' AND json_extract(payload_json, '$.snapshotId') IS NOT NULL
     `,
         [{ count: 2 }],
@@ -227,7 +227,7 @@ it.effect(
         yield* sql`
       SELECT (SELECT COUNT(*) FROM exodus_room_messages) AS messages,
           (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
-          (SELECT COUNT(*) FROM orchestration_v2_effect_outbox) AS effects,
+          (SELECT COUNT(*) FROM exodus_effect_outbox) AS effects,
           (SELECT next_seq FROM exodus_rooms) AS seq
     `,
         [{ messages: 0, deliveries: 0, effects: 0, seq: 1 }],
@@ -305,7 +305,7 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
     assert.deepEqual(retried?.frozenInput.sources, original?.frozenInput.sources);
     assert.deepEqual(
       yield* sql`
-      SELECT thread_id AS threadId FROM orchestration_v2_effect_outbox ORDER BY rowid
+      SELECT thread_id AS threadId FROM exodus_effect_outbox ORDER BY rowid
     `,
       [successful, original, retried].map((delivery) => ({ threadId: delivery?.threadId })),
     );
@@ -318,8 +318,8 @@ it.effect(
     Effect.gen(function* () {
       const { sql, send } = yield* seed();
       yield* sql`
-      CREATE TRIGGER fail_second_room_effect BEFORE INSERT ON orchestration_v2_effect_outbox
-      WHEN EXISTS (SELECT 1 FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch')
+      CREATE TRIGGER fail_second_room_effect BEFORE INSERT ON exodus_effect_outbox
+      WHEN EXISTS (SELECT 1 FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch')
       BEGIN SELECT RAISE(ABORT, 'fixture failed second dispatch'); END
     `;
       const failed = yield* Effect.flip(send());
@@ -331,7 +331,7 @@ it.effect(
         (SELECT COUNT(*) FROM exodus_execution_bindings) AS bindings,
         (SELECT COUNT(*) FROM exodus_execution_snapshots) AS snapshots,
         (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
-        (SELECT COUNT(*) FROM orchestration_v2_effect_outbox) AS effects,
+        (SELECT COUNT(*) FROM exodus_effect_outbox) AS effects,
         (SELECT COUNT(*) FROM exodus_command_receipts WHERE request_id IS NOT NULL) AS receipts,
         (SELECT next_seq FROM exodus_rooms) AS seq
     `,

@@ -227,7 +227,7 @@ it.effect.each([
           threadId,
           operation: "interrupt",
           providerTurnId,
-          ...(unresponsive ? { unresponsive } : {}),
+          ...(unresponsive ? { unresponsive } : { turnCompleted: true }),
           cause: unresponsive ? "Timed out." : "Provider turn is not active.",
         });
       },
@@ -483,6 +483,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
             new EffectWorker.OrchestrationEffectExecutionError({
               effectId,
               effectType: "provider-runtime.continue",
+              failureClass: "retryable",
               cause: "simulated database is locked",
             }),
           ),
@@ -536,7 +537,7 @@ it.effect.each([
       clearCancellation: () => Effect.void,
       succeed: () => Effect.fail(new EffectOutbox.EffectOutboxError({ operation: "succeed" })),
       retry: () => lockedWrite,
-      fail: () => lockedWrite,
+      holdUnknown: () => lockedWrite,
     });
     const layerExecutor = Layer.succeed(
       EffectWorker.OrchestrationEffectExecutorV2,
@@ -629,7 +630,7 @@ it.effect("arms cancellation before the durable pre-execution check", () =>
   }),
 );
 
-it.effect("terminalizes a process-bound claim when success settlement fails", () =>
+it.effect("holds a process-bound outcome unknown when success settlement fails", () =>
   Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-process-bound-settlement-failure";
@@ -669,7 +670,7 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
           }),
         ),
       retry: () => Ref.update(retries, (count) => count + 1).pipe(Effect.as(true)),
-      fail: ({ error }) =>
+      holdUnknown: ({ error }) =>
         Ref.update(terminalErrors, (existing) => [...existing, error]).pipe(Effect.as(true)),
     });
     const layerExecutor = Layer.succeed(

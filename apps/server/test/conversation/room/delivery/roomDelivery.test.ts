@@ -236,7 +236,7 @@ const effects = Effect.fn("RoomDeliveryTest.effects")(function* () {
   }>`
     SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload, status,
            outcome_code AS outcomeCode
-    FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch' ORDER BY rowid
+    FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch' ORDER BY rowid
   `;
   const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
   return yield* Effect.forEach(rows, (row) =>
@@ -279,7 +279,7 @@ it.effect("cannot cancel a recipient once its dispatch lease is claimed", () =>
     assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
     assert.deepEqual(
       yield* sql`
-      SELECT status, lease_owner, attempt_count FROM orchestration_v2_effect_outbox
+      SELECT status, lease_owner, attempt_count FROM exodus_effect_outbox
       WHERE effect_id = ${item.id}
     `,
       [{ status: "running", lease_owner: "active-worker", attempt_count: 1 }],

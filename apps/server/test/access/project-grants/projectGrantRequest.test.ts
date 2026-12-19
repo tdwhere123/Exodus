@@ -361,7 +361,7 @@ it.effect(
         yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id = ${resumedAttempt!.bindingId}`,
       ).toEqual([{ status: "valid" }]);
       expect(
-        yield* sql`SELECT thread_id FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
+        yield* sql`SELECT thread_id FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
       ).toEqual([{ thread_id: resumedAttempt!.childThreadId }]);
 
       const afterPage = yield* events.readExodusEventsPage({

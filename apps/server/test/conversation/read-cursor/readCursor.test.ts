@@ -686,7 +686,7 @@ describe("conversation read cursor", () => {
                 });
 
                 const [outboxRow] = yield* sql<{ readonly count: number }>`
-                  SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox
+                  SELECT COUNT(*) AS count FROM exodus_effect_outbox
                 `;
                 assert.strictEqual(outboxRow!.count, 0);
               }).pipe(Effect.provide(Layer.fresh(makeFileDbLayer(dbPath))));

@@ -864,7 +864,7 @@ it.effect(
       yield* executeContinuation({ ...effect, request });
 
       const sent = yield* sql<{ readonly payload: string }>`
-        SELECT payload_json AS payload FROM orchestration_v2_effect_outbox
+        SELECT payload_json AS payload FROM exodus_effect_outbox
         WHERE thread_id = ${mainSend.result.threadId} AND effect_type = 'exodus.native.dispatch'
           AND instr(payload_json, 'Hold for soak') > 0
       `;
@@ -959,7 +959,7 @@ it.effect(
       yield* executeContinuation(answerEffect);
       yield* executeContinuation(answerEffect);
       const violetSends = yield* sql<{ readonly payload: string }>`
-        SELECT payload_json AS payload FROM orchestration_v2_effect_outbox
+        SELECT payload_json AS payload FROM exodus_effect_outbox
         WHERE thread_id = ${mainSend.result.threadId} AND effect_type = 'exodus.native.dispatch'
           AND instr(payload_json, 'Verified human answer: violet.') > 0
       `;
