@@ -1,4 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
+import * as NodeCrypto from "node:crypto";
 import * as NodeSqlite from "node:sqlite";
 
 const title = "Journey local Worker";
@@ -92,7 +93,87 @@ export async function startWorkerModelFixture(startEndpoint, userPrompt) {
   };
 }
 
-function durableWorker(databasePath, conversationId) {
+async function exerciseWorkerInbox({ page, timeline }, worker, draft, markStage) {
+  const button = (root, name) => root.getByRole("button", { name, exact: true });
+  const back = button(worker.locator('[data-slot="worker-view-header"]'), "Back to origin");
+  const input = page.locator('[data-slot="composer-input"]:visible');
+  const chip = page.locator('[data-slot="composer-selection-chip"]:visible');
+  const origin = timeline.getByText(returned, { exact: true });
+  markStage("worker-inbox-origin-draft");
+  await back.click();
+  await origin.waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await input.fill(draft);
+  NodeAssert.equal(await chip.count(), 0);
+
+  markStage("worker-inbox-card-detail");
+  const inbox = page.locator('[data-slot="navigation-inbox"]');
+  await inbox.locator('[data-slot="navigation-inbox-toggle"]').click();
+  const notice = inbox.locator('[data-inbox-page="cards"] [data-inbox-kind="bot"]').filter({
+    has: page.getByText(title, { exact: true }),
+  });
+  await button(notice, `Expand message: ${title}`).click();
+  const source = button(notice, "Go to source");
+  await source.waitFor();
+  await button(notice, `Collapse message: ${title}`).click();
+  await source.waitFor({ state: "hidden" });
+
+  markStage("worker-inbox-timeline");
+  await button(inbox, "Timeline").click();
+  markStage("worker-inbox-timeline-row");
+  await inbox.locator("[data-inbox-timeline]").waitFor();
+  await inbox.locator("[data-inbox-timeline]").getByText(title, { exact: true }).click();
+  markStage("worker-inbox-detail-heading");
+  const detail = page.locator('[data-slot="navigation-inbox-detail"]');
+  await detail.getByRole("heading", { name: title, exact: true }).waitFor();
+  markStage("worker-inbox-detail-close");
+  await button(detail, "Close").click();
+  markStage("worker-inbox-detail-dismissed");
+  await detail.waitFor({ state: "hidden" });
+
+  markStage("worker-activity-source-filter");
+  await button(inbox, "View all activity").click();
+  await inbox.locator('[data-slot="navigation-inbox-list"]').waitFor({ state: "hidden" });
+  const feed = page.locator('[data-slot="activity-feed-view"]:visible');
+  const delivery = feed.locator('[data-entry-kind="work_delivery"][data-tone="completed"]').filter({
+    has: page.getByText(title, { exact: true }),
+  });
+  markStage("worker-activity-delivery");
+  await delivery.waitFor();
+  markStage("worker-activity-environment");
+  await button(feed, "Environment").click();
+  await feed.locator('[data-category-pill="environment"][aria-pressed="true"]').waitFor();
+  await delivery.waitFor({ state: "hidden" });
+  markStage("worker-activity-background");
+  await button(feed, "Background Work").click();
+  await feed.locator('[data-category-pill="background-work"][aria-pressed="true"]').waitFor();
+  await delivery.getByText("Completed", { exact: true }).waitFor();
+  NodeAssert.equal(await input.inputValue(), draft);
+
+  markStage("worker-activity-inspect-result");
+  await button(delivery, "Inspect").click();
+  await worker
+    .locator('[data-slot="worker-result-prose"]')
+    .getByText(workerText, { exact: true })
+    .waitFor();
+  markStage("worker-bring-reference-without-send");
+  await button(worker, "Bring into conversation").click();
+  await worker.getByText("Added reference to conversation draft.", { exact: true }).waitFor();
+  await back.click();
+  await worker.waitFor({ state: "hidden" });
+  await origin.waitFor();
+  markStage("worker-reference-preview");
+  await button(chip, `Preview ${title}`).click();
+  await page
+    .locator('[data-slot="composer-chip-detail"]')
+    .getByText(workerText, { exact: true })
+    .waitFor();
+  NodeAssert.equal(await chip.count(), 1);
+  NodeAssert.equal(await input.inputValue(), draft);
+  NodeAssert.equal(await timeline.getByText(draft, { exact: true }).count(), 0);
+}
+
+function durableWorker(databasePath, conversationId, draft) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     const rows = db
@@ -124,6 +205,12 @@ function durableWorker(databasePath, conversationId) {
     );
     NodeAssert.equal(settled.get(row.childThread, workerText).n, 1);
     NodeAssert.equal(settled.get(row.originThread, returned).n, 1);
+    NodeAssert.equal(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM exodus_messages WHERE instr(payload_json, ?) > 0")
+        .get(draft).n,
+      0,
+    );
   } finally {
     db.close();
   }
@@ -151,15 +238,17 @@ export async function exerciseWorker({
     await card.and(app.page.locator('[data-status="completed"]')).waitFor({ state: "visible" });
     markStage("worker-open-readonly-result");
     await open.click();
-    const worker = app.page.locator('[data-slot="worker-view"]').filter({
+    const worker = app.page.locator('[data-slot="worker-view"]:visible').filter({
       has: app.page.getByRole("heading", { name: title, exact: true }),
     });
     await worker
       .locator('[data-slot="worker-result-prose"]')
       .getByText(workerText, { exact: true })
       .waitFor();
+    const draft = `Unsent follow-up ${NodeCrypto.randomUUID()}`;
+    await exerciseWorkerInbox(app, worker, draft, markStage);
     markStage("worker-durable-origin-and-child");
-    durableWorker(databasePath, conversationId);
+    durableWorker(databasePath, conversationId, draft);
     const count = (phase) => endpoint.route.filter((entry) => entry === phase).length;
     NodeAssert.equal(count("main-started-Worker"), 1);
     NodeAssert.equal(count("worker-replied"), 1);
@@ -168,7 +257,7 @@ export async function exerciseWorker({
     NodeAssert.equal(count("unexpected-model-request"), 0);
     NodeAssert.equal(endpoint.requestCount, 6 + count("main-discover-status"));
     console.log(
-      "PASS: Main delegated a local Worker; completed card opened its persisted result, which Main received once.",
+      "PASS: Main received one Worker result. Inbox and activity exposed it and the reference stayed in the unsent draft.",
     );
   } catch (failure) {
     console.error("Worker fixture routes:", JSON.stringify(endpoint.route.slice(0, 8)));

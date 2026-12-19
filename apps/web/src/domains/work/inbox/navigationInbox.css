@@ -134,8 +134,7 @@
 }
 
 [data-slot="navigation-inbox-detail"] {
-  width: min(330px, 100vw - 28px);
-  max-width: var(--available-width);
+  width: 100%;
   max-height: var(--available-height);
   overflow: auto;
   overflow-wrap: anywhere;

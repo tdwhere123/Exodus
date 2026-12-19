@@ -367,6 +367,7 @@ function InboxEntry({
         </PopoverTrigger>
         <PopoverPopup
           data-reveal-from-trigger=""
+          width="md"
           anchor={row}
           side="right"
           align="start"
