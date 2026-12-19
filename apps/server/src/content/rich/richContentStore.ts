@@ -247,7 +247,8 @@ export const listViewsByConversation = Effect.fn("RichContentStore.listViewsByCo
       SELECT ${sql.unsafe(VIEW_SELECT_COLUMNS)}
       FROM exodus_ui_views
       WHERE conversation_id = ${conversationId} AND status <> 'deleted'
-      ORDER BY created_at ASC, view_id ASC
+      -- Keep creation order for calls within the same timestamp tick.
+      ORDER BY created_at ASC, rowid ASC
     `;
     return rows.map(decodeViewRow);
   },
@@ -285,6 +286,7 @@ export const listSavedViews = Effect.fn("RichContentStore.listSavedViews")(funct
 export const updateViewRevision = Effect.fn("RichContentStore.updateViewRevision")(
   function* (input: {
     readonly viewId: RichViewId;
+    readonly expectedVersion: EntityVersion;
     readonly title: string | null;
     readonly state: Readonly<Record<string, RichPrimitiveStateValue>>;
     readonly nodes: ReadonlyArray<RichUiPersistedNode>;
@@ -305,7 +307,9 @@ export const updateViewRevision = Effect.fn("RichContentStore.updateViewRevision
       source_version = source_version + 1,
       status = 'active',
       updated_at = ${input.updatedAt}
-    WHERE view_id = ${input.viewId} AND status <> 'deleted'
+    WHERE view_id = ${input.viewId}
+      AND source_version = ${input.expectedVersion}
+      AND status <> 'deleted'
     RETURNING ${sql.unsafe(VIEW_SELECT_COLUMNS)}
   `;
     return row === undefined ? undefined : decodeViewRow(row);

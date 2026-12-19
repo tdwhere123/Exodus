@@ -108,6 +108,7 @@ type CreateRichViewInput = {
 
 export type ReviseRichViewInput = {
   readonly viewId: RichViewId;
+  readonly expectedVersion: EntityVersion;
   readonly title?: string | null;
   readonly state?: unknown;
   readonly nodes: unknown;
@@ -270,7 +271,13 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   const validated = validateRichViewWriteInput(input);
   if (!validated.ok) return yield* Effect.fail<RichViewCreateError>(validated.error);
   const existing = yield* findViewById(input.viewId);
-  if (existing === undefined || existing.status === "deleted") return undefined;
+  if (
+    existing === undefined ||
+    existing.status === "deleted" ||
+    existing.sourceVersion !== input.expectedVersion
+  ) {
+    return undefined;
+  }
   const verifiedNodes = yield* verifyNodesOnWrite(
     validated.nodes,
     {
@@ -290,6 +297,7 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   return yield* updateViewRevision({
     viewId: input.viewId,
+    expectedVersion: input.expectedVersion,
     title: validated.title,
     state: validated.state,
     nodes: verifiedNodes,

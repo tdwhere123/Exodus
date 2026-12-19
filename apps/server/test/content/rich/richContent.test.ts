@@ -286,7 +286,12 @@ it.effect("replays submitted fields from the committed revision until access is 
       });
       expect(receipt.submittedValues).toEqual({ first: "A" });
     }
-    yield* service.reviseView({ viewId, state, nodes: buttons("second") });
+    yield* service.reviseView({
+      viewId,
+      expectedVersion: EntityVersion.make(1),
+      state,
+      nodes: buttons("second"),
+    });
     const query = { conversationId: mainCaller.conversationId, caller: mainCaller };
     const history = yield* service.listViews(query);
     expect(history.views[0]?.sourceVersion).toBe(2);
@@ -305,6 +310,49 @@ it.effect("replays submitted fields from the committed revision until access is 
     const revoked = yield* service.listViews(query);
     expect(revoked.views).toMatchObject([{ viewId, status: "invalidated", nodes: [] }]);
     expect(revoked.actionReceipts).toEqual([]);
+  }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("rejects concurrent rich view revisions based on the same source version", () =>
+  Effect.gen(function* () {
+    yield* seedMainActor;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-concurrent-revisions");
+    const created = yield* service.createView({
+      viewId,
+      author: { kind: "system", originBindingId: null },
+      conversationId: mainCaller.conversationId,
+      nodes: [["text", { id: "original", text: "Original" }]],
+    });
+    const expectedVersion = created.view.sourceVersion;
+    const revisions = yield* Effect.all(
+      [
+        service.reviseView({
+          viewId,
+          expectedVersion,
+          title: "First revision",
+          nodes: [["text", { id: "first", text: "First" }]],
+        }),
+        service.reviseView({
+          viewId,
+          expectedVersion,
+          title: "Second revision",
+          nodes: [["text", { id: "second", text: "Second" }]],
+        }),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    expect(revisions.filter((revision) => revision !== undefined)).toHaveLength(1);
+    expect(revisions.filter((revision) => revision === undefined)).toHaveLength(1);
+    const final = yield* service.replayView({ viewId, caller: mainCaller });
+    expect(final.kind).toBe("ready");
+    if (final.kind !== "ready") return;
+    expect(final.view.sourceVersion).toBe(2);
+    expect(["First revision", "Second revision"]).toContain(final.view.title);
+    expect(final.view.nodes[0]?.[1]).toMatchObject({
+      id: final.view.title === "First revision" ? "first" : "second",
+    });
   }).pipe(Effect.provide(dbServiceLayer)),
 );
 

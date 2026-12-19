@@ -933,6 +933,157 @@ it.live(
     }).pipe(Effect.provide(richRuntimeLayer)),
 );
 
+it.live(
+  "creates independent rich views across multi-call Pi continuations and replays them in order after restart",
+  () =>
+    Effect.gen(function* () {
+      const repeatedArgs = {
+        title: "Repeated request",
+        nodes: [["text", { id: "repeat-text", text: "Repeated content" }]],
+      };
+      const scenario = yield* startRealPiScenario({
+        replies: [
+          toolReply(call("search-ui", "tool_search", { query: "exodus_ui" })),
+          toolReply(
+            call("create-repeat-1", "mcp__exodus__exodus_ui", repeatedArgs),
+            call("create-repeat-2", "mcp__exodus__exodus_ui", repeatedArgs),
+          ),
+          toolReply(
+            call("create-third", "mcp__exodus__exodus_ui", {
+              title: "Third view",
+              nodes: [["text", { id: "third-text", text: "Third content" }]],
+            }),
+          ),
+          toolReply(
+            call("invalid-view", "mcp__exodus__exodus_ui", {
+              title: "Needs correction",
+              nodes: [["choice", { id: "broken-choice", bind: "choice", mode: "single" }]],
+            }),
+            call("create-fourth", "mcp__exodus__exodus_ui", {
+              title: "Fourth view",
+              nodes: [["text", { id: "fourth-text", text: "Fourth content" }]],
+            }),
+          ),
+          toolReply(
+            call("create-corrected", "mcp__exodus__exodus_ui", {
+              title: "Needs correction",
+              nodes: [["text", { id: "corrected-text", text: "Corrected content" }]],
+            }),
+          ),
+          done,
+        ],
+      });
+      yield* scenario.runTurn({
+        ordinal: 1,
+        caller: mainCaller,
+        allowedToolIds: RICH_SESSION_TOOLS,
+        text: "Create several independent structured views, correct any rejected view, and finish.",
+      });
+
+      expect(scenario.harness.endpoint.requests).toHaveLength(6);
+      expect(declaredToolNames(scenario.harness.endpoint.requests[0]?.body)).not.toContain(
+        "mcp__exodus__exodus_ui",
+      );
+      expect(JSON.stringify(scenario.harness.endpoint.requests[1]?.body)).toContain(
+        "mcp__exodus__exodus_ui",
+      );
+      const finalMessages = (
+        scenario.harness.endpoint.requests.at(-1)?.body as
+          | {
+              readonly messages?: ReadonlyArray<{
+                readonly role?: string;
+                readonly tool_call_id?: string;
+                readonly content?: string;
+                readonly tool_calls?: ReadonlyArray<{
+                  readonly id: string;
+                  readonly function: { readonly arguments: string };
+                }>;
+              }>;
+            }
+          | undefined
+      )?.messages;
+      const calls = finalMessages?.flatMap((message) => message.tool_calls ?? []) ?? [];
+      const argumentsFor = (id: string) => {
+        const raw = calls.find((toolCall) => toolCall.id === id)?.function.arguments;
+        if (raw === undefined) throw new Error(`Missing tool arguments for ${id}`);
+        return JSON.parse(raw) as Record<string, unknown>;
+      };
+      const resultTextFor = (id: string) => {
+        const content = finalMessages?.find(
+          (message) => message.role === "tool" && message.tool_call_id === id,
+        )?.content;
+        if (content === undefined) throw new Error(`Missing tool result for ${id}`);
+        return content;
+      };
+      const receiptFor = (id: string) =>
+        JSON.parse(resultTextFor(id)) as {
+          readonly viewId: string;
+          readonly status: string;
+          readonly sourceVersion: number;
+        };
+      const createIds = [
+        "create-repeat-1",
+        "create-repeat-2",
+        "create-third",
+        "create-fourth",
+        "create-corrected",
+      ] as const;
+      const receipts = createIds.map(receiptFor);
+      const viewIds = receipts.map((receipt) => receipt.viewId);
+
+      expect(argumentsFor("create-repeat-1")).toEqual(argumentsFor("create-repeat-2"));
+      expect(argumentsFor("create-repeat-1")).not.toHaveProperty("viewId");
+      expect(new Set(viewIds).size).toBe(5);
+      expect(receipts).toEqual(
+        viewIds.map((viewId) => ({
+          viewId,
+          status: "active",
+          sourceVersion: 1,
+          summary: "1 component ready",
+        })),
+      );
+      expect(resultTextFor("invalid-view")).toContain("choice");
+
+      const service = yield* RichContentService;
+      const listed = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(listed.map((view) => view.viewId)).toEqual(viewIds);
+      expect(listed.map((view) => view.title)).toEqual([
+        "Repeated request",
+        "Repeated request",
+        "Third view",
+        "Fourth view",
+        "Needs correction",
+      ]);
+
+      const config = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const restartLayer = RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
+        Layer.provide(layerSourceAuthorizationWithFolders(layerNoScratchProjects)),
+        Layer.provideMerge(
+          NodeSqliteClient.layer({ filename: path.join(config.cwd, "state.sqlite") }),
+        ),
+      );
+      const replayedAfterRestart = yield* Effect.gen(function* () {
+        const restarted = yield* RichContentService;
+        return yield* restarted.listConversationViews(mainCaller.conversationId);
+      }).pipe(Effect.provide(restartLayer));
+      expect(
+        replayedAfterRestart.map(({ viewId, title, sourceVersion }) => ({
+          viewId,
+          title,
+          sourceVersion,
+        })),
+      ).toEqual(
+        listed.map(({ viewId, title, sourceVersion }) => ({
+          viewId,
+          title,
+          sourceVersion,
+        })),
+      );
+    }).pipe(Effect.provide(richRuntimeLayer)),
+);
+
 it.effect(
   "rechecks live authorization and keeps action receipts idempotent across payload, version, author, and Room membership",
   () =>
@@ -995,6 +1146,7 @@ it.effect(
       ).toBe("action_payload_conflict");
       yield* service.reviseView({
         viewId,
+        expectedVersion: EntityVersion.make(1),
         state: { decision: "opt-a", branchName: "main" },
         nodes: [sampleChoiceNode, sampleFieldNode, sampleSubmitNode],
       });
