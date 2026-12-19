@@ -693,7 +693,7 @@ it.live(
         expect(removeReceipt.outcome.kind).toBe("success");
         expect(
           yield* sql`
-            SELECT command_id FROM orchestration_command_receipts
+            SELECT command_id FROM exodus_command_receipts
             WHERE command_id LIKE 'room-member-remove:interrupt:%'
               AND instr(command_id, ${streamingReply.nativeSource!.runId!}) > 0
           `,
@@ -704,7 +704,7 @@ it.live(
           ).toEqual([{ status: "native_accepted" }]);
           expect(
             yield* sql`
-            SELECT command_id FROM orchestration_command_receipts
+            SELECT command_id FROM exodus_command_receipts
             WHERE command_id LIKE 'room-member-remove:%' AND instr(command_id, ${nativeRunId}) > 0
           `,
           ).toEqual([]);

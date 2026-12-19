@@ -1051,7 +1051,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
       assert.isNotNull(pause?.hold);
       yield* sql`
         CREATE TRIGGER abort_bound_queue_proof
-        BEFORE INSERT ON orchestration_command_receipts
+        BEFORE INSERT ON exodus_command_receipts
         WHEN NEW.command_type = 'message.dispatch' AND NEW.result_proof_json IS NOT NULL
         BEGIN SELECT RAISE(ABORT, 'fixture proof write refused'); END
       `;
@@ -1196,7 +1196,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
 
       if (scenario === "without-proof") {
         // Model an older receipt with the same accepted release still retained in the journal.
-        yield* sql`UPDATE orchestration_command_receipts SET result_proof_json = NULL
+        yield* sql`UPDATE exodus_command_receipts SET result_proof_json = NULL
           WHERE command_id = ${command.commandId}`;
       } else {
         yield* sql`DELETE FROM exodus_domain_events WHERE command_id = ${command.commandId}`;
@@ -1292,7 +1292,7 @@ it.effect("versioned Resume refuses a stored clear proof without starting the la
 
     // Preserve a well-formed receipt whose outcome contradicts its command.
     const updated = yield* sql`
-      UPDATE orchestration_command_receipts
+      UPDATE exodus_command_receipts
       SET result_proof_json = json_set(result_proof_json, '$.outcome',
         json_object('kind', 'cleared', 'cancelledRunIds', json_array()))
       WHERE command_id = ${command.commandId}

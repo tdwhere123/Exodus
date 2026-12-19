@@ -172,7 +172,7 @@ it.live("resumes a lost lease before the dispatch fence and cancels the archived
       );
       assert.deepEqual(
         yield* sql`
-        SELECT count(*) AS count FROM orchestration_command_receipts
+        SELECT count(*) AS count FROM exodus_command_receipts
         WHERE command_type = 'message.dispatch' AND status = 'accepted'
       `,
         [{ count: 1 }],
@@ -508,7 +508,7 @@ it.live("recovers reply and run interruption after removal commits before cleanu
       });
       assert.deepEqual(
         yield* sql`
-          SELECT status FROM orchestration_command_receipts
+          SELECT status FROM exodus_command_receipts
           WHERE command_id LIKE 'room-member-remove:%' AND instr(command_id, ${delivery.nativeRunId}) > 0
         `,
         [{ status: "accepted" }],

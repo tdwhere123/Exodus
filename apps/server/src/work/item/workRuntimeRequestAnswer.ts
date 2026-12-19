@@ -100,7 +100,7 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
           `;
           if (inFlight) {
             const [committed] = yield* tx`
-              SELECT 1 FROM orchestration_command_receipts
+              SELECT 1 FROM exodus_command_receipts
               WHERE command_id = ${nativeDispatchCommandId(inFlight.id)}
                 AND aggregate_kind = 'thread' AND aggregate_id = ${payload.childThreadId}
                 AND command_type = 'runtime-request.respond' AND status = 'accepted'

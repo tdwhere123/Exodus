@@ -50,6 +50,8 @@
 
 **K0 遗留。** 新增的守卫规则在立规时一次性登记现有违规为豁免，此后只减不增；过期检查保证豁免条目都是真实违规。`scripts/exodus/bench/execution/bench-projection.mjs` 与 `scripts/fixtures/desktop-launch/statev2.sqlite` 仍是 EX01 固定数据，基准脚本只做原始 SQLite 读写，桌面启动测试在副本上改写为 EX02；重新生成固定数据随 K7 换表时一并处理。
 
+**K2 集成。** 产品请求与原生命令各自使用唯一键，互斥行约束保留两类回执的完整字段。删除旧回执表及索引，Room、Work、恢复和 EvidenceQuery 使用产品表。当前基线 `1_ExodusV010CommandReceipts`。源码 +61/−42，测试 +168/−83。服务端 `pnpm exec vp test run --maxWorkers 2 ReleaseBaseline.test Migrations.test CommandReceiptStore.test EventSink.test Orchestrator.receipt-race CommandAdmission.test EvidenceQuery.test roomRecovery.test roomDelivery.test roomCrashRecovery.integration workRuntimeRequestAnswer fork.test.ts ProjectService.test.ts migrate-dev-db.test.ts` 匹配 13 文件 149 项通过。未独立匹配的 Work 回答及 S04、S20、S26 整场待复验。
+
 **K1b 验证。** 单一基线更新为 `1_ExodusV010DomainEvents`，相同 EX02 文件头但旧账本名的库也会被拒绝。EX01 投影基准继续读原固定样本。服务端 `pnpm exec vp test run --maxWorkers 2 ReleaseBaseline.test Migrations.test serviceLauncherBackupProfile.test OrchestrationEventStore eventJournal.boundary.test ProjectionStream.test migrate-dev-db.test PhysicalResourceProjection.test` 通过（9 文件 69 项），覆盖旧库拒绝、并发追加、回滚、重开和投影重同步。完整 S04、S29、S31 仍待同候选联验。
 
 **K8 集成状态。** 本地合入 `3388352eb`、`d1d0cc5b0` 与 `aed4e02b5` 的合并改动。固定工具链复查发现原提交仍有可选参数、写操作依赖、字面量和 Effect 装配问题。服务按调用读取授权，路由字段留在 transport，PR 与 Issue 共用调用者依赖，保留 `satisfies`。删除 13 条引擎导入豁免和 3 条体积与函数长度豁免，保留分级规则。源码 +3624/−2994，测试 +168/−101。Node 26.13.1 下 `pnpm check:structure`、服务端 `pnpm exec vp run typecheck`、`pnpm exec vp test run --maxWorkers 2 executionMcp.integration progressiveToolExposure.integration McpHttpServer.test transport/mcp/toolkits/pullRequests transport/mcp/toolkits/workspace/issues workspace/source-control/git/checkpoint workspace/source-control/pull-request/sync workspace/source-control/issue engine/checkpoints` 通过（22 文件 288 项）。线程端口在 K4/K7 切换后退役。S13、S38 整场与按需激活的整机资源开销 `NOT_VERIFIED`。
@@ -105,9 +107,8 @@ FACT，生产 `INSERT`/`UPDATE` 共 **6** 处（计划写 4 INSERT + 1 UPDATE；
 ### K4 切换顺序与回退点（建议）
 
 1. 先完成 **K1–K3**（单一事件、回执、outbox/恢复），内核不要再写入 `orchestration_*`。
-2. 再切非交互装配：composition 恢复/维护、workflow 端口、bot 删除、work origin。
-3. 会话面按 **Main → Room → Fork** 切 `ThreadManagementService` / `Orchestrator` / `ThreadLaunchService`（conversation 19 个文件是实质业务消费者）。
-4. transport 56 个文件保持薄调用；最后把它们改指向新内核，不要在 K4 中删除引擎。
-5. **回退点：** 最后一个 Main/Room/Fork 消费者切走之前。旧引擎目录仍在，可把该消费者改回引擎入口。切完最后一个消费者之后，回退只能整卡还原，不能双跑。引擎目录删除只在 **K9**。
+2. 由内核统一接管 binding FIFO 的认领、终态推进、发送前补推进、插话唤醒、停止与暂停。共享锁和回执不可分批交给不同写入者。
+3. 先切有稳定命令身份的 Work origin notice，再按 **Main → Room → Fork** 切业务消费者及对应 transport 入口。逐项核对恢复、维护、Workflow、Bot 删除的依赖。旧读投影保留至 K7。
+4. **回退点在写权转移前。** 新内核一旦写入 Run、消息或队列，回退必须同时还原相应状态与实现。不能只把单个消费者接回旧引擎，也不能双跑。引擎目录在 K9 删除。
 
 ASSUMPTION：Main 先于 Room/Fork，因为 Room 投递与 Fork 切点都依赖 Main binding FIFO 与 Run 顺序已经由内核拥有。

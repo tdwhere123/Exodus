@@ -112,9 +112,9 @@ const readNativeCounts = Effect.fn("RoomCrashTest.readNativeCounts")(function* (
     messages: number;
   }>`
     SELECT (SELECT count(*) FROM orchestration_v2_projection_threads) AS threads,
-      (SELECT count(*) FROM orchestration_command_receipts
+      (SELECT count(*) FROM exodus_command_receipts
       WHERE command_type = 'thread.create') AS creates,
-      (SELECT count(*) FROM orchestration_command_receipts
+      (SELECT count(*) FROM exodus_command_receipts
       WHERE command_type = 'message.dispatch' AND status = 'accepted') AS dispatches,
       (SELECT count(*) FROM exodus_domain_events WHERE aggregate_kind = 'thread'
       AND application_event_version = 2 AND event_type = 'message.updated'

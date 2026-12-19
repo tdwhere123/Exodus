@@ -273,21 +273,7 @@ export async function exerciseMainReconnect({
 
   markStage("main-reconnect-close-only-browser-rpc");
   assertSameHost();
-  const dropped = await page.evaluate(
-    (key) => ({
-      documentStartedAt: performance.timeOrigin,
-      id: globalThis[Symbol.for(key)].closeCurrent(),
-    }),
-    WITNESS,
-  );
-  markStage("main-reconnect-replacement-rpc-established");
-  await page.waitForFunction(
-    ({ key, documentStartedAt, id }) =>
-      performance.timeOrigin === documentStartedAt &&
-      globalThis[Symbol.for(key)]?.reconnectedAfter(id) === true,
-    { key: WITNESS, ...dropped },
-    { timeout: timeLimit },
-  );
+  await reconnectBrowserRpc(page, timeLimit);
   NodeAssert.equal(endpoint.requestCount, 1);
   NodeAssert.equal(endpoint.prematurelyClosed, false);
   NodeAssert.equal(await row(reply).count(), 0);
@@ -326,4 +312,21 @@ export async function exerciseMainReconnect({
   NodeAssert.deepEqual(readState(), before);
   NodeAssert.equal(endpoint.requestCount, 1);
   assertSameHost();
+}
+
+export async function reconnectBrowserRpc(page, timeLimit) {
+  const dropped = await page.evaluate(
+    (key) => ({
+      documentStartedAt: performance.timeOrigin,
+      id: globalThis[Symbol.for(key)].closeCurrent(),
+    }),
+    WITNESS,
+  );
+  await page.waitForFunction(
+    ({ key, documentStartedAt, id }) =>
+      performance.timeOrigin === documentStartedAt &&
+      globalThis[Symbol.for(key)]?.reconnectedAfter(id) === true,
+    { key: WITNESS, ...dropped },
+    { timeout: timeLimit },
+  );
 }

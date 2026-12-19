@@ -16,28 +16,6 @@ export const engineTable1Ddl = [
       metadata_json TEXT NOT NULL,
       application_event_version INTEGER NOT NULL DEFAULT 1
     )`,
-  `CREATE TABLE "orchestration_command_receipts" (
-      command_id TEXT PRIMARY KEY,
-      aggregate_kind TEXT NOT NULL,
-      aggregate_id TEXT NOT NULL,
-      accepted_at TEXT NOT NULL,
-      result_sequence INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      error TEXT,
-      command_type TEXT NOT NULL DEFAULT 'legacy',
-      result_proof_json TEXT CHECK (
-        result_proof_json IS NULL OR (
-          json_valid(result_proof_json)
-          AND json_type(result_proof_json) = 'object'
-          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'
-          AND result_proof_json ->> '$.schemaVersion' = 1
-          AND json_type(result_proof_json, '$.commandType') = 'text'
-          AND json_type(result_proof_json, '$.target') = 'object'
-          AND json_type(result_proof_json, '$.outcome') = 'object'
-          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'
-        ) IS TRUE
-      )
-    )`,
   `CREATE TABLE orchestration_v2_projection_threads (
       thread_id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,

@@ -4,6 +4,8 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 
+import { reconnectBrowserRpc } from "./main-reconnect-journey.mjs";
+
 export const room = {
   name: "Journey room",
   invitee: {
@@ -44,6 +46,7 @@ function readRoomRows(databasePath) {
     const deliveries = db
       .prepare(
         `SELECT d.delivery_id AS id, d.message_id AS forMessage, d.recipient_bot_id AS recipient,
+       json_array_length(d.frozen_input_json, '$.inputs.attachments') AS attachmentCount,
        d.status, d.binding_id AS binding, d.native_thread_id AS thread, d.native_run_id AS run,
        b.bot_id AS bindingBot, b.thread_id AS bindingThread
        FROM exodus_recipient_deliveries AS d
@@ -219,6 +222,8 @@ export async function exerciseRoom({
   databasePath,
   coordinator,
   coordinatorModel,
+  reconnect,
+  restoreDraft,
   prompt,
   reply,
   modelReached,
@@ -240,7 +245,26 @@ export async function exerciseRoom({
     recipient,
   );
   markStage(viaCoordinator ? "room-unmentioned-composer" : "room-mention");
-  if (viaCoordinator) {
+  if (restoreDraft) {
+    markStage("room-remove-attachment-and-restore-draft");
+    const editor = surface.getByRole("textbox", { name: "Message composer" });
+    const name = "removed.txt";
+    await editor.fill("Temporary draft");
+    await surface.locator('[data-slot="composer-file-input"]').setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from("Removed before publication"),
+    });
+    const remove = surface.getByRole("button", { name: "Remove attachment removed.txt" });
+    await remove.click();
+    await remove.waitFor({ state: "hidden" });
+    await editor.fill(prompt);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await roomContact(page).click();
+    await editor.waitFor();
+    NodeAssert.equal(await editor.inputValue(), prompt);
+    NodeAssert.equal(await remove.count(), 0);
+  } else if (viaCoordinator) {
     await surface.getByRole("textbox", { name: "Message composer" }).click();
     await page.keyboard.insertText(prompt);
   } else {
@@ -262,6 +286,14 @@ export async function exerciseRoom({
     ),
   );
   NodeAssert.equal(await answer.count(), 0);
+  if (reconnect) {
+    markStage("room-reconnect-before-reply");
+    await reconnectBrowserRpc(page, timeLimit);
+    await user.waitFor();
+    await showDelivery();
+    await deliveryStatus.waitFor();
+    verifyRequest(recipientModel);
+  }
   releaseReply();
 
   markStage("room-reply-and-receipt");
@@ -278,6 +310,7 @@ export async function exerciseRoom({
     mentionsExpected,
     timeLimit,
   });
+  if (restoreDraft) NodeAssert.equal(before.deliveries[0].attachmentCount ?? 0, 0);
   // Include the entire Room ledger (not a prompt-filtered subset): any second
   // publication/delivery is a failure even if its text differs from this fixture.
   verifyRequest(recipientModel);

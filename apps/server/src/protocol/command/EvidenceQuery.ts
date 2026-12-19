@@ -49,7 +49,7 @@ export const makeEvidenceQuery = Effect.fn("ExodusEvidenceQuery.make")(function*
         SELECT DISTINCT r.command_id, r.aggregate_id, r.command_type, r.result_sequence,
                ref.value ->> '$.messageId' AS message_id
         FROM json_each(${nativeCommands}) AS ref
-        JOIN orchestration_command_receipts AS r ON r.command_id = ref.value ->> '$.commandId'
+        JOIN exodus_command_receipts AS r ON r.command_id = ref.value ->> '$.commandId'
         WHERE r.aggregate_kind = 'thread' AND r.status = 'accepted'
       )
       SELECT r.command_id AS commandId, r.aggregate_id AS threadId,

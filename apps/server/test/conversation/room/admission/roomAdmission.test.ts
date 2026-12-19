@@ -276,7 +276,7 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
     yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${b!.deliveryId}`;
     const original = yield* readRoomDelivery({ roomId: room.roomId, deliveryId: b!.deliveryId });
     yield* sql`
-      INSERT INTO orchestration_command_receipts
+      INSERT INTO exodus_command_receipts
         (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type)
       SELECT json_extract(native.value, '$.commandId'), 'thread', ${original!.threadId}, ${time},
         0, 'rejected', 'Native dispatch refused the target', 'message.dispatch'
@@ -332,7 +332,7 @@ it.effect(
         (SELECT COUNT(*) FROM exodus_execution_snapshots) AS snapshots,
         (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
         (SELECT COUNT(*) FROM orchestration_v2_effect_outbox) AS effects,
-        (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts,
+        (SELECT COUNT(*) FROM exodus_command_receipts WHERE request_id IS NOT NULL) AS receipts,
         (SELECT next_seq FROM exodus_rooms) AS seq
     `,
         [
@@ -380,7 +380,7 @@ it.effect.each([
       yield* sql`
       SELECT (SELECT COUNT(*) FROM exodus_room_messages) AS messages,
              (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
-             (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts,
+             (SELECT COUNT(*) FROM exodus_command_receipts WHERE request_id IS NOT NULL) AS receipts,
              (SELECT next_seq FROM exodus_rooms) AS seq
       `,
       [{ messages: 0, deliveries: 0, receipts: 0, seq: 1 }],
@@ -437,8 +437,9 @@ it.effect("rejects an inactive coordinator before writing a receipt or allocatin
       _tag: "configuration_unavailable",
     });
     assert.deepEqual(yield* sql`SELECT next_seq AS seq FROM exodus_rooms`, [{ seq: 1 }]);
-    assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_command_receipts`, [
-      { count: 0 },
-    ]);
+    assert.deepEqual(
+      yield* sql`SELECT COUNT(*) AS count FROM exodus_command_receipts WHERE request_id IS NOT NULL`,
+      [{ count: 0 }],
+    );
   }).pipe(Effect.provide(layer)),
 );

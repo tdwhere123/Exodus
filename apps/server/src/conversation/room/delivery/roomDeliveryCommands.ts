@@ -274,7 +274,7 @@ const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcom
         WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
       ) THEN 'unknown'
       ELSE 'rejected'
-    END AS outcome FROM orchestration_command_receipts AS receipt WHERE receipt.command_id = ${commandId}
+    END AS outcome FROM exodus_command_receipts AS receipt WHERE receipt.command_id = ${commandId}
   `;
   return receipt?.outcome;
 });

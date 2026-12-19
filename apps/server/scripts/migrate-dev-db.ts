@@ -244,7 +244,6 @@ const RECOVERY_KINDS: ReadonlyArray<ProjectionStore.ProjectionRecoveryKind> = [
 
 const CLEARED_TABLES: ReadonlyArray<string> = [
   "orchestration_v2_effect_outbox",
-  "orchestration_command_receipts",
   "auth_sessions",
   "auth_pairing_links",
   "peer_environment_links",
@@ -496,6 +495,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
       for (const table of CLEARED_TABLES) {
         yield* sql`DELETE FROM ${sql(table)}`;
       }
+      yield* sql`DELETE FROM exodus_command_receipts WHERE command_id IS NOT NULL`;
     }),
   );
 

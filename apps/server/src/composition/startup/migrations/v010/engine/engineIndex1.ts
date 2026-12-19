@@ -3,8 +3,6 @@ export const engineIndex1Ddl = [
   `CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)`,
   `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
   `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,
-  `CREATE INDEX idx_orch_command_receipts_aggregate ON orchestration_command_receipts(aggregate_kind, aggregate_id)`,
-  `CREATE INDEX idx_orch_command_receipts_sequence ON orchestration_command_receipts(result_sequence)`,
   `CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`,
   `CREATE UNIQUE INDEX orchestration_v2_projection_runs_thread_ordinal_idx ON orchestration_v2_projection_runs(thread_id, ordinal)`,
   `CREATE INDEX orchestration_v2_projection_runs_provider_thread_idx ON orchestration_v2_projection_runs(provider_thread_id)`,

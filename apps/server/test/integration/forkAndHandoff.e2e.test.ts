@@ -237,7 +237,7 @@ it.live(
         model: "local-contract/deliberate",
       });
       const receipts = yield* sql`
-        SELECT 1 FROM orchestration_command_receipts
+        SELECT 1 FROM exodus_command_receipts
         WHERE command_type = 'thread.fork' AND aggregate_id = ${nativeFork.result.fork.threadId} AND status = 'accepted'
       `;
       expect(receipts).toHaveLength(1);

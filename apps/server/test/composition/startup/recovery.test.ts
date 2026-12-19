@@ -1042,7 +1042,7 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       if (dispatchState === "admitted") {
         const [native] = nativeCommandReferences(effect);
         yield* sql`
-        INSERT INTO orchestration_command_receipts
+        INSERT INTO exodus_command_receipts
           (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
         VALUES (${native!.commandId}, 'thread', ${effect.threadId}, ${at}, 1, 'accepted', 'message.dispatch')
       `;

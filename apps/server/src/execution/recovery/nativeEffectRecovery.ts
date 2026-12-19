@@ -63,7 +63,7 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
       reference === undefined
         ? []
         : yield* sql<{ status: string; error: string | null }>`
-      SELECT status, error FROM orchestration_command_receipts
+      SELECT status, error FROM exodus_command_receipts
       WHERE command_id = ${reference.commandId} AND aggregate_kind = 'thread'
         AND command_type = ${expectedType} AND (
           aggregate_id = ${threadId}

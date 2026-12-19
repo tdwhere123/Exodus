@@ -365,7 +365,7 @@ export const recordNativeCommandReceipt = Effect.fn("JourneyTestkit.recordNative
   }) {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
-      INSERT OR REPLACE INTO orchestration_command_receipts (
+      INSERT OR REPLACE INTO exodus_command_receipts (
         command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type, result_proof_json
       ) VALUES (
         ${input.commandId}, 'thread', ${input.threadId}, ${JOURNEY_TIME}, ${input.resultSequence ?? 1},

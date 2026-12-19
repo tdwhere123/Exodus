@@ -30,10 +30,17 @@ import {
   reconnectSnapshot,
   startReconnectModelFixture,
 } from "./main-reconnect-journey.mjs";
+import { interruptReceipt, retryAfterReload } from "./main-retry-journey.mjs";
 import { exerciseMainStop, mainStopModelReplies, readMainStopState } from "./main-stop-journey.mjs";
 import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
+import {
+  exerciseAccess,
+  exerciseDailyFiles,
+  exerciseInbox,
+  exerciseOnboarding,
+} from "./workspace-journey.mjs";
 
 const [, , checkout, mode, journey = "main"] = process.argv;
 NodeAssert.ok(process.argv.length <= 5, "Unexpected journey argument");
@@ -43,7 +50,14 @@ NodeAssert.ok(
 NodeAssert.ok(
   [
     "main",
+    "onboarding",
+    "inbox",
+    "daily-files",
+    "project-access",
     "main-reconnect",
+    "main-retry",
+    "room-reconnect",
+    "room-draft",
     "main-stop",
     "room",
     "room-coordinator",
@@ -54,17 +68,29 @@ NodeAssert.ok(
     "worker",
   ].includes(journey),
 );
+const workspaceJourney = {
+  inbox: exerciseInbox,
+  "daily-files": exerciseDailyFiles,
+  "project-access": exerciseAccess,
+}[journey];
+const onboarding = journey === "onboarding";
+const retryMode = journey === "main-retry";
+const roomReconnect = journey === "room-reconnect";
+const retryRequests = [];
 const mainStopMode = journey === "main-stop";
 const reconnectMode = journey === "main-reconnect";
 const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
-const freshSchema = richMode || workerMode || reconnectMode;
-if (workerMode || mainStopMode || reconnectMode || richMode) NodeAssert.equal(mode, "--browser");
-const roomCoordinatorMode = journey === "room-coordinator";
+const roomDraft = journey === "room-draft";
+const freshSchema = onboarding || richMode || workerMode || reconnectMode;
+if (freshSchema || workspaceJourney || mainStopMode || retryMode || roomReconnect || roomDraft) {
+  NodeAssert.equal(mode, "--browser");
+}
+const roomCoordinatorMode = journey === "room-coordinator" || roomDraft;
 const approvalAllowMode = journey === "approval-allow";
 const approvalMode = journey === "approval" || approvalAllowMode;
-const roomMode = journey === "room" || roomCoordinatorMode || approvalMode;
+const roomMode = journey === "room" || roomReconnect || roomCoordinatorMode || approvalMode;
 const approvalWrite = approvalAllowMode ? approvedWrite : undefined;
 const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
@@ -131,13 +157,8 @@ const modelReadinessReasons = new Set([
   "unconfigured",
 ]);
 
-function seededProfile(copyReleaseFixture = true) {
-  NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
-  if (copyReleaseFixture) {
-    NodeFS.copyFileSync(absolute("scripts/fixtures/desktop-launch/statev2.sqlite"), databasePath);
-  } else {
-    NodeFS.accessSync(databasePath, NodeFS.constants.R_OK);
-  }
+function seededProfile() {
+  NodeFS.accessSync(databasePath, NodeFS.constants.R_OK);
   const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN");
@@ -256,7 +277,7 @@ function configureModel() {
   NodeFS.writeFileSync(
     NodePath.join(home, "userdata", "settings.json"),
     JSON.stringify({
-      defaultModelSelection: modelSelection,
+      ...(onboarding ? {} : { defaultModelSelection: modelSelection }),
       providerInstances: Object.fromEntries(
         otherDrivers.map((id) => [id, { driver: id, enabled: false }]),
       ),
@@ -411,6 +432,7 @@ function observeMainRpc(page, origin) {
           continue;
         if (pending.size < 4) pending.add(String(packet.id));
         mainRpc.requests++;
+        if (retryMode) retryRequests.push(packet.payload);
       }
     });
     socket.on("framereceived", ({ payload }) => {
@@ -449,13 +471,13 @@ function observeMainRpc(page, origin) {
 async function openPairedWindow(link, observePage) {
   const context = await browser.newContext({
     locale: "en-US",
-    ...(filesMode ? { viewport: { width: 1440, height: 900 } } : {}),
+    ...(filesMode || workspaceJourney ? { viewport: { width: 1440, height: 900 } } : {}),
   });
   const page = await context.newPage();
   observedPage = page;
   observePage?.(page, link.origin);
   if (!roomMode && !filesMode) observeMainRpc(page, link.origin);
-  if (reconnectMode) await addReconnectSocketWitness(page, link.origin);
+  if (reconnectMode || roomReconnect) await addReconnectSocketWitness(page, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -626,9 +648,14 @@ function verifyLoopbackRequest(expectedModel) {
 }
 
 try {
-  if (freshSchema)
-    NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
-  else seededProfile();
+  NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
+  if (!freshSchema) {
+    const { createJourneyDatabase } = await import(
+      NodeURL.pathToFileURL(absolute("apps/server/test/testkit/sqlite/journeyDatabase.ts")).href
+    );
+    await createJourneyDatabase(databasePath);
+    seededProfile();
+  }
   if (roomMode) {
     NodeAssert.deepEqual(roomDiagnosticCounts(databasePath), { rooms: 0 });
     if (approvalMode)
@@ -705,10 +732,39 @@ try {
     failureClass = "product";
     stage = freshSchema ? "empty-profile-migrations" : "initial-host-bootstrap";
     const initialLink = await startHost();
-    if (reconnectMode) {
+    const markStage = (next) => {
+      stage = next;
+    };
+    if (onboarding) {
+      const { page } = await openPairedWindow(initialLink);
+      await exerciseOnboarding({ page, bot, prompt, reply, endpoint, markStage });
+      verifyLoopbackRequest(model.id);
+      console.log(
+        "PASS: unconfigured Bot kept its first draft and sent once after model selection.",
+      );
+    } else if (workspaceJourney) {
+      stage = "workspace-pairing";
+      const app = await openBot(initialLink);
+      await workspaceJourney({
+        app,
+        page: app.page,
+        bot,
+        prompt,
+        markStage,
+        temp,
+        databasePath,
+        async reopen() {
+          await app.context.close();
+          await stopHost();
+          return openBot(await startHost());
+        },
+      });
+      NodeAssert.equal(endpoint.requestCount, 0);
+      console.log(`PASS: ${journey} completed with zero model requests.`);
+    } else if (reconnectMode) {
       await stopHost();
       stage = "main-reconnect-seed-unbound-bot";
-      seededProfile(false);
+      seededProfile();
       stage = "main-reconnect-pairing";
       const link = await startHost();
       const originalHost = host;
@@ -726,9 +782,7 @@ try {
         endpoint,
         readState: () => reconnectSnapshot(databasePath, bot.conversation, bot.id),
         selectJourneyBot,
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
         timeLimit,
         withTimeout,
       });
@@ -737,7 +791,7 @@ try {
       );
     } else if (workerMode) {
       await stopHost();
-      seededProfile(false);
+      seededProfile();
       stage = "worker-main-bootstrap";
       await exerciseWorker({
         app: await openBot(await startHost()),
@@ -745,15 +799,13 @@ try {
         conversationId: bot.conversation,
         prompt,
         endpoint,
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
       });
     } else if (richTitle !== null) {
       // The tuple schema must be initialized by the current Host before seeding.
       await stopHost();
       stage = "rich-seed-unbound-bot";
-      seededProfile(false);
+      seededProfile();
       stage = "rich-main-bootstrap";
       await exerciseRich({
         initialLink: await startHost(),
@@ -769,9 +821,7 @@ try {
         reply,
         endpoint,
         waitForPersistedExchange: () => waitForProjection(persistedExchange),
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
       });
     } else if (filesMode) {
       await exerciseProjectFiles({
@@ -782,9 +832,7 @@ try {
           return startHost();
         },
         temp,
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
       });
       stage = "files-no-model";
       NodeAssert.equal(endpoint.requestCount, 0);
@@ -802,9 +850,7 @@ try {
           return startHost();
         },
         timeLimit,
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
         temp,
         databasePath,
         coordinator: bot,
@@ -821,12 +867,12 @@ try {
           await stopHost();
           return startHost();
         },
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
         databasePath,
         coordinator: bot,
         ...(roomCoordinatorMode ? { coordinatorModel: model.id } : {}),
+        reconnect: roomReconnect,
+        restoreDraft: roomDraft,
         prompt,
         reply,
         modelReached: () => withTimeout(modelReached.promise, "No Room loopback request"),
@@ -858,9 +904,7 @@ try {
         model: model.id,
         modelReached,
         releaseStoppedReply,
-        markStage: (next) => {
-          stage = next;
-        },
+        markStage,
         timeLimit,
         withTimeout,
       });
@@ -879,8 +923,21 @@ try {
       await input.fill(prompt);
       composerSamples.afterFill = await composerSnapshot();
       stage = "composer-click";
+      if (retryMode) await app.page.evaluate(interruptReceipt, prompt);
       await send.click();
       composerSamples.afterClick = await composerSnapshot();
+      if (retryMode) {
+        stage = "main-retry-lost-receipt";
+        const committed = await waitForProjection(persistedExchange);
+        await retryAfterReload({
+          page: app.page,
+          selectJourneyBot,
+          requests: retryRequests,
+          waitForProjection,
+        });
+        NodeAssert.deepEqual(mainRpc.exits, [{ kind: "accepted" }, { kind: "accepted" }]);
+        NodeAssert.deepEqual(persistedExchange(), committed);
+      }
       stage = "user-message-projected";
       await app.timeline.getByText(prompt, { exact: true }).waitFor();
       stage = "loopback-request";
@@ -906,22 +963,25 @@ try {
       }
       NodeAssert.equal(endpoint.requestCount, 1);
       stage = "durable-binding-and-messages";
+      if (retryMode) NodeAssert.equal(retryRequests.length, 2);
       NodeAssert.deepEqual(persistedExchange(), before);
       console.log(
         "PASS: browser first send, one Pi model request, and a persisted reply after Host restart.",
       );
-      await exerciseNativeUserFork({
-        app,
-        origin: before,
-        conversationId: bot.conversation,
-        databasePath,
-        endpoint,
-        markStage: (next) => {
-          stage = next;
-        },
-        waitForProjection,
-      });
-      NodeAssert.deepEqual(persistedExchange(), before);
+      if (retryMode) {
+        console.log("PASS: lost Main receipt recovered with the same envelope and no replay.");
+      } else {
+        await exerciseNativeUserFork({
+          app,
+          origin: before,
+          conversationId: bot.conversation,
+          databasePath,
+          endpoint,
+          markStage,
+          waitForProjection,
+        });
+        NodeAssert.deepEqual(persistedExchange(), before);
+      }
     }
   } else {
     console.log("Prerequisite check only; no browser journey was run.");

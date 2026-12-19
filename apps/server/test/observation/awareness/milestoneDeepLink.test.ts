@@ -162,7 +162,7 @@ const dispatchCounts = Effect.fn("DeepLinkFixture.dispatchCounts")(function* () 
     SELECT
       (SELECT COUNT(*) FROM orchestration_v2_projection_runs) AS runs,
       (SELECT COUNT(*) FROM orchestration_v2_effect_outbox) AS outbox,
-      (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts
+      (SELECT COUNT(*) FROM exodus_command_receipts WHERE request_id IS NOT NULL) AS receipts
   `;
   return {
     runs: Number(row?.runs ?? 0),

@@ -61,6 +61,8 @@
         "scripts/cli.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
+        // Loaded by the standalone conversation journey runner before the Host build.
+        "test/testkit/sqlite/journeyDatabase.ts",
       ],
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.

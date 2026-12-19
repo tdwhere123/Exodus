@@ -927,7 +927,7 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
     // Three 32-thread grouped batches plus one atomic outbox process-loss reconciliation commit.
     assert.equal(commits, fail ? 1 : 4);
     const receipts =
-      yield* sql`SELECT aggregate_id FROM orchestration_command_receipts WHERE command_type = 'provider-runtime.reconcile' ORDER BY aggregate_id`;
+      yield* sql`SELECT aggregate_id FROM exodus_command_receipts WHERE command_type = 'provider-runtime.reconcile' ORDER BY aggregate_id`;
     assert.deepEqual(
       receipts.map((r) => r.aggregate_id),
       threads.slice(0, fail ? 32 : 65).filter((_, i) => i !== 1 && i !== 32),
@@ -1256,7 +1256,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
 
       const commandId = CommandId.make("command:foundation-compact:receipt");
       yield* sql`
-        INSERT INTO orchestration_command_receipts (
+        INSERT INTO exodus_command_receipts (
           command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
         ) VALUES (${commandId}, 'thread', ${threadId}, ${nowIso}, 1, 'accepted', 'thread.create')
       `;
@@ -1280,7 +1280,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       );
 
       assert.deepEqual(
-        yield* sql`SELECT command_id FROM orchestration_command_receipts WHERE command_id = ${commandId}`,
+        yield* sql`SELECT command_id FROM exodus_command_receipts WHERE command_id = ${commandId}`,
         [{ command_id: commandId }],
       );
 
@@ -1632,7 +1632,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       assert.lengthOf(expectedSequences, matchingCount);
 
       yield* sql`
-        INSERT INTO orchestration_command_receipts (
+        INSERT INTO exodus_command_receipts (
           command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
         )
         VALUES (

@@ -93,13 +93,14 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
     yield* runMigrations({ toMigrationInclusive: 1 });
 
     yield* sql`
-      INSERT INTO orchestration_command_receipts (
+      INSERT INTO exodus_command_receipts (
         command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
       ) VALUES ('cmd-no-proof', 'thread', 'thread', ${now}, 1, 'accepted', 'queue.resume')
     `;
-    assert.deepEqual(yield* sql`SELECT result_proof_json FROM orchestration_command_receipts`, [
-      { result_proof_json: null },
-    ]);
+    assert.deepEqual(
+      yield* sql`SELECT result_proof_json FROM exodus_command_receipts WHERE command_id IS NOT NULL`,
+      [{ result_proof_json: null }],
+    );
 
     for (const [status, outcomeCode] of [
       ["pending", null],
@@ -124,13 +125,13 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
     }
 
     yield* Effect.flip(sql`
-      INSERT INTO orchestration_command_receipts (
+      INSERT INTO exodus_command_receipts (
         command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence,
         status, error, command_type, result_proof_json
       ) VALUES ('cmd-bad-proof', 'thread', 'th-1', ${now}, 2, 'accepted', NULL, 'queue.resume', '{}')
     `);
     yield* sql`
-      INSERT INTO orchestration_command_receipts (
+      INSERT INTO exodus_command_receipts (
         command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence,
         status, error, command_type, result_proof_json
       ) VALUES ('cmd-good-proof', 'thread', 'th-1', ${now}, 3, 'accepted', NULL, 'queue.resume', ${validResultProofJson})
@@ -160,15 +161,16 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
     const indexes = yield* sql<{ name: string }>`
       SELECT name FROM sqlite_master
       WHERE type = 'index'
-        AND tbl_name IN ('orchestration_command_receipts', 'orchestration_v2_effect_outbox')
+        AND tbl_name IN ('exodus_command_receipts', 'orchestration_v2_effect_outbox')
         AND name NOT LIKE 'sqlite_%'
       ORDER BY name
     `;
     assert.deepEqual(
       indexes.map((row) => row.name),
       [
-        "idx_orch_command_receipts_aggregate",
-        "idx_orch_command_receipts_sequence",
+        "exodus_command_receipts_attempt_idx",
+        "idx_exodus_command_receipts_aggregate",
+        "idx_exodus_command_receipts_sequence",
         "orchestration_v2_effect_outbox_claim_idx",
         "orchestration_v2_effect_outbox_command_idx",
         "orchestration_v2_effect_outbox_thread_status_idx",

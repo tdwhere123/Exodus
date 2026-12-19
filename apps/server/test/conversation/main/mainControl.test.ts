@@ -58,7 +58,7 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
               assert.equal(reservation?.native, command.commandId);
               assert.equal(reservation?.target, runId);
               yield* sql`
-                INSERT INTO orchestration_command_receipts
+                INSERT INTO exodus_command_receipts
                   (command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
                     result_sequence, status)
                 VALUES (${command.commandId}, 'thread', ${Fixture.threadId}, 'run.interrupt',

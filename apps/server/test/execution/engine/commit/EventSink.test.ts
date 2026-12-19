@@ -124,11 +124,13 @@ it.effect("inserts only the final native receipt and keeps its first committed o
     });
     yield* sql`CREATE TEMP TABLE receipt_writes (operation TEXT, sequence INTEGER)`;
     yield* sql`
-      CREATE TEMP TRIGGER receipt_insert AFTER INSERT ON orchestration_command_receipts
+      CREATE TEMP TRIGGER receipt_insert AFTER INSERT ON exodus_command_receipts
+      WHEN NEW.command_id IS NOT NULL
       BEGIN INSERT INTO receipt_writes VALUES ('insert', NEW.result_sequence); END
     `;
     yield* sql`
-      CREATE TEMP TRIGGER receipt_update AFTER UPDATE ON orchestration_command_receipts
+      CREATE TEMP TRIGGER receipt_update AFTER UPDATE ON exodus_command_receipts
+      WHEN NEW.command_id IS NOT NULL
       BEGIN INSERT INTO receipt_writes VALUES ('update', NEW.result_sequence); END
     `;
     const first = makeCommand(ThreadId.make("first-owner"));
@@ -196,7 +198,7 @@ it.effect("inserts only the final native receipt and keeps its first committed o
       CREATE TEMP TRIGGER inject_collision AFTER INSERT ON exodus_domain_events
       WHEN NEW.command_id = 'conflict-before-final-receipt'
       BEGIN
-        INSERT INTO orchestration_command_receipts
+        INSERT INTO exodus_command_receipts
           (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
         VALUES (NEW.command_id, 'project', 'foreign', NEW.occurred_at, NEW.sequence, 'accepted', 'project.create');
       END
@@ -214,7 +216,7 @@ it.effect("inserts only the final native receipt and keeps its first committed o
       [],
     );
     assert.deepEqual(
-      yield* sql`SELECT 1 FROM orchestration_command_receipts WHERE command_id=${otherId}`,
+      yield* sql`SELECT 1 FROM exodus_command_receipts WHERE command_id=${otherId}`,
       [],
     );
     assert.deepEqual(yield* sql`SELECT operation, sequence FROM receipt_writes ORDER BY rowid`, [

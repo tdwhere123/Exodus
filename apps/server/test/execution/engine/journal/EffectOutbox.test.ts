@@ -225,7 +225,7 @@ it.effect(
         error: string | null,
       ) {
         yield* sql`
-        INSERT INTO orchestration_command_receipts (
+        INSERT INTO exodus_command_receipts (
           command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type, error
         ) VALUES (${nativeCommandReferences(effect)[0]!.commandId}, 'thread', ${effect.threadId},
           ${at}, 0, ${status}, 'runtime-request.respond', ${error})

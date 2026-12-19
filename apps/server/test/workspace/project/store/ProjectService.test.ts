@@ -165,7 +165,10 @@ it.effect("refuses new projects in the legacy T3 home and creates no directories
     assert.equal(yield* fs.readFileString(marker), "legacy fixture");
     assert.deepEqual(yield* sql`SELECT project_id FROM projection_projects`, []);
     assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events`, []);
-    assert.deepEqual(yield* sql`SELECT command_id FROM orchestration_command_receipts`, []);
+    assert.deepEqual(
+      yield* sql`SELECT command_id FROM exodus_command_receipts WHERE command_id IS NOT NULL`,
+      [],
+    );
     assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
     assert.equal((yield* create("nearby", nearby)).workspaceRoot, nearby);
     assert.isTrue(yield* fs.exists(nearby));
@@ -629,7 +632,7 @@ it.layer(layerTest)("ProjectService", (it) => {
         SELECT events.sequence, events.event_type,
           receipts.result_sequence AS receipt_sequence, receipts.status, receipts.aggregate_kind
         FROM exodus_domain_events AS events
-        JOIN orchestration_command_receipts AS receipts ON receipts.command_id = events.command_id
+        JOIN exodus_command_receipts AS receipts ON receipts.command_id = events.command_id
         WHERE events.stream_id = ${projectId}
         ORDER BY events.sequence
       `;
@@ -677,7 +680,7 @@ it.layer(layerTest)("ProjectService", (it) => {
         .pipe(Effect.flip);
       assert.deepEqual(replayed, first);
       const receipts = yield* sql<{ readonly status: string; readonly aggregate_id: string }>`
-        SELECT status, aggregate_id FROM orchestration_command_receipts
+        SELECT status, aggregate_id FROM exodus_command_receipts
         WHERE command_id = ${invalid.commandId}
       `;
       assert.deepEqual(receipts, [{ status: "rejected", aggregate_id: projectId }]);
@@ -876,7 +879,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       const leftovers = yield* sql<{ readonly count: number }>`
         SELECT
           (SELECT COUNT(*) FROM exodus_domain_events WHERE command_id = ${input.commandId}) +
-          (SELECT COUNT(*) FROM orchestration_command_receipts WHERE command_id = ${input.commandId}) +
+          (SELECT COUNT(*) FROM exodus_command_receipts WHERE command_id = ${input.commandId}) +
           (SELECT COUNT(*) FROM projection_projects WHERE project_id = ${projectId}) AS count
       `;
       assert.equal(leftovers[0]?.count, 0);
@@ -1242,7 +1245,7 @@ it.effect("rejects an update that waited on the lock while its project was delet
     assert.isNotNull((yield* Fiber.join(deletion)).deletedAt);
     assert.instanceOf(yield* Fiber.join(update), ProjectService.ProjectNotFoundError);
     const receipts = yield* sql<{ readonly status: string }>`
-      SELECT status FROM orchestration_command_receipts WHERE command_id = ${updateCommandId}
+      SELECT status FROM exodus_command_receipts WHERE command_id = ${updateCommandId}
     `;
     assert.deepEqual(receipts, [{ status: "rejected" }]);
     const events = yield* sql<{ readonly event_type: string }>`

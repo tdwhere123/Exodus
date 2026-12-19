@@ -60,6 +60,12 @@ export const exodusIndex1Ddl = [
   `CREATE INDEX exodus_command_receipts_attempt_idx
     ON exodus_command_receipts (attempt_id) WHERE attempt_id IS NOT NULL
   `,
+  `CREATE INDEX idx_exodus_command_receipts_aggregate
+    ON exodus_command_receipts (aggregate_kind, aggregate_id) WHERE command_id IS NOT NULL
+  `,
+  `CREATE INDEX idx_exodus_command_receipts_sequence
+    ON exodus_command_receipts (result_sequence) WHERE command_id IS NOT NULL
+  `,
   `CREATE INDEX exodus_room_members_bot_idx
     ON exodus_room_members (bot_id, status, room_id)
   `,

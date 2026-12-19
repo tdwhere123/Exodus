@@ -48,7 +48,7 @@ const countBusinessWrites = Effect.fn("AdmissionFixture.countBusinessWrites")(fu
     readonly effects: number;
   }>`
     SELECT COALESCE((SELECT version FROM exodus_bots WHERE bot_id = ${botId}), 0) AS version,
-           (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts,
+           (SELECT COUNT(*) FROM exodus_command_receipts WHERE request_id IS NOT NULL) AS receipts,
            (SELECT COUNT(*) FROM exodus_domain_events WHERE aggregate_kind = 'exodus') AS events,
            (SELECT COUNT(*) FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch') AS effects
   `;
@@ -332,7 +332,7 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
           effects: previous,
         });
         const nativeReceipts = (commandType: string) => sql<{ readonly count: number }>`
-        SELECT COUNT(*) AS count FROM orchestration_command_receipts
+        SELECT COUNT(*) AS count FROM exodus_command_receipts
         WHERE aggregate_id = ${threadId} AND command_type = ${commandType} AND status = 'accepted'
       `;
         assert.deepEqual(yield* nativeReceipts("message.dispatch"), [

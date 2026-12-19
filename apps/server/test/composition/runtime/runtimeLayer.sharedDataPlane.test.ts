@@ -172,7 +172,8 @@ it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (
         readonly aggregate_id: string;
       }>`
         SELECT aggregate_kind, aggregate_id
-        FROM orchestration_command_receipts
+        FROM exodus_command_receipts
+        WHERE command_id IS NOT NULL
         ORDER BY result_sequence ASC
       `;
       assert.deepEqual(retainedReceipts, [

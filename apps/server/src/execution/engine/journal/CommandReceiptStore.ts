@@ -22,7 +22,7 @@ export class CommandReceiptStoreWriteError extends Schema.TaggedError<CommandRec
   },
 ) {
   override get message(): string {
-    return `Failed to write orchestration V2 command receipt ${this.commandId}.`;
+    return `Failed to write native command receipt ${this.commandId}.`;
   }
 }
 
@@ -34,7 +34,7 @@ export class CommandReceiptStoreReadError extends Schema.TaggedError<CommandRece
   },
 ) {
   override get message(): string {
-    return `Failed to read orchestration V2 command receipt ${this.commandId}.`;
+    return `Failed to read native command receipt ${this.commandId}.`;
   }
 }
 
@@ -96,7 +96,7 @@ const readReceipt = Effect.fn("CommandReceiptStore.read")(function* (
       aggregate_id AS "aggregateId", command_type AS "commandType",
       accepted_at AS "acceptedAt", result_sequence AS "resultSequence",
       status, error, result_proof_json AS "resultProof"
-    FROM orchestration_command_receipts WHERE command_id = ${commandId}
+    FROM exodus_command_receipts WHERE command_id = ${commandId}
   `;
   if (row === undefined) return;
   const { aggregateKind, aggregateId, ...receipt } = yield* decodeReceipt(row);
@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
           : { ...receipt, aggregateKind: "thread", aggregateId: receipt.threadId },
       );
       const rows = yield* sql`
-        INSERT INTO orchestration_command_receipts (
+        INSERT INTO exodus_command_receipts (
           command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
           result_sequence, status, error, result_proof_json
         ) VALUES (

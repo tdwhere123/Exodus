@@ -421,6 +421,18 @@
   },
   {
     "type": "index",
+    "name": "idx_exodus_command_receipts_aggregate",
+    "tbl_name": "exodus_command_receipts",
+    "sql": "CREATE INDEX idx_exodus_command_receipts_aggregate\n    ON exodus_command_receipts (aggregate_kind, aggregate_id) WHERE command_id IS NOT NULL\n  "
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_command_receipts_sequence",
+    "tbl_name": "exodus_command_receipts",
+    "sql": "CREATE INDEX idx_exodus_command_receipts_sequence\n    ON exodus_command_receipts (result_sequence) WHERE command_id IS NOT NULL\n  "
+  },
+  {
+    "type": "index",
     "name": "idx_exodus_domain_events_agent_stream_sequence",
     "tbl_name": "exodus_domain_events",
     "sql": "CREATE INDEX idx_exodus_domain_events_agent_stream_sequence\n    ON exodus_domain_events(stream_id, sequence)\n    WHERE application_event_version = 2 AND aggregate_kind = 'thread'\n  "
@@ -490,18 +502,6 @@
     "name": "idx_exodus_inbox_notification_archived",
     "tbl_name": "exodus_inbox_notification_archive",
     "sql": "CREATE INDEX idx_exodus_inbox_notification_archived\n    ON exodus_inbox_notification_archive (owner_scope, archived_at DESC, delivery_id DESC)\n    WHERE archived_at IS NOT NULL"
-  },
-  {
-    "type": "index",
-    "name": "idx_orch_command_receipts_aggregate",
-    "tbl_name": "orchestration_command_receipts",
-    "sql": "CREATE INDEX idx_orch_command_receipts_aggregate ON orchestration_command_receipts(aggregate_kind, aggregate_id)"
-  },
-  {
-    "type": "index",
-    "name": "idx_orch_command_receipts_sequence",
-    "tbl_name": "orchestration_command_receipts",
-    "sql": "CREATE INDEX idx_orch_command_receipts_sequence ON orchestration_command_receipts(result_sequence)"
   },
   {
     "type": "index",
@@ -1052,6 +1052,12 @@
   {
     "type": "index",
     "name": "sqlite_autoindex_exodus_command_receipts_2",
+    "tbl_name": "exodus_command_receipts",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_command_receipts_3",
     "tbl_name": "exodus_command_receipts",
     "sql": null
   },
@@ -1639,12 +1645,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_command_receipts_1",
-    "tbl_name": "orchestration_command_receipts",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_effect_outbox_1",
     "tbl_name": "orchestration_v2_effect_outbox",
     "sql": null
@@ -2007,7 +2007,7 @@
     "type": "table",
     "name": "exodus_command_receipts",
     "tbl_name": "exodus_command_receipts",
-    "sql": "CREATE TABLE exodus_command_receipts (\n      request_id TEXT PRIMARY KEY,\n      receipt_id TEXT NOT NULL UNIQUE,\n      command TEXT NOT NULL,\n      request_digest TEXT NOT NULL,\n      payload_hash TEXT NOT NULL,\n      outcome_json TEXT NOT NULL CHECK (\n        CASE WHEN json_valid(outcome_json) THEN\n          COALESCE(\n            (outcome_json ->> '$.kind' = 'success' AND json_type(outcome_json, '$.value') IS NOT NULL)\n            OR (outcome_json ->> '$.kind' = 'error' AND json_type(outcome_json, '$.error') = 'object'),\n            0\n          )\n        ELSE 0 END\n      ),\n      attempt_id TEXT,\n      native_commands_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        CASE WHEN json_valid(native_commands_json)\n          THEN json_type(native_commands_json) = 'array' ELSE 0 END\n      ),\n      created_at TEXT NOT NULL\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_command_receipts (\n      request_id TEXT UNIQUE,\n      receipt_id TEXT UNIQUE,\n      command TEXT,\n      request_digest TEXT,\n      payload_hash TEXT,\n      outcome_json TEXT CHECK (\n        outcome_json IS NULL OR CASE WHEN json_valid(outcome_json) THEN\n          COALESCE(\n            (outcome_json ->> '$.kind' = 'success' AND json_type(outcome_json, '$.value') IS NOT NULL)\n            OR (outcome_json ->> '$.kind' = 'error' AND json_type(outcome_json, '$.error') = 'object'),\n            0\n          )\n        ELSE 0 END\n      ),\n      attempt_id TEXT,\n      native_commands_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        CASE WHEN json_valid(native_commands_json)\n          THEN json_type(native_commands_json) = 'array' ELSE 0 END\n      ),\n      created_at TEXT,\n      command_id TEXT UNIQUE,\n      aggregate_kind TEXT,\n      aggregate_id TEXT,\n      accepted_at TEXT,\n      result_sequence INTEGER,\n      status TEXT,\n      error TEXT,\n      command_type TEXT,\n      result_proof_json TEXT CHECK (\n        result_proof_json IS NULL OR (\n          json_valid(result_proof_json)\n          AND json_type(result_proof_json) = 'object'\n          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'\n          AND result_proof_json ->> '$.schemaVersion' = 1\n          AND json_type(result_proof_json, '$.commandType') = 'text'\n          AND json_type(result_proof_json, '$.target') = 'object'\n          AND json_type(result_proof_json, '$.outcome') = 'object'\n          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'\n        ) IS TRUE\n      ),\n      -- Product requests and native commands have independent idempotency key spaces.\n      -- Each row owns one complete receipt; a request may reference several native receipts.\n      CHECK ((\n        request_id IS NOT NULL AND receipt_id IS NOT NULL AND command IS NOT NULL\n        AND request_digest IS NOT NULL AND payload_hash IS NOT NULL\n        AND outcome_json IS NOT NULL AND created_at IS NOT NULL\n        AND command_id IS NULL AND aggregate_kind IS NULL AND aggregate_id IS NULL\n        AND accepted_at IS NULL AND result_sequence IS NULL AND status IS NULL\n        AND error IS NULL AND command_type IS NULL AND result_proof_json IS NULL\n      ) OR (\n        command_id IS NOT NULL AND aggregate_kind IS NOT NULL AND aggregate_id IS NOT NULL\n        AND accepted_at IS NOT NULL AND result_sequence IS NOT NULL\n        AND status IS NOT NULL AND command_type IS NOT NULL\n        AND request_id IS NULL AND receipt_id IS NULL AND command IS NULL\n        AND request_digest IS NULL AND payload_hash IS NULL AND outcome_json IS NULL\n        AND created_at IS NULL AND attempt_id IS NULL AND native_commands_json = '[]'\n      ))\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2446,12 +2446,6 @@
     "name": "issue_tracker_bindings",
     "tbl_name": "issue_tracker_bindings",
     "sql": "CREATE TABLE issue_tracker_bindings (\n      project_id TEXT PRIMARY KEY,\n      tracker TEXT NOT NULL,\n      scope TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      additional_scopes TEXT NOT NULL DEFAULT '[]',\n      account_id TEXT\n    ) WITHOUT ROWID\n  "
-  },
-  {
-    "type": "table",
-    "name": "orchestration_command_receipts",
-    "tbl_name": "orchestration_command_receipts",
-    "sql": "CREATE TABLE \"orchestration_command_receipts\" (\n      command_id TEXT PRIMARY KEY,\n      aggregate_kind TEXT NOT NULL,\n      aggregate_id TEXT NOT NULL,\n      accepted_at TEXT NOT NULL,\n      result_sequence INTEGER NOT NULL,\n      status TEXT NOT NULL,\n      error TEXT,\n      command_type TEXT NOT NULL DEFAULT 'legacy',\n      result_proof_json TEXT CHECK (\n        result_proof_json IS NULL OR (\n          json_valid(result_proof_json)\n          AND json_type(result_proof_json) = 'object'\n          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'\n          AND result_proof_json ->> '$.schemaVersion' = 1\n          AND json_type(result_proof_json, '$.commandType') = 'text'\n          AND json_type(result_proof_json, '$.target') = 'object'\n          AND json_type(result_proof_json, '$.outcome') = 'object'\n          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'\n        ) IS TRUE\n      )\n    )"
   },
   {
     "type": "table",

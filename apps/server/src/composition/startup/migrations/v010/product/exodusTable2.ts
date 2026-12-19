@@ -59,13 +59,13 @@ export const exodusTable2Ddl = [
     ) STRICT
   `,
   `CREATE TABLE exodus_command_receipts (
-      request_id TEXT PRIMARY KEY,
-      receipt_id TEXT NOT NULL UNIQUE,
-      command TEXT NOT NULL,
-      request_digest TEXT NOT NULL,
-      payload_hash TEXT NOT NULL,
-      outcome_json TEXT NOT NULL CHECK (
-        CASE WHEN json_valid(outcome_json) THEN
+      request_id TEXT UNIQUE,
+      receipt_id TEXT UNIQUE,
+      command TEXT,
+      request_digest TEXT,
+      payload_hash TEXT,
+      outcome_json TEXT CHECK (
+        outcome_json IS NULL OR CASE WHEN json_valid(outcome_json) THEN
           COALESCE(
             (outcome_json ->> '$.kind' = 'success' AND json_type(outcome_json, '$.value') IS NOT NULL)
             OR (outcome_json ->> '$.kind' = 'error' AND json_type(outcome_json, '$.error') = 'object'),
@@ -78,7 +78,44 @@ export const exodusTable2Ddl = [
         CASE WHEN json_valid(native_commands_json)
           THEN json_type(native_commands_json) = 'array' ELSE 0 END
       ),
-      created_at TEXT NOT NULL
+      created_at TEXT,
+      command_id TEXT UNIQUE,
+      aggregate_kind TEXT,
+      aggregate_id TEXT,
+      accepted_at TEXT,
+      result_sequence INTEGER,
+      status TEXT,
+      error TEXT,
+      command_type TEXT,
+      result_proof_json TEXT CHECK (
+        result_proof_json IS NULL OR (
+          json_valid(result_proof_json)
+          AND json_type(result_proof_json) = 'object'
+          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'
+          AND result_proof_json ->> '$.schemaVersion' = 1
+          AND json_type(result_proof_json, '$.commandType') = 'text'
+          AND json_type(result_proof_json, '$.target') = 'object'
+          AND json_type(result_proof_json, '$.outcome') = 'object'
+          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'
+        ) IS TRUE
+      ),
+      -- Product requests and native commands have independent idempotency key spaces.
+      -- Each row owns one complete receipt; a request may reference several native receipts.
+      CHECK ((
+        request_id IS NOT NULL AND receipt_id IS NOT NULL AND command IS NOT NULL
+        AND request_digest IS NOT NULL AND payload_hash IS NOT NULL
+        AND outcome_json IS NOT NULL AND created_at IS NOT NULL
+        AND command_id IS NULL AND aggregate_kind IS NULL AND aggregate_id IS NULL
+        AND accepted_at IS NULL AND result_sequence IS NULL AND status IS NULL
+        AND error IS NULL AND command_type IS NULL AND result_proof_json IS NULL
+      ) OR (
+        command_id IS NOT NULL AND aggregate_kind IS NOT NULL AND aggregate_id IS NOT NULL
+        AND accepted_at IS NOT NULL AND result_sequence IS NOT NULL
+        AND status IS NOT NULL AND command_type IS NOT NULL
+        AND request_id IS NULL AND receipt_id IS NULL AND command IS NULL
+        AND request_digest IS NULL AND payload_hash IS NULL AND outcome_json IS NULL
+        AND created_at IS NULL AND attempt_id IS NULL AND native_commands_json = '[]'
+      ))
     ) STRICT
   `,
   `CREATE TABLE exodus_rooms (

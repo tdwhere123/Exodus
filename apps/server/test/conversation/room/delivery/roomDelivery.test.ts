@@ -209,7 +209,7 @@ const nativeReceipt = Effect.fn("RoomDeliveryTest.nativeReceipt")(function* (inp
   const sql = yield* SqlClient.SqlClient;
   const { commandId, threadId, messageId, accepted } = input;
   yield* sql`
-    INSERT INTO orchestration_command_receipts
+    INSERT INTO exodus_command_receipts
       (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type)
     VALUES (${commandId}, 'thread', ${threadId}, ${when}, 0, ${accepted ? "accepted" : "rejected"},
       ${accepted ? null : "Fixture rejection"}, 'message.dispatch')
@@ -461,7 +461,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
                 .pipe(Effect.flip, Effect.orDie);
         assert.deepEqual(conflict, { _tag: "request_conflict", requestId: request.requestId });
         const [nativeReceipt] = yield* sql`
-          SELECT 1 FROM orchestration_command_receipts WHERE command_id = ${nativeCommand.commandId}
+          SELECT 1 FROM exodus_command_receipts WHERE command_id = ${nativeCommand.commandId}
         `.pipe(Effect.orDie);
         assert.isUndefined(nativeReceipt);
         dispatched.push(nativeCommand.type);

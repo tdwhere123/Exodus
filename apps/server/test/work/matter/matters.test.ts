@@ -86,7 +86,9 @@ it.effect("previews without storage and admits a confirmed chat matter once with
       draft,
     });
     expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_matters`).toEqual([{ n: 0 }]);
-    expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_command_receipts`).toEqual([{ n: 0 }]);
+    expect(
+      yield* sql`SELECT COUNT(*) AS n FROM exodus_command_receipts WHERE request_id IS NOT NULL`,
+    ).toEqual([{ n: 0 }]);
     const created = yield* changeMatter(principal, organize);
     expect(created.version).toBe(1);
     expect(yield* changeMatter(principal, organize)).toEqual(created);

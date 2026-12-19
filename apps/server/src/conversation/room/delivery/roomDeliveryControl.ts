@@ -175,7 +175,7 @@ export const reconcileRoomNativeDelivery = Effect.fn("RoomDelivery.reconcileNati
   const [receipt] = yield* sql<{ status: string; error: string | null; matches: number }>`
     SELECT status, error, (aggregate_kind = 'thread'
       AND aggregate_id = ${delivery.threadId} AND command_type = 'message.dispatch') AS matches
-    FROM orchestration_command_receipts WHERE command_id = ${commandId}
+    FROM exodus_command_receipts WHERE command_id = ${commandId}
   `;
   if (receipt !== undefined && receipt.matches !== 1) return { kind: "unknown" };
   const [event] = yield* sql<{ runId: RunId }>`

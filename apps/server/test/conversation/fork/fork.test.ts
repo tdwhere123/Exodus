@@ -410,7 +410,9 @@ it.effect("fails closed on every Fork command when ForkService is unavailable", 
       expect(error).toEqual({ _tag: "configuration_unavailable" });
     }
     const sql = yield* SqlClient.SqlClient;
-    expect(yield* sql`SELECT request_id FROM exodus_command_receipts`).toEqual([]);
+    expect(
+      yield* sql`SELECT request_id FROM exodus_command_receipts WHERE request_id IS NOT NULL`,
+    ).toEqual([]);
   }).pipe(Effect.provide(forkServicesLayer)),
 );
 
@@ -1247,7 +1249,7 @@ const rejectingNativeForkLayer = ForkServiceModule.layer.pipe(
             Effect.gen(function* () {
               const now = "2026-11-26T00:00:05.000Z";
               yield* sql`
-                INSERT OR REPLACE INTO orchestration_command_receipts (
+                INSERT OR REPLACE INTO exodus_command_receipts (
                   command_id, aggregate_kind, aggregate_id, command_type,
                   accepted_at, result_sequence, status, error
                 ) VALUES (
@@ -1371,7 +1373,7 @@ const makeInvalidatingDuringDispatchLayer = (invalidate: "bot" | "binding") =>
                   `;
                 }
                 yield* sql`
-                  INSERT OR REPLACE INTO orchestration_command_receipts (
+                  INSERT OR REPLACE INTO exodus_command_receipts (
                     command_id, aggregate_kind, aggregate_id, command_type,
                     accepted_at, result_sequence, status, error
                   ) VALUES (

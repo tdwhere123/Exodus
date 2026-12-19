@@ -428,7 +428,7 @@ it.live(
         yield* sql`DROP TRIGGER fail_native_fork_receipt`;
         expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
         const [nativePlan] = yield* sql<{ readonly aggregate_id: string }>`
-          SELECT aggregate_id FROM orchestration_command_receipts
+          SELECT aggregate_id FROM exodus_command_receipts
           WHERE command_type = 'thread.fork' AND status = 'accepted'
         `;
         expect(nativePlan).toBeDefined();
