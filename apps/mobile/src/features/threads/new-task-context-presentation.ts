@@ -1,5 +1,5 @@
 import { sanitizeNewRefName } from "@exodus/shared/git";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { resolveSendEnvMode } from "@exodus/shared/projectSettings";
 import { msg } from "gt-react-native";

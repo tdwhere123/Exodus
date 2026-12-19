@@ -7,7 +7,7 @@ import {
   pullRequestReactionName,
   pullRequestReactionTooltip,
   pullRequestReactionsSignature,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/reactions";
 import type {
   PullRequestComment,
   PullRequestReaction,

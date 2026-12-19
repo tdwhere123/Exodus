@@ -1,4 +1,4 @@
-import { resolvePullRequestDetailChecks } from "@exodus/client-runtime/workspace/source-control";
+import { resolvePullRequestDetailChecks } from "@exodus/client-runtime/workspace/source-control/pull-request/checks";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {

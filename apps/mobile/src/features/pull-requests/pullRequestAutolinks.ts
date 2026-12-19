@@ -1,7 +1,5 @@
-import {
-  githubEmojiAliases,
-  type ReferenceAutolink,
-} from "@exodus/client-runtime/workspace/source-control";
+import { githubEmojiAliases } from "@exodus/client-runtime/workspace/source-control/pull-request/markdown";
+import type { ReferenceAutolink } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { unified } from "unified";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";

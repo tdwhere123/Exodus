@@ -1,4 +1,4 @@
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type {
   PullRequestRef,
   PullRequestStack,

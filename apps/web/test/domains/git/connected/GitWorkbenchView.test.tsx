@@ -197,6 +197,13 @@ vi.mock("~/environments/workspace/filesystem", async () => {
 });
 
 vi.mock("~/environments/workspace/sourceControl", () => ({
+  useGitStackedAction: () => ({
+    isPending: false,
+    isAllowed: true,
+    error: null,
+    run: mockStackedRun,
+    resetError: vi.fn(),
+  }),
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) => `status:${input.cwd}`,
     listRefs: ({ input }: { input: { cwd: string } }) => `listRefs:${input.cwd}`,
@@ -211,6 +218,8 @@ vi.mock("~/environments/workspace/sourceControl", () => ({
     createRef: "createRef",
     switchRef: "switchRef",
   },
+}));
+vi.mock("~/environments/workspace/review", () => ({
   reviewEnvironment: {
     diffPreview: ({ input }: { input: ReviewDiffPreviewInput }) =>
       input.commitSha
@@ -236,13 +245,6 @@ vi.mock("~/environments/workspace/sourceControl", () => ({
     },
     branchCommits: ({ input }: { input: { cwd: string } }) => `branchCommits:${input.cwd}`,
   },
-  useGitStackedAction: () => ({
-    isPending: false,
-    isAllowed: true,
-    error: null,
-    run: mockStackedRun,
-    resetError: vi.fn(),
-  }),
 }));
 
 vi.mock("~/rpc/environmentQuery", () => ({

@@ -1,4 +1,4 @@
-import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/workspace/source-control";
+import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import type { ExecutionEnvironmentCapabilities } from "@exodus/contracts/host";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ThreadPullRequestKey } from "@exodus/contracts/workspace";

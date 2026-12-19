@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { KeybindingShortcut } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";

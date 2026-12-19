@@ -5,7 +5,7 @@ import {
   issueTrackerBindings,
   issueTrackerScopeOptions,
   issueTrackerSummary,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/issue/trackers";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {

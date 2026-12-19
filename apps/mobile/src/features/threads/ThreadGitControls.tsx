@@ -14,9 +14,9 @@ import {
   type GitActionRequestInput,
   requiresDefaultBranchConfirmation,
   resolveQuickAction,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/git/actions";
 import { useNavigation } from "@react-navigation/native";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
 import { m, type MessageResolver } from "../../i18n/messages";

@@ -22,10 +22,8 @@ import type {
   PullRequestLinkedThreadsResult,
 } from "@exodus/contracts/workspace";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
-import {
-  sourceControlClients,
-  normalizeThreadPullRequestKey,
-} from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
+import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { useRef, useState } from "react";
 import { pullRequestComposerContext } from "../../lib/composerContext";

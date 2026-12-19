@@ -3,7 +3,7 @@ import {
   editHeldPullRequestListEntries,
   pullRequestHostAnswer,
   pullRequestPendingEditsFor,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/state";
 import { RegistryContext, useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import {
   executeAtomQuery,

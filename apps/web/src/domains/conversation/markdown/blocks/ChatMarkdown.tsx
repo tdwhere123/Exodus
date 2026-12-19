@@ -7,7 +7,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { Element as HastElement } from "hast";
 import { inlineCodeFilePathCandidate, isMarkdownFileLinkLabel } from "@exodus/shared/markdownLinks";
 import { taskListMarkerOffset } from "@exodus/shared/markdownTaskEdits";
-import { mayContainStandaloneIssueLink } from "@exodus/client-runtime/workspace/source-control";
+import { mayContainStandaloneIssueLink } from "@exodus/client-runtime/workspace/source-control/issue/links";
 import { useGT } from "gt-react";
 import React, {
   memo,

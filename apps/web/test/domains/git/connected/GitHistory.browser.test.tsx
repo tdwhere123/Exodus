@@ -47,6 +47,7 @@ vi.mock("~/rpc/atomHooks", async (load) => ({
 }));
 vi.mock("~/environments/workspace/sourceControl", async (load) => ({
   ...(await load<typeof import("~/environments/workspace/sourceControl")>()),
+  useGitStackedAction: () => ({ isPending: false }),
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) => ({
       isRepo: true,
@@ -62,7 +63,9 @@ vi.mock("~/environments/workspace/sourceControl", async (load) => ({
       ],
     }),
   },
-  sourceControlEnvironment: {},
+}));
+vi.mock("~/environments/workspace/forge", () => ({ sourceControlEnvironment: {} }));
+vi.mock("~/environments/workspace/review", () => ({
   reviewEnvironment: {
     diffPreview: ({ input }: { input: { commitSha?: string } }) => ({
       sources: input.commitSha === reviewSource.headRef ? [reviewSource] : [],
@@ -83,7 +86,6 @@ vi.mock("~/environments/workspace/sourceControl", async (load) => ({
       ],
     }),
   },
-  useGitStackedAction: () => ({ isPending: false }),
 }));
 vi.mock("~/rpc/environmentQuery", async (load) => ({
   ...(await load<typeof import("~/rpc/environmentQuery")>()),

@@ -4,7 +4,7 @@ import {
   createPullRequestStackAtomFamily,
   patchPullRequestListEntries,
   pullRequestPendingEditsAtom,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/state";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestListInput, PullRequestRef } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";

@@ -9,7 +9,7 @@ import {
   type SupervisorConnectionState,
 } from "@exodus/client-runtime/host/connection";
 import type { RpcSession, WsRpcProtocolClient } from "@exodus/client-runtime/transport/rpc";
-import { PullRequestDiffLoader } from "@exodus/client-runtime/workspace/source-control";
+import * as PullRequestDiffLoader from "@exodus/client-runtime/workspace/source-control/pull-request/diff-http";
 import { AuthSourceControlWriteScope, type AuthSessionState } from "@exodus/contracts/access";
 import { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";

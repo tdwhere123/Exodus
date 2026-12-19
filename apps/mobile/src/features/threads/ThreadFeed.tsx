@@ -74,7 +74,7 @@ import {
   turnChanges,
   type WorkflowOpening,
 } from "@exodus/client-runtime/execution";
-import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control/diff/count";
 import { threadChipCopyTarget } from "../../legacy-ade/threadUi";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import {

@@ -6,7 +6,8 @@ import { useState } from "react";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { reviewEnvironment, vcsEnvironment } from "~/environments/workspace/sourceControl";
+import { reviewEnvironment } from "~/environments/workspace/review";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import type { useGitWorkspace, UseGitWorkbenchOptions } from "./useGitWorkspace";
 
 import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";

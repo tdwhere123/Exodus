@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";

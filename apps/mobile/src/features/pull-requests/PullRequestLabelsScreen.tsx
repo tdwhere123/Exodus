@@ -10,7 +10,7 @@ import {
   changeBatches,
   selectionChanges,
   toggleSelection,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/selection";
 import type { PullRequestLabelCandidate } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";

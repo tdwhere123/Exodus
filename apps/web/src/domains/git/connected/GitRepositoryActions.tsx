@@ -15,7 +15,7 @@ import { DotsThree } from "~/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { useEnvironmentScope } from "~/environments/access";
-import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
+import { sourceControlEnvironment } from "~/environments/workspace/forge";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import {

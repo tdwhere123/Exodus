@@ -1,4 +1,4 @@
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { describe, expect, it } from "vite-plus/test";
 import {
   allowedMergeMethods,

@@ -1,4 +1,4 @@
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { PullRequestListEntry, PullRequestSummary } from "@exodus/contracts/workspace";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";

@@ -2,7 +2,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import {
   pullRequestChecksRefreshIntervalMs,
   resolvePullRequestDetailChecks,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/checks";
 import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { composerPullRequests } from "../../state/pull-requests";

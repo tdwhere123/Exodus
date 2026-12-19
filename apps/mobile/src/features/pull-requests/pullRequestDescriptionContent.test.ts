@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { markdownReferenceDefinitions, type MarkdownNode } from "../../lib/markdownDocument";
-import { splitPullRequestBody } from "@exodus/client-runtime/workspace/source-control";
+import { splitPullRequestBody } from "@exodus/client-runtime/workspace/source-control/pull-request/markdown";
 import { pullRequestDescriptionContent } from "./pullRequestDescriptionContent";
 
 describe("PR attachments", () => {

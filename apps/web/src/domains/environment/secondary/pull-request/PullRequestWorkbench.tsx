@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useEnvironment } from "~/environments/environments";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { useEnvironmentScope } from "~/environments/access";
-import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/pullRequests";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";

@@ -8,7 +8,7 @@ import type {
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 
 import {
@@ -16,7 +16,7 @@ import {
   resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestBadge,
   threadPullRequestKeyOf,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";

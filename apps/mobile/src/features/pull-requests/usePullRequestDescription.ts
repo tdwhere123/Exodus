@@ -5,7 +5,7 @@ import {
   settleDescriptionSave,
   startDescriptionSave,
   type DescriptionDraft,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/editing";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";

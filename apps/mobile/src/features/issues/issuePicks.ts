@@ -1,4 +1,4 @@
-import { noIssuePicks } from "@exodus/client-runtime/workspace/source-control";
+import { noIssuePicks } from "@exodus/client-runtime/workspace/source-control/issue/selection";
 import type { IssueAssigneeCandidate, IssueLabelCandidate } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 

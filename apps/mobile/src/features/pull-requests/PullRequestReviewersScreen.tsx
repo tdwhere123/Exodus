@@ -7,18 +7,20 @@ import { usePullRequestConnected } from "./usePullRequestConnected";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {
   hostReviewerQuery,
   reviewerCandidateView,
   type ReviewerTruncation,
+} from "@exodus/client-runtime/workspace/source-control/pull-request/reviewers";
+import {
   emptySelection,
   isSelected,
   changeBatches,
   selectionChanges,
   toggleSelection,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/selection";
 import type { PullRequestReviewerCandidate } from "@exodus/contracts/workspace";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";

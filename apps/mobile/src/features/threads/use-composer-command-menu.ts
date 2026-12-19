@@ -1,4 +1,4 @@
-import { threadPullRequestKeyOf } from "@exodus/client-runtime/workspace/source-control";
+import { threadPullRequestKeyOf } from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";

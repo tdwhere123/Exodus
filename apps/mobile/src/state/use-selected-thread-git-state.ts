@@ -1,4 +1,4 @@
-import { vcsActionLabelText } from "@exodus/client-runtime/workspace/source-control";
+import { vcsActionLabelText } from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
 import { useMessages } from "gt-react-native";
 import { useMemo } from "react";
 

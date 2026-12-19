@@ -61,12 +61,6 @@ import { parsePullRequestQuery } from "../core/pullRequestQuery.ts";
 import { reuseUnchanged } from "../../../../host/settings/server/serverConfigProjection.ts";
 import { createEnvironmentSessionAtoms } from "../../../../access/session/session.ts";
 
-export {
-  type PullRequestDiffLoadError,
-  PullRequestDiffCredentialRejectedError,
-} from "./pullRequestDiffHttp.ts";
-export * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
-
 /** @public Required to name the error in consumers' inferred pull request results. */
 export class EnvironmentHttpConnectionNotReadyError extends Schema.TaggedError<EnvironmentHttpConnectionNotReadyError>()(
   "EnvironmentHttpConnectionNotReadyError",

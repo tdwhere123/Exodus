@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { issueWriteAccess } from "@exodus/client-runtime/workspace/source-control";
+import { issueWriteAccess } from "@exodus/client-runtime/workspace/source-control/issue/presentation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

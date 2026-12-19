@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { SpaceStore } from "~/space/spaceStore";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { issueEnvironment } from "~/environments/workspace/issues";
 import { Button } from "~/ui/primitives/button";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";
 

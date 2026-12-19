@@ -14,7 +14,7 @@ import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/environme
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { reviewEnvironment } from "~/environments/workspace/sourceControl";
+import { reviewEnvironment } from "~/environments/workspace/review";
 import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { observeResize } from "~/ui/dom/observeResize";

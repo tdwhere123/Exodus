@@ -27,7 +27,7 @@ import {
 } from "~/space/viewRegistry";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
-import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { issueEnvironment } from "~/environments/workspace/issues";
 import { useEnvironmentScope } from "~/environments/access";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import {

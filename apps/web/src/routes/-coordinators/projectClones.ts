@@ -6,7 +6,7 @@ import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentServerConfigsAtom } from "~/environments/server";
-import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
+import { sourceControlEnvironment } from "~/environments/workspace/forge";
 
 const EMPTY_CLONES: ReadonlyArray<ProjectCloneSnapshot> = [];
 

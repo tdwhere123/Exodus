@@ -1,7 +1,7 @@
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control/diff/count";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";

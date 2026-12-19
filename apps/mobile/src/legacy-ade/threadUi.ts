@@ -4,7 +4,7 @@ import {
   threadPullRequestKeyOf,
   threadPullRequestsOf,
   visibleThreadPullRequests,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { ComposerContextClipboardFragment } from "@exodus/contracts/content";
 import {

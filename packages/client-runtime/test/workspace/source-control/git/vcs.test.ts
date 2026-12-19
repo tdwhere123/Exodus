@@ -37,12 +37,12 @@ import { EnvironmentRpcUnavailableError } from "../../../../src/transport/rpc/cl
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
 import { createGitEnvironmentAtoms } from "../../../../src/workspace/source-control/git/git.ts";
+import { resolveQuickAction } from "../../../../src/workspace/source-control/git/gitActions.ts";
 
 import {
   commitVcsRefsRefresh,
   createVcsEnvironmentAtoms,
   makeCachedVcsRefsChanges,
-  resolveQuickAction,
 } from "../../../../src/workspace/source-control/git/vcs.ts";
 import {
   invalidateCachedVcsRefs,

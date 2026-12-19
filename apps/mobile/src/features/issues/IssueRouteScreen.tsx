@@ -1,10 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  issueEventSentence,
-  sourceControlClients,
-  createIssueCommentPager,
-} from "@exodus/client-runtime/workspace/source-control";
+import { issueEventSentence } from "@exodus/client-runtime/workspace/source-control/issue/presentation";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
+import { createIssueCommentPager } from "@exodus/client-runtime/workspace/source-control/issue/state";
 import { visibleLinkedThreads } from "../../legacy-ade/threadShell";
 import type {
   IssueComment,

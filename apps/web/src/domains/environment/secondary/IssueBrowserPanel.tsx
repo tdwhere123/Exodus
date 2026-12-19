@@ -1,4 +1,4 @@
-import { mergeIssueListPage } from "@exodus/client-runtime/workspace/source-control";
+import { mergeIssueListPage } from "@exodus/client-runtime/workspace/source-control/issue/state";
 import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -18,7 +18,7 @@ import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useEnvironment } from "~/environments/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { useEnvironmentScope } from "~/environments/access";
-import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { issueEnvironment } from "~/environments/workspace/issues";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Bug, Cloud, MagnifyingGlass, Plus, WarningCircle, X } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";

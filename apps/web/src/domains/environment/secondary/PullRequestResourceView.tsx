@@ -26,7 +26,7 @@ import {
 } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
-import { pullRequestEnvironment } from "~/environments/workspace/sourceControl";
+import { pullRequestEnvironment } from "~/environments/workspace/pullRequests";
 import {
   CheckCircle,
   Clock,

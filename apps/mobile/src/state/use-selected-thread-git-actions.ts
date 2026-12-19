@@ -2,12 +2,10 @@ import { useAtomMount } from "@effect/atom-react";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
-import {
-  createVcsStatusRevalidationAtomFamily,
-  type GitActionRequestInput,
-  type VcsActionOperation,
-  type VcsRef,
-} from "@exodus/client-runtime/workspace/source-control";
+import { createVcsStatusRevalidationAtomFamily } from "@exodus/client-runtime/workspace/source-control/git/status-revalidation";
+import type { GitActionRequestInput } from "@exodus/client-runtime/workspace/source-control/git/actions";
+import type { VcsActionOperation } from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control/git/refs";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

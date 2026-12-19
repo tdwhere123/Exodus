@@ -7,9 +7,11 @@ import {
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
+} from "@exodus/client-runtime/workspace/source-control/issue/selection";
+import {
   isSelected,
   toggleSelection,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/selection";
 import type { IssueAssigneeCandidate } from "@exodus/contracts/workspace";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";

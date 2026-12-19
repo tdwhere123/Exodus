@@ -1,6 +1,6 @@
 import { msg, useLocale, useMessages } from "gt-react-native";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control/diff/count";
 
 import { parseReviewInlineComments } from "./reviewCommentSelection";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter";

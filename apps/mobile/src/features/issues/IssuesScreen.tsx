@@ -8,8 +8,8 @@ import {
   issueOrder,
   type EnvironmentIssueEntry,
   type HeldIssuePage,
-  issueTrackerDetailText,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/issue/list";
+import { issueTrackerDetailText } from "@exodus/client-runtime/workspace/source-control/issue/trackers";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {

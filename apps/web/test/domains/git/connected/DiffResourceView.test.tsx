@@ -116,6 +116,8 @@ vi.mock("~/environments/workspace/sourceControl", () => ({
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) => `status:${input.cwd}`,
   },
+}));
+vi.mock("~/environments/workspace/review", () => ({
   reviewEnvironment: {
     diffPreview: ({
       input,

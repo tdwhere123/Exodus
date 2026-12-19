@@ -1,8 +1,8 @@
 import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
-  sourceControlClients,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/link-input";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import {

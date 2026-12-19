@@ -1,7 +1,7 @@
 import {
   sourceControlClients,
   type ChangeRequestTerminology,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { MenuAction } from "@react-native-menu/menu";
 import type {
   PullRequestDetail,

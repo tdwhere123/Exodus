@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { PullRequestOperationError, type PullRequestDiffResult } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";

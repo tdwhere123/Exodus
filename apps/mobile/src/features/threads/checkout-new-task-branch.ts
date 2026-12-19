@@ -1,5 +1,5 @@
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
-import type { VcsRef } from "@exodus/client-runtime/workspace/source-control";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control/git/refs";
 import { type AtomCommandResult, mapAtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type {
   VcsListRefsInput,

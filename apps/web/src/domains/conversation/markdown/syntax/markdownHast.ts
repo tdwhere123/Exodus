@@ -1,8 +1,6 @@
-import {
-  expandGithubEmojiAliases,
-  resolveChangeRequestMediaUrl,
-  type ReferenceAutolink,
-} from "@exodus/client-runtime/workspace/source-control";
+import { expandGithubEmojiAliases } from "@exodus/client-runtime/workspace/source-control/pull-request/markdown";
+import { resolveChangeRequestMediaUrl } from "@exodus/client-runtime/workspace/source-control/pull-request/references";
+import type { ReferenceAutolink } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import {
   compileChatMarkdownHast,
   type ChatMarkdownWebExtensions,

@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/pullRequests";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import type { PullRequestWorkbenchChangedFile } from "../pullRequestModel";

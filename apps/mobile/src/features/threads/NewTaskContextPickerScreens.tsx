@@ -5,7 +5,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
-import type { VcsRef } from "@exodus/client-runtime/workspace/source-control";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control/git/refs";
 import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";

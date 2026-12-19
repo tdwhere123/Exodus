@@ -1,12 +1,12 @@
 import type { ElementType } from "react";
-import {
-  type ChangeRequestTerminology,
-  type SourceControlDefinition,
-} from "@exodus/client-runtime/workspace/source-control";
+import type {
+  ChangeRequestTerminology,
+  SourceControlDefinition,
+} from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { GitPullRequest } from "~/ui/icons";
 import { SourceControlIconArtwork } from "../SourceControlIconArtwork";
 
-export type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
+export type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 
 type SourceControlIcon = ElementType<{ className?: string }>;
 

@@ -9,7 +9,7 @@ import type { ComposerContextRecord, ElementContextSource } from "@exodus/contra
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { formatAttachmentSize } from "@exodus/client-runtime/content";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { videoMimeType } from "@exodus/shared/video";
 import { Pressable, ScrollView, View } from "react-native";

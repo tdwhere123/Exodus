@@ -30,19 +30,33 @@ vi.mock("~/rpc/atomHooks", () => ({
       return AsyncResult.success({});
     },
 }));
-vi.mock("@exodus/client-runtime/workspace/source-control", async (importOriginal) => {
+vi.mock("@exodus/client-runtime/workspace/source-control/git/vcs", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@exodus/client-runtime/workspace/source-control")>();
+    await importOriginal<
+      typeof import("@exodus/client-runtime/workspace/source-control/git/vcs")
+    >();
   return {
     ...actual,
     createVcsEnvironmentAtoms: () => ({ status: () => "status" }),
-    createVcsActionManager: () => ({
-      stateAtom: () => "state",
-      resetError: () => {},
-      runStackedAction: (scope: { environmentId: string }) => ({ action: "stack", ...scope }),
-    }),
   };
 });
+vi.mock(
+  "@exodus/client-runtime/workspace/source-control/git/vcs-action",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@exodus/client-runtime/workspace/source-control/git/vcs-action")
+      >();
+    return {
+      ...actual,
+      createVcsActionManager: () => ({
+        stateAtom: () => "state",
+        resetError: () => {},
+        runStackedAction: (scope: { environmentId: string }) => ({ action: "stack", ...scope }),
+      }),
+    };
+  },
+);
 
 import { useGitStackedAction } from "~/environments/workspace/sourceControl";
 
@@ -59,6 +73,13 @@ beforeEach(() => {
 });
 
 describe("source control callback grants", () => {
+  it("runs once in the selected environment when its grant is current", async () => {
+    state.scopes.get(secondary)!.add(AuthSourceControlWriteScope);
+    const action = useGitStackedAction(scope);
+    expect((await action.run({ actionId: "action", action: "commit" }))._tag).toBe("Success");
+    expect(state.requests).toEqual([{ action: "stack", environmentId: secondary }]);
+  });
+
   it("uses the selected environment's permission", async () => {
     const action = useGitStackedAction(scope);
     expect(action.isAllowed).toBe(false);

@@ -7,7 +7,7 @@ import {
   sourceControlClients,
   type SourceControlDefinition,
   type SourceControlHostCredentials,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SettingsSecretValue } from "@exodus/contracts/host";
 import type { SourceControlProviderDiscoveryItem } from "@exodus/contracts/workspace";

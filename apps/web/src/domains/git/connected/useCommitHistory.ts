@@ -3,7 +3,7 @@ import type { ReviewBranchCommitsResult } from "@exodus/contracts/workspace";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { reviewEnvironment } from "~/environments/workspace/sourceControl";
+import { reviewEnvironment } from "~/environments/workspace/review";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import type { GitBranchScope, GitHistoryTail } from "../workbench/gitWorkbenchTypes";
 import { mapBranchCommitsToSummaries } from "./gitProjection";

@@ -4,7 +4,7 @@ import {
   vcsActionLabelText,
   type VcsActionState,
   type VcsActionTarget,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";

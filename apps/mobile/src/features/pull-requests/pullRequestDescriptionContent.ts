@@ -1,4 +1,4 @@
-import type { PullRequestBodySegment } from "@exodus/client-runtime/workspace/source-control";
+import type { PullRequestBodySegment } from "@exodus/client-runtime/workspace/source-control/pull-request/markdown";
 import { msg } from "gt-react-native";
 import type { MarkdownNode } from "../../lib/markdownDocument";
 import { m, type MessageResolver } from "../../i18n/messages";

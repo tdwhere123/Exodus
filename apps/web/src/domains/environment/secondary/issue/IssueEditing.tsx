@@ -10,7 +10,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { issueEnvironment } from "~/environments/workspace/issues";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";

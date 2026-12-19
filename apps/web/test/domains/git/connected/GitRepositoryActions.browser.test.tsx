@@ -61,6 +61,8 @@ vi.mock("~/environments/workspace/sourceControl", () => ({
     createWorktree: calls.createWorktree,
     refreshBranch: vi.fn(),
   },
+}));
+vi.mock("~/environments/workspace/forge", () => ({
   sourceControlEnvironment: {
     startProjectClone: calls.startClone,
     startSignIn: calls.startSignIn,

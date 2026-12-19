@@ -3,7 +3,7 @@ import {
   type ComposerModelMentionOccurrence,
 } from "@exodus/client-runtime/conversation";
 import { isProviderSkillUserInvocable } from "@exodus/client-runtime/execution";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { filePreviewKind } from "@exodus/shared/filePreview";
 import { videoMimeType } from "@exodus/shared/video";
 import { msg } from "gt-react-native";

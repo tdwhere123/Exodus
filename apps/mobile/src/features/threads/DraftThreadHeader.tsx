@@ -1,7 +1,7 @@
 import { uuidv4 } from "../../lib/uuid";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNavigation } from "@react-navigation/native";
-import { vcsActionLabelText } from "@exodus/client-runtime/workspace/source-control";
+import { vcsActionLabelText } from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
 import { useGT, useMessages } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";

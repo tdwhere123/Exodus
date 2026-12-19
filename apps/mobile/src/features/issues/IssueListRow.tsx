@@ -1,4 +1,4 @@
-import type { EnvironmentIssueEntry } from "@exodus/client-runtime/workspace/source-control";
+import type { EnvironmentIssueEntry } from "@exodus/client-runtime/workspace/source-control/issue/list";
 import { useGT } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, View } from "react-native";

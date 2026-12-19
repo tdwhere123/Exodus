@@ -1,7 +1,5 @@
-import {
-  resolveDefaultBranchActionDialogCopy,
-  sourceControlClients,
-} from "@exodus/client-runtime/workspace/source-control";
+import { resolveDefaultBranchActionDialogCopy } from "@exodus/client-runtime/workspace/source-control/git/actions";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { resolveAutoFeatureBranchName } from "@exodus/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";

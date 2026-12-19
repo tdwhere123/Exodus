@@ -5,7 +5,7 @@ import {
   issueTrackerBindInput,
   issueTrackerScopeOptions,
   issueTrackerSummary,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/issue/trackers";
 import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -19,7 +19,7 @@ import { useRef, useState } from "react";
 import { useEnvironmentScope } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
 import { useEnvironment } from "~/environments/environments";
-import { issueTrackerEnvironment } from "~/environments/workspace/sourceControl";
+import { issueTrackerEnvironment } from "~/environments/workspace/issueTrackers";
 import { ensureLocalApi } from "~/host/localApi";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";

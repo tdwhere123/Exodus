@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { PullRequestDiffResult } from "@exodus/contracts/workspace";
 import type { ReviewParsedDiff } from "../review/reviewModel";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import * as reviewModel from "../review/reviewModel";
 import {
   combinePullRequestDiffPages,

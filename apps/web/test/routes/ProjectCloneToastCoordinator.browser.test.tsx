@@ -42,7 +42,7 @@ vi.mock("~/routes/-coordinators/projectClones", () => ({
   useEnvironmentProjectClones: mocks.projectClones,
   isProjectCloneToastSilenced: () => false,
 }));
-vi.mock("~/environments/workspace/sourceControl", () => ({
+vi.mock("~/environments/workspace/forge", () => ({
   sourceControlEnvironment: {
     cancelProjectClone: vi.fn(),
     retryProjectClone: mocks.retry,

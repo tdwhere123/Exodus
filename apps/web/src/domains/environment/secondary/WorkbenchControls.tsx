@@ -6,7 +6,7 @@ import {
   PULL_REQUEST_REACTION_ORDER,
   pullRequestReactionEmoji,
   pullRequestReactionName,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/reactions";
 import type { PullRequestReaction, PullRequestReactionContent } from "@exodus/contracts/workspace";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";

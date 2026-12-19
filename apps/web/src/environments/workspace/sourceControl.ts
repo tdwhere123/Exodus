@@ -4,17 +4,12 @@ import type {
   AtomCommandResult,
   AtomCommandSuccess,
 } from "@exodus/client-runtime/transport/rpc";
+import { createVcsEnvironmentAtoms } from "@exodus/client-runtime/workspace/source-control/git/vcs";
 import {
-  createIssueEnvironmentAtoms,
-  createIssueTrackerEnvironmentAtoms,
-  createPullRequestEnvironmentAtoms,
-  createReviewEnvironmentAtoms,
-  createSourceControlEnvironmentAtoms,
   createVcsActionManager,
-  createVcsEnvironmentAtoms,
   VcsActionUnavailableError,
   type RunVcsStackedActionInput,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
 import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
@@ -31,19 +26,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { readEnvironmentScope, useEnvironmentScope } from "../access";
 
-export const sourceControlEnvironment = createSourceControlEnvironmentAtoms(connectionAtomRuntime);
-export const pullRequestEnvironment = createPullRequestEnvironmentAtoms(
-  connectionAtomRuntime,
-  {},
-  {
-    showPendingEdits: false,
-  },
-);
-export const issueEnvironment = createIssueEnvironmentAtoms(connectionAtomRuntime);
-export const issueTrackerEnvironment = createIssueTrackerEnvironmentAtoms(connectionAtomRuntime);
 export const vcsEnvironment = createVcsEnvironmentAtoms(connectionAtomRuntime);
 const vcsActionManager = createVcsActionManager(connectionAtomRuntime);
-export const reviewEnvironment = createReviewEnvironmentAtoms(connectionAtomRuntime);
 
 interface SourceControlActionScope {
   readonly environmentId: EnvironmentId | null;

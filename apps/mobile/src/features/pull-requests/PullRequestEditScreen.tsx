@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { useAtomValue } from "@effect/atom-react";

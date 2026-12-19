@@ -8,7 +8,7 @@ import {
   mediaFileReference,
   mediaUrlReference,
 } from "@exodus/client-runtime/content";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { SOURCE_CONTROL_MEDIA_ASSET } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";

@@ -1,7 +1,7 @@
 import {
   canEditPullRequestComment,
   canResolvePullRequestThread,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/editing";
 import {
   pullRequestConversationThreads,
   type PullRequestActivity as Activity,
@@ -15,7 +15,7 @@ import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { formatEnvironmentQueryError } from "~/rpc/environmentQuery";
-import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/pullRequests";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { WorkbenchMessageForm, WorkbenchReactions } from "../WorkbenchControls";

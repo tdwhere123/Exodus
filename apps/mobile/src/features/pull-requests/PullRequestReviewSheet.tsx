@@ -7,7 +7,7 @@ import {
   type StaticScreenProps,
   useFocusEffect,
 } from "@react-navigation/native";
-import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import type { PullRequestReviewVerdict } from "@exodus/contracts/workspace";

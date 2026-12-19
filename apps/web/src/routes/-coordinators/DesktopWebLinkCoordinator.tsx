@@ -3,10 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
-import {
-  resolveChangeRequestLinkTarget,
-  sourceControlClients,
-} from "@exodus/client-runtime/workspace/source-control";
+import { resolveChangeRequestLinkTarget } from "@exodus/client-runtime/workspace/source-control/pull-request/change-request-links";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { promptLinkAppPath } from "@exodus/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@exodus/shared/remote";
 import { useRouter } from "@tanstack/react-router";

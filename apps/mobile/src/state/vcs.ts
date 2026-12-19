@@ -1,7 +1,5 @@
-import {
-  createVcsActionManager,
-  createVcsEnvironmentAtoms,
-} from "@exodus/client-runtime/workspace/source-control";
+import { createVcsActionManager } from "@exodus/client-runtime/workspace/source-control/git/vcs-action";
+import { createVcsEnvironmentAtoms } from "@exodus/client-runtime/workspace/source-control/git/vcs";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

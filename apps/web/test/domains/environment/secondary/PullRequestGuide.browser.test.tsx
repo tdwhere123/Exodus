@@ -35,7 +35,7 @@ vi.mock("~/rpc/environmentQuery", async (importOriginal) => {
 vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
-vi.mock("~/environments/workspace/sourceControl", () => ({
+vi.mock("~/environments/workspace/pullRequests", () => ({
   pullRequestEnvironment: {
     activity: () => "activity",
     reviewGuide: () => "guide",

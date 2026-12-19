@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/pullRequests";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";

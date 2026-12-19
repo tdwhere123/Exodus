@@ -71,9 +71,137 @@
       "types": "./src/workspace/files/assemblyHighlighting.ts",
       "default": "./src/workspace/files/assemblyHighlighting.ts"
     },
-    "./workspace/source-control": {
-      "types": "./src/workspace/source-control/index.ts",
-      "default": "./src/workspace/source-control/index.ts"
+    "./workspace/source-control/diff/count": {
+      "types": "./src/workspace/source-control/diff/diffCount.ts",
+      "default": "./src/workspace/source-control/diff/diffCount.ts"
+    },
+    "./workspace/source-control/diff/file-order": {
+      "types": "./src/workspace/source-control/diff/diffFileOrder.ts",
+      "default": "./src/workspace/source-control/diff/diffFileOrder.ts"
+    },
+    "./workspace/source-control/forge/clients": {
+      "types": "./src/workspace/source-control/forge/sourceControlClients.ts",
+      "default": "./src/workspace/source-control/forge/sourceControlClients.ts"
+    },
+    "./workspace/source-control/forge/state": {
+      "types": "./src/workspace/source-control/forge/sourceControl.ts",
+      "default": "./src/workspace/source-control/forge/sourceControl.ts"
+    },
+    "./workspace/source-control/git/actions": {
+      "types": "./src/workspace/source-control/git/gitActions.ts",
+      "default": "./src/workspace/source-control/git/gitActions.ts"
+    },
+    "./workspace/source-control/git/refs": {
+      "types": "./src/workspace/source-control/git/vcsRef.ts",
+      "default": "./src/workspace/source-control/git/vcsRef.ts"
+    },
+    "./workspace/source-control/git/review": {
+      "types": "./src/workspace/source-control/git/review.ts",
+      "default": "./src/workspace/source-control/git/review.ts"
+    },
+    "./workspace/source-control/git/state": {
+      "types": "./src/workspace/source-control/git/git.ts",
+      "default": "./src/workspace/source-control/git/git.ts"
+    },
+    "./workspace/source-control/git/status-revalidation": {
+      "types": "./src/workspace/source-control/git/vcsStatusRevalidation.ts",
+      "default": "./src/workspace/source-control/git/vcsStatusRevalidation.ts"
+    },
+    "./workspace/source-control/git/vcs": {
+      "types": "./src/workspace/source-control/git/vcs.ts",
+      "default": "./src/workspace/source-control/git/vcs.ts"
+    },
+    "./workspace/source-control/git/vcs-action": {
+      "types": "./src/workspace/source-control/git/vcsAction.ts",
+      "default": "./src/workspace/source-control/git/vcsAction.ts"
+    },
+    "./workspace/source-control/issue/links": {
+      "types": "./src/workspace/source-control/issue/issueLinks.ts",
+      "default": "./src/workspace/source-control/issue/issueLinks.ts"
+    },
+    "./workspace/source-control/issue/list": {
+      "types": "./src/workspace/source-control/issue/issueList.ts",
+      "default": "./src/workspace/source-control/issue/issueList.ts"
+    },
+    "./workspace/source-control/issue/presentation": {
+      "types": "./src/workspace/source-control/issue/issuePresentation.ts",
+      "default": "./src/workspace/source-control/issue/issuePresentation.ts"
+    },
+    "./workspace/source-control/issue/selection": {
+      "types": "./src/workspace/source-control/issue/issueSelection.ts",
+      "default": "./src/workspace/source-control/issue/issueSelection.ts"
+    },
+    "./workspace/source-control/issue/state": {
+      "types": "./src/workspace/source-control/issue/issues.ts",
+      "default": "./src/workspace/source-control/issue/issues.ts"
+    },
+    "./workspace/source-control/issue/trackers": {
+      "types": "./src/workspace/source-control/issue/issueTrackers.ts",
+      "default": "./src/workspace/source-control/issue/issueTrackers.ts"
+    },
+    "./workspace/source-control/pull-request/change-request-links": {
+      "types": "./src/workspace/source-control/pull-request/links/changeRequestLinks.ts",
+      "default": "./src/workspace/source-control/pull-request/links/changeRequestLinks.ts"
+    },
+    "./workspace/source-control/pull-request/checks": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestChecks.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestChecks.ts"
+    },
+    "./workspace/source-control/pull-request/diff-fold": {
+      "types": "./src/workspace/source-control/pull-request/state/pullRequestDiffFold.ts",
+      "default": "./src/workspace/source-control/pull-request/state/pullRequestDiffFold.ts"
+    },
+    "./workspace/source-control/pull-request/diff-http": {
+      "types": "./src/workspace/source-control/pull-request/state/pullRequestDiffHttp.ts",
+      "default": "./src/workspace/source-control/pull-request/state/pullRequestDiffHttp.ts"
+    },
+    "./workspace/source-control/pull-request/editing": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestEditing.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestEditing.ts"
+    },
+    "./workspace/source-control/pull-request/link-input": {
+      "types": "./src/workspace/source-control/pull-request/links/pullRequestLinkInput.ts",
+      "default": "./src/workspace/source-control/pull-request/links/pullRequestLinkInput.ts"
+    },
+    "./workspace/source-control/pull-request/markdown": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestMarkdown.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestMarkdown.ts"
+    },
+    "./workspace/source-control/pull-request/project-filter": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestProjectFilter.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestProjectFilter.ts"
+    },
+    "./workspace/source-control/pull-request/query": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestQuery.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestQuery.ts"
+    },
+    "./workspace/source-control/pull-request/reactions": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestReactions.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestReactions.ts"
+    },
+    "./workspace/source-control/pull-request/references": {
+      "types": "./src/workspace/source-control/pull-request/links/pullRequestReferences.ts",
+      "default": "./src/workspace/source-control/pull-request/links/pullRequestReferences.ts"
+    },
+    "./workspace/source-control/pull-request/review-guide-tour": {
+      "types": "./src/workspace/source-control/pull-request/core/reviewGuideTour.ts",
+      "default": "./src/workspace/source-control/pull-request/core/reviewGuideTour.ts"
+    },
+    "./workspace/source-control/pull-request/reviewers": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestReviewers.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestReviewers.ts"
+    },
+    "./workspace/source-control/pull-request/selection": {
+      "types": "./src/workspace/source-control/pull-request/core/pullRequestSelection.ts",
+      "default": "./src/workspace/source-control/pull-request/core/pullRequestSelection.ts"
+    },
+    "./workspace/source-control/pull-request/state": {
+      "types": "./src/workspace/source-control/pull-request/state/pullRequests.ts",
+      "default": "./src/workspace/source-control/pull-request/state/pullRequests.ts"
+    },
+    "./workspace/source-control/pull-request/threads": {
+      "types": "./src/workspace/source-control/pull-request/links/threadPullRequests.ts",
+      "default": "./src/workspace/source-control/pull-request/links/threadPullRequests.ts"
     },
     "./workspace/device": {
       "types": "./src/workspace/device/index.ts",

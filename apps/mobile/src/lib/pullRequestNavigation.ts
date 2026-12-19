@@ -1,8 +1,6 @@
 import { parsePullRequestAnchor } from "@exodus/shared/pullRequestAnchor";
-import {
-  resolveChangeRequestLinkTarget,
-  sourceControlClients,
-} from "@exodus/client-runtime/workspace/source-control";
+import { resolveChangeRequestLinkTarget } from "@exodus/client-runtime/workspace/source-control/pull-request/change-request-links";
+import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { IssueRef } from "@exodus/contracts/workspace";

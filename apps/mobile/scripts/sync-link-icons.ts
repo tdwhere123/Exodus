@@ -8,7 +8,7 @@ import * as NodeURL from "node:url";
 import {
   sourceControlClients,
   type SourceControlIcon,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/forge/clients";
 
 const appDirectory = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),

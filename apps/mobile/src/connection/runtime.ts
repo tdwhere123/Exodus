@@ -4,7 +4,7 @@ import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
 } from "@exodus/client-runtime/execution";
-import { PullRequestDiffLoader } from "@exodus/client-runtime/workspace/source-control";
+import * as PullRequestDiffLoader from "@exodus/client-runtime/workspace/source-control/pull-request/diff-http";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 

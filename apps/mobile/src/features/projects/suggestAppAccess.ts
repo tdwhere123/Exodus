@@ -3,7 +3,7 @@ import type {
   SourceControlAppAccess,
   SourceControlAppAccessInput,
 } from "@exodus/contracts/workspace";
-import { appSignInTargetForRemote } from "@exodus/client-runtime/workspace/source-control";
+import { appSignInTargetForRemote } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { msg } from "gt-react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

@@ -1,4 +1,4 @@
-import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
+import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control/diff/count";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,

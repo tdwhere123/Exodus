@@ -1,5 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
+import type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import type { PullRequestActor } from "@exodus/contracts/workspace";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import { Image } from "expo-image";

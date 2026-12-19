@@ -1,7 +1,7 @@
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/pull-request/threads";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
@@ -10,7 +10,7 @@ import {
 import { resolveFilesystemReadAccess } from "@exodus/client-runtime/workspace";
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
-import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control";
+import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-control/git/refs";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   THREAD_SEARCH_QUERY_MAX_LENGTH,

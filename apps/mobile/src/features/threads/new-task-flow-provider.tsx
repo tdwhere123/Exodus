@@ -78,7 +78,7 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
 import { EnvironmentProject } from "@exodus/client-runtime/execution";
-import type { VcsRef } from "@exodus/client-runtime/workspace/source-control";
+import type { VcsRef } from "@exodus/client-runtime/workspace/source-control/git/refs";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,

@@ -1,4 +1,4 @@
-import type { SourceControlIcon } from "@exodus/client-runtime/workspace/source-control";
+import type { SourceControlIcon } from "@exodus/client-runtime/workspace/source-control/forge/clients";
 import { useId, type SVGProps } from "react";
 
 /** Draws a host's mark from its definition's artwork. */

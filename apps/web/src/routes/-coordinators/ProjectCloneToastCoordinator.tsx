@@ -18,7 +18,7 @@ import {
   isProjectCloneToastSilenced,
   useEnvironmentProjectClones,
 } from "~/routes/-coordinators/projectClones";
-import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
+import { sourceControlEnvironment } from "~/environments/workspace/forge";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 

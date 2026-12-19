@@ -2,7 +2,7 @@ import { useNavigation, useRoute, StackActions } from "@react-navigation/native"
 import {
   isStandaloneIssueLink,
   resolveIssueLinkTarget,
-} from "@exodus/client-runtime/workspace/source-control";
+} from "@exodus/client-runtime/workspace/source-control/issue/links";
 import {
   nativePullRequestDestination,
   pullRequestCandidateForIssueLink,
