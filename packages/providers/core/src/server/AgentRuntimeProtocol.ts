@@ -457,6 +457,8 @@ export type AgentRuntimeEvent =
       readonly contentIndex: number;
       readonly kind: "text" | "reasoning";
       readonly delta: string;
+      /** Full block through this delta, including text consumed before a child handoff. */
+      readonly text: string;
     }
   | {
       readonly type: "content.completed";

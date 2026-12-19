@@ -79,6 +79,7 @@ export function selectInheritedBackgroundTurnItems(input: {
 }
 
 export function streamedThreadId(event: ProviderAdapterV2Event): ThreadId | null {
+  if (event.type === "content.snapshot") return event.threadId;
   if (event.type === "message.updated") return event.message.threadId;
   if (event.type === "turn_item.updated") return event.turnItem.threadId;
   return null;
@@ -303,6 +304,10 @@ export function routeProviderEvent(
     }
     case "subagent.updated":
       return routeSubagentUpdate(event, input, state, ownership);
+    case "content.delta":
+    case "content.completed":
+    case "content.snapshot":
+      return [ownsRun(event.runId) || ownsChildThread(event.threadId), state];
     case "message.updated":
       return [ownsRun(event.message.runId) || ownsChildThread(event.message.threadId), state];
     case "steer.updated":

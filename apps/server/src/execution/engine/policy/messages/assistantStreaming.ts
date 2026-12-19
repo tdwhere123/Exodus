@@ -128,7 +128,13 @@ interface StreamTrack {
   readonly scan: AssistantTextScan;
 }
 
+type ContentSnapshot = Extract<ProviderAdapterV2Event, { type: "content.snapshot" }>;
+const contentKey = (event: Pick<ContentSnapshot, "providerTurnId" | "contentIndex">) =>
+  `${event.providerTurnId}:${event.contentIndex}`;
+
 function streamedMessage(event: ProviderAdapterV2Event): StreamedMessage | null {
+  if (event.type === "content.snapshot")
+    return { id: contentKey(event), text: event.text, streaming: event.streaming };
   if (event.type === "message.updated" && event.message.role === "assistant") return event.message;
   if (
     event.type === "turn_item.updated" &&
@@ -139,6 +145,7 @@ function streamedMessage(event: ProviderAdapterV2Event): StreamedMessage | null 
 }
 
 function withText(event: ProviderAdapterV2Event, text: string): ProviderAdapterV2Event {
+  if (event.type === "content.snapshot") return { ...event, text };
   if (event.type === "message.updated") return { ...event, message: { ...event.message, text } };
   if (
     event.type === "turn_item.updated" &&
@@ -168,6 +175,13 @@ export function makeAssistantStreamingFilter(
   };
   return {
     filter(event: ProviderAdapterV2Event, now: number): ProviderAdapterV2Event | null {
+      if (event.type === "content.delta" || event.type === "content.completed") {
+        event = {
+          ...event,
+          type: "content.snapshot",
+          streaming: event.type === "content.delta",
+        };
+      }
       if (
         event.type === "node.updated" &&
         event.node.kind === "assistant_message" &&

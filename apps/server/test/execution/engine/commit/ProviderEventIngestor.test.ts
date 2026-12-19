@@ -8,6 +8,8 @@ import {
   MessageId,
   NodeId,
   ProviderDriverKind,
+  ProviderSessionId,
+  PositiveInt,
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
@@ -2640,4 +2642,83 @@ it.effect.each([
     );
     assert.isEmpty(persisted);
   }).pipe(Effect.provide(layerFailingWrites(errors))),
+);
+
+it.effect(
+  "materializes native content together, preserves identities and exposes no rows after a failed write",
+  () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const thread = yield* threadCreatedEvent(now);
+      yield* sink.write({ events: [thread] });
+      const owner = {
+        driver: ProviderDriverKind.make("pi"),
+        threadId: thread.threadId,
+        runId: RunId.make("native-content-run"),
+        rootNodeId: NodeId.make("native-content-root"),
+        providerThreadId: ProviderThreadId.make("native-content-thread"),
+        providerTurnId: ProviderTurnId.make("native-content-turn"),
+        contentIndex: 0,
+        ordinal: PositiveInt.make(1),
+        kind: "text" as const,
+        timestamp: now,
+        startedAt: now,
+      };
+      const input = {
+        providerSessionId: ProviderSessionId.make("native-content-session"),
+        providerInstanceId: modelSelection.instanceId,
+        threadId: thread.threadId,
+        event: { ...owner, type: "content.snapshot" as const, text: "Partial", streaming: true },
+      };
+      const failed = yield* Effect.exit(ingestor.ingestNormalized(input));
+      assert.isTrue(Exit.isFailure(failed));
+      const absent = yield* projections.getThreadProjection(thread.threadId);
+      assert.isEmpty(absent.messages);
+      assert.isEmpty(absent.turnItems);
+      assert.isEmpty(absent.nodes);
+      const written = yield* ingestor.ingestNormalized(input);
+      assert.deepEqual(
+        written.map((stored) => stored.event.type),
+        ["node.updated", "message.updated", "turn-item.updated"],
+      );
+      const first = yield* projections.getThreadProjection(thread.threadId);
+      yield* ingestor.ingestNormalized({
+        ...input,
+        event: { ...input.event, text: "Final", streaming: false },
+      });
+      yield* ingestor.ingestNormalized({
+        ...input,
+        event: {
+          ...input.event,
+          kind: "reasoning",
+          contentIndex: 1,
+          ordinal: PositiveInt.make(2),
+          text: "Thought",
+          streaming: false,
+        },
+      });
+      const restored = yield* projections.getThreadProjection(thread.threadId);
+      assert.lengthOf(restored.messages, 1);
+      assert.strictEqual(restored.messages[0]!.id, first.messages[0]!.id);
+      assert.strictEqual(restored.messages[0]!.text, "Final");
+      assert.isFalse(restored.messages[0]!.streaming);
+      assert.deepEqual(
+        restored.turnItems.map((item) => [item.type, item.status]),
+        [
+          ["assistant_message", "completed"],
+          ["reasoning", "completed"],
+        ],
+      );
+      assert.strictEqual(restored.turnItems[0]!.id, first.turnItems[0]!.id);
+      assert.isTrue(restored.nodes.every((node) => node.status === "completed"));
+    }).pipe(
+      Effect.provide(
+        layerFailingWrites([constraintFailure], (events) =>
+          events.some((event) => event.type === "message.updated"),
+        ),
+      ),
+    ),
 );

@@ -535,6 +535,7 @@ describe("AgentRuntimeBridge", () => {
                 kind: "text",
                 contentIndex: 0,
                 delta: "stale",
+                text: "stale",
               },
               {
                 type: "tool.started",
@@ -569,9 +570,10 @@ describe("AgentRuntimeBridge", () => {
                 kind: "text",
                 contentIndex: 0,
                 delta: "fresh",
+                text: "fresh",
               },
             ]);
-            yield* until("message.updated");
+            yield* until("content.delta");
             const pending = adapted.flatMap((ev) =>
               ev.type === "runtime_request.updated" ? [ev.runtimeRequest] : [],
             );
@@ -580,11 +582,64 @@ describe("AgentRuntimeBridge", () => {
               [[b, "pending"]],
             );
             assert.deepEqual(
-              adapted.flatMap((ev) => (ev.type === "message.updated" ? [ev.message.text] : [])),
+              adapted.flatMap((ev) => (ev.type === "content.delta" ? [ev.delta] : [])),
               ["fresh"],
             );
+            assert.isFalse(adapted.some((ev) => ev.type === "message.updated"));
+            assert.isFalse(
+              adapted.some(
+                (ev) =>
+                  ev.type === "turn_item.updated" &&
+                  (ev.turnItem.type === "assistant_message" || ev.turnItem.type === "reasoning"),
+              ),
+            );
+            const fresh = adapted.find((ev) => ev.type === "content.delta");
+            assert.strictEqual(fresh?.type === "content.delta" && fresh.ordinal, 2);
             assert.isFalse(
               adapted.some((ev) => ev.type === "node.updated" && ev.node.kind === "tool_call"),
+            );
+            yield* Queue.offerAll(eventQueue, [
+              {
+                type: "tool.started",
+                turnId: b,
+                timestamp,
+                toolCallId: "fresh-tool",
+                toolName: "read",
+                args: {},
+              },
+              {
+                type: "content.delta",
+                turnId: b,
+                timestamp,
+                contentIndex: 1,
+                kind: "reasoning",
+                delta: "Thinking",
+                text: "Thinking",
+              },
+              {
+                type: "content.completed",
+                turnId: b,
+                timestamp,
+                contentIndex: 0,
+                kind: "text",
+                text: "fresh final",
+              },
+            ]);
+            yield* until("content.completed");
+            assert.deepEqual(
+              adapted.flatMap((ev) => {
+                if (ev.type === "content.delta" || ev.type === "content.completed")
+                  return [[ev.type, ev.ordinal]];
+                if (ev.type === "turn_item.updated" && ev.turnItem.type === "dynamic_tool")
+                  return [["tool", ev.turnItem.ordinal]];
+                return [];
+              }),
+              [
+                ["content.delta", 2],
+                ["tool", 3],
+                ["content.delta", 4],
+                ["content.completed", 2],
+              ],
             );
             const response = { requestId: pending[0]!.id, decision: "accept" } as const;
             yield* runtime.respondToRuntimeRequest(response);
@@ -950,9 +1005,10 @@ describe("AgentRuntimeBridge", () => {
               contentIndex: 0,
               kind: "text",
               delta: "B",
+              text: "B",
               timestamp,
             });
-            yield* until("message.updated");
+            yield* until("content.delta");
             yield* Deferred.succeed(ack, undefined);
             yield* Fiber.join(starting);
             assert.isTrue(

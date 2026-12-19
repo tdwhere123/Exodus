@@ -11,7 +11,6 @@ import type {
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type {
-  MessageId,
   NodeId,
   ProviderDriverKind,
   RunId,
@@ -43,16 +42,6 @@ export interface TrackedTool {
   readonly startedAt: DateTime.Utc;
 }
 
-export interface TrackedContent {
-  readonly itemId: TurnItemId;
-  readonly nodeId: NodeId;
-  readonly messageId: MessageId;
-  readonly ordinal: number;
-  readonly kind: "text" | "reasoning";
-  text: string;
-  readonly startedAt: DateTime.Utc;
-}
-
 export interface TrackedRequest {
   readonly runtimeRequestId: RuntimeRequestId;
   readonly method: "select" | "confirm" | "input" | "editor" | "ask_user";
@@ -70,7 +59,10 @@ export interface BridgeTurnContext {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly toolItems: Map<string, TrackedTool>;
-  readonly contentItems: Map<number, TrackedContent>;
+  readonly contentPositions: Map<
+    number,
+    { readonly ordinal: number; readonly startedAt: DateTime.Utc }
+  >;
   nextItemOrdinal: number;
   abortRequested?: boolean | undefined;
   compactionItem?:

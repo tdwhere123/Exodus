@@ -8,9 +8,12 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
-import { runtimeFailureTerminal } from "../../commit/providerEventNormalization.ts";
+import {
+  runtimeFailureTerminal,
+  runtimeContentIdentity,
+} from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
-import { isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
+import { detachChildProjection, isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
@@ -18,6 +21,7 @@ import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes
 export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   scope,
   providerEventIngestor,
+  idAllocator,
   previewAgentActivity,
   turnItemPositions,
   threadCommands,
@@ -44,6 +48,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>,
   | "scope"
   | "providerEventIngestor"
+  | "idAllocator"
   | "previewAgentActivity"
   | "turnItemPositions"
   | "threadCommands"
@@ -87,38 +92,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       !routing.ownedThreadIds.has(event.subagent.childThreadId)
     ) {
       const moved = event.subagent;
-      const detached = yield* Ref.modify(openRunOwnedSubagents, (current) => {
-        const subagentIds = new Set([moved.id]);
-        for (const subagent of current.subagents.values()) {
-          if (subagent.threadId === moved.childThreadId) subagentIds.add(subagent.id);
-        }
-        const childTurnItems = new Map(
-          [...current.childTurnItems].filter(([, item]) => item.threadId !== moved.childThreadId),
-        );
-        const turnItems = new Map(current.turnItems);
-        turnItems.delete(moved.id);
-        const detachedItems = new Set(
-          [...current.childTurnItems.values(), ...current.turnItems.values()]
-            .filter((item) => item.threadId === moved.childThreadId || item.nodeId === moved.id)
-            .map((item) => item.id),
-        );
-        return [
-          { itemIds: detachedItems, subagentIds },
-          {
-            subagents: new Map([...current.subagents].filter(([id]) => !subagentIds.has(id))),
-            turnItems,
-            childTurnItems,
-            nodes: new Map(
-              [...current.nodes].filter(
-                ([id, node]) => id !== moved.id && node.threadId !== moved.childThreadId,
-              ),
-            ),
-            linkedChildThreadIds: new Set(
-              [...current.linkedChildThreadIds].filter((id) => id !== moved.childThreadId),
-            ),
-          },
-        ];
-      });
+      const detached = yield* Ref.modify(openRunOwnedSubagents, (current) =>
+        detachChildProjection(current, moved),
+      );
       yield* Ref.update(
         activeChildSubagents,
         (current) =>
@@ -185,6 +161,26 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     });
     if (isRootProviderThreadUpdate && rootTerminalAlreadySeen && storedEvents.length === 0) {
       yield* Ref.set(providerThreadOwnerLost, true);
+    }
+    if (deliveredEvent.type === "content.snapshot") {
+      // Track only committed compatibility rows, including child content first shown by idle flush.
+      for (const stored of storedEvents) {
+        const committed = stored.event;
+        if (committed.type === "node.updated")
+          yield* trackChildLifecycle(
+            { type: "node.updated", driver: deliveredEvent.driver, node: committed.payload },
+            true,
+          );
+        if (committed.type === "turn-item.updated")
+          yield* trackChildLifecycle(
+            {
+              type: "turn_item.updated",
+              driver: deliveredEvent.driver,
+              turnItem: committed.payload,
+            },
+            true,
+          );
+      }
     }
     return storedEvents.length;
   });
@@ -309,18 +305,12 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       }
     } else if (deliveredEvent) {
       storedEventCount = yield* ingestDelivered(event, deliveredEvent);
-    } else if (
-      event.type === "turn_item.updated" &&
-      (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning") &&
-      event.turnItem.streaming &&
-      !reservedHeldTurnItemIds.has(event.turnItem.id)
-    ) {
-      yield* turnItemPositions.allocate({
-        threadId: event.turnItem.threadId,
-        turnItemId: event.turnItem.id,
-        runId: event.turnItem.runId,
-      });
-      reservedHeldTurnItemIds.add(event.turnItem.id);
+    } else {
+      const held = heldContentPosition(event, idAllocator);
+      if (held && !reservedHeldTurnItemIds.has(held.turnItemId)) {
+        yield* turnItemPositions.allocate(held);
+        reservedHeldTurnItemIds.add(held.turnItemId);
+      }
     }
     if (event.type === "provider_thread.updated") {
       if (event.providerThread.id === input.providerThread.id && storedEventCount > 0) {
@@ -336,13 +326,14 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         }
       }
     }
-    if (
-      event.type === "turn_item.updated" &&
-      event.turnItem.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId
-    ) {
-      yield* Ref.update(latestTurnItemOrdinal, (current) =>
-        Math.max(current, event.turnItem.ordinal),
-      );
+    const ordered =
+      event.type === "turn_item.updated"
+        ? event.turnItem
+        : event.type === "content.delta" || event.type === "content.completed"
+          ? event
+          : null;
+    if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {
+      yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
     }
     if (event.type === "turn.terminal" || event.type === "turn.settled") {
       const terminal = event.type === "turn.settled" ? runtimeFailureTerminal(event) : event;
@@ -368,3 +359,25 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     ingestEvent,
   };
 });
+
+function heldContentPosition(
+  event: ProviderAdapterV2Event,
+  idAllocator: Parameters<typeof runtimeContentIdentity>[0],
+) {
+  if (event.type === "content.delta") {
+    return {
+      threadId: event.threadId,
+      runId: event.runId,
+      turnItemId: runtimeContentIdentity(idAllocator, event).itemId,
+    };
+  }
+  if (
+    event.type === "turn_item.updated" &&
+    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning") &&
+    event.turnItem.streaming
+  ) {
+    const { threadId, runId, id: turnItemId } = event.turnItem;
+    return { threadId, runId, turnItemId };
+  }
+  return null;
+}

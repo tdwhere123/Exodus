@@ -395,14 +395,135 @@ export function runtimeFailureTerminal(
   };
 }
 
+export function runtimeContentIdentity(
+  idAllocator: IdAllocator.IdAllocatorV2["Service"],
+  event: Extract<
+    ProviderAdapterV2Event,
+    { type: "content.delta" | "content.completed" | "content.snapshot" }
+  >,
+) {
+  const nativeItemId = `${event.providerTurnId}:content:${event.contentIndex}`;
+  const ref = { driver: event.driver, nativeItemId };
+  return {
+    itemId: idAllocator.derive.turnItemFromProviderItem(ref),
+    nodeId: idAllocator.derive.nodeFromProviderItem(ref),
+    messageId: idAllocator.derive.messageFromProviderItem(ref),
+    nativeItemId,
+  };
+}
+
+// Existing message/timeline readers still require these rows. One content delivery commits
+// them together; the session and Run never manufacture V2 message or turn-item snapshots.
+const normalizeContentSnapshot = Effect.fn("ProviderEventIngestor.normalizeContentSnapshot")(
+  function* (
+    deps: NormalizationDeps,
+    input: ProviderEventIngestInput,
+    event: Extract<ProviderAdapterV2Event, { type: "content.snapshot" }>,
+  ) {
+    const ids = runtimeContentIdentity(deps.idAllocator, event);
+    const status = event.streaming ? ("running" as const) : ("completed" as const);
+    const completedAt = event.streaming ? null : event.timestamp;
+    const node = {
+      id: ids.nodeId,
+      threadId: event.threadId,
+      runId: event.runId,
+      parentNodeId: event.rootNodeId,
+      rootNodeId: event.rootNodeId,
+      kind: event.kind === "reasoning" ? ("reasoning" as const) : ("assistant_message" as const),
+      status,
+      countsForRun: false,
+      providerThreadId: event.providerThreadId,
+      providerTurnId: event.providerTurnId,
+      nativeItemRef: {
+        driver: event.driver,
+        nativeId: ids.nativeItemId,
+        strength: "strong" as const,
+      },
+      runtimeRequestId: null,
+      checkpointScopeId: null,
+      startedAt: event.startedAt,
+      completedAt,
+    };
+    const events: OrchestrationV2DomainEvent[] = [];
+    const append = (
+      type: OrchestrationV2DomainEvent["type"],
+      payload: OrchestrationV2DomainEvent["payload"],
+    ) =>
+      deps.makeDomainEvent(input, {
+        type,
+        payload,
+        threadId: event.threadId,
+        runId: event.runId,
+        nodeId: ids.nodeId,
+        occurredAt: event.timestamp,
+      });
+    if (!(yield* deps.projections.isNodeStored(node)))
+      events.push(yield* append("node.updated", node));
+    if (event.kind === "text") {
+      events.push(
+        yield* append("message.updated", {
+          id: ids.messageId,
+          threadId: event.threadId,
+          runId: event.runId,
+          nodeId: ids.nodeId,
+          role: "assistant",
+          text: event.text,
+          attachments: [],
+          streaming: event.streaming,
+          createdBy: "agent",
+          creationSource: "provider",
+          createdAt: event.startedAt,
+          updatedAt: event.timestamp,
+        }),
+      );
+    }
+    const base = {
+      id: ids.itemId,
+      threadId: event.threadId,
+      runId: event.runId,
+      nodeId: ids.nodeId,
+      providerThreadId: event.providerThreadId,
+      providerTurnId: event.providerTurnId,
+      nativeItemRef: {
+        driver: event.driver,
+        nativeId: `${event.providerTurnId}:${event.contentIndex}`,
+        strength: "strong" as const,
+      },
+      parentItemId: null,
+      ordinal: event.ordinal,
+      status,
+      title: null,
+      startedAt: event.startedAt,
+      completedAt,
+      updatedAt: event.timestamp,
+      text: event.text,
+      streaming: event.streaming,
+    };
+    events.push(
+      yield* append(
+        "turn-item.updated",
+        event.kind === "reasoning"
+          ? { ...base, type: "reasoning" }
+          : { ...base, type: "assistant_message", messageId: ids.messageId },
+      ),
+    );
+    return events;
+  },
+);
+
 export const normalizeProviderEvent = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
 ) {
   const { event } = input;
   switch (event.type) {
-    case "turn.settled":
-      return yield* normalizeTurnTerminal(deps, input, event);
+    case "content.snapshot":
+      return yield* normalizeContentSnapshot(deps, input, event);
+    case "content.delta":
+    case "content.completed":
+      return yield* Effect.die(
+        new Error("Runtime content must pass through its Run before commit"),
+      );
     case "app_thread.created":
       return yield* normalizeAppThreadCreated(deps, input, event);
     case "thread_model_selection.updated":
@@ -433,22 +554,7 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
           ];
     }
     case "provider_turn.updated":
-      return [
-        ...(["completed", "interrupted", "failed", "cancelled"].includes(event.providerTurn.status)
-          ? yield* deps.dismissNativeUserInputs(
-              input,
-              event.providerTurn.id,
-              event.threadId,
-              event.retainedRuntimeRequestIds,
-            )
-          : []),
-        yield* deps.makeDomainEvent(input, {
-          type: "provider-turn.updated",
-          ...(event.threadId === undefined ? {} : { threadId: event.threadId }),
-          payload: event.providerTurn,
-          nodeId: event.providerTurn.nodeId,
-        }),
-      ];
+      return yield* normalizeProviderTurn(deps, input, event);
     case "node.updated":
       // Adapters send an unchanged node again with each text delta. Compare with the stored node.
       if (yield* deps.projections.isNodeStored(event.node)) return [];
@@ -508,7 +614,31 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
     case "background_work.lost":
     case "prompt_suggestion.updated":
       return [];
+    case "turn.settled":
     case "turn.terminal":
       return yield* normalizeTurnTerminal(deps, input, event);
   }
+});
+
+const normalizeProviderTurn = Effect.fn("ProviderEventIngestor.normalizeProviderTurn")(function* (
+  deps: NormalizationDeps,
+  input: ProviderEventIngestInput,
+  event: Extract<ProviderAdapterV2Event, { type: "provider_turn.updated" }>,
+) {
+  return [
+    ...(["completed", "interrupted", "failed", "cancelled"].includes(event.providerTurn.status)
+      ? yield* deps.dismissNativeUserInputs(
+          input,
+          event.providerTurn.id,
+          event.threadId,
+          event.retainedRuntimeRequestIds,
+        )
+      : []),
+    yield* deps.makeDomainEvent(input, {
+      type: "provider-turn.updated",
+      ...(event.threadId === undefined ? {} : { threadId: event.threadId }),
+      payload: event.providerTurn,
+      nodeId: event.providerTurn.nodeId,
+    }),
+  ];
 });

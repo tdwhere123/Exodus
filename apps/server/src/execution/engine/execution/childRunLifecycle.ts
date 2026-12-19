@@ -336,3 +336,39 @@ export function makeInterruptResultTurnItem(input: {
     message: input.reason ?? "Stopped by the provider",
   };
 }
+
+export function detachChildProjection(
+  current: OpenRunOwnedSubagentProjection,
+  moved: OrchestrationV2Subagent,
+) {
+  const subagentIds = new Set([moved.id]);
+  for (const subagent of current.subagents.values()) {
+    if (subagent.threadId === moved.childThreadId) subagentIds.add(subagent.id);
+  }
+  const childTurnItems = new Map(
+    [...current.childTurnItems].filter(([, item]) => item.threadId !== moved.childThreadId),
+  );
+  const turnItems = new Map(current.turnItems);
+  turnItems.delete(moved.id);
+  const detachedItems = new Set(
+    [...current.childTurnItems.values(), ...current.turnItems.values()]
+      .filter((item) => item.threadId === moved.childThreadId || item.nodeId === moved.id)
+      .map((item) => item.id),
+  );
+  return [
+    { itemIds: detachedItems, subagentIds },
+    {
+      subagents: new Map([...current.subagents].filter(([id]) => !subagentIds.has(id))),
+      turnItems,
+      childTurnItems,
+      nodes: new Map(
+        [...current.nodes].filter(
+          ([id, node]) => id !== moved.id && node.threadId !== moved.childThreadId,
+        ),
+      ),
+      linkedChildThreadIds: new Set(
+        [...current.linkedChildThreadIds].filter((id) => id !== moved.childThreadId),
+      ),
+    },
+  ] as const;
+}

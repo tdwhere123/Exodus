@@ -3,7 +3,6 @@
  * into server execution-engine ingestion events.
  */
 import type {
-  OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderThread,
   OrchestrationV2RuntimeRequest,
@@ -76,97 +75,6 @@ function emitBridgeItemNode(
     },
   });
 }
-
-const translateContentEvent = Effect.fn("AgentRuntimeBridge.translateContentEvent")(function* (
-  driver: ProviderDriverKind,
-  idAllocator: IdAllocator.IdAllocatorV2["Service"],
-  turn: BridgeTurnContext,
-  thread: OrchestrationV2ProviderThread,
-  event: Extract<AgentRuntimeEvent, { readonly type: "content.delta" | "content.completed" }>,
-  emit: EmitEvent,
-) {
-  let entry = turn.contentItems.get(event.contentIndex);
-  if (!entry) {
-    const nativeId = `${turn.providerTurn.id}:content:${event.contentIndex}`;
-    entry = {
-      itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
-      nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-      messageId: idAllocator.derive.messageFromProviderItem({ driver, nativeItemId: nativeId }),
-      ordinal: turn.nextItemOrdinal++,
-      kind: event.kind,
-      text: "",
-      startedAt: event.timestamp,
-    };
-    turn.contentItems.set(event.contentIndex, entry);
-  }
-  entry.text = event.type === "content.completed" ? event.text : entry.text + event.delta;
-  const streaming = event.type === "content.delta";
-  const nativeId = `${turn.providerTurn.id}:content:${event.contentIndex}`;
-  yield* emitBridgeItemNode(emit, {
-    driver,
-    turn,
-    thread,
-    nodeId: entry.nodeId,
-    nativeId,
-    kind: entry.kind === "reasoning" ? "reasoning" : "assistant_message",
-    status: streaming ? "running" : "completed",
-    startedAt: entry.startedAt,
-    completedAt: streaming ? null : event.timestamp,
-  });
-  const base = {
-    id: entry.itemId,
-    threadId: turn.threadId,
-    runId: turn.runId,
-    nodeId: entry.nodeId,
-    providerThreadId: thread.id,
-    providerTurnId: turn.providerTurn.id,
-    nativeItemRef: {
-      driver,
-      nativeId: `${turn.providerTurn.id}:${event.contentIndex}`,
-      strength: "strong" as const,
-    },
-    parentItemId: null,
-    ordinal: entry.ordinal,
-    status: streaming ? ("running" as const) : ("completed" as const),
-    title: null,
-    startedAt: entry.startedAt,
-    completedAt: streaming ? null : event.timestamp,
-    updatedAt: event.timestamp,
-  };
-  if (entry.kind === "reasoning") {
-    return yield* emit({
-      type: "turn_item.updated",
-      driver,
-      turnItem: { ...base, type: "reasoning", text: entry.text, streaming },
-    });
-  }
-  const msg: OrchestrationV2ConversationMessage = {
-    id: entry.messageId,
-    threadId: turn.threadId,
-    runId: turn.runId,
-    nodeId: entry.nodeId,
-    role: "assistant",
-    text: entry.text,
-    attachments: [],
-    streaming,
-    createdBy: "agent",
-    creationSource: "provider",
-    createdAt: entry.startedAt,
-    updatedAt: event.timestamp,
-  };
-  yield* emit({ type: "message.updated", driver, message: msg });
-  yield* emit({
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      ...base,
-      type: "assistant_message",
-      messageId: entry.messageId,
-      text: entry.text,
-      streaming,
-    },
-  });
-});
 
 const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(function* (
   driver: ProviderDriverKind,
@@ -650,8 +558,25 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
         // Admission already published this turn for Stop, before the driver call.
         return;
       case "content.delta":
-      case "content.completed":
-        return yield* translateContentEvent(driver, idAllocator, turn, thread, event, emit);
+      case "content.completed": {
+        // Share first-appearance order with tools without accumulating content in the session.
+        let position = turn.contentPositions.get(event.contentIndex);
+        if (position === undefined) {
+          position = { ordinal: turn.nextItemOrdinal++, startedAt: event.timestamp };
+          turn.contentPositions.set(event.contentIndex, position);
+        }
+        return yield* emit({
+          ...event,
+          driver,
+          threadId: turn.threadId,
+          runId: turn.runId,
+          rootNodeId: turn.rootNodeId,
+          providerThreadId: thread.id,
+          providerTurnId: turn.providerTurn.id,
+          ordinal: PositiveInt.make(position.ordinal),
+          startedAt: position.startedAt,
+        });
+      }
       case "tool.delta": {
         const item = turn.toolItems.get(event.toolCallId);
         if (item && onCommandOutput) {

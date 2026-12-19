@@ -71,7 +71,8 @@ export interface ActiveTurnState {
   readonly toolArgs: Map<string, unknown>;
   readonly toolNames: Map<string, string>;
   readonly commandOutputBytes: Map<string, number>;
-  readonly contentBlocks: Map<number, { readonly kind: "text" | "reasoning"; text: string }>;
+  readonly contentBlocks: Map<number, { readonly contentIndex: number; text: string }>;
+  nextContentIndex: number;
   readonly steerAssemblyIds: Array<string>;
   readonly customFollowUpPrefixes: Map<
     string,
@@ -442,43 +443,38 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
   if (type === "message_update") {
     const ev = recordField(record, "assistantMessageEvent");
     const kind = recordString(ev, "type");
-    const index =
-      typeof ev === "object" &&
-      ev !== null &&
-      typeof (ev as Record<string, unknown>)["contentIndex"] === "number"
-        ? ((ev as Record<string, unknown>)["contentIndex"] as number)
-        : 0;
-    if (kind === "text_delta" || kind === "thinking_delta") {
+    const rawIndex = recordField(ev, "contentIndex");
+    const index = typeof rawIndex === "number" ? rawIndex : 0;
+    const streaming = kind === "text_delta" || kind === "thinking_delta";
+    if (!streaming && kind !== "text_end" && kind !== "thinking_end") return;
+    const block = turn.contentBlocks.get(index) ?? {
+      contentIndex: turn.nextContentIndex++,
+      text: "",
+    };
+    const identity = {
+      turnId: turn.turnId,
+      timestamp: now,
+      contentIndex: block.contentIndex,
+      kind: kind === "text_delta" || kind === "text_end" ? "text" : "reasoning",
+    } as const;
+    if (streaming) {
       const delta = recordString(ev, "delta") ?? "";
-      const blockKind = kind === "text_delta" ? "text" : "reasoning";
-      const prev = turn.contentBlocks.get(index) ?? { kind: blockKind, text: "" };
-      turn.contentBlocks.set(index, { kind: blockKind, text: prev.text + delta });
-      yield* emitEvent(ctx, {
-        type: "content.delta",
-        turnId: turn.turnId,
-        timestamp: now,
-        contentIndex: index,
-        kind: blockKind,
-        delta,
-      });
-    } else if (kind === "text_end" || kind === "thinking_end") {
-      const blockKind = kind === "text_end" ? "text" : "reasoning";
-      const full = recordString(ev, "content") ?? turn.contentBlocks.get(index)?.text ?? "";
-      if (blockKind === "text") turn.assistantText = full;
-      yield* emitEvent(ctx, {
-        type: "content.completed",
-        turnId: turn.turnId,
-        timestamp: now,
-        contentIndex: index,
-        kind: blockKind,
-        text: full,
-      });
+      block.text += delta;
+      turn.contentBlocks.set(index, block);
+      yield* emitEvent(ctx, { ...identity, type: "content.delta", delta, text: block.text });
+    } else {
+      const text = recordString(ev, "content") ?? block.text;
+      if (identity.kind === "text") turn.assistantText = text;
+      yield* emitEvent(ctx, { ...identity, type: "content.completed", text });
     }
     return;
   }
   if (type === "message_end") {
     const msg = recordField(record, "message");
     if (recordString(msg, "role") !== "assistant") return;
+    // Pi restarts block indices per assistant message. The Run spans tool calls
+    // and must keep the new message separate from the pre-tool text.
+    turn.contentBlocks.clear();
     turn.lastStopReason = recordString(msg, "stopReason");
     turn.lastAssistantError = recordString(msg, "errorMessage");
     recordTurnUsage(turn, msg);

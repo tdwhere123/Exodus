@@ -8,6 +8,7 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  PositiveInt,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -4653,6 +4654,7 @@ function runBackgroundItemScenario(
     ) => Effect.Effect<void>;
     // Consumes through the real commit coordinator, as the event sink does.
     readonly batched?: boolean;
+    readonly onReserve?: (itemId: TurnItemId) => Effect.Effect<void>;
     readonly keepEventStreamOpen?: boolean;
     readonly hasPendingBackgroundWorkForThread?: (
       providerThread: OrchestrationV2ProviderThread,
@@ -4706,7 +4708,10 @@ function runBackgroundItemScenario(
           Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () => Effect.void,
           }),
-          layerTurnItemPositionsTest,
+          Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+            allocate: (input) =>
+              (options?.onReserve?.(input.turnItemId) ?? Effect.void).pipe(Effect.as(1)),
+          }),
           mockEventSink({
             ...(coordinator === undefined ? {} : { consumeProviderEvents: coordinator.consume }),
             write: () => Effect.succeed([]),
@@ -4910,41 +4915,32 @@ it.effect.each([
     const paragraphDelivered = yield* Deferred.make<void>();
     const nextParagraphDelivered = yield* Deferred.make<void>();
     const clock = yield* Clock.Clock;
-    const assistantText = (text: string, streaming: boolean) =>
-      [
-        {
-          type: "message.updated",
-          driver,
-          message: {
-            createdBy: "agent",
-            creationSource: "provider",
-            id: MessageId.make(`message:${key}`),
-            threadId: ids.threadId,
-            runId: ids.runId,
-            nodeId: ids.rootNodeId,
-            role: "assistant",
-            text,
-            attachments: [],
-            streaming,
-            createdAt: now,
-            updatedAt: now,
-          },
-        },
-        {
-          type: "turn_item.updated",
-          driver,
-          turnItem: {
-            ...makeLinkedChildTurnItemFixture({ ids, driver, type: "assistant_message" }),
-            id: ids.itemId,
-            threadId: ids.threadId,
-            runId: ids.runId,
-            nodeId: ids.rootNodeId,
-            providerTurnId: ids.rootProviderTurnId,
-            text,
-            streaming,
-          },
-        },
-      ] as ReadonlyArray<ProviderAdapterV2Event>;
+    let previousText = "";
+    const assistantText = (
+      text: string,
+      streaming: boolean,
+    ): ReadonlyArray<ProviderAdapterV2Event> => {
+      const owner = {
+        driver,
+        threadId: ids.threadId,
+        runId: ids.runId,
+        rootNodeId: ids.rootNodeId,
+        providerThreadId: ids.providerThreadId,
+        providerTurnId: ids.rootProviderTurnId,
+        contentIndex: 0,
+        ordinal: PositiveInt.make(1),
+        kind: "text" as const,
+        timestamp: now,
+        startedAt: now,
+      };
+      const delta = text.slice(previousText.length);
+      previousText = text;
+      return [
+        streaming
+          ? { ...owner, type: "content.delta", delta, text }
+          : { ...owner, type: "content.completed", text },
+      ];
+    };
 
     const blockerStarted = yield* Deferred.make<void>();
     const releaseBlocker = yield* Deferred.make<void>();
@@ -4963,22 +4959,17 @@ it.effect.each([
           ? Deferred.succeed(blockerStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseBlocker)),
             )
-          : event.type === "message.updated" || event.type === "turn_item.updated"
+          : event.type === "content.snapshot"
             ? Effect.gen(function* () {
-                const message = event.type === "message.updated" ? event.message : event.turnItem;
-                const text = "text" in message ? message.text : "";
-                const streaming = "streaming" in message && message.streaming;
                 yield* Ref.update(delivered, (current) => [
                   ...current,
-                  `${event.type}:${streaming ? "streaming" : "final"}:${JSON.stringify(text)}${
+                  `content.snapshot:${event.streaming ? "streaming" : "final"}:${JSON.stringify(event.text)}${
                     write.inSharedCommit ? " in commit" : ""
                   }`,
                 ]);
-                if (event.type === "turn_item.updated") {
-                  yield* Deferred.succeed(paragraphDelivered, undefined);
-                  if (text === "First.\n\nWaiting on the build.\n\n")
-                    yield* Deferred.succeed(nextParagraphDelivered, undefined);
-                }
+                yield* Deferred.succeed(paragraphDelivered, undefined);
+                if (event.text === "First.\n\nWaiting on the build.\n\n")
+                  yield* Deferred.succeed(nextParagraphDelivered, undefined);
               })
             : Effect.void,
     }).pipe(
@@ -4998,7 +4989,7 @@ it.effect.each([
     yield* TestClock.adjust("2 seconds");
     assert.strictEqual(
       yield* lastShown,
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build"',
+      'content.snapshot:streaming:"First.\\n\\nWaiting on the build"',
     );
     // The next paragraph's tail still flushes on a later pause.
     yield* Queue.offerAll(
@@ -5009,7 +5000,7 @@ it.effect.each([
     yield* TestClock.adjust("1 second");
     assert.strictEqual(
       yield* lastShown,
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
     );
     yield* Queue.offerAll(providerEvents, [
       ...assistantText("First.\n\nWaiting on the build.\n\nRunning tests", true),
@@ -5023,19 +5014,14 @@ it.effect.each([
     yield* Queue.offer(providerEvents, rootTerminalEvent(ids, "completed"));
     yield* Fiber.join(scenario);
 
-    // Snapshots share the batch commit; the idle write commits alone, before it counts as shown.
-    // The final snapshots win over the stale append that came due behind them.
+    // Raw deltas are ordering barriers: they must all reach the Run accumulator.
+    // The final completion clears the idle tail even if its wake is already queued.
     assert.deepEqual(yield* Ref.get(delivered), [
-      `message.updated:streaming:"First.\\n\\n" in commit`,
-      `turn_item.updated:streaming:"First.\\n\\n" in commit`,
-      'message.updated:streaming:"First.\\n\\nWaiting on the build"',
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build"',
-      `message.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\n" in commit`,
-      `turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\n" in commit`,
-      'message.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
-      'turn_item.updated:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
-      `message.updated:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed." in commit`,
-      `turn_item.updated:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed." in commit`,
+      'content.snapshot:streaming:"First.\\n\\n"',
+      'content.snapshot:streaming:"First.\\n\\nWaiting on the build"',
+      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\n"',
+      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.snapshot:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed."',
     ]);
   }),
 );
@@ -5283,4 +5269,69 @@ it.effect("drops a child's held text once the child is handed to another run", (
 
     assert.deepEqual(yield* Ref.get(staleWrites), []);
   }),
+);
+
+it.effect(
+  "reserves held native content before later tools and rejects content from another run",
+  () =>
+    Effect.gen(function* () {
+      const order: string[] = [];
+      const now = yield* DateTime.now;
+      yield* runBackgroundItemScenario(
+        "native-content-order",
+        (ids) => {
+          const content = {
+            driver,
+            threadId: ids.threadId,
+            runId: ids.runId,
+            rootNodeId: ids.rootNodeId,
+            providerThreadId: ids.providerThreadId,
+            providerTurnId: ids.rootProviderTurnId,
+            contentIndex: 0,
+            ordinal: PositiveInt.make(1),
+            kind: "text" as const,
+            timestamp: now,
+            startedAt: now,
+          };
+          return [
+            {
+              ...content,
+              type: "content.delta",
+              runId: RunId.make("unowned"),
+              delta: "Rejected",
+              text: "Rejected",
+            },
+            { ...content, type: "content.delta", delta: "Held", text: "Held" },
+            { ...content, type: "content.delta", delta: " text", text: "Held text" },
+            {
+              type: "turn_item.updated",
+              driver,
+              turnItem: {
+                ...makeLinkedChildTurnItemFixture({ ids, driver, type: "command_execution" }),
+                threadId: ids.threadId,
+                runId: ids.runId,
+                providerTurnId: ids.rootProviderTurnId,
+                ordinal: 2,
+                status: "completed",
+                completedAt: now,
+              },
+            },
+            { ...content, type: "content.completed", text: "Held text" },
+            rootTerminalEvent(ids, "completed"),
+          ];
+        },
+        {
+          onReserve: () =>
+            Effect.sync(() => {
+              order.push("reserve");
+            }),
+          onIngest: (event) =>
+            Effect.sync(() => {
+              if (event.type === "turn_item.updated") order.push("tool");
+              if (event.type === "content.snapshot") order.push(event.text);
+            }),
+        },
+      );
+      assert.deepEqual(order, ["reserve", "tool", "Held text"]);
+    }),
 );

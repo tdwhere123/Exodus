@@ -477,6 +477,18 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                   message: { role: "toolResult", toolCallId: "tc-1" },
                 });
                 yield* harness.pushEvent({
+                  type: "message_start",
+                  message: { role: "assistant" },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Result" },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: { type: "text_end", contentIndex: 0 },
+                });
+                yield* harness.pushEvent({
                   type: "message_end",
                   message: {
                     role: "assistant",
@@ -522,6 +534,18 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
 
             assert.strictEqual(releasedAgentCount, trackedAgentCount);
             assert.strictEqual(releasedRoots, trackedRoots);
+            assert.deepEqual(
+              collected.flatMap((event) =>
+                event.type === "content.completed"
+                  ? [[event.contentIndex, event.kind, event.text]]
+                  : [],
+              ),
+              [
+                [0, "reasoning", "ponder "],
+                [1, "text", "Done."],
+                [2, "text", "Result"],
+              ],
+            );
             const types = new Set(collected.map((e) => e.type));
             for (const expected of [
               "turn.started",

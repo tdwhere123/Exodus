@@ -1,5 +1,6 @@
 import {
   MessageId,
+  NodeId,
   PositiveInt,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -26,6 +27,21 @@ import {
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
+const RuntimeContentOwner = {
+  startedAt: Schema.DateTimeUtc,
+  text: Schema.String,
+  driver: ProviderDriverKind,
+  threadId: ThreadId,
+  runId: RunId,
+  rootNodeId: NodeId,
+  providerThreadId: ProviderThreadId,
+  providerTurnId: ProviderTurnId,
+  contentIndex: Schema.Number,
+  ordinal: PositiveInt,
+  kind: Schema.Literals(["text", "reasoning"]),
+  timestamp: Schema.DateTimeUtc,
+};
+
 export const ProviderAdapterV2Event = Schema.Union([
   // Native failures reach commit before becoming a persisted error or a run terminal.
   Schema.Struct({
@@ -39,6 +55,21 @@ export const ProviderAdapterV2Event = Schema.Union([
     providerTurnId: ProviderTurnId,
     runOrdinal: PositiveInt,
     failureItemOrdinal: PositiveInt,
+  }),
+  Schema.Struct({
+    ...RuntimeContentOwner,
+    type: Schema.Literal("content.delta"),
+    delta: Schema.String,
+  }),
+  Schema.Struct({
+    ...RuntimeContentOwner,
+    type: Schema.Literal("content.completed"),
+  }),
+  // Run-owned cumulative delivery; compatibility rows are materialized only at commit.
+  Schema.Struct({
+    ...RuntimeContentOwner,
+    type: Schema.Literal("content.snapshot"),
+    streaming: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("app_thread.created"),

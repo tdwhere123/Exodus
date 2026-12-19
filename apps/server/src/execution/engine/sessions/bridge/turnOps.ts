@@ -96,7 +96,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
       providerThread: turnInput.providerThread,
       providerTurn,
       toolItems: new Map(),
-      contentItems: new Map(),
+      contentPositions: new Map(),
       nextItemOrdinal: 1,
     };
     const runtime = state.currentRuntime;

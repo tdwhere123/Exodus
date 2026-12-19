@@ -33,6 +33,16 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Pi content delivery
+
+Pi keeps a cumulative block during one assistant message and gives each
+block a turn-wide identity across tool iterations. The session records first
+appearance alongside tools. The Run uses the existing Markdown streaming
+filter for paragraph and idle delivery. A successor can commit the full
+block without replaying earlier deltas. Commit materializes the node, message
+and timeline item together for existing readers. Reasoning stays separate
+from assistant messages.
+
 ### Current conversation queues
 
 Main and Fork queue reads use the domain snapshot and its journal cursor.

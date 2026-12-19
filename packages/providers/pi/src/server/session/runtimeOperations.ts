@@ -59,6 +59,7 @@ const createActiveTurnState = (
   toolNames: new Map(),
   commandOutputBytes: new Map(),
   contentBlocks: new Map(),
+  nextContentIndex: 0,
   steerAssemblyIds: [],
   customFollowUpPrefixes: new Map(),
   latestCompactionAfterTokens: null,
