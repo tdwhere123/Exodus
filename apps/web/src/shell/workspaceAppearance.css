@@ -703,8 +703,6 @@ body[data-exodus-shell]:has(
   }
   [data-slot="conversation-timeline-message"][data-author="user"] {
     border-radius: 15px;
-    padding: 0.35rem 0.75rem;
-    max-inline-size: min(86%, 36rem);
     .chat-markdown {
       line-height: calc(1.55 + var(--desk-spacing));
     }
