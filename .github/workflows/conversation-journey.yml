@@ -12,6 +12,7 @@ on:
       - "apps/web/**"
       - "packages/**"
       - "scripts/fixtures/desktop-launch/statev2.sqlite"
+      - "scripts/exodus/extensions/**"
       - "pins.json"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -174,12 +175,24 @@ jobs:
           done
           exit "$failed"
 
-      - name: Check first launch, settings, Inbox, documents, project access and file listeners
+      - name: Check first launch, settings, Inbox, documents, project permissions and file listeners
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           failed=0
-          for journey in onboarding settings inbox daily-files project-access file-listener extensions; do
+          for journey in onboarding settings inbox daily-files project-access file-listener worker-project; do
+            echo "::group::$journey"
+            node source/.github/scripts/verify-conversation-journey.mjs source --browser "$journey" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - name: Check bundled, local, registry and Bot-authored extensions
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          failed=0
+          for journey in extensions extension-local extension-registry extension-author; do
             echo "::group::$journey"
             node source/.github/scripts/verify-conversation-journey.mjs source --browser "$journey" || failed=1
             echo "::endgroup::"

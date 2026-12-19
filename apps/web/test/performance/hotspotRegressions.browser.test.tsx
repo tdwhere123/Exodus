@@ -113,6 +113,10 @@ vi.mock("~/environments/environments", async (importOriginal) => {
   return {
     ...actual,
     usePrimaryEnvironmentId: () => mocked.api!.envId,
+    useEnvironment: (environmentId: EnvironmentId | null) =>
+      environmentId === mocked.api!.envId
+        ? { environmentId, connection: { phase: "connected" } }
+        : null,
     readPrimaryEnvironmentId: () => mocked.api!.envId,
     useEnvironmentProviders: () => mocked.api!.providersMap,
   };

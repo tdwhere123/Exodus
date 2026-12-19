@@ -58,6 +58,8 @@ Main, Fork and Room queue reads use the domain snapshot and its journal cursor.
 Only eligible current bindings contribute active runs. The result schema
 is reduced to a presence flag before transmission. A binding change requires
 a replacement snapshot before the client acknowledges the new cursor.
+After project access is revoked, a connected composer reports an invalid
+segment, preserves its draft and blocks sending until a valid segment opens.
 Room membership, Bot activity and the effective project grant determine the
 visible binding for each recipient. The client invalidates its queue when
 that choice changes and disables edits until synchronization completes.

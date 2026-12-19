@@ -394,6 +394,8 @@ function ConnectedExodusComposerLive({
   );
   const queueRuns =
     !online || threadId === null ? null : selectThreadQueueRuns(domainState, threadId);
+  const mainBinding =
+    target?.kind === "main" ? selectMainBindingForBot(domainState, target.botId) : null;
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
     hasLiveComposerResourceDemand(target, threadState, queueRuns) ? resolvedEnvironmentId : null,
   );
@@ -402,6 +404,10 @@ function ConnectedExodusComposerLive({
       target,
       threadId: online ? threadId : undefined,
       threadState: online ? threadState : undefined,
+      bindingError:
+        online && mainBinding?.status === "invalidated"
+          ? gt("This conversation segment is no longer valid.")
+          : undefined,
       queueRuns,
       resourceWait: resourceWaitSummary,
     },
@@ -488,7 +494,7 @@ function ConnectedExodusComposerLive({
 
   const voiceBindingId =
     target?.kind === "main"
-      ? selectMainBindingForBot(domainState, target.botId)?.bindingId
+      ? mainBinding?.bindingId
       : target?.kind === "fork"
         ? selectForkById(domainState, target.forkConversationId)?.bindingId
         : target?.kind === "room" && target.recipientBotIds.length === 1

@@ -309,6 +309,7 @@ export function deriveComposerContextCompaction(
 }
 
 function resolveThreadLoadState(input: {
+  readonly bindingError?: string | undefined;
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;
   readonly threadState?: EnvironmentThreadState | undefined;
@@ -319,6 +320,9 @@ function resolveThreadLoadState(input: {
 } {
   if (input.target === null) {
     return { loadState: { status: "unbound" }, thread: undefined };
+  }
+  if (input.bindingError !== undefined) {
+    return { loadState: { status: "error", message: input.bindingError }, thread: undefined };
   }
   if (input.thread !== undefined) {
     return { loadState: { status: "ready" }, thread: input.thread };
@@ -416,6 +420,7 @@ export function isMainThinking(state: EnvironmentThreadState, queue: Conversatio
 }
 
 export function deriveConversationQueueStateFromThread(input: {
+  readonly bindingError?: string | undefined;
   readonly queueRuns: Parameters<typeof deriveThreadQueue>[0]["runs"] | null;
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;

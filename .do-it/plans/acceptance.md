@@ -185,9 +185,15 @@ Node 26.13.1、pnpm 12.14.0、Pi 1.10.0，执行 `pnpm exec vp run --filter @exo
 
 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/integration/ test/testkit/lifecycle/richContentEndToEnd.integration test/automation/delivery/observationEndToEnd.integration` 首轮 35 项通过、1 项失败。测试夹具拒绝正常的 Worker 恢复调用，现改为在调用时核对已提交阶段与发布来源，并核对只恢复一次指定子线程。单独重跑 `test/integration/workerAndRichContent.e2e.test.ts` 三项均通过，随后原命令 9 文件 36 项全部通过。
 
-仍需独立验证实际网络中断、明确失败后的重发、Bot 自主邀请、非空订阅跨空间返回、系统文件管理器及受派 Worker 对同一项目的读写执行拒绝。上述 Web 检查不覆盖 S57 整包桌面。
+追加 `worker-project` 验证[受派 Worker 的项目权限](README.md)。原先撤权后发送按钮禁用，旧段却一直显示加载中。现在联机收到失效绑定时显示明确提示，保留草稿且禁止向旧段发送。测试等待审批时按目标文件识别同一张卡，避免误等下一张审批。正式 Web 已跑通。
+
+仍需独立验证实际网络中断、明确失败后的重发、Bot 自主邀请、非空订阅跨空间返回和系统文件管理器。上述 Web 检查不覆盖 S57 整包桌面。
 
 ## 6. 扩展与本机监听
+
+在显示旧段失效提示的正式构建上重跑此前 21 条旅程，再加 `worker-project`、`extension-local`、`extension-registry`、`extension-author`，本地 25 条全部通过。各入口用 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>` 单独执行。CI 配置已同步，远端未运行。
+
+第三方包通过本地导入和回环发布源两条路径安装。核对增权提示、取消升级、批准后重新授权、回退、撤回与数据库清理。Bot 创作路径经浏览器拒绝和批准两个不同草稿，只安装获批版本。详见[扩展专项](extension-platform.md#功能卡与完成条件)。未连接公网市场。
 
 验证现有「扩展」和本机监听路径，作为[一期扩展平台专项](extension-platform.md)的迁移基线。沿用现有授权与调度机制。
 

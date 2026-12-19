@@ -22,7 +22,13 @@ import {
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
 import { exerciseAllowedApproval } from "./approval-allow-journey.mjs";
-import { exerciseExtensions } from "./extension-journey.mjs";
+import {
+  exerciseExtensions,
+  exerciseLocalExtension,
+  exerciseRegistryExtension,
+} from "./extension-journey.mjs";
+import { exerciseExtensionAuthor, extensionAuthorReplies } from "./extension-author-journey.mjs";
+import { startJourneyPublisher } from "./extension-publisher-journey.mjs";
 import { accessModelReplies } from "./project-execution-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
 import { exerciseNativeUserFork } from "./main-fork-journey.mjs";
@@ -43,6 +49,10 @@ import {
   roomHandoffRounds,
 } from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
+import {
+  exerciseWorkerProject,
+  startWorkerProjectModelFixture,
+} from "./worker-project-journey.mjs";
 import { exerciseFileListener } from "./file-listener-journey.mjs";
 import { exerciseSettings } from "./settings-journey.mjs";
 import {
@@ -64,6 +74,9 @@ NodeAssert.ok(
     "inbox",
     "settings",
     "extensions",
+    "extension-local",
+    "extension-registry",
+    "extension-author",
     "daily-files",
     "project-access",
     "file-listener",
@@ -80,10 +93,14 @@ NodeAssert.ok(
     "rich",
     "files",
     "worker",
+    "worker-project",
   ].includes(journey),
 );
 const workspaceJourney = {
   extensions: exerciseExtensions,
+  "extension-local": exerciseLocalExtension,
+  "extension-registry": exerciseRegistryExtension,
+  "extension-author": exerciseExtensionAuthor,
   inbox: exerciseInbox,
   "daily-files": exerciseDailyFiles,
   "project-access": exerciseAccess,
@@ -98,10 +115,12 @@ const reconnectMode = journey === "main-reconnect";
 const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
+const workerProjectMode = journey === "worker-project";
 const roomDraft = journey === "room-draft";
 const handoffMode = journey === "room-handoff";
 const accessMode = journey === "project-access";
-const freshSchema = onboarding || accessMode || richMode || workerMode || reconnectMode;
+const freshSchema =
+  onboarding || accessMode || richMode || workerMode || workerProjectMode || reconnectMode;
 if (
   freshSchema ||
   journey === "settings" ||
@@ -710,6 +729,12 @@ try {
       NodeFS.accessSync(absolute(asset), NodeFS.constants.R_OK);
     }
 
+    stage = "extension-publisher";
+    await using registry =
+      journey === "extension-registry"
+        ? await startJourneyPublisher(repo, temp, withTimeout)
+        : undefined;
+    if (registry) hostEnvironment.EXODUS_EXTENSION_CATALOG_PORT = registry.port;
     stage = "model-fixture";
     const fixture = await import(
       NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
@@ -734,8 +759,12 @@ try {
         prefix: reconnectPrefix,
         suffix: reconnectSuffix,
       });
+    } else if (journey === "extension-author") {
+      endpoint = await fixture.startLocalModelEndpoint(...(await extensionAuthorReplies()));
     } else if (workerMode) {
       endpoint = await startWorkerModelFixture(fixture.startLocalModelEndpoint, prompt);
+    } else if (workerProjectMode) {
+      endpoint = await startWorkerProjectModelFixture(fixture.startLocalModelEndpoint, temp);
     } else if (richTitle !== null) {
       endpoint = await fixture.startLocalModelEndpoint(
         ...richModelReplies({ title: richTitle, reply }),
@@ -785,6 +814,7 @@ try {
       const app = await openWorkspace(initialLink);
       await workspaceJourney({
         app,
+        registry,
         endpoint,
         page: app.page,
         bot,
@@ -799,7 +829,11 @@ try {
           return openWorkspace(await startHost());
         },
       });
-      if (accessMode) {
+      if (journey === "extension-author") {
+        console.log(
+          "PASS: Bot-authored packages required human approval before private installation.",
+        );
+      } else if (accessMode) {
         console.log(
           "PASS: Pi project access tracked grant, downgrade and revocation across restart.",
         );
@@ -835,6 +869,25 @@ try {
       console.log(
         "PASS: one Main reply crossed a witnessed browser RPC reconnect without replay and survived reload.",
       );
+    } else if (workerProjectMode) {
+      await stopHost();
+      seededProfile();
+      stage = "worker-project-main-bootstrap";
+      let app = await openBot(await startHost());
+      await exerciseWorkerProject({
+        app,
+        bot,
+        databasePath,
+        endpoint,
+        markStage,
+        withTimeout,
+        async reopen() {
+          await app.context.close();
+          await stopHost();
+          app = await openBot(await startHost());
+          return app;
+        },
+      });
     } else if (workerMode) {
       await stopHost();
       seededProfile();

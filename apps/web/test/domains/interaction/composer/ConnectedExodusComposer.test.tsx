@@ -618,6 +618,27 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(errorHtml).toContain('data-thread-status="error"');
     expect(errorHtml).toContain("Thread stream disconnected");
     expect(errorHtml).toMatch(/data-slot="composer-send-button"[^>]*disabled=""/);
+
+    const state = mockedConnectedState.domainState;
+    mockedConnectedState.domainState = {
+      ...state,
+      bindings: {
+        [bindingId]: {
+          ...state.bindings[bindingId]!,
+          status: "invalidated",
+          invalidationReason: "grant_revoked",
+        },
+      },
+    };
+    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+    const revoked = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={CONV_MAIN} />
+      </GTProvider>,
+    );
+    expect(revoked).toContain('data-thread-status="error"');
+    expect(revoked).toContain("This conversation segment is no longer valid.");
+    expect(revoked).toMatch(/data-slot="composer-send-button"[^>]*disabled=""/);
   });
 
   it("natively renders Room recipients, preserves selection across remounts, and surfaces unavailable/invalid recipients", () => {
