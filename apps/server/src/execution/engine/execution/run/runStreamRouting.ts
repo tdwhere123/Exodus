@@ -13,7 +13,11 @@ import {
   runtimeContentIdentity,
 } from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
-import { detachChildProjection, isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
+import {
+  committedChildUpdates,
+  detachChildProjection,
+  isTerminalProviderTurnStatus,
+} from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
@@ -162,25 +166,8 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     if (isRootProviderThreadUpdate && rootTerminalAlreadySeen && storedEvents.length === 0) {
       yield* Ref.set(providerThreadOwnerLost, true);
     }
-    if (deliveredEvent.type === "content.snapshot") {
-      // Track only committed compatibility rows, including child content first shown by idle flush.
-      for (const stored of storedEvents) {
-        const committed = stored.event;
-        if (committed.type === "node.updated")
-          yield* trackChildLifecycle(
-            { type: "node.updated", driver: deliveredEvent.driver, node: committed.payload },
-            true,
-          );
-        if (committed.type === "turn-item.updated")
-          yield* trackChildLifecycle(
-            {
-              type: "turn_item.updated",
-              driver: deliveredEvent.driver,
-              turnItem: committed.payload,
-            },
-            true,
-          );
-      }
+    for (const update of committedChildUpdates(deliveredEvent, storedEvents)) {
+      yield* trackChildLifecycle(update, true);
     }
     return storedEvents.length;
   });
@@ -329,7 +316,10 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     const ordered =
       event.type === "turn_item.updated"
         ? event.turnItem
-        : event.type === "content.delta" || event.type === "content.completed"
+        : event.type === "content.delta" ||
+            event.type === "content.completed" ||
+            event.type === "tool.started" ||
+            event.type === "tool.completed"
           ? event
           : null;
     if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {

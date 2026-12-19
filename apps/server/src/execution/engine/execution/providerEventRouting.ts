@@ -304,6 +304,19 @@ export function routeProviderEvent(
     }
     case "subagent.updated":
       return routeSubagentUpdate(event, input, state, ownership);
+    case "tool.started":
+    case "tool.completed": {
+      if (ownsRun(event.runId) || ownsChildThread(event.threadId)) return [true, state];
+      if (
+        event.threadId !== input.threadId ||
+        state.inheritedBackgroundTurnItems.get(event.itemId) !== event.runId
+      )
+        return [false, state];
+      if (event.type === "tool.started") return [true, state];
+      const inheritedBackgroundTurnItems = new Map(state.inheritedBackgroundTurnItems);
+      inheritedBackgroundTurnItems.delete(event.itemId);
+      return [true, { ...state, inheritedBackgroundTurnItems }];
+    }
     case "content.delta":
     case "content.completed":
     case "content.snapshot":

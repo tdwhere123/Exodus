@@ -5,6 +5,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
+  type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
@@ -335,6 +336,27 @@ export function makeInterruptResultTurnItem(input: {
     type: "run_interrupt_result",
     message: input.reason ?? "Stopped by the provider",
   };
+}
+
+// Idle flushes and tool writes can materialize multiple rows. Only committed rows
+// can join the set of open child work that must be transferred or interrupted.
+export function* committedChildUpdates(
+  event: ProviderAdapterV2Event,
+  rows: readonly OrchestrationV2StoredEvent[],
+): Generator<ProviderAdapterV2Event> {
+  if (
+    event.type !== "content.snapshot" &&
+    event.type !== "tool.started" &&
+    event.type !== "tool.completed"
+  )
+    return;
+  for (const { event: committed } of rows) {
+    if (committed.type === "node.updated") {
+      yield { type: "node.updated", driver: event.driver, node: committed.payload };
+    } else if (committed.type === "turn-item.updated") {
+      yield { type: "turn_item.updated", driver: event.driver, turnItem: committed.payload };
+    }
+  }
 }
 
 export function detachChildProjection(

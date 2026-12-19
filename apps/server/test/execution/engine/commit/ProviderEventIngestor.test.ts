@@ -17,6 +17,7 @@ import {
   RunId,
   RuntimeRequestId,
   TurnItemId,
+  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { GitCommandError } from "@exodus/contracts/workspace";
 import type {
@@ -2718,6 +2719,164 @@ it.effect(
       Effect.provide(
         layerFailingWrites([constraintFailure], (events) =>
           events.some((event) => event.type === "message.updated"),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "commits native tools atomically and preserves input and lineage across takeover and denial",
+  () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const ids = yield* IdAllocator.IdAllocatorV2;
+      const thread = yield* threadCreatedEvent(now);
+      yield* sink.write({ events: [thread] });
+      const driver = ProviderDriverKind.make("pi");
+      const ref = { driver, nativeItemId: "native-command" };
+      const owner = {
+        driver,
+        threadId: thread.threadId,
+        runId: RunId.make("native-tool-prior"),
+        rootNodeId: NodeId.make("native-tool-root"),
+        providerThreadId: ProviderThreadId.make("native-tool-thread"),
+        providerTurnId: ProviderTurnId.make("native-tool-turn"),
+        turnId: "native-tool-turn",
+        itemId: ids.derive.turnItemFromProviderItem(ref),
+        nodeId: ids.derive.nodeFromProviderItem(ref),
+        parentToolCallId: "parent-tool",
+        parentItemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId: "parent-tool" }),
+        ordinal: PositiveInt.make(2),
+        toolCallId: "native-command",
+        toolName: "bash",
+        args: { command: "echo hi" },
+        timestamp: now,
+        startedAt: now,
+        interrupted: false,
+      };
+      const input = {
+        providerSessionId: ProviderSessionId.make("native-tool-session"),
+        providerInstanceId: modelSelection.instanceId,
+        threadId: thread.threadId,
+        event: { ...owner, type: "tool.started" as const },
+      };
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(ingestor.ingestNormalized(input))));
+      const absent = yield* projections.getThreadProjection(thread.threadId);
+      assert.isEmpty(absent.nodes);
+      assert.isEmpty(absent.turnItems);
+      const stored = yield* ingestor.ingestNormalized(input);
+      assert.deepEqual(
+        stored.map(({ event }) => event.type),
+        ["node.updated", "turn-item.updated"],
+      );
+      const identity = {
+        threadId: thread.threadId,
+        runId: RunId.make("native-tool-successor"),
+        attemptId: RunAttemptId.make("native-tool-successor-attempt"),
+        providerThreadId: owner.providerThreadId,
+      };
+      const terminal = {
+        ...owner,
+        type: "tool.completed" as const,
+        isError: true,
+        outputText: "Denied",
+      };
+      const unrelated = makeProviderEventRoutingState({ identity, providerTurnId: null });
+      assert.isFalse(routeProviderEvent(terminal, identity, unrelated)[0]);
+      const inherited = makeProviderEventRoutingState({
+        identity,
+        providerTurnId: null,
+        inheritedBackgroundTurnItems: [{ id: owner.itemId, runId: owner.runId }],
+      });
+      const child = { ...terminal, threadId: ThreadId.make("native-tool-child") };
+      const adopted = makeProviderEventRoutingState({
+        identity,
+        providerTurnId: null,
+        relatedThreadIds: [child.threadId],
+      });
+      assert.isTrue(routeProviderEvent(child, identity, adopted)[0]);
+      assert.isFalse(routeProviderEvent(child, identity, unrelated)[0]);
+      const [accepted, settled] = routeProviderEvent(terminal, identity, inherited);
+      assert.isTrue(accepted);
+      assert.isFalse(routeProviderEvent(terminal, identity, settled)[0]);
+      yield* ingestor.ingestNormalized({ ...input, runId: identity.runId, event: terminal });
+      const restored = yield* projections.getThreadProjection(thread.threadId);
+      assert.lengthOf(restored.nodes, 1);
+      assert.lengthOf(restored.turnItems, 1);
+      assert.deepInclude(restored.turnItems[0], {
+        id: owner.itemId,
+        runId: owner.runId,
+        parentItemId: owner.parentItemId,
+        type: "command_execution",
+        status: "failed",
+        input: "echo hi",
+        output: "Denied",
+      });
+      assert.deepInclude(restored.nodes[0], {
+        parentNodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId: "parent-tool" }),
+        status: "failed",
+      });
+      yield* ingestor.ingestNormalized({ ...input, event: { ...terminal, interrupted: true } });
+      const interrupted = yield* projections.getThreadProjection(thread.threadId);
+      assert.strictEqual(interrupted.turnItems[0]?.status, "interrupted");
+      for (const fixture of [
+        {
+          toolName: "bash",
+          args: { command: "echo hi" },
+          expected: { type: "command_execution", input: "echo hi", output: "hi" },
+        },
+        {
+          toolName: "write",
+          args: { path: "result.ts" },
+          expected: { type: "file_change", fileName: "result.ts" },
+        },
+        {
+          toolName: "edit",
+          args: { path: "result.ts" },
+          expected: { type: "file_change", fileName: "result.ts" },
+        },
+        {
+          toolName: "read",
+          args: { path: "image.png" },
+          expected: { type: "dynamic_tool", viewedImagePath: "image.png" },
+        },
+        {
+          toolName: "custom_tool",
+          args: { query: "hi" },
+          expected: { type: "dynamic_tool", output: { value: "hi" } },
+        },
+      ] as const) {
+        const nativeItemId = `success:${fixture.toolName}`;
+        const event = {
+          ...terminal,
+          toolName: fixture.toolName,
+          args: fixture.args,
+          toolCallId: nativeItemId,
+          itemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId }),
+          nodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId }),
+          ordinal: PositiveInt.make(3),
+          isError: false,
+          outputText: "hi",
+          ...(fixture.toolName === "custom_tool" ? { structuredOutput: { value: "hi" } } : {}),
+        };
+        yield* ingestor.ingestNormalized({ ...input, event });
+        const current = yield* projections.getThreadProjection(thread.threadId);
+        assert.deepInclude(
+          current.turnItems.find((item) => item.id === event.itemId),
+          {
+            ...fixture.expected,
+            status: "completed",
+            runId: owner.runId,
+          },
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        layerFailingWrites([constraintFailure], (events) =>
+          events.some((event) => event.type === "turn-item.updated"),
         ),
       ),
     ),

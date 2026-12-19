@@ -1,3 +1,4 @@
+import { finishedCommandOutput } from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
@@ -630,8 +631,7 @@ describe("AgentRuntimeBridge", () => {
               adapted.flatMap((ev) => {
                 if (ev.type === "content.delta" || ev.type === "content.completed")
                   return [[ev.type, ev.ordinal]];
-                if (ev.type === "turn_item.updated" && ev.turnItem.type === "dynamic_tool")
-                  return [["tool", ev.turnItem.ordinal]];
+                if (ev.type === "tool.started") return [["tool", ev.ordinal]];
                 return [];
               }),
               [
@@ -640,6 +640,16 @@ describe("AgentRuntimeBridge", () => {
                 ["content.delta", 4],
                 ["content.completed", 2],
               ],
+            );
+            assert.isFalse(
+              adapted.some(
+                (ev) =>
+                  ev.type === "turn_item.updated" &&
+                  (ev.turnItem.type === "dynamic_tool" || ev.turnItem.type === "command_execution"),
+              ),
+            );
+            assert.isFalse(
+              adapted.some((ev) => ev.type === "node.updated" && ev.node.kind === "tool_call"),
             );
             const response = { requestId: pending[0]!.id, decision: "accept" } as const;
             yield* runtime.respondToRuntimeRequest(response);
@@ -730,14 +740,19 @@ describe("AgentRuntimeBridge", () => {
                   chunks: writes.map(({ output }) => output.chunk),
                 });
               }
-              if (
-                event.type === "turn_item.updated" &&
-                event.turnItem.type === "command_execution" &&
-                event.turnItem.status === "completed"
-              ) {
+              if (event.type === "tool.started") assert.isUndefined(finishedCommandOutput(event));
+              if (event.type === "tool.completed" && !event.isError) {
+                assert.deepEqual(finishedCommandOutput(event), { threadId, itemId: event.itemId });
+                assert.deepEqual(
+                  finishedCommandOutput({ ...event, isError: true, interrupted: true }),
+                  {
+                    threadId,
+                    itemId: event.itemId,
+                  },
+                );
                 return Queue.offer(completed, {
-                  id: event.turnItem.id,
-                  output: event.turnItem.output ?? "",
+                  id: event.itemId,
+                  output: event.outputText ?? "",
                 });
               }
               return Effect.void;

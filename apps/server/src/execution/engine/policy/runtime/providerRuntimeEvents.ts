@@ -9,6 +9,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationV2AppThread,
@@ -42,7 +43,37 @@ const RuntimeContentOwner = {
   timestamp: Schema.DateTimeUtc,
 };
 
+const RuntimeToolOwner = {
+  driver: ProviderDriverKind,
+  threadId: ThreadId,
+  runId: RunId,
+  rootNodeId: NodeId,
+  providerThreadId: ProviderThreadId,
+  providerTurnId: ProviderTurnId,
+  turnId: Schema.String,
+  itemId: TurnItemId,
+  nodeId: NodeId,
+  parentItemId: Schema.NullOr(TurnItemId),
+  parentToolCallId: Schema.optional(Schema.String),
+  ordinal: PositiveInt,
+  toolCallId: Schema.String,
+  toolName: Schema.String,
+  args: Schema.Unknown,
+  startedAt: Schema.DateTimeUtc,
+  timestamp: Schema.DateTimeUtc,
+  interrupted: Schema.Boolean,
+};
+
 export const ProviderAdapterV2Event = Schema.Union([
+  Schema.Struct({ ...RuntimeToolOwner, type: Schema.Literal("tool.started") }),
+  Schema.Struct({
+    ...RuntimeToolOwner,
+    type: Schema.Literal("tool.completed"),
+    isError: Schema.Boolean,
+    outputText: Schema.optional(Schema.String),
+    structuredOutput: Schema.optional(Schema.Unknown),
+    details: Schema.optional(Schema.Unknown),
+  }),
   // Native failures reach commit before becoming a persisted error or a run terminal.
   Schema.Struct({
     type: Schema.Literal("turn.settled"),

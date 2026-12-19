@@ -12,6 +12,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
   OrchestrationV2PlanArtifact,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
@@ -28,6 +29,7 @@ import {
 } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
+import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "../history/WireProjection.ts";
@@ -511,12 +513,77 @@ const normalizeContentSnapshot = Effect.fn("ProviderEventIngestor.normalizeConte
   },
 );
 
+const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTool")(function* (
+  deps: NormalizationDeps,
+  input: ProviderEventIngestInput,
+  event: Extract<ProviderAdapterV2Event, { type: "tool.started" | "tool.completed" }>,
+) {
+  const completed = event.type === "tool.completed";
+  const status = completed
+    ? event.isError
+      ? event.interrupted
+        ? "interrupted"
+        : "failed"
+      : "completed"
+    : "running";
+  const completedAt = completed ? event.timestamp : null;
+  const node: OrchestrationV2ExecutionNode = {
+    id: event.nodeId,
+    threadId: event.threadId,
+    runId: event.runId,
+    parentNodeId: event.parentToolCallId
+      ? deps.idAllocator.derive.nodeFromProviderItem({
+          driver: event.driver,
+          nativeItemId: event.parentToolCallId,
+        })
+      : event.rootNodeId,
+    rootNodeId: event.rootNodeId,
+    kind: "tool_call" as const,
+    status,
+    countsForRun: false,
+    providerThreadId: event.providerThreadId,
+    providerTurnId: event.providerTurnId,
+    nativeItemRef: {
+      driver: event.driver,
+      nativeId: event.toolCallId,
+      strength: "strong" as const,
+    },
+    runtimeRequestId: null,
+    checkpointScopeId: null,
+    startedAt: event.startedAt,
+    completedAt,
+  };
+  const item = buildToolTurnItem({ ...event, status, completedAt, updatedAt: event.timestamp });
+  const append = (
+    type: OrchestrationV2DomainEvent["type"],
+    payload: OrchestrationV2DomainEvent["payload"],
+  ) =>
+    deps.makeDomainEvent(input, {
+      type,
+      payload,
+      threadId: event.threadId,
+      runId: event.runId,
+      nodeId: event.nodeId,
+      occurredAt: event.timestamp,
+    });
+  return [
+    yield* append("node.updated", node),
+    yield* append(
+      "turn-item.updated",
+      boundFileChangeForStorage(stripUnservedToolOutputImageBytes(item)),
+    ),
+  ];
+});
+
 export const normalizeProviderEvent = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
 ) {
   const { event } = input;
   switch (event.type) {
+    case "tool.started":
+    case "tool.completed":
+      return yield* normalizeRuntimeTool(deps, input, event);
     case "content.snapshot":
       return yield* normalizeContentSnapshot(deps, input, event);
     case "content.delta":

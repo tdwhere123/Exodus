@@ -453,6 +453,18 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                     usage: { input: 13, output: 6, cacheRead: 2, cacheWrite: 1, reasoning: 3 },
                   },
                 });
+                // Model argument streaming is presentation, never an executable tool event.
+                for (const type of ["toolcall_start", "toolcall_delta", "toolcall_end"]) {
+                  yield* harness.pushEvent({
+                    type: "message_update",
+                    assistantMessageEvent: {
+                      type,
+                      contentIndex: 2,
+                      delta: '{"command":"echo hi"}',
+                      toolCall: { id: "tc-1", name: "bash", arguments: { command: "echo hi" } },
+                    },
+                  });
+                }
                 yield* harness.pushEvent({
                   type: "tool_execution_start",
                   toolCallId: "tc-1",
@@ -545,6 +557,17 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 [1, "text", "Done."],
                 [2, "text", "Result"],
               ],
+            );
+            assert.lengthOf(
+              collected.filter((event) => event.type === "tool.started"),
+              1,
+            );
+            assert.deepInclude(
+              collected.find((event) => event.type === "tool.started"),
+              {
+                toolCallId: "tc-1",
+                args: { command: "echo hi" },
+              },
             );
             const types = new Set(collected.map((e) => e.type));
             for (const expected of [

@@ -281,6 +281,20 @@ export const withoutMapKey = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap
   return next;
 };
 
+export function finishedCommandOutput(event: ProviderAdapterV2Event) {
+  if (event.type === "tool.completed") {
+    return { threadId: event.threadId, itemId: event.itemId };
+  }
+  if (
+    event.type === "turn_item.updated" &&
+    event.turnItem.type === "command_execution" &&
+    !isOrchestrationV2WorkActive(event.turnItem.status)
+  ) {
+    return { threadId: event.turnItem.threadId, itemId: event.turnItem.id };
+  }
+  return undefined;
+}
+
 export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): ThreadId | undefined {
   switch (event.type) {
     case "provider_thread.updated":

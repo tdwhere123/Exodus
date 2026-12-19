@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Pi tool lifecycle
+
+The session assigns the first ordinal and carries the original tool input
+through completion. The Run commits each tool node and its timeline item
+together, then tracks the committed rows for child handoff. Live output
+stays on the command output channel. Completion, failure and interruption
+move the tail out of the live cache even when the tool emits no final text.
+Session-scoped command events still use the same cache for background work.
+
 ### Pi content delivery
 
 Pi keeps a cumulative block during one assistant message and gives each

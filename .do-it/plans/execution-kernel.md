@@ -119,6 +119,10 @@ K6 失败路径源码 +72/−32，测试 +137/−15。内容路径源码 +354/�
 
 `pnpm --dir apps/server exec vp test run --maxWorkers 2 messageSearchSchema ThreadSearch DatabaseMaintenance ReleaseBaseline releaseDatabaseFormat` 匹配 4 文件、44 项通过，服务端类型与结构检查通过。`node scripts/exodus/bench/execution/bench-projection.mjs` 在相同 1000 条消息、6 次预热、30 次采样下，服务端快照 p50/p95 为 5.16/6.65 ms，增量为 1.37/1.96 ms。该基准不测检索耗时。
 
+**K6 工具生命周期。** Pi 的工具开始和结束直接进入 Run。提交层按同一条记录生成执行节点与时间线条目，子任务接管仅追踪成功提交的记录。独立复审发现实时命令输出仍只在旧事件结束时释放，已让原生完成、失败和中断归还相同线程和条目的缓存。工具参数片段不触发执行。交互、压缩和部分结算事件仍有旧桥接。
+
+源码 +437/−351，测试 +206/−9。仓库根运行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。与内容路径相同的服务端筛选通过 151 项，Pi 的 `piRuntime.test` 通过 12 项。修复输出缓存后，服务端 `agentRuntimeBridge.test CommandOutputHub.test ProviderSessionManager.test` 通过 99 项，包含重叠用例。
+
 ## 已确认
 
 - **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。K0 已把原先 27 条清单折入 `1_ExodusV010`，并更换 `RELEASE_APPLICATION_ID` 为 `EX02`（`0x45583032`）。之后各卡的表结构变更直接写进该基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构；EX01 库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 已改为实测状态。用户外部项目文件与凭据文件仍不触碰。

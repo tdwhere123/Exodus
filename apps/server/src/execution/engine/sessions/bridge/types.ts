@@ -33,6 +33,7 @@ import type { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 
 export interface TrackedTool {
+  readonly parentToolCallId?: string | undefined;
   readonly itemId: TurnItemId;
   readonly nodeId: NodeId;
   readonly parentItemId: TurnItemId | null;
@@ -94,9 +95,6 @@ export interface BridgeMutableState {
 export type EmitEvent = (ev: ProviderAdapterV2Event) => Effect.Effect<void>;
 
 export type TurnOwner = RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>;
-
-export const isRecord = (u: unknown): u is Record<string, unknown> =>
-  typeof u === "object" && u !== null && !Array.isArray(u);
 
 export const publishSessionStatus = Effect.fn("AgentRuntimeBridge.publishSessionStatus")(function* (
   driver: ProviderDriverKind,

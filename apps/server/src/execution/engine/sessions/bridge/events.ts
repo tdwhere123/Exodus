@@ -22,11 +22,7 @@ import * as Effect from "effect/Effect";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
-import {
-  buildInteractionTurnItem,
-  buildSettledTokenUsage,
-  buildToolTurnItem,
-} from "./toolTurnItem.ts";
+import { buildInteractionTurnItem, buildSettledTokenUsage } from "./runtimeInteraction.ts";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -34,7 +30,6 @@ import {
   type EmitEvent,
   publishSessionStatus,
   type TurnOwner,
-  type TrackedTool,
 } from "./types.ts";
 
 function emitBridgeItemNode(
@@ -84,97 +79,41 @@ const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(fu
   event: Extract<AgentRuntimeEvent, { readonly type: "tool.started" | "tool.completed" }>,
   emit: EmitEvent,
 ) {
-  const parentNodeId = event.parentToolCallId
-    ? idAllocator.derive.nodeFromProviderItem({
-        driver,
-        nativeItemId: event.parentToolCallId,
-      })
-    : undefined;
-  if (event.type === "tool.started") {
-    const parentItemId = event.parentToolCallId
-      ? idAllocator.derive.turnItemFromProviderItem({
-          driver,
-          nativeItemId: event.parentToolCallId,
-        })
-      : null;
-    const tracked: TrackedTool = {
+  let tracked = turn.toolItems.get(event.toolCallId);
+  if (tracked === undefined) {
+    tracked = {
       itemId: idAllocator.derive.turnItemFromProviderItem({
         driver,
         nativeItemId: event.toolCallId,
       }),
       nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: event.toolCallId }),
-      parentItemId,
+      parentToolCallId: event.parentToolCallId,
+      parentItemId: event.parentToolCallId
+        ? idAllocator.derive.turnItemFromProviderItem({
+            driver,
+            nativeItemId: event.parentToolCallId,
+          })
+        : null,
       ordinal: turn.nextItemOrdinal++,
       toolName: event.toolName,
-      args: event.args,
+      args: event.type === "tool.started" ? event.args : {},
       startedAt: event.timestamp,
     };
     turn.toolItems.set(event.toolCallId, tracked);
-    yield* emitBridgeItemNode(emit, {
-      driver,
-      turn,
-      thread,
-      nodeId: tracked.nodeId,
-      parentNodeId,
-      nativeId: event.toolCallId,
-      kind: "tool_call",
-      status: "running",
-      startedAt: event.timestamp,
-      completedAt: null,
-    });
-    return yield* emit({
-      type: "turn_item.updated",
-      driver,
-      turnItem: buildToolTurnItem({
-        ...tracked,
-        turn,
-        status: "running",
-        toolCallId: event.toolCallId,
-        completedAt: null,
-        updatedAt: event.timestamp,
-      }),
-    });
   }
-  const parentItemId = event.parentToolCallId
-    ? idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: event.parentToolCallId })
-    : null;
-  const tracked = turn.toolItems.get(event.toolCallId) ?? {
-    itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: event.toolCallId }),
-    nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: event.toolCallId }),
-    parentItemId,
-    ordinal: turn.nextItemOrdinal++,
-    toolName: event.toolName,
-    args: {},
-    startedAt: event.timestamp,
-  };
-  const status = event.isError ? (turn.abortRequested ? "interrupted" : "failed") : "completed";
-  yield* emitBridgeItemNode(emit, {
-    driver,
-    turn,
-    thread,
-    nodeId: tracked.nodeId,
-    parentNodeId,
-    nativeId: event.toolCallId,
-    kind: "tool_call",
-    status,
-    startedAt: tracked.startedAt,
-    completedAt: event.timestamp,
-  });
+  // The bridge binds native events to their owner and first-appearance position only.
+  // Commit materializes the node and compatibility item in one write.
   yield* emit({
-    type: "turn_item.updated",
+    ...tracked,
+    ...event,
     driver,
-    turnItem: buildToolTurnItem({
-      ...tracked,
-      turn,
-      status,
-      toolCallId: event.toolCallId,
-      completedAt: event.timestamp,
-      updatedAt: event.timestamp,
-      isError: event.isError,
-      outputText: event.outputText,
-      structuredOutput: event.structuredOutput,
-      details: event.details,
-    }),
+    threadId: turn.threadId,
+    runId: turn.runId,
+    rootNodeId: turn.rootNodeId,
+    providerThreadId: thread.id,
+    providerTurnId: turn.providerTurn.id,
+    ordinal: PositiveInt.make(tracked.ordinal),
+    interrupted: turn.abortRequested === true,
   });
 });
 

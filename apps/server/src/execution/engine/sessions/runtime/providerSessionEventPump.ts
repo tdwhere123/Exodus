@@ -1,4 +1,3 @@
-import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -17,6 +16,7 @@ import {
 import {
   MAX_PROMPT_SUGGESTIONS,
   eventStreamError,
+  finishedCommandOutput,
   sessionScopedArtifactThreadId,
 } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
@@ -117,15 +117,8 @@ export const makeProviderSessionEventPump = ({
             return next;
           });
         }
-        const releaseLiveOutput =
-          event.type === "turn_item.updated" &&
-          event.turnItem.type === "command_execution" &&
-          !isOrchestrationV2WorkActive(event.turnItem.status)
-            ? commandOutput.finish({
-                threadId: event.turnItem.threadId,
-                itemId: event.turnItem.id,
-              })
-            : Effect.void;
+        const finished = finishedCommandOutput(event);
+        const releaseLiveOutput = finished ? commandOutput.finish(finished) : Effect.void;
         // Metadata can change while idle without extending the runtime's lifetime.
         const metadataOnly =
           event.type === "provider_session.updated" &&
