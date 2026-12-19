@@ -164,17 +164,8 @@ export function recoveryLayer(directory: string) {
       ),
     ),
   );
-  const threads = Layer.effect(
-    ThreadManagementService,
-    OrchestratorV2.useSync((orchestrator) =>
-      ThreadManagementService.of({
-        dispatch: orchestrator.dispatch,
-        dispatchBindingControl: orchestrator.dispatchBindingControl,
-      } as ThreadManagementService["Service"]),
-    ),
-  ).pipe(Layer.provide(native));
   return Layer.merge(RoomRecovery.layer, nativeRecovery).pipe(
-    Layer.provideMerge(Layer.mergeAll(store, native, room, threads, ServerSettings.layerTest())),
+    Layer.provideMerge(Layer.mergeAll(store, native, room, ServerSettings.layerTest())),
   );
 }
 

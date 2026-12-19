@@ -41,7 +41,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
-import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -104,7 +104,7 @@ const collectAmbientServices = Effect.fnUntraced(function* () {
     runtimePolicy: yield* Effect.serviceOption(RuntimePolicy.RuntimePolicyV2),
     projectStore: yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
     workspaceFolders: yield* Effect.serviceOption(WorkspaceFolders),
-    threadManagement: yield* Effect.serviceOption(ThreadManagement.ThreadManagementService),
+    bindingExecution: yield* Effect.serviceOption(BindingExecution),
     fileSystem: yield* Effect.serviceOption(FileSystem.FileSystem),
     path: yield* Effect.serviceOption(Path.Path),
     skillCatalog: yield* ExecutionSkillCatalog,
@@ -506,7 +506,7 @@ export const layer = Layer.effect(
     const controlDeps: MainControlDeps = {
       sql: services.sql,
       admission: services.admission,
-      threadManagement: services.threadManagement,
+      bindingExecution: services.bindingExecution,
     };
     const controls = makeMainControlHandlers(controlDeps);
     const botLocks = yield* KeyedLock.make<BotId>();

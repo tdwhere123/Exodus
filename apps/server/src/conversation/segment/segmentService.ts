@@ -27,7 +27,7 @@ import { readBotById } from "../../bot/identity/botStore.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { applyUpdateMainModelCommand } from "../main/mainCommands.ts";
@@ -112,9 +112,9 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
 const openEmptyOrchestrationThread = Effect.fn("SegmentService.openEmptyThread")(function* (
   sql: SqlClient.SqlClient,
   plan: EmptyThreadPlan,
+  threads: Option.Option<BindingExecution["Service"]>,
+  registry: Option.Option<ProviderRegistry["Service"]>,
 ) {
-  const threads = yield* Effect.serviceOption(ThreadManagementService);
-  const registry = yield* Effect.serviceOption(ProviderRegistry);
   if (Option.isNone(threads) || Option.isNone(registry)) return;
   const [row] = yield* sql<{ readonly present: number }>`
     SELECT 1 AS present FROM orchestration_v2_projection_threads
@@ -129,8 +129,7 @@ const openEmptyOrchestrationThread = Effect.fn("SegmentService.openEmptyThread")
   const model = yield* decodeExplicitSelection(readiness.model).pipe(Effect.option);
   if (Option.isNone(model)) return;
   yield* threads.value
-    .dispatch({
-      type: "thread.create",
+    .openSegment({
       commandId: CommandId.make(`segment-thread:${plan.threadId}`),
       threadId: plan.threadId,
       projectId: plan.projectId,
@@ -140,8 +139,6 @@ const openEmptyOrchestrationThread = Effect.fn("SegmentService.openEmptyThread")
       interactionMode: "default",
       branch: null,
       worktreePath: plan.cwd,
-      createdBy: "user",
-      creationSource: "web",
     })
     .pipe(
       Effect.catch((error) =>
@@ -161,6 +158,8 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
   const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const managedFolders = Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders));
   const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
+  const threads = yield* Effect.serviceOption(BindingExecution);
+  const registry = yield* Effect.serviceOption(ProviderRegistry);
   const internalFault = { _tag: "internal_fault" } as const;
 
   const dispatchImpl = Effect.fn("SegmentService.dispatch")(function* (
@@ -212,10 +211,12 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
               ) {
                 return Effect.void;
               }
-              return openEmptyOrchestrationThread(sql, prepared.success.orchestration).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.ignore,
-              );
+              return openEmptyOrchestrationThread(
+                sql,
+                prepared.success.orchestration,
+                threads,
+                registry,
+              ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.ignore);
             }),
           ),
       (prepared) =>

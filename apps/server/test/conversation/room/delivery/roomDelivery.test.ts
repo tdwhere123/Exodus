@@ -37,7 +37,7 @@ import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/Runti
 import { layerFromAdapters } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
-import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
@@ -71,7 +71,7 @@ const sourceId = SourceId.make("room-source");
 const messageId = MessageId.make("room-message");
 const layer = Layer.mergeAll(
   admissionLayer,
-  Layer.mock(ThreadManagementService)({}),
+  Layer.mock(BindingExecution)({}),
   Layer.mock(ProjectStoreV2)({}),
   Layer.mock(RuntimePolicyV2)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
@@ -424,7 +424,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
   Effect.gen(function* () {
     const { sql, first, second, command } = yield* seed();
     const admission = yield* CommandAdmission;
-    const native = yield* OrchestratorV2;
+    const execution = yield* BindingExecution;
     const projections = yield* ProjectionStoreV2;
     const running = yield* startRecipient(first);
     yield* startRecipient(second);
@@ -439,9 +439,9 @@ it.effect("reserves Room control requests before native effects and reconciles r
     const stopRequest = command(RoomStopMemberRunCommand, { botId: a, runId: running.id });
     const cancelRequest = command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId });
     const dispatched: string[] = [];
-    const dependencies = Layer.mock(ThreadManagementService)({
+    const dependencies = Layer.mock(BindingExecution)({
       dispatchBindingControl: Effect.fn("RoomDeliveryTest.dispatchControl")(function* (
-        nativeCommand: Parameters<typeof native.dispatchBindingControl>[0],
+        nativeCommand: Parameters<typeof execution.dispatchBindingControl>[0],
       ) {
         const request = nativeCommand.type === "run.interrupt" ? stopRequest : cancelRequest;
         // Race another command at the last boundary before the native mutation.
@@ -465,7 +465,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
         `.pipe(Effect.orDie);
         assert.isUndefined(nativeReceipt);
         dispatched.push(nativeCommand.type);
-        yield* native.dispatchBindingControl(nativeCommand);
+        yield* execution.dispatchBindingControl(nativeCommand);
       }),
     });
     const stop = dispatchRoomDeliveryCommand;
@@ -510,6 +510,7 @@ it.effect("keeps a hold established after a Room delivery was admitted", () =>
   Effect.gen(function* () {
     const { first, second, command } = yield* seed();
     const native = yield* OrchestratorV2;
+    const execution = yield* BindingExecution;
     const projections = yield* ProjectionStoreV2;
     const active = yield* startRecipient(first);
     yield* startRecipient(second);
@@ -525,8 +526,8 @@ it.effect("keeps a hold established after a Room delivery was admitted", () =>
       command(RoomStopMemberRunCommand, { botId: a, runId: active.id }),
     ).pipe(
       Effect.provide(
-        Layer.mock(ThreadManagementService)({
-          dispatchBindingControl: native.dispatchBindingControl,
+        Layer.mock(BindingExecution)({
+          dispatchBindingControl: execution.dispatchBindingControl,
         }),
       ),
     );

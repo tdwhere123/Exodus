@@ -41,7 +41,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as AgentEventStore from "../../../src/execution/engine/journal/EventStore.ts";
@@ -85,7 +85,6 @@ import { ExecutionSkillCatalog } from "../../../src/execution/binding/skillResol
 import * as TimelineQuery from "../../../src/conversation/timeline/timelineQuery.ts";
 import * as ForkServiceModule from "../../../src/conversation/fork/forkService.ts";
 import * as MainRuntime from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
 const decodeModel = Schema.decodeUnknownSync(PiModelSelection);
@@ -183,7 +182,7 @@ const forkServicesLayer = Layer.mergeAll(
     ),
   ),
   NodeServices.layer,
-  Layer.mock(OrchestratorV2)({}),
+  Layer.mock(BindingExecution)({}),
   Layer.mock(ProviderInstanceRegistry)({
     getInstance: (id) =>
       Effect.sync(() => {
@@ -212,9 +211,8 @@ const mainRuntimeTestLayer = MainRuntime.layer.pipe(
   Layer.provide(
     Layer.merge(
       layerNoScratchProjects,
-      Layer.mock(ThreadManagementService)({
-        getThreadProjection: () =>
-          Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never),
+      Layer.mock(BindingExecution)({
+        readControlState: () => Effect.fail({ _tag: "BindingMissing" as const }),
       }),
     ),
   ),
@@ -1236,16 +1234,11 @@ it.effect(
 const rejectingNativeForkLayer = ForkServiceModule.layer.pipe(
   Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
   Layer.provide(
-    Layer.effect(
-      OrchestratorV2,
+    Layer.unwrap(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        return {
-          dispatch: (command: {
-            readonly type: string;
-            readonly commandId: string;
-            readonly targetThreadId: string;
-          }) =>
+        return Layer.mock(BindingExecution)({
+          forkAtRun: (command) =>
             Effect.gen(function* () {
               const now = "2026-11-26T00:00:05.000Z";
               yield* sql`
@@ -1253,15 +1246,16 @@ const rejectingNativeForkLayer = ForkServiceModule.layer.pipe(
                   command_id, aggregate_kind, aggregate_id, command_type,
                   accepted_at, result_sequence, status, error
                 ) VALUES (
-                  ${command.commandId}, 'thread', ${command.targetThreadId}, ${command.type},
+                  ${command.commandId}, 'thread', ${command.targetThreadId}, 'thread.fork',
                   ${now}, 0, 'rejected', 'Strict native fork unavailable: missing native session'
                 )
               `;
               return yield* Effect.fail({
-                message: "Strict native fork unavailable: missing native session",
-              } as never);
-            }),
-        } as unknown as OrchestratorV2["Service"];
+                _tag: "BindingCommandFailed" as const,
+                cause: "Strict native fork unavailable: missing native session",
+              });
+            }).pipe(Effect.catchTags({ SqlError: Effect.die })),
+        });
       }),
     ),
   ),
@@ -1347,16 +1341,11 @@ const makeInvalidatingDuringDispatchLayer = (invalidate: "bot" | "binding") =>
   ForkServiceModule.layer.pipe(
     Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
     Layer.provide(
-      Layer.effect(
-        OrchestratorV2,
+      Layer.unwrap(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          return {
-            dispatch: (command: {
-              readonly type: string;
-              readonly commandId: string;
-              readonly targetThreadId: string;
-            }) =>
+          return Layer.mock(BindingExecution)({
+            forkAtRun: (command) =>
               Effect.gen(function* () {
                 const now = "2026-11-26T00:00:05.000Z";
                 if (invalidate === "bot") {
@@ -1377,15 +1366,16 @@ const makeInvalidatingDuringDispatchLayer = (invalidate: "bot" | "binding") =>
                     command_id, aggregate_kind, aggregate_id, command_type,
                     accepted_at, result_sequence, status, error
                   ) VALUES (
-                    ${command.commandId}, 'thread', ${command.targetThreadId}, ${command.type},
+                    ${command.commandId}, 'thread', ${command.targetThreadId}, 'thread.fork',
                     ${now}, 0, 'rejected', 'Strict native fork unavailable: missing native session'
                   )
                 `;
                 return yield* Effect.fail({
-                  message: "Strict native fork unavailable: missing native session",
-                } as never);
-              }),
-          } as unknown as OrchestratorV2["Service"];
+                  _tag: "BindingCommandFailed" as const,
+                  cause: "Strict native fork unavailable: missing native session",
+                });
+              }).pipe(Effect.catchTags({ SqlError: Effect.die })),
+          });
         }),
       ),
     ),

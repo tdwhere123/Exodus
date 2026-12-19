@@ -48,7 +48,7 @@ import {
   type FrozenWorkerDispatchActor,
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   CommandAdmission,
@@ -237,7 +237,7 @@ export class WorkService extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
-  const threads = yield* ThreadManagementService;
+  const threads = yield* BindingExecution;
   const authorization = yield* SourceAuthorization;
   const workBotParticipant = yield* WorkBotParticipant;
   const provideBotParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -630,7 +630,7 @@ const make = Effect.gen(function* () {
               // The receipt is already committed. A failed stop is retried by the reconciler
               // while the attempt stays non-terminal, including when the run emits nothing else.
               yield* threads
-                .dispatch(workerStopCommand(attempt))
+                .stopExecution(workerStopCommand(attempt))
                 .pipe(
                   Effect.catch((cause) =>
                     Effect.logWarning(

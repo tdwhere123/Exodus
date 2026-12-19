@@ -58,7 +58,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
@@ -312,7 +312,7 @@ export const layerRoomDeliveryDispatch = Layer.effect(
       Layer.succeed(ServerSettingsService, yield* ServerSettingsService),
       Layer.succeed(CommandAdmission, yield* CommandAdmission),
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-      Layer.succeed(ThreadManagementService, yield* ThreadManagementService),
+      Layer.succeed(BindingExecution, yield* BindingExecution),
       Layer.succeed(ManagedProjectFolders, yield* ManagedProjectFolders),
       Layer.succeed(ProjectStoreV2, yield* ProjectStoreV2),
       Layer.succeed(RuntimePolicyV2, yield* RuntimePolicyV2),
@@ -392,7 +392,7 @@ export const layerCommandHandlers = Layer.effect(
 interface RemovalCleanupServices {
   readonly sql: SqlClient.SqlClient | undefined;
   readonly events: OrchestrationEventStore["Service"] | undefined;
-  readonly threads: ThreadManagementService["Service"] | undefined;
+  readonly threads: BindingExecution["Service"] | undefined;
 }
 
 const interruptRemovedMemberWithRuntime = Effect.fn(
@@ -527,7 +527,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const removalCleanup: RemovalCleanupServices = {
     sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
     events: Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore)),
-    threads: Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService)),
+    threads: Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution)),
   };
 
   const dispatchImpl = Effect.fn("ExodusCommandDispatch.dispatch")(function* (

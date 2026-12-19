@@ -33,7 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
@@ -87,7 +87,7 @@ const baseLayer = Layer.mergeAll(
   workLayer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService)({}),
+        Layer.mock(BindingExecution)({}),
         Layer.mock(RuntimePolicyV2)({
           resolve: ({ thread }) =>
             Effect.succeed({

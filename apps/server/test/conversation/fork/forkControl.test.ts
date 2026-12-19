@@ -1,3 +1,4 @@
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -27,7 +28,6 @@ import {
   insertForkConversationAndBindingInTx,
   insertForkRowAndBuildChangesInTx,
 } from "../../../src/conversation/fork/forkStore.ts";
-import { OrchestratorDispatchError } from "../../../src/execution/engine/commands/router/errors.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as NativeReceipts from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import { layerFromAdapters } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -69,7 +69,7 @@ const layer = Layer.mergeAll(
 const seedFork = Effect.fn("ForkControlTest.seedFork")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const threads = yield* BindingExecution;
   const orchestrator = yield* OrchestratorV2;
   yield* Fixture.seedMainBot();
   const now = "2026-11-26T00:00:00.000Z";
@@ -185,7 +185,7 @@ it.effect("stops only the expected Fork attempt and replays the accepted receipt
       kind: "success",
       value: { ...target, runId: active.runId },
     });
-    expect((yield* deps.threads.getThreadProjection(threadId)).thread.queuePause).toMatchObject({
+    expect((yield* deps.threads.readControlState(threadId)).thread.queuePause).toMatchObject({
       version: 1,
       hold: { runId: active.runId, reason: "user_stop" },
     });
@@ -234,15 +234,14 @@ it.effect("recovers an unsettled Fork queue reservation with the same native com
     const envelope = queueEnvelope(ForkResumeQueueCommand, "recover-queue", 1);
     const nativeIds: CommandId[] = [];
     const threads = {
-      getThreadProjection: deps.threads.getThreadProjection,
+      readControlState: deps.threads.readControlState,
       dispatchBindingControl: Effect.fn("ForkControlTest.dispatchWithLostResponse")(function* (
         command: Parameters<typeof deps.threads.dispatchBindingControl>[0],
       ) {
         nativeIds.push(command.commandId);
         if (nativeIds.length === 1) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
+          return yield* Effect.fail({
+            _tag: "BindingCommandFailed" as const,
             cause: "Native transport failed before producing a receipt",
           });
         }

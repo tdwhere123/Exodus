@@ -27,7 +27,7 @@ import { planThreadDeletion } from "../../execution/engine/commands/thread/Threa
 import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
 import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionStore.ts";
 import { ProviderSessionManagerV2 } from "../../execution/engine/sessions/ProviderSessionManager.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
@@ -219,7 +219,7 @@ export const stopActiveRuns = Effect.fn("ExodusLifecycle.stopActiveRuns")(functi
 ) {
   const sql = yield* SqlClient.SqlClient;
   const manager = Option.getOrUndefined(yield* Effect.serviceOption(ProviderSessionManagerV2));
-  const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
   const ownedThreads = sql`SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${job.botId}`;
   const active = yield* sql<{
     threadId: ThreadId;
@@ -243,7 +243,7 @@ export const stopActiveRuns = Effect.fn("ExodusLifecycle.stopActiveRuns")(functi
   if (threads !== undefined) {
     for (const { threadId, runId, status, queueRevision } of active) {
       if (status !== "queued") continue;
-      yield* threads.dispatch({
+      yield* threads.stopExecution({
         type: "queued-run.cancel",
         commandId: CommandId.make(`bot-deletion:${job.jobId}:cancel:${runId}:${queueRevision}`),
         threadId,
@@ -254,7 +254,7 @@ export const stopActiveRuns = Effect.fn("ExodusLifecycle.stopActiveRuns")(functi
     for (const threadId of new Set(
       active.filter((run) => run.status !== "queued").map((run) => run.threadId),
     )) {
-      yield* threads.dispatch({
+      yield* threads.stopExecution({
         type: "thread.stop",
         commandId: CommandId.make(`bot-deletion:${job.jobId}:stop:${threadId}`),
         threadId,

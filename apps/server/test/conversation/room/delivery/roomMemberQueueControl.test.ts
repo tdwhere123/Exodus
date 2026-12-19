@@ -17,6 +17,7 @@ import {
   RoomResumeMemberQueueCommand,
 } from "@exodus/contracts/conversation";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,16 +28,14 @@ import {
 } from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as NativeReceipts from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { layerFromAdapters } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
@@ -62,15 +61,31 @@ const native = layerWithRegistry(
 const layer = Layer.mergeAll(
   admissionLayer,
   native,
-  ThreadManagement.layer.pipe(
-    Layer.provide(Layer.mergeAll(native, NativeReceipts.layer, ServerSettings.layerTest())),
-  ),
   Layer.mock(ProjectStoreV2)({}),
   Layer.mock(RuntimePolicyV2)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({}),
 ).pipe(Layer.provideMerge(database), Layer.provideMerge(NodeServices.layer));
+
+it.effect("rejects Room queue controls when binding execution is unavailable", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const command of [RoomResumeMemberQueueCommand, RoomClearMemberQueueCommand] as const) {
+      const control = dispatchRoomDeliveryCommand(
+        envelope(command, `unconfigured:${command}`, Fixture.roomId, Fixture.botId, 1),
+      );
+      const rejected = yield* control.pipe(
+        Effect.updateContext<Effect.Services<typeof control>, Effect.Services<typeof control>>(
+          Context.omit(BindingExecution),
+        ),
+        Effect.flip,
+      );
+      expect(rejected).toEqual({ _tag: "configuration_unavailable" });
+    }
+    expect(yield* sql`SELECT command_id FROM exodus_command_receipts`).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
 
 const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* (
   options: { readonly projectId?: ProjectId | null } = {},
@@ -106,6 +121,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
 ) {
   const sql = yield* SqlClient.SqlClient;
   const orchestrator = yield* OrchestratorV2;
+  const execution = yield* BindingExecution;
   const projectionReads = yield* ProjectionStoreV2;
   const scopeProjectId = options.projectId === undefined ? room.projectId : options.projectId;
   const shouldGrant = options.grant ?? scopeProjectId !== null;
@@ -165,11 +181,13 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
   const { runs } = yield* projectionReads.getThreadProjection(threadId);
   const active = runs.find((run) => run.userMessageId === activeId)!;
   const queued = runs.find((run) => run.userMessageId === queuedId)!;
-  yield* orchestrator.dispatch({
+  if (active.activeAttemptId === null) return yield* Effect.die("Expected active attempt");
+  yield* execution.dispatchBindingControl({
     type: "run.interrupt",
     commandId: CommandId.make(`stop:${threadId}`),
     threadId,
     runId: active.id,
+    expectedVersion: active.activeAttemptId,
   });
   return { botId, bindingId, threadId, queuedRunId: queued.id };
 });

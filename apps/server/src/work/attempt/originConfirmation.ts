@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
 import { readWorkerOrigin } from "./workAdmission.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
 
@@ -104,7 +104,7 @@ export function confirmedWorkerFollowUpText(input: {
 }
 
 export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOriginNotice")(function* (
-  dispatch: ThreadManagementService["Service"]["dispatch"],
+  deliver: WorkOriginNoticeWrites["Service"]["deliver"],
   input: {
     readonly threadId: ThreadId;
     readonly attemptId: WorkAttemptId;
@@ -122,8 +122,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
   // The envelope outcome is the Worker status. Sending the message is not itself "completed".
   const outcome =
     input.kind === "unconfirmed" || workerOutcome === "unknown" ? "unknown" : workerOutcome;
-  yield* dispatch({
-    type: "message.dispatch",
+  yield* deliver({
     commandId: CommandId.make(`server:${messageId}`),
     threadId: input.threadId,
     messageId,
@@ -137,10 +136,6 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
           : `Worker outcome is ${workerOutcome}`,
       detail: input.text,
     },
-    attachments: [],
-    dispatchMode: { type: "queue_after_active" },
-    createdBy: "agent",
-    creationSource: "server",
   });
 });
 
@@ -182,7 +177,7 @@ const readTerminalResultText = Effect.fn("WorkOriginConfirmation.readResultText"
 });
 
 export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flush")(function* (
-  dispatch: ThreadManagementService["Service"]["dispatch"],
+  deliver: WorkOriginNoticeWrites["Service"]["deliver"],
   threadId: ThreadId,
 ) {
   const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
@@ -205,7 +200,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     return;
   }
   if (owed.kind === "unconfirmed") {
-    yield* deliverWorkerOriginNotice(dispatch, {
+    yield* deliverWorkerOriginNotice(deliver, {
       threadId: origin.threadId,
       attemptId: attempt.attemptId,
       kind: "unconfirmed",
@@ -216,7 +211,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
   if (attempt.phase !== "result_committed" || attempt.terminalOutcome === null) return;
   const resultText = yield* readTerminalResultText(attempt);
   const work = yield* readWorkItemInTx(attempt.workItemId);
-  yield* deliverWorkerOriginNotice(dispatch, {
+  yield* deliverWorkerOriginNotice(deliver, {
     threadId: origin.threadId,
     attemptId: attempt.attemptId,
     kind: "confirmed",
@@ -233,7 +228,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
 });
 
 export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed")(
-  function* (dispatch: ThreadManagementService["Service"]["dispatch"]) {
+  function* (deliver: WorkOriginNoticeWrites["Service"]["deliver"]) {
     const sql = yield* SqlClient.SqlClient;
     const owed = yield* sql<{ readonly threadId: ThreadId }>`
       SELECT attempt.child_thread_id AS threadId
@@ -241,7 +236,7 @@ export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.fl
       JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
     `;
     for (const row of owed) {
-      yield* flushOwedOriginConfirmation(dispatch, row.threadId).pipe(
+      yield* flushOwedOriginConfirmation(deliver, row.threadId).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Worker origin confirmation retry failed", cause),
         ),

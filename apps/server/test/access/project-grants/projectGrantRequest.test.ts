@@ -36,7 +36,7 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
@@ -116,11 +116,10 @@ const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") =>
 
       const infra = Layer.mergeAll(
         Layer.mock(ServerConfig)({ stateDir } as never),
-        Layer.mock(ThreadManagementService)({
-          dispatch: (command) =>
+        Layer.mock(BindingExecution)({
+          openSegment: (command) =>
             Effect.sync(() => {
-              expect(command).toMatchObject({ type: "thread.create", createdBy: "user" });
-              return { sequence: 1, storedEvents: [] };
+              expect(command.threadId).toBeDefined();
             }),
         }),
         Layer.mock(RuntimePolicyV2)({

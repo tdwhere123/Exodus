@@ -40,6 +40,11 @@ advancement after terminal events. Runs, messages and runtime interactions
 are written in the event transaction. The older thread projection still
 provides lineage for search and the remaining read APIs.
 
+Main, Room and Fork bind controls through the execution kernel. Worker notices
+use the same intake and receipt path without reopening missing threads. Room
+revocation persists before interruption so recovery can finish a pending stop.
+Segment creation, Worker cancellation and Bot deletion use the same writer.
+
 ### Durable command receipts and effect recovery
 
 Product and native commands share a receipt table with disjoint keys. The

@@ -17,11 +17,10 @@ import type { SqlError } from "effect/sql/SqlError";
 import {
   isBindingControlCommand,
   type BindingControlCommand,
-} from "../engine/commands/router/dispatchPlan.ts";
+  type BindingExecution,
+} from "../kernel/BindingExecution.ts";
 import { readNativeControlReceipt } from "../engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../kernel/queueOrder.ts";
-import { isProjectionStoreThreadNotFoundError } from "../engine/projection/errors.ts";
-import type { ThreadManagementService } from "../engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";
 
 type NativeBindingControl = Extract<
@@ -30,8 +29,8 @@ type NativeBindingControl = Extract<
 >;
 type NativeQueueControl = Exclude<NativeBindingControl, { type: "run.interrupt" }>;
 type NativeControlThreads = Pick<
-  ThreadManagementService["Service"],
-  "getThreadProjection" | "dispatchBindingControl"
+  BindingExecution["Service"],
+  "readControlState" | "dispatchBindingControl"
 >;
 
 const ControlTarget = Schema.Struct({ botId: BotId, bindingId: BindingId, threadId: ThreadId });
@@ -47,13 +46,10 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 const validateNativeBindingControlTarget = Effect.fn("NativeBindingControl.validateTarget")(
   function* (threads: NativeControlThreads, command: NativeBindingControl) {
     const projection = yield* threads
-      .getThreadProjection(command.threadId)
+      .readControlState(command.threadId)
       .pipe(
         Effect.catch((error) =>
-          error._tag === "OrchestratorProjectionError" &&
-          isProjectionStoreThreadNotFoundError(error.cause)
-            ? Effect.fail(invalidTarget)
-            : Effect.undefined,
+          error._tag === "BindingMissing" ? Effect.fail(invalidTarget) : Effect.undefined,
         ),
       );
     if (projection === undefined) return false;

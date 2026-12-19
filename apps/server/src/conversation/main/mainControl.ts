@@ -40,12 +40,12 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
+  type BindingExecution,
   isBindingControlCommand,
   type BindingControlCommand,
-} from "../../execution/engine/commands/router/dispatchPlan.ts";
+} from "../../execution/kernel/BindingExecution.ts";
 import { readNativeControlReceipt } from "../../execution/engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
-import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import {
@@ -110,7 +110,7 @@ const isMainCommandError = Schema.is(MainCommandError);
 export interface MainControlDeps {
   readonly sql: Option.Option<SqlClient.SqlClient>;
   readonly admission: CommandAdmission["Service"];
-  readonly threadManagement: Option.Option<ThreadManagement.ThreadManagementService["Service"]>;
+  readonly bindingExecution: Option.Option<BindingExecution["Service"]>;
 }
 
 const asPositiveInt = (value: number): PositiveIntValue =>
@@ -355,12 +355,18 @@ function controlRunId(command: BindingControlCommand): RunId | undefined {
 }
 
 const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")(function* (
-  threads: ThreadManagement.ThreadManagementService["Service"],
+  execution: BindingExecution["Service"],
   command: BindingControlCommand,
 ) {
-  const { thread, runs, attempts } = yield* threads
-    .getThreadProjection(command.threadId)
-    .pipe(Effect.mapError(() => mainError("binding_missing", { _tag: "target_invalidated" })));
+  const { thread, runs, attempts } = yield* execution
+    .readControlState(command.threadId)
+    .pipe(
+      Effect.mapError((error) =>
+        error._tag === "BindingMissing"
+          ? mainError("binding_missing", { _tag: "target_invalidated" })
+          : mainError("internal_fault", { _tag: "internal_fault" }),
+      ),
+    );
   if (command.type === "queue.resume" || command.type === "queue.clear") {
     const pause = thread.queuePause;
     if (pause?.hold == null || command.expectedPauseVersion === undefined) {
@@ -410,7 +416,7 @@ const decodeQueueMutationResult = Schema.decodeUnknownEffect(MainQueueMutationRe
 
 const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(function* (
   sql: SqlClient.SqlClient,
-  threads: ThreadManagement.ThreadManagementService["Service"],
+  execution: BindingExecution["Service"],
   intent: Schema.Json,
 ) {
   const { command, target } = yield* decodeReservedMainControl(intent).pipe(
@@ -475,14 +481,14 @@ const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(fu
       if (current.bindingId !== target.bindingId || current.threadId !== target.threadId) {
         return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
       }
-      yield* validateNativeTarget(threads, command);
+      yield* validateNativeTarget(execution, command);
     }),
   );
   if (Result.isFailure(preflight)) {
     if (!isMainCommandError(preflight.failure)) return yield* preflight.failure;
     return Effect.fail(preflight.failure.commandError);
   }
-  const dispatched = yield* Effect.result(threads.dispatchBindingControl(command));
+  const dispatched = yield* Effect.result(execution.dispatchBindingControl(command));
   if (Result.isSuccess(dispatched)) return write(yield* readNativeControlReceipt(sql, command));
 
   const reconciled = yield* readNativeControlReceipt(sql, command);
@@ -519,7 +525,7 @@ const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(fu
   ) => Effect.Effect<CommandResultFor<MainControlCommandTag>, Schema.SchemaError>,
 ) {
   const sql = yield* requireSql(deps.sql);
-  const threads = yield* Effect.fromOption(deps.threadManagement).pipe(
+  const execution = yield* Effect.fromOption(deps.bindingExecution).pipe(
     Effect.mapError(() =>
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
@@ -544,7 +550,7 @@ const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(fu
         nativeCommands: [{ commandId: command.commandId, messageId: null }],
       };
     }).pipe(Effect.mapError((error) => (isMainCommandError(error) ? error.commandError : error))),
-    (intent) => executeReservedControl(sql, threads, intent),
+    (intent) => executeReservedControl(sql, execution, intent),
   ).pipe(Effect.mapError((error) => mainError(reasonFromCommandError(error), error)));
   if (receipt.outcome.kind === "error") {
     return yield* mainError(reasonFromCommandError(receipt.outcome.error), receipt.outcome.error);

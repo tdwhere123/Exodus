@@ -28,7 +28,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   type RemovedMemberRunTarget,
@@ -163,7 +163,7 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
 }
 
 export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchStop")(function* (
-  threads: ThreadManagementService["Service"],
+  threads: BindingExecution["Service"],
   sql: SqlClient.SqlClient,
   target: RemovedMemberRunTarget,
 ) {
@@ -181,7 +181,7 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
   `;
   if (live === undefined) return;
   if (live.status === "queued") {
-    yield* threads.dispatch({
+    yield* threads.stopExecution({
       type: "queued-run.cancel",
       commandId: CommandId.make(
         `room-member-remove:cancel:${target.threadId}:${target.runId}:${live.revision}`,
@@ -193,7 +193,7 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
     return;
   }
   if (live.attemptId !== null) {
-    yield* threads.dispatch({
+    yield* threads.stopExecution({
       type: "run.interrupt",
       commandId: CommandId.make(
         `room-member-remove:interrupt:${target.threadId}:${target.runId}:${live.attemptId}`,
@@ -205,7 +205,7 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
     });
     return;
   }
-  yield* threads.dispatch({
+  yield* threads.stopExecution({
     type: "thread.stop",
     commandId: CommandId.make(`room-member-remove:stop:${target.threadId}:${target.runId}`),
     threadId: target.threadId,
@@ -216,7 +216,7 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
-  const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
   const commitWrite = makeCommitWrite(sql, events);
 
   const runRead = <A>(effect: Effect.Effect<A, SqlError, SqlClient.SqlClient>) =>

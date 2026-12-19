@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomReplyRunLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import { EffectOutboxV2 } from "../../../execution/engine/journal/EffectOutbox.ts";
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { dispatchStopForRemovedMember } from "../crud/roomCrudService.ts";
 import { reconcileFinishedRoomReplies } from "../runtime/roomEventObserver.ts";
@@ -69,7 +69,7 @@ const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(f
 const reconcileRemovedRoomMembers = Effect.fn("RoomRecoveryService.reconcileRemovedMembers")(
   function* (roomId?: RoomId) {
     const sql = yield* SqlClient.SqlClient;
-    const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+    const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
     const bindings = yield* sql<{ roomId: RoomId; botId: BotId; bindingId: BindingId }>`
       SELECT room.room_id AS roomId, binding.bot_id AS botId, binding.binding_id AS bindingId
       FROM exodus_execution_bindings AS binding
@@ -126,7 +126,7 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const outbox = yield* EffectOutboxV2;
     const events = yield* OrchestrationEventStore;
-    const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+    const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
     return RoomRecoveryService.of({
       reconcile: Effect.fn("RoomRecoveryService.reconcile")(function* (input) {
         const recovery = reconcileRoomRecoveries(input).pipe(
@@ -135,10 +135,10 @@ export const layer = Layer.effect(
           Effect.provideService(OrchestrationEventStore, events),
         );
         const liveThreads =
-          threads ?? Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+          threads ?? Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
         return yield* liveThreads === undefined
           ? recovery
-          : recovery.pipe(Effect.provideService(ThreadManagementService, liveThreads));
+          : recovery.pipe(Effect.provideService(BindingExecution, liveThreads));
       }),
     });
   }),

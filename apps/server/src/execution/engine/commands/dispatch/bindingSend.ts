@@ -1,3 +1,11 @@
+import {
+  BindingExecution,
+  WorkOriginNoticeWrites,
+  makeBindingExecution,
+  makeWorkOriginNoticeWrites,
+} from "../../../kernel/BindingExecution.ts";
+import { isProjectionStoreThreadNotFoundError } from "../../projection/errors.ts";
+import { StrictNativeForkRequested } from "../thread/contextTransferState.ts";
 import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
@@ -77,3 +85,46 @@ export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function*
     return yield* reject("The provider for this project is disabled.");
   return thread === null ? opening : null;
 });
+
+// One locked writer handles control, segment and fork receipts. Origin notices
+// use the binding intake path with no permission to open a missing thread.
+export function bindingPorts(
+  projectionStore: ProjectionStoreV2["Service"],
+  dispatchWithReceipt: (
+    command: OrchestrationV2ServerCommand,
+  ) => Effect.Effect<unknown, OrchestratorV2Error>,
+  sendMessage: Parameters<typeof makeBindingSend>[0],
+) {
+  const send = makeBindingSend(sendMessage);
+  const bindingWrite = (write: Effect.Effect<unknown, OrchestratorV2Error>) =>
+    write.pipe(
+      Effect.asVoid,
+      Effect.mapError((error) => ({
+        _tag: "BindingCommandFailed" as const,
+        cause: "cause" in error && typeof error.cause === "string" ? error.cause : error.message,
+      })),
+    );
+  const bindings = makeBindingExecution(
+    (threadId) =>
+      projectionStore.getThreadRecords(threadId, ["runs", "attempts"]).pipe(
+        Effect.mapError((error) => ({
+          _tag: isProjectionStoreThreadNotFoundError(error)
+            ? ("BindingMissing" as const)
+            : ("BindingReadFailed" as const),
+        })),
+      ),
+    (command) => bindingWrite(dispatchWithReceipt(command)),
+    (command) =>
+      bindingWrite(
+        dispatchWithReceipt(command).pipe(Effect.provideService(StrictNativeForkRequested, true)),
+      ),
+    (command) => bindingWrite(dispatchWithReceipt(command)),
+  );
+  return Context.make(BindingSend, send).pipe(
+    Context.add(BindingExecution, bindings),
+    Context.add(
+      WorkOriginNoticeWrites,
+      makeWorkOriginNoticeWrites((message) => bindingWrite(sendMessage(message, null))),
+    ),
+  );
+}

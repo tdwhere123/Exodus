@@ -35,7 +35,7 @@ import {
 } from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
 import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
-import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
 
 const first = BotId.make("room-first");
@@ -68,7 +68,7 @@ const layer = Layer.mergeAll(
   admissionLayer,
   ServerSettings.layerTest(),
   ProjectStore.layer,
-  Layer.mock(ThreadManagementService)({}),
+  Layer.mock(BindingExecution)({}),
   Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
   Layer.mock(ProviderInstanceRegistry)({ getInstance: () => Effect.succeed(instance) }),
   Layer.mock(ManagedProjectFolders)({

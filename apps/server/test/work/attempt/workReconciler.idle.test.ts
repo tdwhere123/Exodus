@@ -1,3 +1,4 @@
+import { mockWorkThreadCommands } from "../../testkit/work/workThreadCommands.ts";
 import { assert, it } from "@effect/vitest";
 import {
   ExecutionSnapshotId,
@@ -139,7 +140,7 @@ const runIdleWindowCheck = (withScheduler: boolean) =>
   Effect.gen(function* () {
     const counts = { workPollQueries: 0 };
     const dbLayer = makeCountingDatabaseLayer(counts);
-    const threads = Layer.mock(ThreadManagementService)({
+    const threads = mockWorkThreadCommands({
       dispatch: asDispatch(() => Effect.void),
     });
     const barriersLayer = StartupBarriers.layer;
@@ -239,7 +240,7 @@ it.effect(
       const dbLayer = makeCountingDatabaseLayer(counts);
       let failOriginDispatch = true;
       const delivered: string[] = [];
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
           if (failOriginDispatch) {
@@ -315,7 +316,7 @@ it.effect("reconciles unresolved attempts on startup recovery without lingering 
     const counts = { workPollQueries: 0 };
     const dbLayer = makeCountingDatabaseLayer(counts);
     const delivered: string[] = [];
-    const threads = Layer.mock(ThreadManagementService)({
+    const threads = mockWorkThreadCommands({
       dispatch: asDispatch((command) => {
         if (command.type === "message.dispatch") {
           delivered.push(String(command.messageId));
@@ -413,7 +414,7 @@ it.effect(
       let closed = 0;
       let stops = 0;
       const delivered: string[] = [];
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asDispatch((command) => {
           if (command.type === "thread.stop") {
             stops++;

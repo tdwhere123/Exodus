@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { mainControlState } from "./mainControlState.testkit.ts";
 import { RunAttemptId, RunId, RequestId } from "@exodus/contracts/protocol/identity";
 import { MainStopRunCommand } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import * as Fixture from "../../access/session/Authorization.testkit.ts";
 import { readReceipt } from "../../../src/protocol/command/CommandReceipts.ts";
@@ -32,14 +32,13 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
       payload: { botId: Fixture.botId, runId, expectedVersion, reason: "Pause" },
     } as const;
     let nativeCalls = 0;
-    const threadManagement = yield* ThreadManagementService.pipe(
+    const bindingExecution = yield* BindingExecution.pipe(
       Effect.provide(
-        Layer.mock(ThreadManagementService)({
-          getThreadProjection: () =>
-            Effect.succeed({
-              runs: [{ id: runId, activeAttemptId: expectedVersion }],
-              attempts: [],
-            } as unknown as OrchestrationV2ThreadProjection),
+        Layer.mock(BindingExecution)({
+          readControlState: (threadId) =>
+            Effect.succeed(
+              mainControlState(threadId, Fixture.projectA, null, runId, expectedVersion),
+            ),
           dispatchBindingControl: (command) =>
             Effect.gen(function* () {
               nativeCalls += 1;
@@ -72,7 +71,7 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
     const controls = makeMainControlHandlers({
       sql: Option.some(sql),
       admission,
-      threadManagement: Option.some(threadManagement),
+      bindingExecution: Option.some(bindingExecution),
     });
     const interrupted = yield* controls.stopMainRun(envelope).pipe(Effect.exit);
     assert.equal(interrupted._tag, "Failure");

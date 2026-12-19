@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
 import { recordUsageCostInTx } from "../../execution/usage/usageBudget.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
@@ -193,12 +193,11 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (input: 
     `;
   }
   if (input.completionWake === "never" || input.originThreadId === null) return;
-  const threads = yield* Effect.serviceOption(ThreadManagementService);
+  const threads = yield* Effect.serviceOption(WorkOriginNoticeWrites);
   if (Option.isNone(threads)) return;
   for (const item of input.returns) {
     yield* threads.value
-      .dispatch({
-        type: "message.dispatch",
+      .deliver({
         commandId: CommandId.make(`server:remote-return:${item.returnId}`),
         threadId: ThreadId.make(input.originThreadId),
         messageId: MessageId.make(`remote-return:${item.returnId}`),
@@ -209,10 +208,6 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (input: 
           summary: item.kind === "approval" ? "Remote worker approval" : "Remote worker question",
           detail: item.prompt,
         },
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" as const },
-        createdBy: "agent" as const,
-        creationSource: "server" as const,
       })
       .pipe(Effect.ignore);
   }
@@ -253,14 +248,14 @@ export const finishLocalAttempt = Effect.fn("RemoteWorker.finishLocal")(function
   }
   if (workItem.origin.initiator.kind === "bot") {
     yield* recordConfirmedOriginObligationInTx(attempt.attemptId);
-    const threads = yield* Effect.serviceOption(ThreadManagementService);
+    const threads = yield* Effect.serviceOption(WorkOriginNoticeWrites);
     if (Option.isSome(threads) && workItem.origin.conversationId !== null) {
       const [originThread] = yield* sql<{ readonly thread_id: string }>`
         SELECT thread_id FROM exodus_execution_bindings
         WHERE binding_id = ${workItem.origin.bindingId}
       `;
       if (originThread !== undefined) {
-        yield* deliverWorkerOriginNotice(threads.value.dispatch, {
+        yield* deliverWorkerOriginNotice(threads.value.deliver, {
           threadId: originThread.thread_id as ThreadId,
           attemptId: attempt.attemptId,
           kind: "confirmed",

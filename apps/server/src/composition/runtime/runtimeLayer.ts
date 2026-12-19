@@ -445,6 +445,7 @@ const layerWorkResultAutomationReportParticipant = Layer.succeed(
 const layerWorkerReconciler = WorkerReconciler.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerOrchestratorProvided,
       layerThreadManagementProvided,
       layerEventInfrastructure,
       layerWorkBotParticipant,
@@ -512,7 +513,7 @@ const layerWorkService = WorkerService.layer.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerWorkBotParticipant,
-      layerThreadManagementProvided,
+      layerOrchestratorProvided,
       layerRuntimePolicyProvided,
       ProjectStore.layer,
       BotHostGrants.layer,
@@ -524,7 +525,6 @@ const layerForkService = ForkService.layer.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerOrchestratorProvided,
-      layerThreadManagementProvided,
       layerSourceAuthorization,
       layerManagedProjectFoldersProvided,
       layerRuntimePolicyProvided,
@@ -535,7 +535,7 @@ const layerRoomDeliveryDispatch = CommandDispatch.layerRoomDeliveryDispatch.pipe
   Layer.provide(
     Layer.mergeAll(
       layerCommandAdmission,
-      layerThreadManagementProvided,
+      layerOrchestratorProvided,
       layerRuntimePolicyProvided,
       ProjectStore.layer,
     ),
@@ -548,7 +548,7 @@ const layerLifecycleService = LifecycleService.layer.pipe(
       layerPersonaDocuments,
       layerBotLifecycleParticipants,
       layerProviderSessionManagerProvided,
-      layerThreadManagementProvided,
+      layerOrchestratorProvided,
       layerEventSink,
       layerEventInfrastructure,
       ProjectionStore.layer,
@@ -561,7 +561,7 @@ const layerExodusRuntimeAdapter = ExodusRuntimeAdapter.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCommandAdmission,
-      layerThreadManagementProvided,
+      layerOrchestratorProvided,
       layerRuntimePolicyProvided,
       layerWorkspaceFoldersProvided,
       ProjectStore.layer,
@@ -594,7 +594,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
       layerForkService,
       layerLifecycleService,
       layerRoomDeliveryDispatch,
-      layerThreadManagementProvided,
+      layerOrchestratorProvided,
       RichContentService.layer,
       layerAutomationGrantsProvided,
       layerObservationCrudProvided,
@@ -719,9 +719,9 @@ export const layerProduction = Layer.merge(
     layerCommandHandlers,
     layerLifecycleService,
     layerRoomDeliveryDispatch,
-    RoomCrudService.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+    RoomCrudService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
     RoomRecoveryService.layer.pipe(
-      Layer.provide(Layer.merge(EffectOutbox.layer, layerThreadManagementProvided)),
+      Layer.provide(Layer.merge(EffectOutbox.layer, layerOrchestratorProvided)),
     ),
     RoomEventObserver.layer,
     ConversationReadCursorObserver.layer,

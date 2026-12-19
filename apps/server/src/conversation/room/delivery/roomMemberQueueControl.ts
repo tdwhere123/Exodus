@@ -8,10 +8,11 @@ import {
   RoomResumeMemberQueueResult,
 } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../execution/kernel/BindingExecution.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { admitNativeBindingControl } from "../../../execution/binding/nativeBindingControl.ts";
 import {
@@ -66,9 +67,13 @@ const resolveRoomMemberQueueTarget = Effect.fn("RoomMemberQueueControl.resolveTa
 
 export const dispatchRoomMemberQueueControl = Effect.fn("RoomMemberQueueControl.dispatch")(
   function* (envelope: CommandEnvelope<RoomMemberQueueCommandTag>) {
+    const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
+    if (threads === undefined) {
+      return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+    }
     const deps = {
       sql: yield* SqlClient.SqlClient,
-      threads: yield* ThreadManagementService,
+      threads,
       admission: yield* CommandAdmission,
     };
     const { roomId, botId, expectedPauseVersion } = yield* decodeQueuePayload(

@@ -1,3 +1,4 @@
+import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -9,8 +10,11 @@ import {
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import { DispatchTargetProject } from "../../../src/execution/engine/commands/router/context.ts";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
@@ -25,12 +29,12 @@ import {
 } from "../../../src/work/attempt/workReconciler.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 
-const instanceId = ProviderInstanceId.make("codex");
-const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const instanceId = ProviderInstanceId.make("pi");
+const modelSelection = { instanceId, model: "fixture/model" };
 const adapter = {
   instanceId,
-  driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  driver: ProviderDriverKind.make("pi"),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for an unconfirmed Worker notice"),
 } as ProviderRuntimeEntry;
@@ -60,6 +64,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const notices = yield* WorkOriginNoticeWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:worker-unconfirmed-origin");
       const attemptId = WorkAttemptId.make("attempt-unconfirmed-notice");
@@ -82,23 +87,35 @@ it.effect(
         creationSource: "web",
       });
 
-      yield* deliverWorkerOriginNotice(orchestrator.dispatch, {
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const deliverUnconfirmed = deliverWorkerOriginNotice(notices.deliver, {
         threadId,
         attemptId,
         kind: "unconfirmed",
         text: unconfirmedText,
       });
+      const denied = yield* deliverUnconfirmed.pipe(
+        Effect.provideService(DispatchTargetProject, ProjectId.make("project:another-origin")),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(denied));
+      assert.isTrue(
+        Option.isNone(
+          yield* receipts.getByCommandId(CommandId.make(`server:worker-unconfirmed:${attemptId}`)),
+        ),
+      );
+      yield* deliverUnconfirmed;
+      // Recovery replays the same durable command instead of creating another Run.
+      yield* deliverUnconfirmed;
       const afterNotice = yield* projections.getThreadRecords(threadId, ["messages", "runs"]);
       const notice = afterNotice.messages.find(
         (message) => message.id === MessageId.make(`worker-unconfirmed:${attemptId}`),
       );
       assert.equal(notice?.text, unconfirmedText);
-      assert.equal(
-        afterNotice.runs.some((run) => run.userMessageId === notice?.id),
-        true,
-      );
+      assert.equal(afterNotice.messages.filter((message) => message.id === notice?.id).length, 1);
+      assert.equal(afterNotice.runs.filter((run) => run.userMessageId === notice?.id).length, 1);
 
-      yield* deliverWorkerOriginNotice(orchestrator.dispatch, {
+      yield* deliverWorkerOriginNotice(notices.deliver, {
         threadId,
         attemptId,
         kind: "confirmed",
@@ -115,9 +132,10 @@ it.effect(
       assert.equal(stillUnconfirmed?.text, unconfirmedText);
       assert.equal(result?.text, confirmedText);
       assert.notEqual(result?.id, notice?.id);
-      assert.equal(
-        afterResult.runs.some((run) => run.userMessageId === result?.id),
-        true,
-      );
+      const noticeRun = afterResult.runs.find((run) => run.userMessageId === notice?.id);
+      const resultRun = afterResult.runs.find((run) => run.userMessageId === result?.id);
+      assert.isDefined(noticeRun);
+      assert.isDefined(resultRun);
+      assert.isAbove(resultRun!.ordinal, noticeRun!.ordinal);
     }).pipe(Effect.provide(layerTest)),
 );

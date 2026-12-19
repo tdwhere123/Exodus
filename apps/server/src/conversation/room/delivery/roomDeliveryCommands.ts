@@ -23,15 +23,16 @@ import {
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import {
+  BindingExecution,
   isBindingControlCommand,
   type BindingControlCommand,
-} from "../../../execution/engine/commands/router/dispatchPlan.ts";
+} from "../../../execution/kernel/BindingExecution.ts";
 import { cancelPendingDispatchInTx } from "../../../execution/engine/journal/EffectOutbox.ts";
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { EVENT_LOG_PRUNED_THROUGH } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import {
@@ -280,7 +281,7 @@ const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcom
 });
 
 const dispatchReservedControl = Effect.fn("RoomDeliveryCommands.dispatchReserved")(function* (
-  threads: ThreadManagementService["Service"],
+  threads: BindingExecution["Service"],
   command: NativeRoomControl,
 ) {
   const recorded = yield* nativeControlOutcome(command);
@@ -378,7 +379,10 @@ const cancelRoomDelivery = Effect.fn("RoomDeliveryCommands.cancel")(function* (
   if (admitWithNativeControl === undefined) {
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   }
-  const threads = yield* ThreadManagementService;
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
+  if (threads === undefined) {
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  }
   return yield* admitWithNativeControl(
     envelope,
     prepareNativeCancel(envelope, payload),
@@ -452,7 +456,10 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
   if (admitWithNativeControl === undefined) {
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   }
-  const threads = yield* ThreadManagementService;
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
+  if (threads === undefined) {
+    return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+  }
   return yield* admitWithNativeControl(
     envelope,
     prepareNativeStop(envelope, payload),

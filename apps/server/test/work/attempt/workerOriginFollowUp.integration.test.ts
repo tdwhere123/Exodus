@@ -1,3 +1,4 @@
+import { mockWorkThreadCommands } from "../../testkit/work/workThreadCommands.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
@@ -243,7 +244,7 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
     const worker = yield* admitUnknownWorker("running");
     const notices: OriginNotice[] = [];
     let failConfirmed = false;
-    const threads = Layer.mock(ThreadManagementService)({
+    const threads = mockWorkThreadCommands({
       dispatch: asOriginDispatch((command) => {
         if (command.type !== "message.dispatch") return Effect.void;
         const messageId = String(command.messageId);
@@ -398,7 +399,7 @@ it.effect(
     Effect.gen(function* () {
       yield* seedPlatform;
       const notices: OriginNotice[] = [];
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asOriginDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
           notices.push({
@@ -534,7 +535,7 @@ it.effect("opens an authorized standalone Worker with the frozen snapshot in one
     }).pipe(
       Effect.provide(
         workReconcilerLayer.pipe(
-          Layer.provide(Layer.mock(ThreadManagementService)({})),
+          Layer.provide(mockWorkThreadCommands({})),
           Layer.provide(OrchestrationEventStore.layer),
         ),
       ),
@@ -558,7 +559,7 @@ it.effect(
       `;
       const notices: OriginNotice[] = [];
       let restarted = false;
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asOriginDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
           const messageId = String(command.messageId);
@@ -650,7 +651,7 @@ it.effect(
       `;
       const notices: OriginNotice[] = [];
       let failNext = false;
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asOriginDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
           if (failNext) {
@@ -713,7 +714,7 @@ it.effect(
       assert.equal(committed?.terminalOutcome, "failed");
       assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
       const notices: OriginNotice[] = [];
-      const threads = Layer.mock(ThreadManagementService)({
+      const threads = mockWorkThreadCommands({
         dispatch: asOriginDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
           notices.push({
@@ -800,7 +801,7 @@ it.effect(
             cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null, now: t1 }),
           );
           assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
-          const threads = Layer.mock(ThreadManagementService)({
+          const threads = mockWorkThreadCommands({
             dispatch: asOriginDispatch(() => Effect.fail(originDispatchUnavailable)),
           });
           yield* Effect.gen(function* () {
@@ -835,7 +836,7 @@ it.effect(
           Effect.provide(
             workReconcilerLayer.pipe(
               Layer.provide(
-                Layer.mock(ThreadManagementService)({
+                mockWorkThreadCommands({
                   dispatch: asOriginDispatch(() => Effect.fail(originDispatchUnavailable)),
                 }),
               ),
@@ -926,7 +927,7 @@ it.effect("tells the originating Bot that a cancelled failure is no longer runni
     yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${worker.attemptId}`;
     assert.equal(yield* obligationKind(worker.attemptId), null);
     const notices: OriginNotice[] = [];
-    const threads = Layer.mock(ThreadManagementService)({
+    const threads = mockWorkThreadCommands({
       dispatch: asOriginDispatch((command) => {
         if (command.type !== "message.dispatch") return Effect.void;
         notices.push({
@@ -1016,7 +1017,7 @@ it.effect("does not recreate an origin obligation after the source conversation 
     `;
     assert.equal(yield* obligationKind(worker.attemptId), null);
     const notices: OriginNotice[] = [];
-    const threads = Layer.mock(ThreadManagementService)({
+    const threads = mockWorkThreadCommands({
       dispatch: asOriginDispatch((command) => {
         if (command.type !== "message.dispatch") return Effect.void;
         notices.push({

@@ -38,7 +38,7 @@ import {
   workerSnapshotId,
 } from "../../../src/execution/binding/DispatchEffect.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
@@ -94,7 +94,7 @@ const workspaceRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "work-se
 const testLayer = workLayer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      Layer.mock(ThreadManagementService)({}),
+      Layer.mock(BindingExecution)({}),
       Layer.mock(RuntimePolicyV2)({
         resolve: ({ thread }) =>
           Effect.succeed({

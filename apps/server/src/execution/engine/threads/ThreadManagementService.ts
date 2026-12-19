@@ -165,7 +165,6 @@ const make = Effect.gen(function* () {
     writeThreadOrganization,
     writeThreadRetention,
     recordAccessRequest: orchestrator.recordAccessRequest,
-    dispatchBindingControl: orchestrator.dispatchBindingControl,
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
     getRunCount,
     getThreadRecords,

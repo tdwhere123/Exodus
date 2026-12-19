@@ -509,7 +509,6 @@ export interface ThreadManagementServiceShape {
   readonly writeThreadRetention: ThreadRetentionWrites["Service"];
   readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
   readonly recordAccessRequest: Orchestrator.OrchestratorV2["Service"]["recordAccessRequest"];
-  readonly dispatchBindingControl: Orchestrator.OrchestratorV2["Service"]["dispatchBindingControl"];
   readonly dispatchRuntimeRequest: Orchestrator.OrchestratorV2["Service"]["dispatchRuntimeRequest"];
   readonly getRunCount: (
     threadId: ThreadId,

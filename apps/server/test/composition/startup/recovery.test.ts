@@ -1,3 +1,7 @@
+import {
+  BindingExecution,
+  WorkOriginNoticeWrites,
+} from "../../../src/execution/kernel/BindingExecution.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -1297,7 +1301,15 @@ it.effect.each([
       }).pipe(
         Effect.provide(
           Layer.merge(
-            WorkReconciler.layer.pipe(Layer.provide(Layer.mock(ThreadManagementService)({}))),
+            WorkReconciler.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(ThreadManagementService)({}),
+                  Layer.mock(BindingExecution)({}),
+                  Layer.mock(WorkOriginNoticeWrites)({}),
+                ),
+              ),
+            ),
             Recovery.layer.pipe(Layer.provide(Layer.merge(RoomRecovery.layer, noDeletionJobs))),
           ),
         ),

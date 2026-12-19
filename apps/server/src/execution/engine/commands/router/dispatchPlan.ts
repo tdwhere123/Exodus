@@ -30,16 +30,6 @@ import {
   type OrchestratorV2Error,
 } from "./errors.ts";
 
-type InterruptRun = Extract<OrchestrationV2ServerCommand, { type: "run.interrupt" }>;
-type QueueDisposition = Extract<
-  OrchestrationV2ServerCommand,
-  { type: "queue.resume" | "queue.clear" }
->;
-type QueueMutation = Extract<
-  OrchestrationV2ServerCommand,
-  { type: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer" }
->;
-
 const runControlTags = [
   "run.interrupt",
   "thread.stop",
@@ -58,34 +48,10 @@ export type RunControlCommand = Extract<
   { type: (typeof runControlTags)[number] }
 >;
 
-/** A public binding must name the exact attempt or queue generation it observed. */
-export type BindingControlCommand =
-  | (InterruptRun & Required<Pick<InterruptRun, "expectedVersion">>)
-  | (QueueDisposition & Required<Pick<QueueDisposition, "expectedPauseVersion">>)
-  | QueueMutation;
-
 export function isRunControlCommand(
   command: OrchestrationV2ServerCommand,
 ): command is RunControlCommand {
   return runControlTagSet.has(command.type);
-}
-
-export function isBindingControlCommand(
-  command: OrchestrationV2ServerCommand,
-): command is BindingControlCommand {
-  switch (command.type) {
-    case "run.interrupt":
-      return command.expectedVersion !== undefined;
-    case "queue.resume":
-    case "queue.clear":
-      return command.expectedPauseVersion !== undefined;
-    case "queued-run.edit":
-    case "queued-run.cancel":
-    case "queued-message.promote-to-steer":
-      return true;
-    default:
-      return false;
-  }
 }
 
 export type RuntimeRequestCommand = Extract<

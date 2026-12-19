@@ -1,3 +1,4 @@
+import { BindingExecution } from "../../../../../src/execution/kernel/BindingExecution.ts";
 import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { vi } from "vite-plus/test";
 import { assert, it } from "@effect/vitest";
@@ -1206,7 +1207,8 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
   "only advances a versioned Resume with proof of its original release (%s)",
   (scenario) =>
     Effect.gen(function* () {
-      const { orchestrator, threadId, projections, readRun, readRuns } =
+      const binding = yield* BindingExecution;
+      const { threadId, projections, readRun, readRuns } =
         yield* heldBindingSendFixture("resume_then_send");
       const sql = yield* SqlClient.SqlClient;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -1235,7 +1237,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
             ),
           ),
         );
-        yield* orchestrator.dispatchBindingControl(command).pipe(Effect.flip);
+        yield* binding.dispatchBindingControl(command).pipe(Effect.flip);
       }
       assert.equal((yield* readRun("retained")).status, "queued");
       const receipt = Option.getOrUndefined(yield* receipts.getByCommandId(command.commandId));
@@ -1264,7 +1266,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
       const before = yield* readRuns;
       const sequence = yield* eventSink.latestSequence({ threadId });
       const meter = traceSqlRouting();
-      yield* meter.trace(orchestrator.dispatchBindingControl(command));
+      yield* meter.trace(binding.dispatchBindingControl(command));
       const exactThreadReads = meter.queries.filter(
         ({ query }) =>
           query.trim().replace(/\s+/g, " ") ===
@@ -1284,11 +1286,12 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
 
 it.effect("versioned Resume of an empty hold never asks to start the queue", () =>
   Effect.gen(function* () {
-    const { orchestrator, threadId, projections, readRun, readRuns } =
+    const binding = yield* BindingExecution;
+    const { threadId, projections, readRun, readRuns } =
       yield* heldBindingSendFixture("resume_then_send");
     const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const retained = yield* readRun("retained");
-    yield* orchestrator.dispatchBindingControl({
+    yield* binding.dispatchBindingControl({
       type: "queued-run.cancel",
       commandId: CommandId.make("cancel:only-retained"),
       threadId,
@@ -1303,7 +1306,7 @@ it.effect("versioned Resume of an empty hold never asks to start the queue", () 
     } as const;
     const before = yield* readRuns;
     const meter = traceSqlRouting();
-    yield* meter.trace(orchestrator.dispatchBindingControl(command));
+    yield* meter.trace(binding.dispatchBindingControl(command));
     assert.deepEqual((yield* projections.getThread(threadId)).queuePause, {
       version: 2,
       hold: null,
@@ -1320,7 +1323,8 @@ it.effect("versioned Resume of an empty hold never asks to start the queue", () 
 
 it.effect("versioned Resume refuses a stored clear proof without starting the later queue", () =>
   Effect.gen(function* () {
-    const { orchestrator, threadId, send, readRun, completeRun, readRuns } =
+    const binding = yield* BindingExecution;
+    const { threadId, send, readRun, completeRun, readRuns } =
       yield* heldBindingSendFixture("resume_then_send");
     const sql = yield* SqlClient.SqlClient;
     const eventSink = yield* EventSink.EventSinkV2;
@@ -1330,7 +1334,7 @@ it.effect("versioned Resume refuses a stored clear proof without starting the la
       threadId,
       expectedPauseVersion: PositiveInt.make(1),
     } as const;
-    yield* orchestrator.dispatchBindingControl(command);
+    yield* binding.dispatchBindingControl(command);
     assert.equal((yield* readRun("retained")).status, "starting");
     yield* completeRun(yield* readRun("retained"));
     yield* send("later blocker", "start_immediately");
@@ -1348,7 +1352,7 @@ it.effect("versioned Resume refuses a stored clear proof without starting the la
     assert.lengthOf(updated, 1);
     const before = yield* readRuns;
     const sequence = yield* eventSink.latestSequence({ threadId });
-    const mismatch = yield* orchestrator.dispatchBindingControl(command).pipe(Effect.flip);
+    const mismatch = yield* binding.dispatchBindingControl(command).pipe(Effect.flip);
     assert.include(String(mismatch.cause), "does not identify a resumed queue");
     assert.deepEqual(yield* readRuns, before);
     assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);

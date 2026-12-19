@@ -1,3 +1,7 @@
+import {
+  BindingExecution,
+  WorkOriginNoticeWrites,
+} from "../../../src/execution/kernel/BindingExecution.ts";
 import type { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
@@ -278,6 +282,8 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | WorkOriginNoticeWrites
+  | BindingExecution
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites
@@ -330,6 +336,8 @@ export function layerWithRegistry<Error>(
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | WorkOriginNoticeWrites
+  | BindingExecution
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites

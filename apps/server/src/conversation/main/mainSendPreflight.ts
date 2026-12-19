@@ -3,6 +3,8 @@ import {
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
   type RuntimeMode,
   type ExecutionSnapshot,
   type SkillId,
@@ -27,17 +29,15 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 
 import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
-import { isProjectionStoreThreadNotFoundError } from "../../execution/engine/projection/errors.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
-import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
+import type { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -98,7 +98,7 @@ export interface AmbientRuntimeServices {
   readonly runtimePolicy: Option.Option<RuntimePolicy.RuntimePolicyV2["Service"]>;
   readonly projectStore: Option.Option<ProjectStore.ProjectStoreV2["Service"]>;
   readonly workspaceFolders: Option.Option<WorkspaceFoldersModule.WorkspaceFolders["Service"]>;
-  readonly threadManagement: Option.Option<ThreadManagement.ThreadManagementService["Service"]>;
+  readonly bindingExecution: Option.Option<BindingExecution["Service"]>;
   readonly fileSystem: Option.Option<FileSystem.FileSystem>;
   readonly path: Option.Option<Path.Path>;
   readonly skillCatalog: ReadonlyArray<CatalogSkill>;
@@ -231,20 +231,12 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
 });
 
 const resolveSteerSnapshot = Effect.fn("ExodusMainPreflight.resolveSteerSnapshot")(function* (
-  services: AmbientRuntimeServices,
+  runs: ReadonlyArray<OrchestrationV2Run>,
   sql: SqlClient.SqlClient,
   binding: MainBindingRow,
   steerTargetRunId: RunId,
 ) {
-  const threadManagement = yield* Effect.fromOption(services.threadManagement).pipe(
-    Effect.mapError(() =>
-      mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
-    ),
-  );
-  const projection = yield* threadManagement
-    .getThreadProjection(binding.threadId)
-    .pipe(Effect.mapError(() => mainError("internal_fault", { _tag: "internal_fault" })));
-  const targetRun = projection.runs.find((candidate) => candidate.id === steerTargetRunId);
+  const targetRun = runs.find((candidate) => candidate.id === steerTargetRunId);
   if (targetRun === undefined || !isActiveRun(targetRun)) {
     return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
   }
@@ -270,7 +262,22 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
   existingBinding: MainBindingRow | undefined,
   payload: MainSendPayload,
 ) {
-  if (existingBinding === undefined) {
+  let projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined;
+  if (existingBinding !== undefined) {
+    if (Option.isNone(services.bindingExecution)) {
+      return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
+    }
+    projection = yield* services.bindingExecution.value
+      .readControlState(existingBinding.threadId)
+      .pipe(
+        Effect.catch((error) =>
+          error._tag === "BindingMissing"
+            ? Effect.undefined
+            : Effect.fail(mainError("internal_fault", { _tag: "internal_fault" })),
+        ),
+      );
+  }
+  if (existingBinding === undefined || projection === undefined) {
     if (payload.steerTargetRunId !== undefined) {
       return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
     }
@@ -279,33 +286,6 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
     }
     return { existingThread: undefined, steeredTargetSnapshot: undefined };
   }
-  if (Option.isNone(services.threadManagement)) {
-    return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
-  }
-  const projectionResult = yield* Effect.result(
-    services.threadManagement.value.getThreadProjection(existingBinding.threadId),
-  );
-  if (Result.isFailure(projectionResult)) {
-    const failure = projectionResult.failure as {
-      readonly _tag?: string;
-      readonly cause?: unknown;
-    };
-    const isMissingThread =
-      failure._tag === "ThreadManagementThreadNotFoundError" ||
-      (failure._tag === "OrchestratorProjectionError" &&
-        isProjectionStoreThreadNotFoundError(failure.cause));
-    if (!isMissingThread) {
-      return yield* mainError("internal_fault", { _tag: "internal_fault" });
-    }
-    if (payload.steerTargetRunId !== undefined) {
-      return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
-    }
-    if (payload.heldQueueDisposition !== undefined) {
-      return yield* mainError("held_queue_not_active", { _tag: "target_invalidated" });
-    }
-    return { existingThread: undefined, steeredTargetSnapshot: undefined };
-  }
-  const projection = projectionResult.success;
   const hasHold = projection.thread.queuePause?.hold != null;
   if (payload.steerTargetRunId !== undefined) {
     if (payload.heldQueueDisposition !== undefined) {
@@ -314,7 +294,7 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
     return {
       existingThread: projection.thread,
       steeredTargetSnapshot: yield* resolveSteerSnapshot(
-        services,
+        projection.runs,
         sql,
         existingBinding,
         payload.steerTargetRunId,

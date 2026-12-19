@@ -1,3 +1,4 @@
+import { mockWorkThreadCommands } from "../../testkit/work/workThreadCommands.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
@@ -18,7 +19,6 @@ import {
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
 import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/engine/threads/management/threadManagementTypes.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
@@ -134,7 +134,7 @@ it.effect(
           Layer.provide(
             Layer.mergeAll(
               eventStoreLayer,
-              Layer.mock(ThreadManagementService)({
+              mockWorkThreadCommands({
                 dispatch: (command) =>
                   Effect.gen(function* () {
                     if (command.type !== "thread.stop") return { sequence: 0, storedEvents: [] };

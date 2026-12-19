@@ -48,14 +48,12 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { OrchestratorV2 } from "../../execution/engine/commands/router/Orchestrator.ts";
-import { StrictNativeForkRequested } from "../../execution/engine/commands/thread/contextTransferState.ts";
+import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
 import * as NativeReceipts from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as TurnItemPositions from "../../execution/engine/journal/TurnItemPositionStore.ts";
 import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -210,11 +208,10 @@ function decodeReceiptOutcome<A>(
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
-  const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+  const threads = yield* BindingExecution;
   const controlDeps = { sql, admission, threads };
   const nativeReceipts = yield* NativeReceipts.CommandReceiptStoreV2;
   const nativeCreation = yield* Semaphore.make(1);
-  const orchestrator = yield* OrchestratorV2;
   const authorization = yield* SourceAuthorization;
   const eventSink = yield* EventSinkV2;
   const positions = yield* TurnItemPositions.TurnItemPositionStoreV2;
@@ -375,18 +372,13 @@ const make = Effect.gen(function* () {
 
         if (prepared.kind === "ready" && priorPlan === undefined) {
           const planned = yield* Effect.result(
-            orchestrator
-              .dispatch({
-                type: "thread.fork",
-                commandId,
-                sourceThreadId: prepared.originBinding.threadId,
-                sourcePoint: { type: "run", runId: prepared.payload.originCutRunId },
-                targetThreadId: threadId,
-                title: prepared.title,
-                createdBy: "user",
-                creationSource: "web",
-              })
-              .pipe(Effect.provideService(StrictNativeForkRequested, true)),
+            threads.forkAtRun({
+              commandId,
+              sourceThreadId: prepared.originBinding.threadId,
+              runId: prepared.payload.originCutRunId,
+              targetThreadId: threadId,
+              title: prepared.title,
+            }),
           );
           if (Result.isFailure(planned)) {
             const settledPlan = yield* readPlanReceipt;
@@ -401,14 +393,14 @@ const make = Effect.gen(function* () {
                 writeNativeForkUnavailableInTx(
                   envelope,
                   prepared,
-                  settledPlan.error ?? planned.failure.message,
+                  settledPlan.error ?? planned.failure.cause,
                 ),
               );
             }
             if (settledPlan === undefined) {
               return yield* new ForkCommandError({
                 reason: "unknown_outcome",
-                detail: planned.failure.message,
+                detail: planned.failure.cause,
                 commandError: { _tag: "unknown_outcome", requestId },
               });
             }

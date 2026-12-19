@@ -1,3 +1,5 @@
+import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
+import { mockWorkThreadCommands } from "../../testkit/work/workThreadCommands.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
@@ -165,7 +167,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
       workLayer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.mock(ThreadManagementService)({}),
+            mockWorkThreadCommands({}),
             Layer.mock(RuntimePolicyV2)({}),
             Layer.mock(ProjectStoreV2)({}),
             Layer.mock(ProviderInstanceRegistry)({}),
@@ -369,7 +371,7 @@ it.effect(
       let admittedSnapshotId: typeof decoded.attempt.executionSnapshotId = null;
       let dispatchMode: "succeed" | "reject" | "unconfirmed" = "succeed";
       const originNotices: Array<{ readonly text?: string; readonly messageId?: string }> = [];
-      const hostThreads = Layer.mock(ThreadManagementService)({
+      const hostThreads = mockWorkThreadCommands({
         getThreadRecords: (() =>
           Effect.succeed({
             runs: [{ rootNodeId: "node-root-1" }],
@@ -491,8 +493,8 @@ it.effect(
       expect(owed?.kind).toBe("unconfirmed");
       expect(originNotices).toEqual([]);
       yield* Effect.gen(function* () {
-        const threads = yield* ThreadManagementService;
-        yield* flushOwedOriginConfirmation(threads.dispatch, unconfirmedDecoded.childThreadId);
+        const notices = yield* WorkOriginNoticeWrites;
+        yield* flushOwedOriginConfirmation(notices.deliver, unconfirmedDecoded.childThreadId);
       }).pipe(Effect.provide(hostThreads));
       expect(originNotices.map((notice) => notice.text)).toEqual([
         "Native Worker dispatch could not be confirmed. The outcome is unconfirmed. Retry is disabled until reconciliation.",
@@ -536,7 +538,7 @@ it.effect(
             } as unknown as ServerProvider;
             const infra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
-              Layer.mock(ThreadManagementService)({}),
+              mockWorkThreadCommands({}),
               Layer.mock(RuntimePolicyV2)({}),
               Layer.mock(ProjectStoreV2)({}),
               Layer.mock(ProviderInstanceRegistry)({
@@ -700,7 +702,7 @@ it.effect(
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir: "/tmp" } as never),
-              Layer.mock(ThreadManagementService)({}),
+              mockWorkThreadCommands({}),
               Layer.mock(RuntimePolicyV2)({}),
               Layer.mock(ProjectStoreV2)({
                 get: (id) =>
@@ -933,7 +935,7 @@ it.effect(
               });
             const infra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
-              Layer.mock(ThreadManagementService)({}),
+              mockWorkThreadCommands({}),
               Layer.mock(RuntimePolicyV2)({
                 resolve: () =>
                   Effect.succeed({

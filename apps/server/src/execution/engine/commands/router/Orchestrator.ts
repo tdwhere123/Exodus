@@ -1,3 +1,4 @@
+import type { BindingExecution, WorkOriginNoticeWrites } from "../../../kernel/BindingExecution.ts";
 import { writeCommand } from "../../../kernel/commandWrite.ts";
 import { makeAcceptedQueueStart, queueResultProof } from "./Orchestrator.queueReceipts.ts";
 import { validateSteerClearReceipt } from "./steerClear.ts";
@@ -36,9 +37,10 @@ import {
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
 import {
   BindingSend,
-  makeBindingSend,
+  bindingPorts,
   prepareBindingOpen,
   type OpenThread,
+  type SendMessage,
 } from "../dispatch/bindingSend.ts";
 import {
   IdleCompactionSink,
@@ -94,7 +96,6 @@ import {
   mayStartSubagentFollowup,
   commandThreadId,
   isReceiptOnlyDispatchPlan,
-  type BindingControlCommand,
   type RuntimeRequestCommand,
   type OrchestratorV2DispatchResult,
   resolveCommandDispatchLockStrategy,
@@ -170,9 +171,6 @@ export interface OrchestratorV2Shape {
     command: RemoteTaskMutationCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly recordAccessRequest: ReturnType<typeof makeAccessRequestWriter>;
-  readonly dispatchBindingControl: (
-    command: BindingControlCommand,
-  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchRuntimeRequest: (
     command: RuntimeRequestCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
@@ -679,15 +677,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
   });
 
-  const send = makeBindingSend((message, opening) =>
+  const sendMessage = (message: SendMessage, opening: OpenThread | null) =>
     threadDispatch.withMessageLock(
       message.threadId,
       opening === null && mayStartSubagentFollowup(message)
         ? subagentParent(message.threadId)
         : Effect.undefined,
       dispatchWithReceiptEffect(message, undefined, opening),
-    ),
-  );
+    );
 
   const controls = OrchestratorV2.of({
     ...makeDelegationRecovery({
@@ -708,11 +705,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadDispatch
         .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
         .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
-    ),
-    dispatchBindingControl: Effect.fn("OrchestratorV2.dispatchBindingControl")((command) =>
-      threadDispatch
-        .withLock(command.threadId, dispatchWithReceiptEffect(command))
-        .pipe(Effect.asVoid),
     ),
     dispatchRuntimeRequest,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
@@ -756,7 +748,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
   });
   return Context.make(OrchestratorV2, controls).pipe(
-    Context.add(BindingSend, send),
+    Context.merge(bindingPorts(projectionStore, dispatchWithReceipt, sendMessage)),
     withThreadWrites({
       projectionStore,
       threadDispatch,
@@ -772,6 +764,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 export const layer: Layer.Layer<
   | OrchestratorV2
   | BindingSend
+  | BindingExecution
+  | WorkOriginNoticeWrites
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites

@@ -22,7 +22,6 @@ import {
   MainSendCommand,
 } from "@exodus/contracts/conversation";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -37,20 +36,19 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
+import { mainControlState } from "./mainControlState.testkit.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerAccessPorts } from "../../access/session/Authorization.testkit.ts";
@@ -105,7 +103,7 @@ const makeUnitLayer = (options: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly getProvidersAfterFirstCheck?: ProviderRegistry["Service"]["getProvidersAfterFirstCheck"];
   readonly dispatchedCommands: Array<Record<string, unknown>>;
-  readonly threadProjection: () => unknown;
+  readonly threadProjection: () => ReturnType<typeof mainControlState> | undefined | "unavailable";
   readonly catalog?: ReadonlyArray<CatalogSkill>;
 }) => {
   const dbLayer = SqlitePersistence.layerFromPath(options.dbPath);
@@ -137,12 +135,13 @@ const makeUnitLayer = (options: {
     SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
     accessPorts,
   ).pipe(Layer.provide(dbLayer));
-  const threadMgmtLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
-    getThreadProjection: () => {
+  const executionLayer = Layer.mock(BindingExecution)({
+    readControlState: () => {
       const projection = options.threadProjection();
+      if (projection === "unavailable") return Effect.fail({ _tag: "BindingReadFailed" } as const);
       return projection === undefined
-        ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
-        : Effect.succeed(projection as never);
+        ? Effect.fail({ _tag: "BindingMissing" } as const)
+        : Effect.succeed(projection);
     },
     dispatchBindingControl: (command) =>
       Effect.sync(() => {
@@ -197,7 +196,7 @@ const makeUnitLayer = (options: {
     providerInstancesLayer,
     runtimePolicyLayer,
     managedFoldersLayer,
-    threadMgmtLayer,
+    executionLayer,
     Layer.succeed(ExecutionSkillCatalog, options.catalog ?? []),
   );
   const adapterLayer = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
@@ -320,7 +319,9 @@ describe("main runtime unit and control contracts", () => {
         yield* fs.makeDirectory(stateDir, { recursive: true });
         const scratchProjectId = ProjectId.make("internal-scratch-id");
         const dispatchedCommands: Array<Record<string, unknown>> = [];
-        let liveThreadProjection: Record<string, unknown> | undefined;
+        let liveThreadProjection: ReturnType<typeof mainControlState> | undefined;
+        let unavailable = false;
+        let reads = 0;
 
         const layer = makeUnitLayer({
           cwd: tempDir,
@@ -330,7 +331,10 @@ describe("main runtime unit and control contracts", () => {
           scratchProjectId,
           providers: [makeReadyProvider()],
           dispatchedCommands,
-          threadProjection: () => liveThreadProjection,
+          threadProjection: () => {
+            reads += 1;
+            return unavailable ? "unavailable" : liveThreadProjection;
+          },
         });
 
         yield* Effect.gen(function* () {
@@ -421,25 +425,41 @@ describe("main runtime unit and control contracts", () => {
           const activeRunId = RunId.make("run-active-1");
           const queuedRunId = RunId.make("run-queued-2");
           const activeAttemptId = RunAttemptId.make("attempt-1");
+          const stop = { botId: bot.botId, runId: activeRunId, expectedVersion: activeAttemptId };
+          const missing = yield* Effect.flip(main.stopRun(stop));
+          expect(missing.commandError._tag).toBe("target_invalidated");
+          unavailable = true;
+          const failedStop = yield* Effect.flip(main.stopRun(stop));
+          expect(failedStop.commandError._tag).toBe("internal_fault");
+          const failedSend = yield* Effect.flip(
+            main.send({ botId: bot.botId, text: "Cannot verify queue" }),
+          );
+          expect(failedSend.commandError._tag).toBe("internal_fault");
+          expect(dispatchedCommands).toEqual([]);
+          unavailable = false;
+
+          const active = mainControlState(
+            first.result.threadId,
+            scratchProjectId,
+            bindingRow!.cwd,
+            activeRunId,
+            activeAttemptId,
+            queuedRunId,
+          );
           liveThreadProjection = {
+            ...active,
             thread: {
-              id: first.result.threadId,
-              projectId: scratchProjectId,
-              worktreePath: bindingRow!.cwd,
-              runtimeMode: "full-access",
-              queuePause: { version: 1, hold: { reason: "user_stop", stoppedAt: nowIso } },
-            },
-            runs: [
-              { id: activeRunId, status: "running", ordinal: 1, activeAttemptId, queueRevision: 0 },
-              {
-                id: queuedRunId,
-                status: "queued",
-                ordinal: 2,
-                activeAttemptId: null,
-                queueRevision: 0,
+              ...active.thread,
+              queuePause: {
+                version: 1,
+                hold: {
+                  reason: "user_stop",
+                  runId: activeRunId,
+                  interruptCommandId: CommandId.make("stop-main"),
+                  steerClear: { status: "reconciled", messageIds: [] },
+                },
               },
-            ],
-            attempts: [{ id: activeAttemptId, runId: activeRunId, attemptOrdinal: 1 }],
+            },
           };
 
           const missingDisposition = yield* Effect.flip(
@@ -468,10 +488,7 @@ describe("main runtime unit and control contracts", () => {
             SET run_id = ${activeRunId}
             WHERE snapshot_id = ${first.result.snapshotId}
           `;
-          liveThreadProjection = {
-            ...liveThreadProjection,
-            thread: { ...(liveThreadProjection.thread as object), queuePause: null },
-          };
+          liveThreadProjection = active;
 
           const updatedModel = yield* main.updateModel({
             botId: bot.botId,
@@ -483,11 +500,13 @@ describe("main runtime unit and control contracts", () => {
           const frozenSnap1 = yield* readExecutionSnapshot({ snapshotId: first.result.snapshotId });
           expect(frozenSnap1?.modelSelection.model).toBe("local/model-a");
 
+          const beforeSteer = reads;
           const steerSend = yield* main.send({
             botId: bot.botId,
             text: "Steer active",
             steerTargetRunId: activeRunId,
           });
+          expect(reads - beforeSteer).toBe(1);
           expect(steerSend.result.snapshotId).toBe(first.result.snapshotId);
           expect(steerSend.result.steeredTargetRunId).toBe(activeRunId);
 
@@ -563,8 +582,7 @@ describe("main runtime unit and control contracts", () => {
         yield* fs.makeDirectory(scratchDir, { recursive: true });
         yield* fs.makeDirectory(stateDir, { recursive: true });
         const scratchProjectId = ProjectId.make("internal-scratch-id");
-        const dispatchedCommands: Array<Record<string, unknown>> = [];
-        let liveThreadProjection: Record<string, unknown> | undefined;
+        let liveThreadProjection: ReturnType<typeof mainControlState> | undefined;
         let currentProviders: ReadonlyArray<ServerProvider> = [makeReadyProvider()];
 
         const dbLayer = SqlitePersistence.layerFromPath(path.join(stateDir, "exodus.sqlite"));
@@ -597,15 +615,11 @@ describe("main runtime unit and control contracts", () => {
           SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
           accessPorts,
         ).pipe(Layer.provide(dbLayer));
-        const threadMgmtLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadProjection: () =>
+        const executionLayer = Layer.mock(BindingExecution)({
+          readControlState: () =>
             liveThreadProjection === undefined
-              ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
-              : Effect.succeed(liveThreadProjection as never),
-          dispatch: (command) => {
-            dispatchedCommands.push(command as unknown as Record<string, unknown>);
-            return Effect.succeed({ eventSequence: 1 } as never);
-          },
+              ? Effect.fail({ _tag: "BindingMissing" } as const)
+              : Effect.succeed(liveThreadProjection),
         });
         const providerInstancesLayer = Layer.mock(ProviderInstanceRegistry)({
           getInstance: (id) =>
@@ -649,7 +663,7 @@ describe("main runtime unit and control contracts", () => {
           providerInstancesLayer,
           runtimePolicyLayer,
           managedFoldersLayer,
-          threadMgmtLayer,
+          executionLayer,
           Layer.succeed(ExecutionSkillCatalog, []),
         );
         const runtimeAdapter = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
@@ -685,19 +699,13 @@ describe("main runtime unit and control contracts", () => {
             SET run_id = ${activeRunId}
             WHERE snapshot_id = ${first.result.snapshotId}
           `;
-          liveThreadProjection = {
-            thread: {
-              id: first.result.threadId,
-              projectId: scratchProjectId,
-              worktreePath: bindingRow!.cwd,
-              runtimeMode: "full-access",
-              queuePause: null,
-            },
-            runs: [
-              { id: activeRunId, status: "running", ordinal: 1, activeAttemptId, queueRevision: 0 },
-            ],
-            attempts: [{ id: activeAttemptId, runId: activeRunId, attemptOrdinal: 1 }],
-          };
+          liveThreadProjection = mainControlState(
+            first.result.threadId,
+            scratchProjectId,
+            bindingRow!.cwd,
+            activeRunId,
+            activeAttemptId,
+          );
 
           // 1. Switch Bot's future defaultModel to an unavailable model.
           yield* main.updateModel({
@@ -842,7 +850,6 @@ describe("main runtime unit and control contracts", () => {
           docsLayer,
           admitLayer,
           ProjectionStore.layer.pipe(Layer.provide(dbLayer)),
-          CommandReceiptStore.layer.pipe(Layer.provide(dbLayer)),
           replayRuntime,
           BotService.layer.pipe(Layer.provide(Layer.mergeAll(baseDeps, docsLayer, admitLayer))),
         );
@@ -854,26 +861,7 @@ describe("main runtime unit and control contracts", () => {
           const projections = yield* ProjectionStore.ProjectionStoreV2;
           const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
           const baseAdmission = yield* CommandAdmission;
-          const threadManagementContext = yield* Layer.build(
-            ThreadManagement.layer.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
-                  Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
-                  Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, providerSessions),
-                  Layer.succeed(
-                    CommandReceiptStore.CommandReceiptStoreV2,
-                    yield* CommandReceiptStore.CommandReceiptStoreV2,
-                  ),
-                  ServerSettings.layerTest(),
-                ),
-              ),
-            ),
-          );
-          const threadManagement = Context.get(
-            threadManagementContext,
-            ThreadManagement.ThreadManagementService,
-          );
+          const bindingExecution = yield* BindingExecution;
           const { bot, mainConversation } = yield* bots.createBot({
             name: "CrashReplayBot",
             identityColor: "sage",
@@ -1049,7 +1037,7 @@ describe("main runtime unit and control contracts", () => {
                   ),
                 ),
             },
-            threadManagement: Option.some(threadManagement),
+            bindingExecution: Option.some(bindingExecution),
           });
 
           const editEnvelope = {

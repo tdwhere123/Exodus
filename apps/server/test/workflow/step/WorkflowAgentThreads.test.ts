@@ -50,7 +50,7 @@ import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
 import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { WorkflowThreadPort } from "../../../src/execution/engine/threads/WorkflowThreadPort.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
@@ -604,7 +604,7 @@ it.live.each(["before_check", "before_work_tx"] as const)(
             } as unknown as ServerProvider;
             const workInfra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
-              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(BindingExecution)({}),
               Layer.mock(RuntimePolicyV2)({
                 resolve: () =>
                   Effect.succeed({

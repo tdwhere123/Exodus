@@ -1,4 +1,10 @@
 import {
+  BindingExecution,
+  makeBindingExecution,
+  makeWorkOriginNoticeWrites,
+  WorkOriginNoticeWrites,
+} from "../../src/execution/kernel/BindingExecution.ts";
+import {
   layerRichContentSources,
   layerSnapshotPersonaVersions,
 } from "../../src/composition/runtime/runtimePorts.ts";
@@ -496,10 +502,35 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
             : Effect.succeed(found as never);
         },
         dispatch: dispatchThread,
-        dispatchBindingControl: Effect.fn("JourneyTestkit.dispatchBindingControl")((command) =>
-          dispatchThread(command).pipe(Effect.asVoid),
-        ),
       });
+      const writeBinding = Effect.fn("JourneyTestkit.writeBinding")(
+        (command: OrchestrationV2ServerCommand) =>
+          dispatchThread(command).pipe(
+            Effect.asVoid,
+            Effect.mapError((error) => ({
+              _tag: "BindingCommandFailed" as const,
+              cause: String(error),
+            })),
+          ),
+      );
+      const bindingLayer = Layer.succeed(
+        BindingExecution,
+        makeBindingExecution(
+          (threadId) => {
+            const found = threadProjections.get(threadId);
+            return found === undefined
+              ? Effect.fail({ _tag: "BindingMissing" as const })
+              : Effect.succeed(
+                  found as Effect.Success<
+                    ReturnType<BindingExecution["Service"]["readControlState"]>
+                  >,
+                );
+          },
+          writeBinding,
+          writeBinding,
+          writeBinding,
+        ),
+      );
 
       const hostResourcesLayer = Layer.succeed(HostResources, {
         read: Effect.sync(() => toHostResourcesSnapshot(currentSample)),
@@ -541,6 +572,8 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         providerRegistryLayer,
         providerInstancesLayer,
         threadMgmtLayer,
+        bindingLayer,
+        Layer.succeed(WorkOriginNoticeWrites, makeWorkOriginNoticeWrites(writeBinding)),
         hostResourcesLayer,
         Layer.mock(OrchestratorV2)({}),
         Layer.succeed(ExecutionSkillCatalog, options.skillCatalog ?? []),

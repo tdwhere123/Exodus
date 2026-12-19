@@ -1,3 +1,7 @@
+import {
+  BindingExecution,
+  WorkOriginNoticeWrites,
+} from "../../execution/kernel/BindingExecution.ts";
 import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
@@ -165,6 +169,10 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
   const threads = yield* ThreadManagementService;
+  const originNotices = yield* WorkOriginNoticeWrites;
+  const execution = yield* BindingExecution;
+  const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
   const commit = Effect.fn("WorkReconciler.commit")(function* <A, E>(
     write: Effect.Effect<
@@ -309,13 +317,13 @@ const make = Effect.gen(function* () {
     // The attempt has already settled. Its durable origin notice has a separate
     // retry loop; failing it here would retry the same application event forever
     // and prevent a subsequent Worker (including a user retry) from settling.
-    yield* flushOwedOriginConfirmation(threads.dispatch, threadId).pipe(
+    yield* flushOwedOriginConfirmation(originNotices.deliver, threadId).pipe(
       Effect.catch((cause) => Effect.logWarning("Worker origin notice remains owed", cause)),
     );
     if (outcome !== undefined) {
       // Cancellation is durable; the cancelled sweep owns retries until the run is terminal.
-      yield* threads
-        .dispatch(workerStopCommand(outcome))
+      yield* execution
+        .stopExecution(workerStopCommand(outcome))
         .pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Cancelled worker stop remains pending", cause),
@@ -606,9 +614,7 @@ const make = Effect.gen(function* () {
     willRetry: boolean,
     send: BindingSender<Error>,
   ) {
-    const attempt = yield* readWorkAttemptByChildThreadInTx(effect.threadId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
+    const attempt = yield* withSql(readWorkAttemptByChildThreadInTx(effect.threadId));
     if (
       attempt === undefined ||
       effect.request.message.worker?.attemptId !== attempt.attemptId ||
@@ -621,9 +627,7 @@ const make = Effect.gen(function* () {
       return yield* Effect.fail("Worker dispatch does not match its frozen admission.");
     }
     if (yield* settleConfirmed(attempt)) return;
-    const work = yield* readWorkItemInTx(attempt.workItemId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
+    const work = yield* withSql(readWorkItemInTx(attempt.workItemId));
     if (work?.status === "cancelled") {
       return yield* commit(
         Effect.gen(function* () {
@@ -711,7 +715,7 @@ const make = Effect.gen(function* () {
     name: "workReconciler.cancelledStop",
     intervalMs: 1_000,
     errorMessage: "Cancelled worker stop will be retried",
-    sweep: sweepCancelledAttempts(settle).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    sweep: withSql(sweepCancelledAttempts(settle)),
   });
   // Full host startup repairs all terminal obligations before opening its barrier.
   // A standalone reconciler has no such owner and performs that repair once on open.
@@ -732,12 +736,10 @@ const make = Effect.gen(function* () {
     deferStandaloneDelivery: true,
     sweep: Effect.gen(function* () {
       if (!originReadyDone) {
-        yield* ready.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        yield* withSql(ready);
         originReadyDone = true;
       }
-      return yield* flushOwedOriginConfirmations(threads.dispatch).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
+      return yield* withSql(flushOwedOriginConfirmations(originNotices.deliver));
     }),
   });
   const wakeRemote = yield* registerIdleSweep({
@@ -746,7 +748,7 @@ const make = Effect.gen(function* () {
     errorMessage: "Remote worker reconciliation failed",
     sweep: Effect.gen(function* () {
       yield* awaitStartupRecovery;
-      return yield* reconcileRemoteWorkers().pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      return yield* withSql(reconcileRemoteWorkers());
     }),
   });
   const wakeIdleSweeps = Effect.all([wakeCancelled, wakeOrigin, wakeRemote], {
@@ -774,8 +776,6 @@ const make = Effect.gen(function* () {
       yield* wakeRelevant;
     }),
   ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.forkScoped);
-  const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
   return WorkReconciler.of({
     observe: Effect.fn("WorkReconciler.observe")(
       (input: WorkerObservation, authorization: SourceAuthorization["Service"]) =>
