@@ -1,3 +1,4 @@
+import { commandThreadId, makeCommandWriter } from "../../../kernel/commandScope.ts";
 import type { BindingExecution, WorkOriginNoticeWrites } from "../../../kernel/BindingExecution.ts";
 import { writeCommand } from "../../../kernel/commandWrite.ts";
 import { makeAcceptedQueueStart, queueResultProof } from "./Orchestrator.queueReceipts.ts";
@@ -40,7 +41,6 @@ import {
   bindingPorts,
   prepareBindingOpen,
   type OpenThread,
-  type SendMessage,
 } from "../dispatch/bindingSend.ts";
 import {
   IdleCompactionSink,
@@ -93,15 +93,11 @@ import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   buildCommandCommitInput,
   commandSpanAttributes,
-  mayStartSubagentFollowup,
-  commandThreadId,
   isReceiptOnlyDispatchPlan,
   type RuntimeRequestCommand,
   type OrchestratorV2DispatchResult,
-  resolveCommandDispatchLockStrategy,
   resolveExecutionRunAttachment,
   recordDispatchPlanRejection,
-  shouldSkipForkSourceLock,
   validateDispatchPlan,
   validateThreadCommandReceipt,
 } from "./dispatchPlan.ts";
@@ -305,83 +301,6 @@ const prepareTarget = Effect.fn("Execution.prepareTarget")(function* (
   return opening;
 });
 
-const makeScopedCommandDispatch = ({
-  projectionStore,
-  threadDispatch,
-  findThread,
-  dispatchWithReceiptEffect,
-}: Pick<ReturnType<typeof makeCommandRouter>, "findThread"> & {
-  readonly projectionStore: ProjectionStoreV2["Service"];
-  readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
-  readonly dispatchWithReceiptEffect: (
-    command: OrchestrationV2ServerCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-}) => {
-  const subagentParent = (threadId: ThreadId) =>
-    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(mapProjectionError(threadId));
-
-  // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
-    const lockStrategy = resolveCommandDispatchLockStrategy(command);
-    const dispatch = threadDispatch.withLock(
-      commandThreadId(command),
-      dispatchWithReceiptEffect(command),
-    );
-    switch (lockStrategy.kind) {
-      case "fork": {
-        // A fork holds its source's lock, so a source deletion and its fork never interleave. A
-        // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
-        // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
-        const source = yield* findThread(lockStrategy.sourceThreadId);
-        const target = yield* findThread(lockStrategy.targetThreadId);
-        const skipsSourceLock = shouldSkipForkSourceLock(
-          command as Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
-          source,
-          target,
-        );
-        return yield* skipsSourceLock
-          ? dispatch
-          : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
-      }
-      case "message_intake":
-        return yield* threadDispatch.withMessageLock(
-          lockStrategy.threadId,
-          lockStrategy.checkParentLock ? subagentParent(lockStrategy.threadId) : Effect.undefined,
-          dispatchWithReceiptEffect(command),
-        );
-      case "thread":
-        return yield* lockStrategy.checkParentLock
-          ? threadDispatch.withParentLock(
-              lockStrategy.threadId,
-              subagentParent(lockStrategy.threadId),
-              dispatchWithReceiptEffect(command),
-            )
-          : dispatch;
-    }
-  });
-
-  const dispatchRuntimeRequest: OrchestratorV2Shape["dispatchRuntimeRequest"] = Effect.fn(
-    "Orchestrator.dispatchRuntimeRequest",
-  )((command) => {
-    return command.type === "runtime-request.respond"
-      ? threadDispatch.withParentLock(
-          command.threadId,
-          subagentParent(command.threadId),
-          dispatchWithReceiptEffect(command),
-        )
-      : threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
-  });
-  // Parent, child and initial Run commit under the same parent lock.
-  const requestDelegatedTask: OrchestratorV2Shape["requestDelegatedTask"] = Effect.fn(
-    "Execution.requestDelegatedTask",
-  )((command, snapshotId) =>
-    threadDispatch
-      .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
-      .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
-  );
-  return { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest, requestDelegatedTask };
-};
-
 function makeReceiptReplay(
   eventSink: Pick<EventSinkV2["Service"], "readByCommandId">,
   startAcceptedQueue: ReturnType<typeof makeAcceptedQueueStart>,
@@ -510,7 +429,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadDispatch,
     writeSystemEvents,
     dispatchWithReceiptEffect: (command) => dispatchWithReceiptEffect(command),
-    dispatchWithReceipt: (command) => dispatchWithReceipt(command),
+    dispatchWithReceipt: (command) => writer.dispatch(command),
   });
   const { findThread, queue, offerDelegatedCompletionDeliveries, stopReachedRun } = router;
 
@@ -658,13 +577,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
   );
 
-  const { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest, requestDelegatedTask } =
-    makeScopedCommandDispatch({
-      projectionStore,
-      threadDispatch,
-      findThread,
-      dispatchWithReceiptEffect,
-    });
+  const writer = makeCommandWriter(
+    threadDispatch,
+    findThread,
+    (threadId) =>
+      appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(mapProjectionError(threadId)),
+    (command, opening) => dispatchWithReceiptEffect(command, undefined, opening),
+  );
 
   const childSettlement = yield* makeChildSettlement({
     projectionStore,
@@ -683,15 +602,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
   });
 
-  const sendMessage = (message: SendMessage, opening: OpenThread | null) =>
-    threadDispatch.withMessageLock(
-      message.threadId,
-      opening === null && mayStartSubagentFollowup(message)
-        ? subagentParent(message.threadId)
-        : Effect.undefined,
-      dispatchWithReceiptEffect(message, undefined, opening),
-    );
-
   const { reconcileWorkerCompletion, ...recovery } = makeDelegationRecovery({
     ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
     projectionStore,
@@ -703,15 +613,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const controls = OrchestratorV2.of({
     ...recovery,
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
-    dispatch: dispatchWithReceipt,
+    dispatch: writer.dispatch,
     mutateRemoteTask: remoteTasks.mutateRemoteTask,
     recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
       commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
     ),
-    requestDelegatedTask,
-    dispatchRuntimeRequest,
+    requestDelegatedTask: writer.requestDelegatedTask,
+    dispatchRuntimeRequest: writer.dispatch,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
-      dispatchWithReceipt({
+      writer.dispatch({
         type: "queue.reconcile-steer-clear",
         commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
         ...input,
@@ -751,7 +661,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
   });
   return Context.make(OrchestratorV2, controls).pipe(
-    Context.merge(bindingPorts(projectionStore, controls, sendMessage, reconcileWorkerCompletion)),
+    Context.merge(bindingPorts(projectionStore, writer, reconcileWorkerCompletion)),
     withThreadWrites({
       projectionStore,
       threadDispatch,

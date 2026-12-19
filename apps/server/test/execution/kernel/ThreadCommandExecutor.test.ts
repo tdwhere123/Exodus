@@ -1,13 +1,14 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@exodus/contracts/protocol/identity";
+import { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Executor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
+import { makeCommandWriter } from "../../../src/execution/kernel/commandScope.ts";
 
 it.effect(
-  "keeps intake order across yielding lineage reads and waits for the parent before the child",
+  "a binding send holds intake across lineage lookup before a direct metadata continuation",
   () =>
     Effect.gen(function* () {
       const locks = yield* Executor.ThreadCommandExecutor;
@@ -26,19 +27,42 @@ it.effect(
         )
         .pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Deferred.await(entered);
-      const first = yield* locks
-        .withMessageLock(
-          child,
-          Deferred.succeed(lineageEntered, undefined).pipe(
-            Effect.andThen(Deferred.await(lineageRelease)),
-            Effect.as(parent),
-          ),
-          record("first"),
+      const writer = makeCommandWriter(
+        locks,
+        () => Effect.succeed(null),
+        (id) =>
+          id !== child
+            ? Effect.undefined
+            : Deferred.succeed(lineageEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(lineageRelease)),
+                Effect.as(parent),
+              ),
+        (command) => record(command.commandId),
+      );
+      const first = yield* writer
+        .sendMessage(
+          {
+            type: "message.dispatch",
+            threadId: child,
+            commandId: CommandId.make("first"),
+            messageId: MessageId.make("first-message"),
+            text: "hello",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          },
+          null,
         )
         .pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Deferred.await(lineageEntered);
-      const second = yield* locks
-        .withMessageLock(child, Effect.undefined, record("second"))
+      const second = yield* writer
+        .dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("second"),
+          threadId: child,
+          continuation: { messageId: MessageId.make("continue"), text: "continue" },
+        })
         .pipe(Effect.forkScoped({ startImmediately: true }));
       yield* locks.withMessageLock(ThreadId.make("other"), Effect.undefined, record("other"));
       yield* Deferred.succeed(lineageRelease, undefined);

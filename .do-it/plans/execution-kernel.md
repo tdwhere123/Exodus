@@ -33,9 +33,9 @@
 
 ## 工作卡
 
-**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口和队列，仍有旧命令路由及执行器。K5 的本地 Worker 已接入持久结果、通知与查询。K6 尚有运行时事件转换。K7 的消息索引与快照装配已迁移，客户端仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
+**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，仍转换线程、回合及正常结束事件。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
-Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7581 个源文件，921 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [25 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
+Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7583 个源文件，918 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [25 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
 
 | 卡                                                | 交付                                                                                                                                                                                                                                                                                                                                                                      | 回归场景                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -126,6 +126,16 @@ K6 失败路径源码 +72/−32，测试 +137/−15。内容路径源码 +354/�
 **K7 Room 队列。** 当前成员的有效项目授权、Bot 状态与成员资格共同决定可见绑定。没有项目授权时只能读取独立的无项目绑定。快照与事件流使用同一条件，客户端发现可见绑定变化就清空并重取。单人、多收件人和移动端都从领域队列读取运行，离线或尚未同步时不允许编辑。Worker 私有队列未公开，暂停版本、历史消息和审批仍读线程投影。
 
 源码 +187/−104，测试 +268/−18。使用上面的包内测试命令。服务端 `ExecutionQueueProjection.test ProjectionStream.test OrchestrationEventStore.test` 通过 25 项，客户端 `projectionReducer.test threadDetail.test projectionSubscription.test` 通过 53 项。Web 首次测试把已有成员绑定但线程尚未就绪误判为无线程，拆分两种断言后 `ConnectedExodusComposer.test composerInteraction.test composerRoomRecipients.test` 通过 44 项。移动端 `thread-task-permissions.test` 通过 18 项，未在设备上操作。
+
+**K4 统一写锁。** 内核 `commandScope.ts` 统一选择目标、消息收件锁、父子写锁和 Fork 源锁。审批回复、受派任务、普通消息和绑定发送共用相同写入入口。删除旧路由的分支、重复加锁判断及 Fork 类型断言。保留在创建绑定时跳过父级查询、已有目标不得反向加锁的约束。源码 +184/−287，测试 +43/−17。用实际写入器让绑定消息和元数据续写争用同一收件锁，验证等待父级时不会越序。
+
+**K6 原生交互和压缩。** 会话桥不再创建时间线条目。提交层统一生成交互请求、节点和条目，压缩用量补充只更新条目。适配器序号用于流顺序，持久位置由日志分配。首轮两个新用例误把前者当成数据库位置，现检查第一条记录位置为 1，后续更新与日志回放保留这一位置。源码 +508/−399，测试 +469/−118。
+
+复核发现同一 Run 的旧 Turn 可以送入交互，子线程压缩和交互记录未进入终态追踪。改为匹配当前根 Turn 和 ProviderThread，根请求提交时校验活动 Attempt；只有已提交的记录进入追踪。事务内拒绝迟到的取消或过期写覆盖已有答复、节点与条目。独立复审通过。完整子线程中断后跨进程移交仍为 `NOT_VERIFIED`。
+
+主区联验 `pnpm --dir apps/server exec vp test run --maxWorkers 2 ProviderEventIngestor.test EventSink.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test ProviderSessionManager.test assistantStreaming.test ThreadCommandExecutor.test dispatchPlan.test Orchestrator.receipt-race Orchestrator.control-reads policyLookupRetry.integration forkControl.test fork.test WorkerTaskQuery nativeBindingControl runtimeLayer.lifecycleQueue`，16 文件 372 项通过。收紧两条函数长度预算。
+
+真实 Pi 复跑 `pnpm --dir apps/server exec vp test run --maxWorkers 2 executionPermit.integration piProductionDriver.integration piSteerReturn.integration piStrictFork.integration piIdleCompaction.integration piCompatibility.integration piCurrentRequestSource.integration piBundledConversation.integration`，首次 46 项通过、1 项失败、1 项跳过。压缩等待仍在查旧时间线，改为等待原生开始事件，未延长超时。嵌套工具也按原生开始和结束事件检查父子关系、错误和中断。用同一命令筛选 `piProductionDriver.integration piCompatibility.integration`，2 文件 23 项通过。未设置 `EXODUS_TEST_DO_IT_PI`，原先跳过的独立包用例未验。
 
 ## 已确认
 

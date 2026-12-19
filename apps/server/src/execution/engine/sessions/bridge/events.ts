@@ -2,27 +2,19 @@
  * Event translation helpers mapping `AgentRuntimeEvent` (`AgentRuntimeProtocol`)
  * into server execution-engine ingestion events.
  */
-import type {
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-  ProviderRequestKind,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
 import {
   MessageId,
-  type NodeId,
   PositiveInt,
   type ProviderDriverKind,
-  type RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
-import * as DateTime from "effect/DateTime";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
-import { buildInteractionTurnItem, buildSettledTokenUsage } from "./runtimeInteraction.ts";
+import { buildSettledTokenUsage } from "./settledTokenUsage.ts";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -30,46 +22,8 @@ import {
   type EmitEvent,
   publishSessionStatus,
   type TurnOwner,
+  type TrackedRequest,
 } from "./types.ts";
-
-function emitBridgeItemNode(
-  emit: EmitEvent,
-  input: {
-    readonly driver: ProviderDriverKind;
-    readonly turn: BridgeTurnContext;
-    readonly thread: OrchestrationV2ProviderThread;
-    readonly nodeId: NodeId;
-    readonly parentNodeId?: NodeId | undefined;
-    readonly nativeId: string;
-    readonly kind: OrchestrationV2ExecutionNode["kind"];
-    readonly status: OrchestrationV2ExecutionNode["status"];
-    readonly runtimeRequestId?: RuntimeRequestId | null | undefined;
-    readonly startedAt: DateTime.Utc;
-    readonly completedAt: DateTime.Utc | null;
-  },
-) {
-  return emit({
-    type: "node.updated",
-    driver: input.driver,
-    node: {
-      id: input.nodeId,
-      threadId: input.turn.threadId,
-      runId: input.turn.runId,
-      parentNodeId: input.parentNodeId ?? input.turn.rootNodeId,
-      rootNodeId: input.turn.rootNodeId,
-      kind: input.kind,
-      status: input.status,
-      countsForRun: false,
-      providerThreadId: input.thread.id,
-      providerTurnId: input.turn.providerTurn.id,
-      nativeItemRef: { driver: input.driver, nativeId: input.nativeId, strength: "strong" },
-      runtimeRequestId: input.runtimeRequestId ?? null,
-      checkpointScopeId: null,
-      startedAt: input.startedAt,
-      completedAt: input.completedAt,
-    },
-  });
-}
 
 const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(function* (
   driver: ProviderDriverKind,
@@ -135,75 +89,25 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       .pipe(Effect.orDie);
     const nodeId = idAllocator.derive.approvalNode({ requestId });
     const itemId = idAllocator.derive.approvalTurnItem({ requestId });
-    const approvalRequestKind: ProviderRequestKind =
-      event.approvalKind === "file-change" ? "file-change" : "command";
-    const reqKind: OrchestrationV2RuntimeRequest["kind"] =
-      event.kind === "confirm" ? approvalRequestKind : "user_input";
-    const ordinal = turn?.nextItemOrdinal ?? 1;
-    const threadId = turn?.threadId ?? owner.threadId;
-    const node: OrchestrationV2ExecutionNode = {
-      id: nodeId,
-      threadId,
+    const tracked: TrackedRequest = {
+      driver,
+      runtimeRequestId: requestId,
+      method: event.kind === "status_notice" ? "select" : event.kind,
+      threadId: turn?.threadId ?? owner.threadId,
       runId: turn?.runId ?? null,
-      parentNodeId: turn?.rootNodeId ?? null,
       rootNodeId: turn?.rootNodeId ?? nodeId,
-      kind: reqKind === "user_input" ? "user_input_request" : "approval_request",
-      status: "waiting",
-      countsForRun: false,
       providerThreadId: turn?.providerThread.id ?? null,
       providerTurnId: turn?.providerTurn.id ?? null,
-      nativeItemRef: { driver, nativeId: event.requestId, strength: "strong" },
-      runtimeRequestId: requestId,
-      checkpointScopeId: null,
-      startedAt: event.timestamp,
-      completedAt: null,
+      providerSessionId: owner.sessionId,
+      nodeId,
+      itemId: turn ? itemId : null,
+      ordinal: PositiveInt.make(turn?.nextItemOrdinal ?? 1),
+      request: event,
     };
-    const turnItem = turn
-      ? buildInteractionTurnItem({
-          driver,
-          turn,
-          itemId,
-          nodeId,
-          ordinal,
-          requestId,
-          approvalRequestKind,
-          event,
-        })
-      : undefined;
-    // A user may respond as soon as the pending record is visible.
-    if (
-      !owner.reserve(event, {
-        runtimeRequestId: requestId,
-        method: event.kind === "status_notice" ? "select" : event.kind,
-        kind: reqKind,
-        createdAt: event.timestamp,
-        node,
-        turnItem,
-      })
-    )
-      return;
+    // Reserve the response handle before commit can expose the pending request.
+    if (!owner.reserve(event, tracked)) return;
     if (turn) turn.nextItemOrdinal++;
-    yield* emit({
-      type: "runtime_request.updated",
-      driver,
-      threadId,
-      runtimeRequest: {
-        id: requestId,
-        nodeId,
-        providerTurnId: node.providerTurnId,
-        nativeRequestRef: { driver, nativeId: event.requestId, strength: "strong" },
-        kind: reqKind,
-        status: "pending",
-        responseCapability: {
-          type: "live",
-          providerSessionId: owner.sessionId,
-        },
-        createdAt: event.timestamp,
-        resolvedAt: null,
-      },
-    });
-    yield* emit({ type: "node.updated", driver, node });
-    if (turnItem) yield* emit({ type: "turn_item.updated", driver, turnItem });
+    yield* emit({ ...tracked, type: "interaction.requested", timestamp: event.timestamp });
   },
 );
 
@@ -218,87 +122,41 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       { readonly type: "compaction.started" | "compaction.completed" }
     >,
     emit: EmitEvent,
+    contextUsage?: { readonly usedTokens: number; readonly timestamp: DateTime.Utc },
   ) {
     const previous = event.type === "compaction.completed" ? turn.compactionItem : undefined;
     const ordinal = previous?.ordinal ?? turn.nextItemOrdinal++;
     const nativeId = `${turn.providerTurn.id}:compact:${ordinal}`;
     const info: NonNullable<BridgeTurnContext["compactionItem"]> = previous ?? {
-      manual: event.reason === "manual",
       itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
       nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+      nativeId,
       ordinal,
       startedAt: event.timestamp,
     };
     turn.compactionItem = info;
-    const compactionStatus =
-      event.type === "compaction.started"
-        ? "running"
-        : event.aborted
-          ? "cancelled"
-          : event.errorMessage
-            ? "failed"
-            : "completed";
-    const compactionTitle =
-      compactionStatus === "running"
-        ? "Compacting context"
-        : compactionStatus === "cancelled"
-          ? "Context compaction stopped"
-          : compactionStatus === "failed"
-            ? "Context compaction failed"
-            : "Context compacted";
-    const compactionSummary =
-      event.type === "compaction.completed" ? (event.summary ?? event.errorMessage) : undefined;
-    yield* emitBridgeItemNode(emit, {
-      driver,
-      turn,
-      thread,
+    if (event.type === "compaction.completed") info.completed = event;
+    yield* emit({
+      itemId: info.itemId,
       nodeId: info.nodeId,
-      nativeId,
-      kind: "system",
-      status: compactionStatus,
+      nativeId: info.nativeId,
       startedAt: info.startedAt,
-      completedAt: event.type === "compaction.started" ? null : event.timestamp,
-    });
-    const turnItem: Extract<OrchestrationV2TurnItem, { readonly type: "compaction" }> = {
-      id: info.itemId,
+      ...event,
+      ...(event.type === "compaction.completed" && contextUsage ? { contextUsage } : {}),
+      driver,
       threadId: turn.threadId,
       runId: turn.runId,
-      nodeId: info.nodeId,
+      rootNodeId: turn.rootNodeId,
       providerThreadId: thread.id,
       providerTurnId: turn.providerTurn.id,
-      nativeItemRef: {
-        driver,
-        nativeId,
-        strength: "strong",
-      },
-      parentItemId: null,
-      ordinal: info.ordinal,
-      status: compactionStatus,
-      title: compactionTitle,
-      startedAt: info.startedAt,
-      completedAt: event.type === "compaction.started" ? null : event.timestamp,
-      updatedAt: event.timestamp,
-      type: "compaction",
-      driver,
-      ...(compactionSummary ? { summary: compactionSummary } : {}),
-      ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
-        ? { beforeTokenCount: event.tokensBefore }
-        : {}),
-      ...(event.type === "compaction.completed" && event.tokensAfter !== undefined
-        ? { afterTokenCount: event.tokensAfter }
-        : {}),
-    };
-    info.turnItem = turnItem;
-    yield* emit({
-      type: "turn_item.updated",
-      driver,
-      turnItem,
+      ordinal: PositiveInt.make(info.ordinal),
     });
   },
 );
 
 const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled")(function* (
   driver: ProviderDriverKind,
+  idAllocator: IdAllocator.IdAllocatorV2["Service"],
   state: BridgeMutableState,
   owner: TurnOwner,
   turn: BridgeTurnContext,
@@ -310,18 +168,18 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   const tokenUsageSnapshot = buildSettledTokenUsage(event);
   const outcome =
     turn.abortRequested && event.outcome === "failed" ? ("interrupted" as const) : event.outcome;
+  const compacted = turn.compactionItem;
   if (
-    turn.compactionItem?.turnItem?.status === "completed" &&
+    compacted?.completed &&
+    !compacted.completed.aborted &&
+    !compacted.completed.errorMessage &&
     ctxUsage?.usedTokens !== undefined &&
-    turn.compactionItem.turnItem.afterTokenCount !== ctxUsage.usedTokens
+    compacted.completed.tokensAfter !== ctxUsage.usedTokens
   ) {
-    const enrichedCompaction = {
-      ...turn.compactionItem.turnItem,
-      afterTokenCount: ctxUsage.usedTokens,
-      updatedAt: event.timestamp,
-    };
-    turn.compactionItem.turnItem = enrichedCompaction;
-    yield* emit({ type: "turn_item.updated", driver, turnItem: enrichedCompaction });
+    yield* translateCompactionEvent(driver, idAllocator, turn, thread, compacted.completed, emit, {
+      usedTokens: ctxUsage.usedTokens,
+      timestamp: event.timestamp,
+    });
   }
   const updatedThread: OrchestrationV2ProviderThread = event.nativeSessionId
     ? {
@@ -399,7 +257,6 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
 
 const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInteractionResolved")(
   function* (
-    driver: ProviderDriverKind,
     owner: TurnOwner,
     event: Extract<AgentRuntimeEvent, { readonly type: "interaction.resolved" }>,
     emit: EmitEvent,
@@ -409,50 +266,7 @@ const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInte
     // The response command owns the receipt, node and item (including decline and answers).
     // A native ACK must not replace them with a second, less informative terminal snapshot.
     if (event.origin === "response") return;
-    const resolvedStatus =
-      event.status === "cancelled"
-        ? ("cancelled" as const)
-        : event.status === "expired"
-          ? ("expired" as const)
-          : ("resolved" as const);
-    const nodeStatus =
-      resolvedStatus === "resolved" ? ("completed" as const) : ("cancelled" as const);
-    yield* emit({
-      type: "runtime_request.updated",
-      driver,
-      threadId: tracked.node.threadId,
-      runtimeRequest: {
-        id: tracked.runtimeRequestId,
-        nodeId: tracked.node.id,
-        providerTurnId: tracked.node.providerTurnId,
-        nativeRequestRef: { driver, nativeId: event.requestId, strength: "strong" },
-        kind: tracked.kind,
-        status: resolvedStatus,
-        responseCapability: {
-          type: "live",
-          providerSessionId: owner.sessionId,
-        },
-        createdAt: tracked.createdAt,
-        resolvedAt: event.timestamp,
-      },
-    });
-    yield* emit({
-      type: "node.updated",
-      driver,
-      node: { ...tracked.node, status: nodeStatus, completedAt: event.timestamp },
-    });
-    if (tracked.turnItem) {
-      yield* emit({
-        type: "turn_item.updated",
-        driver,
-        turnItem: {
-          ...tracked.turnItem,
-          status: nodeStatus,
-          completedAt: event.timestamp,
-          updatedAt: event.timestamp,
-        },
-      });
-    }
+    yield* emit({ ...tracked, ...event });
   },
 );
 
@@ -488,7 +302,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     if (event.type === "interaction.requested")
       return yield* translateInteractionRequested(driver, idAllocator, owner, turn, event, emit);
     if (event.type === "interaction.resolved") {
-      return yield* translateInteractionResolved(driver, owner, event, emit);
+      return yield* translateInteractionResolved(owner, event, emit);
     }
     if (!turn) return;
     const thread = turn.providerThread;
@@ -552,7 +366,16 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
       case "retry.updated":
         return;
       case "turn.settled":
-        return yield* translateTurnSettled(driver, state, owner, turn, thread, event, emit);
+        return yield* translateTurnSettled(
+          driver,
+          idAllocator,
+          state,
+          owner,
+          turn,
+          thread,
+          event,
+          emit,
+        );
     }
   },
 );

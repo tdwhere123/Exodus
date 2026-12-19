@@ -125,7 +125,19 @@ function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEve
   // thread reported. Only an active root turn adopts those rows, never a lingering run.
   const adoptsEarlierPlan = (threadId: ThreadId): boolean =>
     threadId === input.threadId && !state.rootTurnEnded;
-  return { ownsRun, ownsChildThread, ownsThread, adoptsEarlierPlan };
+  const ownsInteraction = (
+    event: Extract<
+      ProviderAdapterV2Event,
+      { type: "interaction.requested" | "interaction.resolved" }
+    >,
+  ) =>
+    ownsChildThread(event.threadId) ||
+    (event.threadId === input.threadId &&
+      ownsRun(event.runId) &&
+      event.providerTurnId !== null &&
+      event.providerTurnId === state.rootProviderTurnId &&
+      event.providerThreadId === input.providerThreadId);
+  return { ownsRun, ownsChildThread, ownsThread, adoptsEarlierPlan, ownsInteraction };
 }
 
 function routeThreadCreated(
@@ -317,6 +329,11 @@ export function routeProviderEvent(
       inheritedBackgroundTurnItems.delete(event.itemId);
       return [true, { ...state, inheritedBackgroundTurnItems }];
     }
+    case "interaction.requested":
+    case "interaction.resolved":
+      return [ownership.ownsInteraction(event), state];
+    case "compaction.started":
+    case "compaction.completed":
     case "content.delta":
     case "content.completed":
     case "content.snapshot":

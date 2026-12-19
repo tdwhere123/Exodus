@@ -60,15 +60,13 @@ type WriteRequest = {
     OrchestrationV2ProviderThread,
     "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
   >;
-  readonly guardPendingUserInputCancellations?: boolean;
+  readonly guardPendingRuntimeClosures?: boolean;
   readonly commandId?: CommandId;
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
 };
 
-const guardUserInputCancellations = (
-  projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
-) =>
+const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2["Service"]) =>
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2DomainEvent>) {
     const staleRequests = new Set<RuntimeRequestId>();
@@ -76,14 +74,14 @@ const guardUserInputCancellations = (
     for (const event of events) {
       if (
         event.type !== "runtime-request.updated" ||
-        event.payload.kind !== "user_input" ||
-        event.payload.status !== "cancelled"
+        (event.payload.status !== "cancelled" && event.payload.status !== "expired")
       )
         continue;
       const current = yield* projectionStore.getRuntimeRequest(event.threadId, event.payload.id);
       if (
         current?.status !== "pending" ||
-        current.kind !== "user_input" ||
+        current.kind !== event.payload.kind ||
+        current.nodeId !== event.payload.nodeId ||
         current.providerTurnId !== event.payload.providerTurnId ||
         current.responseCapability.type === "message"
       ) {
@@ -94,12 +92,16 @@ const guardUserInputCancellations = (
     return events.filter((event) => {
       switch (event.type) {
         case "runtime-request.updated":
-          return event.payload.status !== "cancelled" || !staleRequests.has(event.payload.id);
+          return (
+            (event.payload.status !== "cancelled" && event.payload.status !== "expired") ||
+            !staleRequests.has(event.payload.id)
+          );
         case "node.updated":
           return event.payload.status !== "cancelled" || !staleNodes.has(event.payload.id);
         case "turn-item.updated":
           return (
-            event.payload.type !== "user_input_request" ||
+            (event.payload.type !== "user_input_request" &&
+              event.payload.type !== "approval_request") ||
             event.payload.status !== "cancelled" ||
             !staleRequests.has(event.payload.requestId)
           );
@@ -184,7 +186,7 @@ const updateDelegatedCompletionOnly = (
 const writeEvents = <CE, PE>(
   input: EventSinkWriteInput<CE, PE>,
   helpers: {
-    readonly guardUserInputCancellations: ReturnType<typeof guardUserInputCancellations>;
+    readonly guardRuntimeClosures: ReturnType<typeof guardRuntimeClosures>;
     readonly normalizeEvents: ReturnType<typeof normalizeEvents>;
     readonly applyStoredEvents: ReturnType<typeof applyStoredEvents<PE>>;
     readonly updateDelegatedCompletionOnly: ReturnType<typeof updateDelegatedCompletionOnly>;
@@ -224,14 +226,14 @@ const writeEvents = <CE, PE>(
         const { storedEvents: committedEvents, outcomes } = yield* appendNormalizedEvents(
           {
             normalizeEvents: helpers.normalizeEvents,
-            guardUserInputCancellations: helpers.guardUserInputCancellations,
+            guardRuntimeClosures: helpers.guardRuntimeClosures,
             eventStore: input.eventStore,
             applyStoredEvents: helpers.applyStoredEvents,
           },
           events,
           {
             commandId: writeInput.commandId,
-            guardPendingUserInputCancellations: writeInput.guardPendingUserInputCancellations,
+            guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
           },
         );
         yield* input.effectOutbox.enqueue(writeInput.effects);
@@ -250,7 +252,7 @@ const writeEvents = <CE, PE>(
 
 export const makeEventSinkWrite = <CE, PE>(input: EventSinkWriteInput<CE, PE>) => {
   const helpers = {
-    guardUserInputCancellations: guardUserInputCancellations(input.projectionStore),
+    guardRuntimeClosures: guardRuntimeClosures(input.projectionStore),
     normalizeEvents: normalizeEvents(input.turnItemPositions),
     applyStoredEvents: applyStoredEvents(input),
     updateDelegatedCompletionOnly: updateDelegatedCompletionOnly(input.projectionStore),

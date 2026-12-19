@@ -522,6 +522,7 @@ function ConnectedMonitoring({ host, open }: SectionProps & { readonly open: () 
     <WorkspaceMonitoringSettings
       environmentId={host.envId}
       onOpenHostDiagnostics={open}
+      onOpenView={host.props.onClose}
       hostSnapshot={sample}
     />
   );

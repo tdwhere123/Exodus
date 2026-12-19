@@ -7,6 +7,22 @@ import { registerProjectInSettings } from "./project-fixture-journey.mjs";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const monitoring = (page) =>
   page.locator('[data-slot="settings-nav-item"][data-section="observation"]').click();
+const activity = (page) =>
+  page.locator('[data-slot="activity-feed-view"]:visible:not([aria-hidden="true"] *)');
+
+async function latestFile(page, pattern) {
+  const title = page.locator('[data-slot="local-watch-events"]').getByText(pattern);
+  await title.waitFor();
+  return title.innerText();
+}
+
+async function recordedFile(feed, title) {
+  const row = feed
+    .locator('[data-entry-kind="environment_event"][data-alert-intensity="silent"]')
+    .filter({ hasText: title });
+  await row.getByText("Recorded", { exact: true }).waitFor();
+  return row;
+}
 
 async function readListener(page, state) {
   const row = page.locator('[data-slot="local-watch-readback"]');
@@ -25,9 +41,20 @@ function readFacts(databasePath) {
     NodeAssert.equal(subscriptions.length, 1);
     const { subscription_id: id, status } = subscriptions[0];
     const events = db
-      .prepare(`SELECT summary_title, json_extract(payload_json, '$.relativePath') AS path
+      .prepare(`SELECT event_id, source_id, source_revision, summary_title,
+        json_extract(payload_json, '$.relativePath') AS path
       FROM exodus_observation_events WHERE subscription_id=? AND is_baseline=0 ORDER BY rowid`)
       .all(id);
+    // Alert intensity is a presentation preference. Inbox delivery requires a separate record.
+    const notices = db
+      .prepare(`SELECT COUNT(*) AS count FROM exodus_observation_deliveries
+        WHERE subscription_id=? AND channel='notification_view'`)
+      .get(id).count;
+    NodeAssert.equal(notices, 0);
+    const readCursors = db
+      .prepare(`SELECT conversation_id, cursor_version
+        FROM exodus_conversation_read_cursors ORDER BY conversation_id`)
+      .all();
     const workers = db.prepare("SELECT COUNT(*) AS count FROM exodus_work_attempts").get().count;
     NodeAssert.equal(workers, 0);
     const baseline = db
@@ -39,7 +66,7 @@ function readFacts(databasePath) {
       )
       .all(id)
       .map((row) => row.file);
-    return { id, status, events, baseline, files };
+    return { id, status, events, baseline, files, readCursors };
   } finally {
     db.close();
   }
@@ -65,17 +92,39 @@ export async function exerciseFileListener({ page, temp, databasePath, reopen, m
   NodeAssert.equal(before.status, "active");
   write("visible-first.txt");
   markStage("listener-observe-first");
-  await page
-    .locator('[data-slot="local-watch-events"]')
-    .getByText(/visible-first\.txt/)
-    .waitFor();
+  const firstTitle = await latestFile(page, /visible-first\.txt/);
   const active = readFacts(databasePath);
-  NodeAssert.match(JSON.stringify(active.events), /visible-first\.txt/);
+  NodeAssert.deepEqual(
+    active.events.map((event) => event.path),
+    ["visible-first.txt"],
+  );
+  const first = active.events[0];
+  NodeAssert.equal(first.summary_title, firstTitle);
   markStage("listener-pause");
   await button(page, "Pause listener").click();
   await readListener(page, "paused");
   NodeAssert.equal(readFacts(databasePath).status, "paused");
   write("paused-online.txt");
+  markStage("listener-inbox-silent");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-slot="settings-surface"]').waitFor({ state: "hidden" });
+  const inbox = page.locator('[data-slot="navigation-inbox"]');
+  await inbox.locator('[data-slot="navigation-inbox-toggle"]').click();
+  await inbox.locator('[data-inbox-page="cards"]').waitFor();
+  NodeAssert.equal(await inbox.getByText(/visible-first\.txt/).count(), 0);
+  await button(inbox, "Timeline").click();
+  await inbox.locator("[data-inbox-timeline]").waitFor();
+  NodeAssert.equal(await inbox.getByText(/visible-first\.txt/).count(), 0);
+  markStage("listener-inbox-all-activity");
+  await button(inbox, "View all activity").click();
+  const all = activity(page);
+  await recordedFile(all, firstTitle);
+  await button(all, "Background Work").click();
+  await all.locator('[data-category-pill="background-work"][aria-pressed="true"]').waitFor();
+  NodeAssert.equal(await all.getByText(/visible-first\.txt/).count(), 0);
+  await button(all, "Environment").click();
+  await recordedFile(all, firstTitle);
+  NodeAssert.deepEqual(readFacts(databasePath).readCursors, before.readCursors);
   markStage("listener-restart-paused");
   const restarted = await reopen(() => write("paused-offline.txt"));
   const next = restarted.page;
@@ -94,14 +143,11 @@ export async function exerciseFileListener({ page, temp, databasePath, reopen, m
   await readListener(next, "watching");
   write("visible-second.txt");
   markStage("listener-observe-resumed");
-  await next
-    .locator('[data-slot="local-watch-events"]')
-    .getByText(/visible-second\.txt/)
-    .waitFor();
+  const secondTitle = await latestFile(next, /visible-second\.txt/);
   const after = readFacts(databasePath);
   NodeAssert.equal(after.status, "active");
   NodeAssert.equal(after.id, before.id);
-  NodeAssert.match(JSON.stringify(after.events), /visible-second\.txt/);
+  NodeAssert.deepEqual(after.events[0], first);
   NodeAssert.deepEqual(
     after.events.map((event) => event.path),
     ["visible-first.txt", "visible-second.txt"],
@@ -115,10 +161,30 @@ export async function exerciseFileListener({ page, temp, databasePath, reopen, m
   ]);
   markStage("listener-activity");
   await button(next, "Open in Activity").click();
-  const feed = next.locator('[data-slot="activity-feed-view"]:visible');
-  await feed
-    .getByText(/visible-second\.txt/)
-    .first()
-    .waitFor();
+  await next.locator('[data-slot="settings-surface"]').waitFor({ state: "hidden" });
+  const feed = activity(next).filter({
+    has: next.locator('[data-slot="activity-feed-title-group"] [data-slot="badge"]'),
+  });
+  NodeAssert.equal(after.events[1].summary_title, secondTitle);
+  markStage("listener-after-restart-second");
+  await recordedFile(feed, secondTitle);
+  markStage("listener-after-restart-first");
+  const original = await recordedFile(feed, firstTitle);
   NodeAssert.equal(await feed.getByText(/paused-(online|offline)\.txt/).count(), 0);
+  markStage("listener-restarted-fact-history");
+  await button(original, "Inspect").click();
+  markStage("listener-focused-event");
+  const observation = next.locator(
+    '[data-slot="observation-resource-view"]:visible:not([aria-hidden="true"] *)',
+  );
+  await observation.getByText(`Focused event: ${firstTitle}`, { exact: true }).waitFor();
+  markStage("listener-history-list");
+  const history = observation.locator('[data-slot="observation-history"] li');
+  for (const title of [firstTitle, secondTitle]) {
+    await history.getByText(title, { exact: true }).waitFor();
+  }
+  NodeAssert.equal(await history.filter({ hasText: /paused-(online|offline)\.txt/ }).count(), 0);
+  const inspected = readFacts(databasePath);
+  NodeAssert.deepEqual(inspected.events, after.events);
+  NodeAssert.deepEqual(inspected.readCursors, after.readCursors);
 }

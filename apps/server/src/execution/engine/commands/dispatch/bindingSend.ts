@@ -21,7 +21,7 @@ import {
   type OrchestratorV2Error,
 } from "../router/errors.ts";
 
-export type SendMessage = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
+type SendMessage = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
 export type OpenThread = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
 
 export class BindingSend extends Context.Service<
@@ -103,6 +103,7 @@ export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function*
 export function bindingPorts(
   projectionStore: ProjectionStoreV2["Service"],
   controls: {
+    readonly sendMessage: Parameters<typeof makeBindingSend>[0];
     readonly dispatch: (
       command:
         | Parameters<BindingExecution["Service"]["dispatchBindingControl"]>[0]
@@ -113,10 +114,9 @@ export function bindingPorts(
       ...input: Parameters<BindingExecution["Service"]["delegateWorker"]>
     ) => Effect.Effect<unknown, OrchestratorV2Error>;
   },
-  sendMessage: Parameters<typeof makeBindingSend>[0],
   reconcileWorkerCompletion: BindingExecution["Service"]["reconcileWorkerCompletion"],
 ) {
-  const { dispatch: dispatchWithReceipt, requestDelegatedTask } = controls;
+  const { dispatch: dispatchWithReceipt, requestDelegatedTask, sendMessage } = controls;
   const send = makeBindingSend(sendMessage);
   const bindingWrite = (write: Effect.Effect<unknown, OrchestratorV2Error>) =>
     write.pipe(

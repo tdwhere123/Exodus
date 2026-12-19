@@ -144,8 +144,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       runId: input.run.id,
       nodeId: input.rootNode.id,
       event: deliveredEvent,
-      ...(isRootProviderThreadUpdate
-        ? rootTerminalAlreadySeen
+      ...(isRootProviderThreadUpdate ||
+      (event.type === "interaction.requested" && event.threadId === input.run.threadId)
+        ? isRootProviderThreadUpdate && rootTerminalAlreadySeen
           ? {
               writeIfProviderThreadOwner: {
                 providerThreadId: input.providerThread.id,
@@ -314,14 +315,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       }
     }
     const ordered =
-      event.type === "turn_item.updated"
-        ? event.turnItem
-        : event.type === "content.delta" ||
-            event.type === "content.completed" ||
-            event.type === "tool.started" ||
-            event.type === "tool.completed"
-          ? event
-          : null;
+      event.type === "turn_item.updated" ? event.turnItem : "ordinal" in event ? event : null;
     if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {
       yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
     }

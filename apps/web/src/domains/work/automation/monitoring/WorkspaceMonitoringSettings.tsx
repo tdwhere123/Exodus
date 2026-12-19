@@ -37,10 +37,12 @@ const SILENT = { reportFailure: false, reportDefect: false } as const;
 export function WorkspaceMonitoringSettings({
   environmentId,
   onOpenHostDiagnostics,
+  onOpenView,
   hostSnapshot,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly onOpenHostDiagnostics: () => void;
+  readonly onOpenView: () => void;
   readonly hostSnapshot: HostResourcesSnapshot | null;
 }) {
   const t = useMessages();
@@ -110,6 +112,13 @@ export function WorkspaceMonitoringSettings({
         ? "loading"
         : "unavailable";
 
+  function openView(...args: Parameters<typeof store.openResourceInTemporaryLayer>) {
+    if (liveId === null || liveId !== readPrimaryEnvironmentId()) return false;
+    const opened = store.openResourceInTemporaryLayer(...args);
+    if (opened) onOpenView();
+    return opened;
+  }
+
   return (
     <LocalWorkspaceMonitoring
       key={`${environmentId ?? ""}:${Boolean(ports)}`}
@@ -154,9 +163,7 @@ export function WorkspaceMonitoringSettings({
           : undefined
       }
       openSource={(subscriptionId, event) =>
-        liveId !== null &&
-        liveId === readPrimaryEnvironmentId() &&
-        store.openResourceInTemporaryLayer(
+        openView(
           {
             kind: "observation",
             subscriptionId,
@@ -166,9 +173,7 @@ export function WorkspaceMonitoringSettings({
         )
       }
       openActivity={(subscriptionId) =>
-        liveId !== null &&
-        liveId === readPrimaryEnvironmentId() &&
-        store.openResourceInTemporaryLayer(
+        openView(
           {
             kind: "activity-feed",
             filter: { subscriptionId },

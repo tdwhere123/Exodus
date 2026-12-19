@@ -3,18 +3,14 @@
  * `AgentRuntimeSession` bridge.
  */
 import type {
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type {
   NodeId,
   ProviderDriverKind,
   RunId,
-  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -26,6 +22,7 @@ import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 
 import type {
+  AgentRuntimeEvent,
   AgentRuntimeSession,
   AgentRuntimeSessionError,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
@@ -43,14 +40,10 @@ export interface TrackedTool {
   readonly startedAt: DateTime.Utc;
 }
 
-export interface TrackedRequest {
-  readonly runtimeRequestId: RuntimeRequestId;
-  readonly method: "select" | "confirm" | "input" | "editor" | "ask_user";
-  readonly kind: OrchestrationV2RuntimeRequest["kind"];
-  readonly createdAt: DateTime.Utc;
-  readonly node: OrchestrationV2ExecutionNode;
-  readonly turnItem?: OrchestrationV2TurnItem | undefined;
-}
+export type TrackedRequest = Omit<
+  Extract<ProviderAdapterV2Event, { type: "interaction.requested" }>,
+  "type" | "timestamp"
+> & { readonly method: "select" | "confirm" | "input" | "editor" | "ask_user" };
 
 export interface BridgeTurnContext {
   readonly threadId: ThreadId;
@@ -68,12 +61,12 @@ export interface BridgeTurnContext {
   abortRequested?: boolean | undefined;
   compactionItem?:
     | {
-        readonly manual: boolean;
         readonly itemId: TurnItemId;
         readonly nodeId: NodeId;
         readonly ordinal: number;
         readonly startedAt: DateTime.Utc;
-        turnItem?: Extract<OrchestrationV2TurnItem, { readonly type: "compaction" }> | undefined;
+        readonly nativeId: string;
+        completed?: Extract<AgentRuntimeEvent, { type: "compaction.completed" }> | undefined;
       }
     | undefined;
 }

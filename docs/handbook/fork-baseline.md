@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Command ownership and native runtime activity
+
+Binding messages, metadata continuations, forks, delegated work and approvals
+use the kernel command writer for intake and parent-before-child lock ordering.
+The runtime bridge passes native compaction and interaction events to commit.
+The journal assigns durable item positions. Only committed child records enter
+interruption tracking. A late expiry or cancellation cannot replace a recorded
+decision or change its execution node and timeline item.
+
 ### Pi tool lifecycle
 
 The session assigns the first ordinal and carries the original tool input

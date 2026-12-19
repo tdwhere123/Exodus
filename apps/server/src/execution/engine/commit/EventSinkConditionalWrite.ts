@@ -36,7 +36,7 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
   readonly normalizeEvents: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, NE>;
-  readonly guardUserInputCancellations: (
+  readonly guardRuntimeClosures: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, GE>;
   readonly applyStoredEvents: (
@@ -51,17 +51,17 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
 export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(function* <NE, GE, AE>(
   input: Pick<
     ConditionalWriteDeps<NE, GE, AE, never>,
-    "normalizeEvents" | "guardUserInputCancellations" | "eventStore" | "applyStoredEvents"
+    "normalizeEvents" | "guardRuntimeClosures" | "eventStore" | "applyStoredEvents"
   >,
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
   options?: {
     readonly commandId?: CommandId | undefined;
-    readonly guardPendingUserInputCancellations?: boolean | undefined;
+    readonly guardPendingRuntimeClosures?: boolean | undefined;
   },
 ) {
   const normalized = yield* input.normalizeEvents(
-    options?.guardPendingUserInputCancellations === true
-      ? yield* input.guardUserInputCancellations(events)
+    options?.guardPendingRuntimeClosures === true
+      ? yield* input.guardRuntimeClosures(events)
       : events,
   );
   const storedEvents = yield* input.eventStore.append({
@@ -74,7 +74,7 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
 
 const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE, GE, AE, CE>) =>
   Effect.fn("orchestrationV2.EventSink.writeIfRunCurrent")(function* (writeInput: {
-    readonly guardPendingUserInputCancellations?: boolean;
+    readonly guardPendingRuntimeClosures?: boolean;
     readonly commandId?: CommandId;
     readonly threadId: ThreadId;
     readonly runId: RunId;
@@ -141,7 +141,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
 
         const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
           commandId: writeInput.commandId,
-          guardPendingUserInputCancellations: writeInput.guardPendingUserInputCancellations,
+          guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
         });
         yield* input.effectOutbox.enqueue(writeInput.effects ?? []);
         return { committed: true as const, storedEvents, outcomes };
@@ -161,7 +161,7 @@ const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
 ) =>
   Effect.fn("orchestrationV2.EventSink.writeIfProviderThreadOwner")(function* (writeInput: {
-    readonly guardPendingUserInputCancellations?: boolean;
+    readonly guardPendingRuntimeClosures?: boolean;
     readonly commandId?: CommandId;
     readonly providerThreadId: ProviderThreadId;
     readonly runId: RunId;
@@ -209,7 +209,7 @@ const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
 
         const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
           commandId: writeInput.commandId,
-          guardPendingUserInputCancellations: writeInput.guardPendingUserInputCancellations,
+          guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
         });
         return { committed: true as const, storedEvents, outcomes };
       }),

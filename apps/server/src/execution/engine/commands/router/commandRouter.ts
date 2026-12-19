@@ -1,3 +1,4 @@
+import { metadataUpdateContinuation } from "../../../kernel/commandScope.ts";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
@@ -65,7 +66,6 @@ import {
   isRuntimeRequestCommand,
   isRunControlCommand,
   commandSpanAttributes,
-  metadataUpdateContinuation,
   threadCreateInitialMessage,
 } from "./dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";

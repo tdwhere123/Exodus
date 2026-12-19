@@ -1,3 +1,4 @@
+import { commandThreadId } from "../../../kernel/commandScope.ts";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -21,11 +22,7 @@ import {
   type ProjectionRecordFilter,
   type ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import {
-  type CancelUnsettledEffectsSpec,
-  type CommandDispatchPlan,
-  commandThreadId,
-} from "./dispatchPlan.ts";
+import { type CancelUnsettledEffectsSpec, type CommandDispatchPlan } from "./dispatchPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,

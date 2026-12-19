@@ -301,6 +301,9 @@ export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): Th
       return event.sessionScoped === true
         ? (event.providerThread.appThreadId ?? undefined)
         : undefined;
+    case "interaction.requested":
+    case "interaction.resolved":
+      return event.providerTurnId === null ? event.threadId : undefined;
     case "runtime_request.updated":
       return event.runtimeRequest.providerTurnId === null ? event.threadId : undefined;
     case "node.updated":

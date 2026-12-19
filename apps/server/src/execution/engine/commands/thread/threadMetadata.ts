@@ -27,7 +27,7 @@ import type {
   ProviderSwitchServiceV2,
 } from "../../sessions/ProviderSwitchService.ts";
 import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
-import { commandThreadId } from "../router/dispatchPlan.ts";
+import { commandThreadId } from "../../../kernel/commandScope.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,

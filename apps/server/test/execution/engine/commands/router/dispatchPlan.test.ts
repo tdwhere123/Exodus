@@ -1,4 +1,11 @@
 import {
+  commandThreadId,
+  mayStartSubagentFollowup,
+  metadataUpdateContinuation,
+  resolveCommandDispatchLockStrategy,
+  shouldSkipForkSourceLock,
+} from "../../../../../src/execution/kernel/commandScope.ts";
+import {
   planPostCommitFollowUps,
   shouldFlushQueueBeforeMessageDispatch,
 } from "../../../../../src/execution/kernel/commandWrite.ts";
@@ -26,14 +33,9 @@ import * as Exit from "effect/Exit";
 
 import {
   buildCommandCommitInput,
-  commandThreadId,
   isReceiptOnlyDispatchPlan,
-  mayStartSubagentFollowup,
-  metadataUpdateContinuation,
-  resolveCommandDispatchLockStrategy,
   resolveExecutionRunAttachment,
   shouldRecordRejectedCommandReceipt,
-  shouldSkipForkSourceLock,
   threadCreateInitialMessage,
   validateDispatchPlan,
   validateThreadCommandReceipt,

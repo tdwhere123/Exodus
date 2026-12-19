@@ -50,6 +50,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import { committedChildUpdates } from "../../../../src/execution/engine/execution/childRunLifecycle.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
@@ -2871,6 +2872,323 @@ it.effect(
             status: "completed",
             runId: owner.runId,
           },
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        layerFailingWrites([constraintFailure], (events) =>
+          events.some((event) => event.type === "turn-item.updated"),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "commits native interaction records together and preserves host responses and runtime expiry",
+  () =>
+    Effect.gen(function* () {
+      const timestamp = yield* DateTime.now;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const eventStore = yield* EventStore.EventStoreV2;
+      const ids = yield* IdAllocator.IdAllocatorV2;
+      const thread = yield* threadCreatedEvent(timestamp);
+      yield* sink.write({ events: [thread] });
+      const runtimeRequestId = RuntimeRequestId.make("native-interaction");
+      const requested = {
+        type: "interaction.requested" as const,
+        driver: ProviderDriverKind.make("pi"),
+        threadId: thread.threadId,
+        runId: RunId.make("native-interaction-run"),
+        rootNodeId: NodeId.make("native-interaction-root"),
+        providerThreadId: ProviderThreadId.make("native-interaction-thread"),
+        providerTurnId: ProviderTurnId.make("native-interaction-turn"),
+        providerSessionId: ProviderSessionId.make("native-interaction-session"),
+        runtimeRequestId,
+        nodeId: ids.derive.approvalNode({ requestId: runtimeRequestId }),
+        itemId: ids.derive.approvalTurnItem({ requestId: runtimeRequestId }),
+        ordinal: PositiveInt.make(2),
+        timestamp,
+        request: {
+          type: "interaction.requested" as const,
+          requestId: "native-confirm",
+          kind: "confirm" as const,
+          approvalKind: "file-change" as const,
+          title: "Allow edit?",
+          message: "Edit result.ts",
+          timestamp,
+          requiresResponse: true,
+        },
+      };
+      const input = {
+        providerSessionId: requested.providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+        threadId: thread.threadId,
+        event: requested,
+      };
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(ingestor.ingestNormalized(input))));
+      const absent = yield* projections.getThreadProjection(thread.threadId);
+      assert.isEmpty(absent.runtimeRequests);
+      assert.isEmpty(absent.nodes);
+      assert.isEmpty(absent.turnItems);
+      const stored = yield* ingestor.ingestNormalized(input);
+      assert.deepEqual(
+        stored.map(({ event }) => event.type),
+        ["runtime-request.updated", "node.updated", "turn-item.updated"],
+      );
+      assert.deepEqual(
+        Array.from(committedChildUpdates(requested, stored), (row) => row.type),
+        ["node.updated", "turn_item.updated"],
+      );
+      assert.isEmpty(Array.from(committedChildUpdates(requested, [])));
+      assert.deepInclude((yield* projections.getThreadProjection(thread.threadId)).turnItems[0], {
+        type: "approval_request",
+        requestKind: "file-change",
+        prompt: "Edit result.ts",
+        // The journal assigns the first durable position, independent of the adapter sequence.
+        ordinal: 1,
+      });
+      const pending = yield* projections.getThreadProjection(thread.threadId);
+      const request = pending.runtimeRequests[0]!;
+      const node = pending.nodes[0]!;
+      const item = pending.turnItems[0]!;
+      const reply: OrchestrationV2DomainEvent[] = [];
+      for (const update of [
+        {
+          type: "runtime-request.updated" as const,
+          payload: {
+            ...request,
+            status: "resolved" as const,
+            decision: "accept" as const,
+            resolvedAt: timestamp,
+          },
+        },
+        {
+          type: "node.updated" as const,
+          payload: { ...node, status: "completed" as const, completedAt: timestamp },
+        },
+        {
+          type: "turn-item.updated" as const,
+          payload: { ...item, status: "completed" as const, completedAt: timestamp },
+        },
+      ])
+        reply.push({
+          id: yield* ids.allocate.event({ threadId: thread.threadId }),
+          threadId: thread.threadId,
+          occurredAt: timestamp,
+          ...update,
+        });
+      yield* sink.write({ events: reply });
+      assert.isEmpty(
+        yield* ingestor.ingestNormalized({
+          ...input,
+          event: {
+            ...requested,
+            type: "interaction.resolved",
+            origin: "response",
+            status: "responded",
+          },
+        }),
+      );
+      for (const status of ["cancelled", "expired"] as const) {
+        assert.isEmpty(
+          yield* ingestor.ingestNormalized({
+            ...input,
+            event: { ...requested, type: "interaction.resolved", origin: "runtime", status },
+          }),
+        );
+        const id = RuntimeRequestId.make("pending-" + status);
+        const live = {
+          ...requested,
+          runtimeRequestId: id,
+          request: { ...requested.request, requestId: String(id) },
+          nodeId: ids.derive.approvalNode({ requestId: id }),
+          itemId: ids.derive.approvalTurnItem({ requestId: id }),
+        };
+        yield* ingestor.ingestNormalized({ ...input, event: live });
+        yield* ingestor.ingestNormalized({
+          ...input,
+          event: { ...live, type: "interaction.resolved", origin: "runtime", status },
+        });
+        const restored = yield* projections.getThreadProjection(thread.threadId);
+        assert.strictEqual(restored.runtimeRequests.find((row) => row.id === id)?.status, status);
+        assert.strictEqual(
+          restored.nodes.find((row) => row.id === live.nodeId)?.status,
+          "cancelled",
+        );
+        assert.strictEqual(
+          restored.turnItems.find((row) => row.id === live.itemId)?.status,
+          "cancelled",
+        );
+        assert.strictEqual(
+          restored.runtimeRequests.find((row) => row.id === runtimeRequestId)?.decision,
+          "accept",
+        );
+        assert.strictEqual(restored.nodes.find((row) => row.id === node.id)?.status, "completed");
+        assert.deepInclude(
+          restored.turnItems.find((row) => row.id === item.id),
+          { status: "completed", ordinal: 1 },
+        );
+      }
+      const replayed = yield* eventStore
+        .read({ threadId: thread.threadId })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        replayed.flatMap(({ event }) =>
+          event.type === "runtime-request.updated" ? [event.payload.status] : [],
+        ),
+        ["pending", "resolved", "pending", "cancelled", "pending", "expired"],
+      );
+      const identity = {
+        threadId: thread.threadId,
+        runId: requested.runId,
+        attemptId: RunAttemptId.make("native-interaction-attempt"),
+        providerThreadId: requested.providerThreadId,
+      };
+      const state = makeProviderEventRoutingState({
+        identity,
+        providerTurnId: requested.providerTurnId,
+      });
+      assert.isTrue(routeProviderEvent(requested, identity, state)[0]);
+      const previousTurn = { ...requested, providerTurnId: ProviderTurnId.make("old-turn") };
+      assert.isFalse(routeProviderEvent(previousTurn, identity, state)[0]);
+      assert.isFalse(
+        routeProviderEvent(
+          {
+            ...previousTurn,
+            type: "interaction.resolved",
+            origin: "runtime",
+            status: "expired",
+          },
+          identity,
+          state,
+        )[0],
+      );
+      assert.isFalse(
+        routeProviderEvent({ ...requested, runId: RunId.make("stale-run") }, identity, state)[0],
+      );
+      const sessionRequest = {
+        ...requested,
+        runId: null,
+        providerTurnId: null,
+        providerThreadId: null,
+        itemId: null,
+      };
+      const sessionRecords = yield* ingestor.normalize({ ...input, event: sessionRequest });
+      assert.deepEqual(
+        sessionRecords.map((event) => event.type),
+        ["runtime-request.updated", "node.updated"],
+      );
+    }).pipe(
+      Effect.provide(
+        layerFailingWrites([constraintFailure], (events) =>
+          events.some((event) => event.type === "runtime-request.updated"),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "keeps native compaction identity, terminal time and context usage through storage replay",
+  () =>
+    Effect.gen(function* () {
+      const timestamp = yield* DateTime.now;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const eventStore = yield* EventStore.EventStoreV2;
+      const ids = yield* IdAllocator.IdAllocatorV2;
+      const thread = yield* threadCreatedEvent(timestamp);
+      yield* sink.write({ events: [thread] });
+      const driver = ProviderDriverKind.make("pi");
+      const nativeId = "native-compaction-turn:compact:3";
+      const started = {
+        type: "compaction.started" as const,
+        driver,
+        threadId: thread.threadId,
+        runId: RunId.make("native-compaction-run"),
+        rootNodeId: NodeId.make("native-compaction-root"),
+        providerThreadId: ProviderThreadId.make("native-compaction-thread"),
+        providerTurnId: ProviderTurnId.make("native-compaction-turn"),
+        nativeId,
+        itemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
+        nodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+        ordinal: PositiveInt.make(3),
+        startedAt: timestamp,
+        timestamp,
+        reason: "manual" as const,
+      };
+      const input = {
+        providerSessionId: ProviderSessionId.make("native-compaction-session"),
+        providerInstanceId: modelSelection.instanceId,
+        threadId: thread.threadId,
+        event: started,
+      };
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(ingestor.ingestNormalized(input))));
+      const absent = yield* projections.getThreadProjection(thread.threadId);
+      assert.isEmpty(absent.nodes);
+      assert.isEmpty(absent.turnItems);
+      const compacting = yield* ingestor.ingestNormalized(input);
+      assert.deepEqual(
+        Array.from(committedChildUpdates(started, compacting), (row) => row.type),
+        ["node.updated", "turn_item.updated"],
+      );
+      const completed = {
+        ...started,
+        type: "compaction.completed" as const,
+        aborted: false,
+        willRetry: false,
+        summary: "Kept decisions",
+        tokensBefore: 100,
+      };
+      yield* ingestor.ingestNormalized({ ...input, event: completed });
+      const beforeUsage = yield* projections.getThreadProjection(thread.threadId);
+      const beforeItem = beforeUsage.turnItems[0];
+      assert.isTrue(beforeItem?.type === "compaction");
+      if (beforeItem?.type === "compaction") assert.isUndefined(beforeItem.afterTokenCount);
+      const usageAt = DateTime.add(timestamp, { seconds: 1 });
+      const enriched = yield* ingestor.ingestNormalized({
+        ...input,
+        event: { ...completed, contextUsage: { usedTokens: 27, timestamp: usageAt } },
+      });
+      assert.deepEqual(
+        enriched.map(({ event }) => event.type),
+        ["turn-item.updated"],
+      );
+      const restored = yield* projections.getThreadProjection(thread.threadId);
+      assert.lengthOf(restored.turnItems, 1);
+      assert.deepInclude(restored.turnItems[0], {
+        id: started.itemId,
+        ordinal: 1,
+        status: "completed",
+        beforeTokenCount: 100,
+        afterTokenCount: 27,
+      });
+      assert.deepEqual(restored.turnItems[0]?.completedAt, timestamp);
+      assert.deepEqual(restored.turnItems[0]?.updatedAt, usageAt);
+      assert.deepEqual(restored.nodes[0]?.completedAt, timestamp);
+      const replayed = yield* eventStore
+        .read({ threadId: thread.threadId })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        replayed.flatMap(({ event }) =>
+          event.type === "turn-item.updated" ? [[event.payload.status, event.payload.ordinal]] : [],
+        ),
+        [
+          ["running", 1],
+          ["completed", 1],
+          ["completed", 1],
+        ],
+      );
+      for (const terminal of [
+        { ...completed, aborted: true, expected: "cancelled" },
+        { ...completed, errorMessage: "Compaction failed", expected: "failed" },
+      ]) {
+        yield* ingestor.ingestNormalized({ ...input, event: terminal });
+        assert.strictEqual(
+          (yield* projections.getThreadProjection(thread.threadId)).turnItems[0]?.status,
+          terminal.expected,
         );
       }
     }).pipe(

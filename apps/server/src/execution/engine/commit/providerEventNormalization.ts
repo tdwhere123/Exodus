@@ -29,6 +29,7 @@ import {
 } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
+import { runtimeActivityRecords } from "./runtimeActivity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -575,12 +576,37 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
   ];
 });
 
+function normalizeRuntimeActivity(
+  deps: NormalizationDeps,
+  input: ProviderEventIngestInput,
+  event: Parameters<typeof runtimeActivityRecords>[0],
+) {
+  const occurredAt =
+    event.type === "compaction.completed"
+      ? (event.contextUsage?.timestamp ?? event.timestamp)
+      : event.timestamp;
+  return Effect.forEach(runtimeActivityRecords(event), (record) =>
+    deps.makeDomainEvent(input, {
+      ...record,
+      threadId: event.threadId,
+      runId: event.runId,
+      nodeId: event.nodeId,
+      occurredAt,
+    }),
+  );
+}
+
 export const normalizeProviderEvent = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
 ) {
   const { event } = input;
   switch (event.type) {
+    case "compaction.started":
+    case "compaction.completed":
+    case "interaction.requested":
+    case "interaction.resolved":
+      return yield* normalizeRuntimeActivity(deps, input, event);
     case "tool.started":
     case "tool.completed":
       return yield* normalizeRuntimeTool(deps, input, event);

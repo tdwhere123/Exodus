@@ -1,6 +1,6 @@
+import { commandThreadId } from "../../../kernel/commandScope.ts";
 import { isUnobservedAcknowledgement } from "../../../kernel/commandWrite.ts";
 import {
-  isCompactionCommandMessage,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
@@ -8,7 +8,7 @@ import {
   type OrchestrationV2StoredEvent,
   type ExecutionSnapshotId,
 } from "@exodus/contracts/execution";
-import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -97,23 +97,6 @@ export interface ExecutionDispatchAttachment {
   readonly protectedSteer?: boolean | undefined;
 }
 
-export type CommandDispatchLockStrategy =
-  | {
-      readonly kind: "fork";
-      readonly sourceThreadId: ThreadId;
-      readonly targetThreadId: ThreadId;
-    }
-  | {
-      readonly kind: "message_intake";
-      readonly threadId: ThreadId;
-      readonly checkParentLock: boolean;
-    }
-  | {
-      readonly kind: "thread";
-      readonly threadId: ThreadId;
-      readonly checkParentLock: boolean;
-    };
-
 export function delegationTargetScope(
   parent: OrchestrationV2AppThread,
   command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>,
@@ -132,108 +115,12 @@ export function delegationTargetScope(
   };
 }
 
-export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
-  switch (command.type) {
-    case "thread.create":
-    case "thread.archive":
-    case "thread.unarchive":
-    case "thread.delete":
-    case "thread.settle":
-    case "thread.auto-settle":
-    case "thread.unsettle":
-    case "thread.snooze":
-    case "thread.unsnooze":
-    case "thread.auto-settle.set":
-    case "thread.pin":
-    case "thread.unpin":
-    case "thread.pin.reorder":
-    case "thread.active.reorder":
-    case "thread.tag.set":
-    case "thread.visit":
-    case "thread.mark-unread":
-    case "thread.metadata.update":
-    case "thread.pull-request.link":
-    case "thread.pull-request.unlink":
-    case "thread.pull-request-link.sync":
-    case "thread.issue.link":
-    case "thread.issue.unlink":
-    case "thread.pull-request.sync":
-    case "thread.title.regeneration.complete":
-    case "thread.project.adopt-folder":
-    case "thread.runtime-mode.set":
-    case "thread.interaction-mode.set":
-    case "thread.model-selection.set":
-    case "provider-session.detach":
-    case "message.dispatch":
-    case "notification.delivery.accept":
-    case "prepared-run.release":
-    case "prepared-run.progress":
-    case "prepared-run.fail":
-    case "prepared-run.retry":
-    case "subagent.stop":
-    case "run.interrupt":
-    case "run.output.submit":
-    case "queued-message.promote-to-steer":
-    case "queued-run.start":
-    case "queue.resume":
-    case "queue.clear":
-    case "queue.reconcile-steer-clear":
-    case "queued-run.cancel":
-    case "queued-run.edit":
-    case "runtime-request.respond":
-    case "runtime-request.delivery.fail":
-    case "thread.user-input.dismiss":
-    case "checkpoint.rollback":
-    case "checkpoint.rollback.fail":
-    case "thread.background-work.settle":
-    case "thread.interrupt.unresponsive":
-    case "thread.stop":
-    case "provider.switch":
-      return command.threadId;
-    case "delegated_task.request":
-    case "delegated_task.remote.request":
-    case "delegated_task.remote.complete":
-    case "delegated_task.remote.stop":
-    case "delegated_task.wake-policy":
-    case "delegated_task.completion-delivery.acknowledge":
-    case "delegated_task.completion-delivery.dispose":
-    case "thread.created.record":
-      return command.parentThreadId;
-    case "secret_request.record":
-    case "link_request.record":
-      return command.threadId;
-    case "thread.fork":
-    case "thread.merge_back":
-      return command.targetThreadId;
-  }
-}
-
 export function commandSpanAttributes(command: OrchestrationV2ServerCommand) {
   return {
     "orchestration_v2.command_id": command.commandId,
     "orchestration_v2.command_type": command.type,
     "orchestration_v2.thread_id": commandThreadId(command),
   } as const;
-}
-
-// A workspace change detaches the session, which can settle the calling run at once. Queuing its
-// follow-up in a later command would let a delegated task report its result before that exists.
-export function metadataUpdateContinuation(
-  command: Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }>,
-): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
-  return command.continuation === undefined
-    ? undefined
-    : {
-        type: "message.dispatch",
-        commandId: command.commandId,
-        threadId: command.threadId,
-        messageId: command.continuation.messageId,
-        text: command.continuation.text,
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "mcp",
-      };
 }
 
 // A later command for the first message would leave the new thread committed with no run,
@@ -255,63 +142,6 @@ export function threadCreateInitialMessage(
         : { type: "defer_start", workspaceStrategy },
     createdBy: command.createdBy,
     creationSource: command.creationSource,
-  };
-}
-
-// Provider wakes can start follow-up work; monitor updates only report progress.
-// Dispatch takes the parent's lock for follow-ups because intake writes the parent.
-export function mayStartSubagentFollowup(
-  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-): boolean {
-  if (command.scheduledTaskId !== undefined || command.restartContinuationOfRunId !== undefined)
-    return false;
-  if (isCompactionCommandMessage({ role: "user", ...command })) return false;
-  if (command.notification !== undefined)
-    return (
-      command.notification.source.kind !== "monitor" || command.notification.outcome !== "updated"
-    );
-  return (
-    command.createdBy === "user" ||
-    command.creationSource === "mcp" ||
-    command.usageLimitContinuationOfRunId !== undefined
-  );
-}
-
-export function shouldSkipForkSourceLock(
-  command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
-  source: Pick<OrchestrationV2AppThread, "lineage"> | null,
-  target: unknown | null,
-): boolean {
-  return (
-    source === null ||
-    target !== null ||
-    (command.sideChat === true && source.lineage.sideChat === true)
-  );
-}
-
-export function resolveCommandDispatchLockStrategy(
-  command: OrchestrationV2ServerCommand,
-): CommandDispatchLockStrategy {
-  if (command.type === "thread.fork" && command.sourceThreadId !== command.targetThreadId) {
-    return {
-      kind: "fork",
-      sourceThreadId: command.sourceThreadId,
-      targetThreadId: command.targetThreadId,
-    };
-  }
-  const message =
-    command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
-  if (message?.type === "message.dispatch") {
-    return {
-      kind: "message_intake",
-      threadId: message.threadId,
-      checkParentLock: mayStartSubagentFollowup(message),
-    };
-  }
-  return {
-    kind: "thread",
-    threadId: commandThreadId(command),
-    checkParentLock: command.type === "runtime-request.respond",
   };
 }
 

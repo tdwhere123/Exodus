@@ -1,4 +1,7 @@
-import { finishedCommandOutput } from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
+import {
+  finishedCommandOutput,
+  sessionScopedArtifactThreadId,
+} from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
@@ -243,7 +246,7 @@ describe("AgentRuntimeBridge", () => {
               yield* Stream.runForEach(runtime.events, (ev) =>
                 Effect.sync(() => {
                   adapted.push(ev);
-                  if (ev.type === "runtime_request.updated")
+                  if (ev.type === "interaction.requested")
                     Deferred.doneUnsafe(sawPreReq, Exit.void);
                   if (ev.type === "turn.terminal") Deferred.doneUnsafe(sawTerminal, Exit.void);
                 }),
@@ -277,11 +280,12 @@ describe("AgentRuntimeBridge", () => {
                   e,
                 ): e is Extract<
                   ProviderAdapterV2Event,
-                  { readonly type: "runtime_request.updated" }
-                > => e.type === "runtime_request.updated",
+                  { readonly type: "interaction.requested" }
+                > => e.type === "interaction.requested",
               )!;
+              assert.strictEqual(sessionScopedArtifactThreadId(preReq), threadId);
               yield* runtime.respondToRuntimeRequest({
-                requestId: preReq.runtimeRequest.id,
+                requestId: preReq.runtimeRequestId,
                 decision: "accept",
               });
               assert.strictEqual(responded.length, 1);
@@ -351,37 +355,26 @@ describe("AgentRuntimeBridge", () => {
                 Exit.isFailure(
                   yield* Effect.exit(
                     runtime.respondToRuntimeRequest({
-                      requestId: preReq.runtimeRequest.id,
+                      requestId: preReq.runtimeRequestId,
                       decision: "accept",
                     }),
                   ),
                 ),
               );
               for (const id of ["host-deny", "runtime-cancel", "runtime-expire", "host-cancel"]) {
-                const requests = adapted.flatMap((ev) =>
-                  ev.type === "runtime_request.updated" &&
-                  ev.runtimeRequest.nativeRequestRef?.nativeId === id
-                    ? [ev.runtimeRequest]
-                    : [],
+                const requests = adapted.filter(
+                  (ev) =>
+                    (ev.type === "interaction.requested" || ev.type === "interaction.resolved") &&
+                    ev.request.requestId === id,
                 );
-                const pending = requests[0]!;
                 const terminal = expectedSystemClosures.get(id);
                 assert.deepEqual(
-                  requests.map((r) => r.status),
+                  requests.map((ev) =>
+                    ev.type === "interaction.resolved" ? ev.status : "pending",
+                  ),
                   terminal ? ["pending", terminal] : ["pending"],
                 );
-                const nodes = adapted.flatMap((ev) =>
-                  ev.type === "node.updated" && ev.node.id === pending.nodeId
-                    ? [ev.node.status]
-                    : [],
-                );
-                const items = adapted.flatMap((ev) =>
-                  ev.type === "turn_item.updated" && ev.turnItem.nodeId === pending.nodeId
-                    ? [ev.turnItem.status]
-                    : [],
-                );
-                assert.deepEqual(nodes, terminal ? ["waiting", "cancelled"] : ["waiting"]);
-                assert.deepEqual(items, terminal ? ["waiting", "cancelled"] : ["waiting"]);
+                assert.isFalse(adapted.some((ev) => ev.type === "turn_item.updated"));
               }
 
               const turnUpd = adapted.find(
@@ -412,69 +405,90 @@ describe("AgentRuntimeBridge", () => {
           ),
       );
 
-      it.effect("keeps one native compaction reference without using its spend as context", () =>
-        Effect.gen(function* () {
-          const { runtime, eventQueue, startedTurns } = yield* openBridge();
-          const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
-          yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
-            Effect.forkScoped,
-          );
-          const input = turnInput(yield* runtime.ensureThread(threadInput));
-          yield* runtime.startTurn({ ...input, message: { ...input.message, text: "/compact" } });
-          const turnId = startedTurns[0]!.turnId;
-          const timestamp = yield* DateTime.now;
-          yield* Queue.offer(eventQueue, {
-            type: "compaction.started",
-            turnId,
-            timestamp,
-            reason: "manual",
-          });
-          yield* Queue.offer(eventQueue, {
-            type: "compaction.completed",
-            turnId,
-            timestamp,
-            reason: "manual",
-            aborted: false,
-            willRetry: false,
-            summary: "Kept decisions",
-          });
-          const tokenUsage = {
-            usageScope: "main_agent",
-            usageStatus: "complete",
-            inputTokens: 27,
-            outputTokens: 9,
-            hasSubagents: false,
-          } as const;
-          yield* Queue.offer(eventQueue, {
-            type: "turn.settled",
-            turnId,
-            timestamp,
-            outcome: "completed",
-            tokenUsage,
-          });
-          const items = [];
-          while (true) {
-            const event = yield* Queue.take(received);
-            if (event.type === "turn_item.updated" && event.turnItem.type === "compaction") {
-              items.push(event.turnItem);
+      it.effect.each([undefined, 27])(
+        "keeps one native compaction reference and enriches only measured context (%s)",
+        (usedTokens) =>
+          Effect.gen(function* () {
+            const { runtime, eventQueue, startedTurns } = yield* openBridge();
+            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
+              Effect.forkScoped,
+            );
+            const input = turnInput(yield* runtime.ensureThread(threadInput));
+            yield* runtime.startTurn({ ...input, message: { ...input.message, text: "/compact" } });
+            const turnId = startedTurns[0]!.turnId;
+            const timestamp = yield* DateTime.now;
+            yield* Queue.offer(eventQueue, {
+              type: "compaction.started",
+              turnId,
+              timestamp,
+              reason: "manual",
+            });
+            yield* Queue.offer(eventQueue, {
+              type: "compaction.completed",
+              turnId,
+              timestamp,
+              reason: "manual",
+              aborted: false,
+              willRetry: false,
+              summary: "Kept decisions",
+            });
+            const tokenUsage = {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              inputTokens: 27,
+              outputTokens: 9,
+              hasSubagents: false,
+            } as const;
+            yield* Queue.offer(eventQueue, {
+              type: "turn.settled",
+              turnId,
+              timestamp,
+              outcome: "completed",
+              tokenUsage,
+              ...(usedTokens === undefined ? {} : { contextUsage: { usedTokens } }),
+            });
+            const items = [];
+            while (true) {
+              const event = yield* Queue.take(received);
+              if (event.type === "compaction.started" || event.type === "compaction.completed") {
+                items.push(event);
+              }
+              if (
+                event.type === "provider_turn.updated" &&
+                event.providerTurn.status === "completed"
+              ) {
+                assert.deepEqual(event.providerTurn.turnTokenUsage, tokenUsage);
+                if (usedTokens === undefined) assert.isUndefined(event.providerTurn.tokenUsage);
+                else assert.strictEqual(event.providerTurn.tokenUsage?.usedTokens, usedTokens);
+                break;
+              }
             }
-            if (
-              event.type === "provider_turn.updated" &&
-              event.providerTurn.status === "completed"
-            ) {
-              assert.deepEqual(event.providerTurn.turnTokenUsage, tokenUsage);
-              assert.isUndefined(event.providerTurn.tokenUsage);
-              break;
+            assert.deepEqual(
+              items.map((item) => item.type),
+              usedTokens === undefined
+                ? ["compaction.started", "compaction.completed"]
+                : ["compaction.started", "compaction.completed", "compaction.completed"],
+            );
+            assert.isDefined(items[0]?.nativeId);
+            assert.deepEqual(items[0]?.nativeId, items[1]?.nativeId);
+            assert.isTrue(items[1]?.type === "compaction.completed");
+            const completed = items[1];
+            assert.isUndefined(
+              completed?.type === "compaction.completed" ? completed.tokensAfter : undefined,
+            );
+            if (usedTokens !== undefined) {
+              const enriched = items[2];
+              assert.strictEqual(enriched?.itemId, completed?.itemId);
+              assert.deepEqual(enriched?.timestamp, completed?.timestamp);
+              assert.strictEqual(
+                enriched?.type === "compaction.completed"
+                  ? enriched.contextUsage?.usedTokens
+                  : undefined,
+                usedTokens,
+              );
             }
-          }
-          assert.deepEqual(
-            items.map((item) => item.status),
-            ["running", "completed"],
-          );
-          assert.isDefined(items[0]?.nativeItemRef);
-          assert.deepEqual(items[0]?.nativeItemRef, items[1]?.nativeItemRef);
-          assert.isUndefined(items[1]?.afterTokenCount);
-        }),
+          }),
       );
 
       it.effect(
@@ -576,11 +590,11 @@ describe("AgentRuntimeBridge", () => {
             ]);
             yield* until("content.delta");
             const pending = adapted.flatMap((ev) =>
-              ev.type === "runtime_request.updated" ? [ev.runtimeRequest] : [],
+              ev.type === "interaction.requested" ? [ev] : [],
             );
             assert.deepEqual(
-              pending.map((req) => [req.providerTurnId, req.status]),
-              [[b, "pending"]],
+              pending.map((req) => [req.providerTurnId, req.type]),
+              [[b, "interaction.requested"]],
             );
             assert.deepEqual(
               adapted.flatMap((ev) => (ev.type === "content.delta" ? [ev.delta] : [])),
@@ -608,6 +622,15 @@ describe("AgentRuntimeBridge", () => {
                 toolName: "read",
                 args: {},
               },
+              { type: "compaction.started", turnId: b, timestamp, reason: "threshold" },
+              {
+                type: "compaction.completed",
+                turnId: b,
+                timestamp,
+                reason: "threshold",
+                aborted: false,
+                willRetry: false,
+              },
               {
                 type: "content.delta",
                 turnId: b,
@@ -632,12 +655,16 @@ describe("AgentRuntimeBridge", () => {
                 if (ev.type === "content.delta" || ev.type === "content.completed")
                   return [[ev.type, ev.ordinal]];
                 if (ev.type === "tool.started") return [["tool", ev.ordinal]];
+                if (ev.type === "compaction.started" || ev.type === "compaction.completed")
+                  return [[ev.type, ev.ordinal]];
                 return [];
               }),
               [
                 ["content.delta", 2],
                 ["tool", 3],
-                ["content.delta", 4],
+                ["compaction.started", 4],
+                ["compaction.completed", 4],
+                ["content.delta", 5],
                 ["content.completed", 2],
               ],
             );
@@ -651,7 +678,11 @@ describe("AgentRuntimeBridge", () => {
             assert.isFalse(
               adapted.some((ev) => ev.type === "node.updated" && ev.node.kind === "tool_call"),
             );
-            const response = { requestId: pending[0]!.id, decision: "accept" } as const;
+            assert.isUndefined(sessionScopedArtifactThreadId(pending[0]!));
+            const response = {
+              requestId: pending[0]!.runtimeRequestId,
+              decision: "accept",
+            } as const;
             yield* runtime.respondToRuntimeRequest(response);
             assert.strictEqual(responded.length, 1);
             assert.isTrue(
@@ -872,14 +903,11 @@ describe("AgentRuntimeBridge", () => {
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(first))));
             const requests =
               yield* Queue.unbounded<
-                Extract<
-                  ProviderAdapterV2Event,
-                  { type: "runtime_request.updated" }
-                >["runtimeRequest"]
+                Extract<ProviderAdapterV2Event, { type: "interaction.requested" }>
               >();
             yield* Stream.runForEach(runtime.events, (event) =>
-              event.type === "runtime_request.updated"
-                ? Queue.offer(requests, event.runtimeRequest).pipe(Effect.asVoid)
+              event.type === "interaction.requested"
+                ? Queue.offer(requests, event).pipe(Effect.asVoid)
                 : Effect.void,
             ).pipe(Effect.forkScoped);
             const request = {
@@ -900,15 +928,21 @@ describe("AgentRuntimeBridge", () => {
             yield* Queue.offer(eventQueue, request);
             const current = yield* Queue.take(requests);
             assert.isNull(current.providerTurnId);
-            assert.notStrictEqual(current.id, old.id);
+            assert.notStrictEqual(current.runtimeRequestId, old.runtimeRequestId);
             assert.isTrue(
               Exit.isFailure(
                 yield* Effect.exit(
-                  runtime.respondToRuntimeRequest({ requestId: old.id, decision: "accept" }),
+                  runtime.respondToRuntimeRequest({
+                    requestId: old.runtimeRequestId,
+                    decision: "accept",
+                  }),
                 ),
               ),
             );
-            yield* runtime.respondToRuntimeRequest({ requestId: current.id, decision: "decline" });
+            yield* runtime.respondToRuntimeRequest({
+              requestId: current.runtimeRequestId,
+              decision: "decline",
+            });
             assert.strictEqual(responded.length, 1);
           }),
       );

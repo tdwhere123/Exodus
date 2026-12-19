@@ -338,7 +338,7 @@ export function makeInterruptResultTurnItem(input: {
   };
 }
 
-// Idle flushes and tool writes can materialize multiple rows. Only committed rows
+// Native events can materialize multiple rows. Only committed rows
 // can join the set of open child work that must be transferred or interrupted.
 export function* committedChildUpdates(
   event: ProviderAdapterV2Event,
@@ -347,7 +347,11 @@ export function* committedChildUpdates(
   if (
     event.type !== "content.snapshot" &&
     event.type !== "tool.started" &&
-    event.type !== "tool.completed"
+    event.type !== "tool.completed" &&
+    event.type !== "interaction.requested" &&
+    event.type !== "interaction.resolved" &&
+    event.type !== "compaction.started" &&
+    event.type !== "compaction.completed"
   )
     return;
   for (const { event: committed } of rows) {

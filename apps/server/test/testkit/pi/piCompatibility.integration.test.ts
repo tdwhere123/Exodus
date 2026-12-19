@@ -237,17 +237,21 @@ describe("Pinned Pi RPC compatibility", () => {
       yield* startTurn(session, "Read the two files, then reread the note");
       const events = yield* collectTurn(session.runtime);
       expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
-      const tools = events
-        .flatMap((event) => (event.type === "turn_item.updated" ? [event.turnItem] : []))
-        .filter((item) => item.type === "dynamic_tool");
+      const tools = events.filter(
+        (event) => event.type === "tool.started" || event.type === "tool.completed",
+      );
       for (const id of ["call_note", "call_other", "call_nested", "call_nested/1"]) {
-        expect(
-          tools.filter((item) => item.nativeItemRef?.nativeId === id).map((item) => item.status),
-        ).toEqual(["running", "completed"]);
+        const pair = tools.filter((event) => event.toolCallId === id);
+        expect(pair.map((event) => event.type)).toEqual(["tool.started", "tool.completed"]);
+        expect(pair[1]).toMatchObject({
+          itemId: pair[0]?.itemId,
+          isError: false,
+          interrupted: false,
+        });
       }
-      const parent = tools.find((item) => item.nativeItemRef?.nativeId === "call_nested");
-      const nested = tools.findLast((item) => item.nativeItemRef?.nativeId === "call_nested/1");
-      expect(nested).toMatchObject({ toolName: "read", parentItemId: parent?.id });
+      const parent = tools.find((event) => event.toolCallId === "call_nested");
+      const nested = tools.findLast((event) => event.toolCallId === "call_nested/1");
+      expect(nested).toMatchObject({ toolName: "read", parentItemId: parent?.itemId });
       expect(harness.endpoint.requestCount).toBe(3);
       expect(harness.endpoint.requests[0]?.body).toMatchObject({
         tools: expect.arrayContaining([

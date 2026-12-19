@@ -38,7 +38,7 @@
 
 在联机状态下收到已失效的会话绑定时，输入框显示失效提示，保留草稿且禁止发送。断线时继续显示连接状态。正式 Web 的 `worker-project` 验证了撤权、改用新段和重启不重放。运行 `pnpm --dir apps/web exec vp test run --maxWorkers 2 ConnectedExodusComposer.test composerInteraction.test composerRoomRecipients.test hotspotRegressions`，首轮 Room 性能用例未模拟连接状态，补齐夹具后 4 文件 48 项通过。
 
-最近一次构建从 Vite 清单的 `src/main.tsx` 遍历静态导入，各文件分别 gzip 后求和。JS 153 块、1357.3 KiB，CSS 124.8 KiB。以下 Room 与 Worker 变更合计源码 +179/−99、测试 +47/−1。
+最近一次构建从 Vite 清单的 `src/main.tsx` 遍历静态导入，各文件分别 gzip 后求和。JS 153 块、1357.2 KiB，CSS 124.8 KiB。以下 Room 与 Worker 变更合计源码 +179/−99、测试 +47/−1。
 
 Room 头部直接使用领域成员和项目。管理弹窗与内联伙伴卡复用上层数据，独立侧栏只订阅该环境内活跃成员各段绑定的线程，保留历史段仍在运行的状态。Main 的两个 Worker 卡片入口都按行传入派发锚点，跨轮只展示该行的事项，同轮多项仍叠放。
 

@@ -4,6 +4,7 @@ import {
   PositiveInt,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -64,7 +65,104 @@ const RuntimeToolOwner = {
   interrupted: Schema.Boolean,
 };
 
+const RuntimeCompactionOwner = {
+  driver: ProviderDriverKind,
+  threadId: ThreadId,
+  runId: RunId,
+  rootNodeId: NodeId,
+  providerThreadId: ProviderThreadId,
+  providerTurnId: ProviderTurnId,
+  itemId: TurnItemId,
+  nodeId: NodeId,
+  nativeId: Schema.String,
+  ordinal: PositiveInt,
+  startedAt: Schema.DateTimeUtc,
+  timestamp: Schema.DateTimeUtc,
+  turnId: Schema.optional(Schema.String),
+  reason: Schema.Literals(["manual", "threshold", "overflow"]),
+};
+
+const RuntimeInteractionOwner = {
+  driver: ProviderDriverKind,
+  threadId: ThreadId,
+  runId: Schema.NullOr(RunId),
+  rootNodeId: NodeId,
+  providerThreadId: Schema.NullOr(ProviderThreadId),
+  providerTurnId: Schema.NullOr(ProviderTurnId),
+  providerSessionId: ProviderSessionId,
+  runtimeRequestId: RuntimeRequestId,
+  itemId: Schema.NullOr(TurnItemId),
+  nodeId: NodeId,
+  ordinal: PositiveInt,
+  request: Schema.Struct({
+    type: Schema.Literal("interaction.requested"),
+    requestId: Schema.String,
+    turnId: Schema.optional(Schema.String),
+    timestamp: Schema.DateTimeUtc,
+    kind: Schema.Literals(["select", "confirm", "input", "editor", "ask_user", "status_notice"]),
+    title: Schema.String,
+    message: Schema.optional(Schema.String),
+    placeholder: Schema.optional(Schema.String),
+    prefill: Schema.optional(Schema.String),
+    options: Schema.optional(Schema.Array(Schema.String)),
+    approvalKind: Schema.optional(Schema.Literals(["command", "file-change"])),
+    approvalScopeKey: Schema.optional(Schema.String),
+    severity: Schema.optional(Schema.Literals(["info", "warning", "error"])),
+    statusKey: Schema.optional(Schema.String),
+    statusText: Schema.optional(Schema.String),
+    expiresAtMs: Schema.optional(Schema.NullOr(Schema.Number)),
+    requiresResponse: Schema.Boolean,
+    askUserQuestions: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          header: Schema.String,
+          question: Schema.String,
+          initialAnswer: Schema.optional(Schema.String),
+          options: Schema.Array(
+            Schema.Struct({
+              label: Schema.String,
+              description: Schema.String,
+              value: Schema.String,
+            }),
+          ),
+        }),
+      ),
+    ),
+  }),
+};
+
 export const ProviderAdapterV2Event = Schema.Union([
+  Schema.Struct({ ...RuntimeCompactionOwner, type: Schema.Literal("compaction.started") }),
+  Schema.Struct({
+    ...RuntimeCompactionOwner,
+    type: Schema.Literal("compaction.completed"),
+    aborted: Schema.Boolean,
+    willRetry: Schema.Boolean,
+    summary: Schema.optional(Schema.String),
+    tokensBefore: Schema.optional(Schema.Number),
+    tokensAfter: Schema.optional(Schema.Number),
+    firstKeptEntryId: Schema.optional(Schema.NullOr(Schema.String)),
+    contextUsage: Schema.optional(
+      Schema.Struct({
+        usedTokens: Schema.Number,
+        timestamp: Schema.DateTimeUtc,
+      }),
+    ),
+    errorMessage: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    ...RuntimeInteractionOwner,
+    type: Schema.Literal("interaction.requested"),
+    timestamp: Schema.DateTimeUtc,
+  }),
+  Schema.Struct({
+    ...RuntimeInteractionOwner,
+    type: Schema.Literal("interaction.resolved"),
+    timestamp: Schema.DateTimeUtc,
+    origin: Schema.Literals(["response", "runtime"]),
+    status: Schema.Literals(["responded", "cancelled", "expired"]),
+  }),
   Schema.Struct({ ...RuntimeToolOwner, type: Schema.Literal("tool.started") }),
   Schema.Struct({
     ...RuntimeToolOwner,

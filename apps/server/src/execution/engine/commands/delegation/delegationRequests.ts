@@ -1,3 +1,4 @@
+import { mayStartSubagentFollowup } from "../../../kernel/commandScope.ts";
 import {
   isProviderNativeSubagentThread,
   type OrchestrationV2Command,
@@ -41,7 +42,7 @@ import {
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
 import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
-import { delegationTargetScope, mayStartSubagentFollowup } from "../router/dispatchPlan.ts";
+import { delegationTargetScope } from "../router/dispatchPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
