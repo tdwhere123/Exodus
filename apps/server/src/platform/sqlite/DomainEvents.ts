@@ -80,60 +80,12 @@ const nextStreamVersion = (sql: SqlClient.SqlClient, event: JournalEvent): Fragm
 export const insert = Effect.fn("EventJournal.insert")(function* (
   sql: SqlClient.SqlClient,
   events: ReadonlyArray<JournalEvent>,
+  options?: { readonly ifAbsent?: boolean },
 ) {
   const rows: Array<JournalInsertedRow> = [];
   for (const event of events) {
     const inserted = yield* sql<JournalInsertedRow>`
-      INSERT INTO orchestration_events (
-        event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
-        command_id, causation_event_id, correlation_id, actor_kind,
-        payload_json, metadata_json, application_event_version
-      )
-      VALUES (
-        ${event.eventId},
-        ${event.aggregateKind},
-        ${event.streamId},
-        ${nextStreamVersion(sql, event)},
-        ${event.eventType},
-        ${event.occurredAt},
-        ${event.commandId ?? null},
-        ${event.causationEventId ?? null},
-        ${event.correlationId ?? null},
-        ${event.actorKind},
-        ${event.payloadJson},
-        ${event.metadataJson ?? "{}"},
-        ${event.applicationEventVersion ?? 2}
-      )
-      RETURNING
-        sequence,
-        event_id AS "eventId",
-        aggregate_kind AS "aggregateKind",
-        stream_id AS "streamId",
-        stream_version AS "streamVersion",
-        event_type AS "eventType",
-        occurred_at AS "occurredAt",
-        command_id AS "commandId",
-        causation_event_id AS "causationEventId",
-        correlation_id AS "correlationId",
-        actor_kind AS "actorKind",
-        payload_json AS "payloadJson",
-        metadata_json AS "metadataJson",
-        application_event_version AS "applicationEventVersion"
-    `;
-    const row = inserted[0];
-    if (row !== undefined) rows.push(row);
-  }
-  return rows;
-});
-
-const insertIfAbsent = Effect.fn("EventJournal.insertIfAbsent")(function* (
-  sql: SqlClient.SqlClient,
-  events: ReadonlyArray<JournalEvent>,
-) {
-  const rows: Array<JournalInsertedRow> = [];
-  for (const event of events) {
-    const inserted = yield* sql<JournalInsertedRow>`
-      INSERT OR IGNORE INTO orchestration_events (
+      ${sql.unsafe(options?.ifAbsent ? "INSERT OR IGNORE" : "INSERT")} INTO orchestration_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
         command_id, causation_event_id, correlation_id, actor_kind,
         payload_json, metadata_json, application_event_version
@@ -238,7 +190,7 @@ export const appendHostResourceNotices = Effect.fn("EventJournal.appendHostResou
     }>,
   ) {
     if (notices.length === 0) return;
-    yield* insertIfAbsent(
+    yield* insert(
       sql,
       notices.map((notice): JournalEvent => ({
         eventId: notice.eventId,
@@ -252,6 +204,7 @@ export const appendHostResourceNotices = Effect.fn("EventJournal.appendHostResou
         metadataJson: "{}",
         applicationEventVersion: 2,
       })),
+      { ifAbsent: true },
     );
   },
 );
