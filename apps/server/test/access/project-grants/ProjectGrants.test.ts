@@ -333,22 +333,25 @@ it.effect("rechecks both the Bot and running Worker after upgrade, downgrade and
   }).pipe(Effect.provide(personaLayer)),
 );
 
-it.effect("keeps existing work access without reactivating revoked projects during migration", () =>
+it.effect("defaults project grant access to read unless work is written", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 19 });
+    yield* runMigrations();
     yield* insertBot(botId);
     const now = "2026-12-16T00:00:00.000Z";
     yield* sql`INSERT INTO exodus_bot_project_grants
       (bot_id, project_id, status, revision, created_at, updated_at) VALUES
       (${botId}, 'a', 'active', 2, ${now}, ${now}),
       (${botId}, 'b', 'revoked', 4, ${now}, ${now})`;
-    yield* runMigrations({ toMigrationInclusive: 20 });
+    yield* sql`INSERT INTO exodus_bot_project_grants
+      (bot_id, project_id, status, revision, created_at, updated_at, access) VALUES
+      (${botId}, 'c', 'active', 1, ${now}, ${now}, 'work')`;
     assert.deepEqual(
-      yield* sql`SELECT status, revision, access FROM exodus_bot_project_grants ORDER BY project_id`,
+      yield* sql`SELECT project_id, status, revision, access FROM exodus_bot_project_grants ORDER BY project_id`,
       [
-        { status: "active", revision: 2, access: "work" },
-        { status: "revoked", revision: 4, access: "read" },
+        { project_id: "a", status: "active", revision: 2, access: "read" },
+        { project_id: "b", status: "revoked", revision: 4, access: "read" },
+        { project_id: "c", status: "active", revision: 1, access: "work" },
       ],
     );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

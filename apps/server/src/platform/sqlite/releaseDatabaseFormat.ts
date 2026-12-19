@@ -3,36 +3,9 @@ import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
-export const RELEASE_APPLICATION_ID = 0x45583031; // "EX01" in SQLite's reserved application_id header.
-export const releaseMigrationManifest = [
-  [1, "ExodusV010"],
-  [2, "ExternalCollectionHealth"],
-  [3, "ExternalMcpRegistry"],
-  [4, "ManagedSkillPackages"],
-  [5, "GmailExternalAccountIdentity"],
-  [6, "InboxNotificationArchive"],
-  [7, "DocumentExtensions"],
-  [8, "DocumentGrantScope"],
-  [9, "ExtensionOrigin"],
-  [10, "WorkbenchDocuments"],
-  [11, "Matters"],
-  [12, "ExtensionRequests"],
-  [13, "ExtensionCatalog"],
-  [14, "ExternalMcpDelegation"],
-  [15, "ManagedSkillFiles"],
-  [16, "NativeIntegrations"],
-  [17, "WorkbenchHistory"],
-  [18, "DocumentReplyEdits"],
-  [19, "LocalSubject"],
-  [20, "ProjectGrantAccess"],
-  [21, "DocumentOrganization"],
-  [22, "MatterReceipts"],
-  [23, "MatterSuggestions"],
-  [24, "WorkbenchRevisionIntents"],
-  [25, "ObservationCollectorBackoff"],
-  [26, "CalendarEntityOrder"],
-  [27, "ExternalCollectionCoverage"],
-] as const;
+export const SUPERSEDED_RELEASE_APPLICATION_ID = 0x45583031; // "EX01" — rejected, never rewritten.
+export const RELEASE_APPLICATION_ID = 0x45583032; // "EX02" in SQLite's reserved application_id header.
+export const releaseMigrationManifest = [[1, "ExodusV010"]] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";
 

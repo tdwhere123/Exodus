@@ -585,23 +585,25 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
       }),
   );
 
-  it.effect("preserves migration-5 rows without guessing who owns an old session", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 5 });
-      const encodeScopes = Schema.encodeEffect(Schema.fromJsonString(AuthEnvironmentScopes));
-      const scopes = yield* encodeScopes(AuthAdministrativeClientScopes);
-      yield* sql`
+  it.effect(
+    "leaves unattested sessions unattested when the desktop-bootstrap column is omitted",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const encodeScopes = Schema.encodeEffect(Schema.fromJsonString(AuthEnvironmentScopes));
+        const scopes = yield* encodeScopes(AuthAdministrativeClientScopes);
+        yield* sql`
         INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
         VALUES ('old-session', 'desktop-bootstrap', ${scopes}, 'bearer-access-token', ${time()}, ${time(60_000)})
       `;
-      yield* runMigrations();
-      const rows = yield* sql`
+        yield* runMigrations();
+        const rows = yield* sql`
         SELECT session_id AS sessionId, desktop_bootstrap_attested AS ownerAttested
         FROM auth_sessions
       `;
-      expect(rows).toEqual([{ sessionId: "old-session", ownerAttested: 0 }]);
-      expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+        expect(rows).toEqual([{ sessionId: "old-session", ownerAttested: 0 }]);
+        expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

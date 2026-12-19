@@ -380,17 +380,15 @@ it.effect(
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "document-registry-" });
       const filename = path.join(dir, "clean.sqlite");
       const state = yield* Effect.gen(function* () {
-        yield* runMigrations({ toMigrationInclusive: 6 });
+        yield* runMigrations();
         yield* insertBot(botId);
-        yield* runMigrations({ toMigrationInclusive: 7 });
-        // Seed the historic schema without calling code that requires newer columns.
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO exodus_document_extensions(extension_id,revision) VALUES (${id},1)`;
         yield* sql`INSERT INTO exodus_document_packages(digest,extension_id,version,source,document) VALUES (${first.digest},${id},'1.0.0','personal',${json})`;
         yield* sql`UPDATE exodus_document_extensions SET installed_digest=${first.digest} WHERE extension_id=${id}`;
         yield* sql`INSERT INTO exodus_document_grants(extension_id,bot_id) VALUES (${id},${botId})`;
         yield* sql`UPDATE exodus_document_extensions SET enabled=1,revision=3 WHERE extension_id=${id}`;
-        yield* runMigrations();
+        yield* sql`UPDATE exodus_document_grants SET valid_from=3 WHERE extension_id=${id}`;
         expect(yield* authorized({ ...target, revision: 2 })).toBeUndefined();
         return (yield* listDocumentExtensions())[0]!;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));

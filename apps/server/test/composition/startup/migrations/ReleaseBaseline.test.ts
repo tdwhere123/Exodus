@@ -6,7 +6,6 @@ import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
-import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sql from "effect/sql/SqlClient";
@@ -21,127 +20,61 @@ import {
   profileDatabaseIncompatibility,
   inspectDatabaseFormat,
   RELEASE_APPLICATION_ID,
+  SUPERSEDED_RELEASE_APPLICATION_ID,
 } from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
 
 const hash = (value: string | Buffer) =>
   NodeCrypto.createHash("sha256").update(value).digest("hex");
-// Independent oracle: all DDL (including implicit indexes and FTS shadows) from a clean DB
-// initialized by the final preview, not generated from the new baseline's own definitions.
-const oldDdlHash = {
-  table: "254acf5959f683aff238971da31616383caead85f1a982a9d032f72d059a84a3",
-  index: "030cf48e8a0e0b68e4d031aa8f1ef89a5999bb8d0f42c5084fd100bc53a5c638",
-  trigger: "2d2d9db068b768abd3ddecf52ad9de45790bf938b852a30e028535fe91a14c17",
-} as const;
+const expectedCatalog = JSON.parse(
+  NodeFS.readFileSync(NodePath.join(import.meta.dirname, "releaseBaselineSchema.json"), "utf8"),
+) as ReadonlyArray<{
+  readonly type: string;
+  readonly name: string;
+  readonly tbl_name: string;
+  readonly sql: string | null;
+}>;
 it.layer(Sqlite.layerMemory)("release schema", (it) => {
-  it.effect(
-    "preserves the preview catalog and upgrades it to the same schema as a fresh installation",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* Sql.SqlClient;
-        const upgraded = yield* Effect.gen(function* () {
-          const db = yield* Sql.SqlClient;
-          yield* db`PRAGMA foreign_keys = ON`;
-          // The reference catalog includes the five additive tables through InboxNotificationArchive.
-          expect(yield* runMigrations({ toMigrationInclusive: 6 })).toEqual(
-            migrationManifest.slice(0, 6),
-          );
-          const addedTables = new Set([
-            "exodus_external_collection_health",
-            "exodus_external_mcp_grants",
-            "exodus_external_mcp_servers",
-            "exodus_inbox_notification_archive",
-            "exodus_managed_skills",
-          ]);
-          for (const kind of ["table", "index", "trigger"] as const) {
-            const rows = yield* db<{
-              name: string;
-              tbl_name: string;
-              sql: string | null;
-            }>`SELECT name,tbl_name,sql FROM sqlite_schema WHERE type=${kind} ORDER BY name`;
-            const added = rows.filter(({ tbl_name }) => addedTables.has(tbl_name));
-            expect(added.map(({ name }) => name)).toEqual(
-              kind === "table"
-                ? [...addedTables]
-                : kind === "index"
-                  ? [
-                      "idx_exodus_inbox_notification_archived",
-                      ...[...addedTables].map((table) => `sqlite_autoindex_${table}_1`),
-                      "sqlite_autoindex_exodus_managed_skills_2",
-                    ]
-                  : [],
-            );
-            const baseline = rows.filter(({ tbl_name }) => !addedTables.has(tbl_name));
-            const legacyRows = baseline.map((row) => {
-              if (kind === "table" && row.name === "auth_sessions") {
-                const desktopOwnerColumn = `, desktop_bootstrap_attested INTEGER NOT NULL DEFAULT 0
-    CHECK (
-      desktop_bootstrap_attested IN (0, 1)
-      AND (
-        desktop_bootstrap_attested = 0
-        OR (subject = 'desktop-bootstrap' AND method = 'bearer-access-token' AND proof_key_thumbprint IS NULL)
-      )
-    )`;
-                expect(row.sql).toContain(desktopOwnerColumn);
-                return [row.name, row.tbl_name, row.sql?.replace(desktopOwnerColumn, "")];
-              }
-              if (kind !== "table" || row.name !== "exodus_external_accounts") {
-                return [row.name, row.tbl_name, row.sql];
-              }
-              // SQLite inserts the additive column before the table's existing CHECKs.
-              const identityColumn = ` gmail_identity_hash TEXT
-    CHECK (gmail_identity_hash IS NULL OR
-      (connector_kind = 'google-gmail' AND length(gmail_identity_hash) = 96
-        AND gmail_identity_hash NOT GLOB '*[^a-f0-9]*')),`;
-              expect(row.sql).toContain(identityColumn);
-              return [row.name, row.tbl_name, row.sql?.replace(identityColumn, "")];
-            });
-            expect(hash(JSON.stringify(legacyRows))).toBe(oldDdlHash[kind]);
-          }
-          expect(yield* runMigrations()).toEqual(migrationManifest.slice(6));
-          return yield* db`SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name`;
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
-        expect(
-          yield* sql`SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name`,
-        ).toEqual(upgraded);
-        expect(yield* sql`PRAGMA foreign_key_list(exodus_external_collection_health)`).toEqual([
-          expect.objectContaining({
-            table: "exodus_observation_subscriptions",
-            from: "subscription_id",
-            to: "subscription_id",
-            on_delete: "CASCADE",
-          }),
-        ]);
-        expect(yield* sql`SELECT * FROM exodus_external_collection_health`).toEqual([]);
-        expect(yield* sql`SELECT * FROM exodus_external_mcp_servers`).toEqual([]);
-        expect(yield* sql`SELECT * FROM exodus_external_mcp_grants`).toEqual([]);
-        expect(yield* sql`SELECT * FROM exodus_managed_skills`).toEqual([]);
-        expect(yield* sql`SELECT * FROM exodus_inbox_notification_archive`).toEqual([]);
-        const archiveForeignKeys = yield* sql<{ table: string; from: string; on_delete: string }>`
-        PRAGMA foreign_key_list(exodus_inbox_notification_archive)
-      `;
-        expect(
-          archiveForeignKeys.map(({ table, from, on_delete }) => [table, from, on_delete]).sort(),
-        ).toEqual([
-          ["exodus_observation_deliveries", "delivery_id", "CASCADE"],
-          ["exodus_observation_events", "event_id", "CASCADE"],
-          ["exodus_source_refs", "source_id", "CASCADE"],
-        ]);
-        expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
-        expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
-          { id: 1, next_seq: 0 },
-        ]);
-        expect(yield* sql`SELECT * FROM sqlite_sequence`).toEqual([
-          { name: "exodus_observation_changes", seq: 0 },
-        ]);
-        const [meta] = yield* sql`SELECT * FROM orchestration_v2_projection_metadata`;
-        expect(meta).toMatchObject({
-          projection_name: "thread-projections",
-          schema_version: 1,
-          last_sequence: 0,
-          updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-        });
-        expect(yield* runMigrations()).toEqual([]);
-      }),
+  it.effect("installs the folded baseline catalog, seeds, and EX02 format header", () =>
+    Effect.gen(function* () {
+      const sql = yield* Sql.SqlClient;
+      expect(
+        yield* sql`SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name`,
+      ).toEqual(expectedCatalog);
+      expect(
+        (yield* sql<{ application_id: number }>`PRAGMA application_id`)[0]?.application_id,
+      ).toBe(RELEASE_APPLICATION_ID);
+      expect(
+        (yield* sql<{ id: number; name: string }>`
+          SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
+        `).map(({ id, name }) => [id, name]),
+      ).toEqual(migrationManifest);
+      expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
+        { id: 1, next_seq: 0 },
+      ]);
+      expect(yield* sql`SELECT * FROM sqlite_sequence`).toEqual([
+        { name: "exodus_observation_changes", seq: 0 },
+      ]);
+      const [meta] = yield* sql`SELECT * FROM orchestration_v2_projection_metadata`;
+      expect(meta).toMatchObject({
+        projection_name: "thread-projections",
+        schema_version: 1,
+        last_sequence: 0,
+        updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      });
+      expect(yield* sql`SELECT owner, length(subject_id) AS n FROM exodus_local_subject`).toEqual([
+        { owner: "user", n: 32 },
+      ]);
+      expect(yield* sql`PRAGMA foreign_key_list(exodus_external_collection_health)`).toEqual([
+        expect.objectContaining({
+          table: "exodus_observation_subscriptions",
+          from: "subscription_id",
+          to: "subscription_id",
+          on_delete: "CASCADE",
+        }),
+      ]);
+      expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
+      expect(yield* runMigrations()).toEqual([]);
+    }),
   );
 
   it.effect(
@@ -239,7 +172,8 @@ it.effect(
           "foreign",
           "wal",
           "empty-with-sidecar",
-          "closed EX01 unknown #",
+          "EX01",
+          "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");
           let open: NodeSqlite.DatabaseSync | undefined;
@@ -249,9 +183,11 @@ it.effect(
               NodeFS.writeFileSync(p + "-wal", "ordinary fixture");
             } else {
               open = new NodeSqlite.DatabaseSync(p);
-              if (name === "wal" || name === "closed EX01 unknown #")
+              if (name === "wal" || name === "closed EX02 unknown #")
                 open.exec("PRAGMA journal_mode=WAL;");
-              if (name === "closed EX01 unknown #")
+              if (name === "EX01")
+                open.exec(`PRAGMA application_id=${SUPERSEDED_RELEASE_APPLICATION_ID}`);
+              if (name === "closed EX02 unknown #")
                 open.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
               open.exec(
                 "CREATE TABLE ordinary_note(body TEXT); INSERT INTO ordinary_note VALUES('ordinary fixture');",
@@ -314,6 +250,13 @@ it.effect(
           const snapshot = NodePath.join(dir, "archive.sqlite");
           db.prepare("VACUUM INTO ?").run(snapshot);
           expect(profileDatabaseIncompatibility(snapshot, true)).toBeUndefined();
+          const superseded = NodePath.join(dir, "ex01-archive.sqlite");
+          db.prepare("VACUUM INTO ?").run(superseded);
+          {
+            using old = new NodeSqlite.DatabaseSync(superseded);
+            old.exec(`PRAGMA application_id=${SUPERSEDED_RELEASE_APPLICATION_ID}`);
+          }
+          expect(profileDatabaseIncompatibility(superseded, true)).toMatch(/new Exodus profile/);
           db.exec(
             "PRAGMA journal_mode=WAL; INSERT INTO effect_sql_migrations(migration_id,name) VALUES (99,'FutureRelease');",
           );

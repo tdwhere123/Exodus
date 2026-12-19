@@ -26,7 +26,8 @@ export const exodusTable1Ddl = [
       status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
       revision INTEGER NOT NULL CHECK (revision >= 1),
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL, access TEXT NOT NULL
+    DEFAULT 'read' CHECK(access IN ('read', 'work')),
       PRIMARY KEY (bot_id, project_id)
     ) STRICT
   `,
@@ -46,7 +47,9 @@ export const exodusTable1Ddl = [
       skill_id TEXT NOT NULL CHECK (length(trim(skill_id)) > 0),
       enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
       version INTEGER NOT NULL CHECK (version >= 1),
-      updated_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL, delegated_workers INTEGER NOT NULL
+    DEFAULT 0 CHECK(delegated_workers IN (0,1)), automation INTEGER NOT NULL
+    DEFAULT 0 CHECK(automation IN (0,1)),
       PRIMARY KEY (bot_id, skill_id)
     ) STRICT
   `,

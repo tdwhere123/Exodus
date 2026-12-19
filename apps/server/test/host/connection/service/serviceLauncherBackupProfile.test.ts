@@ -6,11 +6,16 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import { RELEASE_APPLICATION_ID } from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
 import {
   databaseRestorePending,
   restoreDatabaseBackup,
 } from "../../../../src/host/connection/service/serviceLauncherBackup.ts";
+import { RELEASE_APPLICATION_ID } from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
+
+const stampCurrentRelease = (path: string) => {
+  using db = new NodeSqlite.DatabaseSync(path);
+  db.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
+};
 
 const seed = new URL(
   "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
@@ -60,6 +65,7 @@ describe("release profile database recovery", () => {
         withPaths(async (root, backup, target) => {
           const [invalid, valid] = side === "source" ? [backup, target] : [target, backup];
           await NodeFSP.copyFile(seed, valid);
+          stampCurrentRelease(valid);
           let writer: NodeSqlite.DatabaseSync | undefined;
           try {
             if (kind === "orphan") await NodeFSP.writeFile(invalid + "-wal", "");
@@ -91,6 +97,7 @@ describe("release profile database recovery", () => {
   it("a previous restore marker is not permission to replace a different profile", () =>
     withPaths(async (root, backup, target) => {
       await NodeFSP.copyFile(seed, backup);
+      stampCurrentRelease(backup);
       await NodeFSP.writeFile(target, "unrelated local database");
       await NodeFSP.writeFile(NodePath.join(NodePath.dirname(backup), ".restore-pending"), "");
       const before = await digest(target);
@@ -104,10 +111,12 @@ describe("release profile database recovery", () => {
       withPaths(async (root, backup, target) => {
         if (resume) {
           await NodeFSP.copyFile(seed, target);
+          stampCurrentRelease(target);
           await NodeFSP.writeFile(NodePath.join(NodePath.dirname(backup), ".restore-pending"), "");
         }
         const original = NodePath.join(root, "before.sqlite");
         await NodeFSP.copyFile(seed, original);
+        stampCurrentRelease(original);
         {
           using db = new NodeSqlite.DatabaseSync(original);
           db.exec(

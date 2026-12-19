@@ -168,7 +168,10 @@ export const exodusTable6Ddl = [
       probe_url TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      revoked_at TEXT,
+      revoked_at TEXT, gmail_identity_hash TEXT
+    CHECK (gmail_identity_hash IS NULL OR
+      (connector_kind = 'google-gmail' AND length(gmail_identity_hash) = 96
+        AND gmail_identity_hash NOT GLOB '*[^a-f0-9]*')),
       CHECK (status <> 'revoked' OR revoked_at IS NOT NULL),
       CHECK (connector_kind <> 'standard-imap' OR (authorize_url IS NULL AND token_url IS NULL AND probe_url IS NULL))
     ) STRICT

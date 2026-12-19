@@ -85,7 +85,14 @@ export const workspaceTable1Ddl = [
       CHECK (
         peer_link_attested IN (0, 1)
         AND (peer_link_attested = 0 OR (subject = 'mcp-client' AND method = 'bearer-access-token'))
-      ))`,
+      ), desktop_bootstrap_attested INTEGER NOT NULL DEFAULT 0
+    CHECK (
+      desktop_bootstrap_attested IN (0, 1)
+      AND (
+        desktop_bootstrap_attested = 0
+        OR (subject = 'desktop-bootstrap' AND method = 'bearer-access-token' AND proof_key_thumbprint IS NULL)
+      )
+    ))`,
   `CREATE TABLE peer_environment_links (
       environment_id TEXT PRIMARY KEY,
       secret_name TEXT NOT NULL,
