@@ -53,6 +53,7 @@ const RATCHET_SPECS = [
   ["rule", "directoryRanks", RANK_FLDS, edgeT, "edge", rootOf],
   ["rule", "packageManifestRules", ["allowedPackages"], edgeT, "none"],
   ["rule", "disallowedImports", ["allowedEdges"], edgeT, "edge"],
+  ["rule", "contentGuards", ["allowedFiles"], selfT, "path"],
   ["rule", "rootFileAllowlists", ["legacyAllowedFiles"], dirTarget, "none", dirOf],
   ["list", "testkitIsolation", "allowedImports", edgeT, "edge"],
   ["list", "bannedDirectories", "allowedDirectories", selfT, "none"],
@@ -304,14 +305,32 @@ const checkMonotonicRatchets = (
     } else if (kind === "list") {
       const bList = basePolicy[sec]?.[fld];
       const cList = candidatePolicy[sec]?.[fld];
-      checkList(`${sec}.${fld}`, bList, cList, remap, ".", undefined, extra);
+      if (sec === "bannedDirectories" && fld === "allowedDirectories") {
+        const previouslyBanned = new Set(
+          (basePolicy.bannedDirectories?.bannedExactNames ?? []).map((n) =>
+            String(n).toLowerCase(),
+          ),
+        );
+        const newlyBanned = new Set(
+          (candidatePolicy.bannedDirectories?.bannedExactNames ?? [])
+            .map((n) => String(n).toLowerCase())
+            .filter((n) => !previouslyBanned.has(n)),
+        );
+        const remaining = (cList ?? []).filter(
+          (entry) => !newlyBanned.has(NodePath.posix.basename(entry).toLowerCase()),
+        );
+        checkList(`${sec}.${fld}`, bList, remaining, remap, ".", undefined, extra);
+      } else {
+        checkList(`${sec}.${fld}`, bList, cList, remap, ".", undefined, extra);
+      }
     } else {
       const byId = new Map((basePolicy[sec] ?? []).filter((x) => x?.id).map((x) => [x.id, x]));
       for (const rule of candidatePolicy[sec] ?? []) {
         const baseRule = byId.get(rule.id);
+        if (!baseRule) continue;
         const file = extra ? extra(rule) : ".";
         for (const f of fld)
-          checkList(`${sec}.${rule.id}.${f}`, baseRule?.[f], rule[f], remap, file, rule.id);
+          checkList(`${sec}.${rule.id}.${f}`, baseRule[f], rule[f], remap, file, rule.id);
       }
     }
   }

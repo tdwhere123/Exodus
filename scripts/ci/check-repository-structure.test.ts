@@ -3756,3 +3756,153 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     ).toEqual(["packages/contracts/src/stray.ts"]);
   });
 });
+
+describe("K0 content guards and new-rule grandfathering", () => {
+  it("flags orchestration SQL and engine imports outside allowed ratchets, and reports stale files", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      "apps/server/src/execution/engine/ok.ts": "export const engine = 1;\n",
+      "apps/server/src/work/item/leak.ts":
+        'import { engine } from "../../execution/engine/ok.ts"; export const sql = "FROM orchestration_events";\n',
+      "apps/server/src/work/item/allowed.ts":
+        'export const sql = "FROM orchestration_command_receipts";\n',
+      "apps/server/src/transport/ws/ok.ts":
+        'export const sql = "FROM orchestration_v2_projection_threads";\n',
+    });
+    const policyPath = fixture.writePolicy({
+      ratchetOwners: defaultOwners(["apps/server/src/**"]),
+      disallowedImports: [
+        {
+          id: "no-engine-imports-outside-engine",
+          from: ["apps/server/src/**"],
+          excludeFrom: ["apps/server/src/execution/engine/**"],
+          includeTests: false,
+          forbidTargetPaths: ["apps/server/src/execution/engine/**"],
+          allowedEdges: [],
+        },
+      ],
+      contentGuards: [
+        {
+          id: "no-orchestration-sql-outside-engine",
+          pattern: "\\borchestration_(?:events|command_receipts|v2_[a-z0-9_]+)\\b",
+          paths: ["apps/server/src/**"],
+          excludePaths: ["apps/server/src/execution/engine/**", "apps/server/src/transport/**"],
+          includeTests: false,
+          allowedFiles: [
+            "apps/server/src/work/item/allowed.ts",
+            "apps/server/src/work/item/missing.ts",
+          ],
+        },
+      ],
+    });
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: "no-engine-imports-outside-engine",
+          file: "apps/server/src/work/item/leak.ts",
+          severity: "error",
+        }),
+        expect.objectContaining({
+          ruleId: "no-orchestration-sql-outside-engine",
+          file: "apps/server/src/work/item/leak.ts",
+          severity: "error",
+        }),
+        expect.objectContaining({
+          ruleId: "no-orchestration-sql-outside-engine",
+          file: "apps/server/src/work/item/missing.ts",
+          severity: "stale-ratchet",
+        }),
+      ]),
+    );
+    expect(
+      report.findings.some(
+        (f) => f.file === "apps/server/src/work/item/allowed.ts" && f.severity === "error",
+      ),
+    ).toBe(false);
+    expect(
+      report.findings.some(
+        (f) => f.file === "apps/server/src/transport/ws/ok.ts" && f.severity === "error",
+      ),
+    ).toBe(false);
+  });
+
+  it("grandfathers allowedEdges and banned directories for newly added rules and names", async () => {
+    const { cli } = await loadModules();
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy: { disallowedImports: [{ id: "existing", allowedEdges: [] }] },
+        candidatePolicy: {
+          disallowedImports: [
+            { id: "existing", allowedEdges: [] },
+            { id: "no-engine-imports-outside-engine", allowedEdges: ["a.ts -> b.ts"] },
+          ],
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy: {
+          disallowedImports: [{ id: "existing", allowedEdges: [] }],
+          contentGuards: [],
+          bannedDirectories: { bannedExactNames: ["utils"], allowedDirectories: [] },
+        },
+        candidatePolicy: {
+          disallowedImports: [{ id: "existing", allowedEdges: [] }],
+          contentGuards: [
+            { id: "no-orchestration-sql-outside-engine", allowedFiles: ["apps/server/src/a.ts"] },
+          ],
+          bannedDirectories: {
+            bannedExactNames: ["utils", "exodus"],
+            allowedDirectories: ["packages/shared/src/exodus"],
+          },
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      cli
+        .evaluateRatchetExpansion({
+          basePolicy: {
+            disallowedImports: [{ id: "existing", allowedEdges: [] }],
+            bannedDirectories: { bannedExactNames: ["utils"], allowedDirectories: [] },
+          },
+          candidatePolicy: {
+            disallowedImports: [{ id: "existing", allowedEdges: ["x -> y"] }],
+            bannedDirectories: {
+              bannedExactNames: ["utils", "exodus"],
+              allowedDirectories: ["apps/server/src/utils"],
+            },
+          },
+        })
+        .map((f) => f.details?.label),
+    ).toEqual(
+      expect.arrayContaining([
+        "disallowedImports.existing.allowedEdges",
+        "bannedDirectories.allowedDirectories",
+      ]),
+    );
+    expect(
+      cli
+        .evaluateRatchetExpansion({
+          basePolicy: {
+            contentGuards: [{ id: "no-orchestration-sql-outside-engine", allowedFiles: [] }],
+          },
+          candidatePolicy: {
+            contentGuards: [
+              {
+                id: "no-orchestration-sql-outside-engine",
+                allowedFiles: ["apps/server/src/a.ts"],
+              },
+            ],
+          },
+        })
+        .map((f) => f.details?.label),
+    ).toContain("contentGuards.no-orchestration-sql-outside-engine.allowedFiles");
+  });
+});

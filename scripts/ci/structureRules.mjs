@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - content guards read source files from the repository graph.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import {
   INDEX_BASENAME_RE,
   collectManifestEntrypoints,
@@ -497,5 +500,45 @@ export const evaluatePrivateBarrels = (graph, policy) => {
     (s) => `Stale private-barrel ratchet (removed or no longer a pure barrel): ${s}`,
     (s) => s,
   );
+  return findings;
+};
+
+export const evaluateContentGuards = (graph, policy) => {
+  const findings = [];
+  const add = createCollector(findings, "content-guards");
+  for (const rule of policy.contentGuards ?? []) {
+    const regex = new RegExp(rule.pattern, rule.flags ?? "");
+    const allowed = new Set(rule.allowedFiles ?? []);
+    const seen = new Set();
+    for (const file of graph.files.values()) {
+      if (
+        !matchesAnyGlob(file.path, rule.paths ?? []) ||
+        (!rule.includeTests && (file.isTest || file.isTestkit)) ||
+        (rule.excludePaths && matchesAnyGlob(file.path, rule.excludePaths))
+      )
+        continue;
+      const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, file.path), "utf8");
+      regex.lastIndex = 0;
+      if (!regex.test(text)) continue;
+      if (allowed.has(file.path)) seen.add(file.path);
+      else
+        add(
+          "error",
+          file.path,
+          `${rule.description ?? rule.id}: forbidden content in ${file.path}`,
+          {
+            ruleId: rule.id,
+          },
+        );
+    }
+    reportStale(
+      add,
+      allowed,
+      seen,
+      (s) => `Stale content-guard ratchet in ${rule.id}: ${s}`,
+      (s) => s,
+      { ruleId: rule.id },
+    );
+  }
   return findings;
 };

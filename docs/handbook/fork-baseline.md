@@ -495,6 +495,21 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 
 The composer uses the existing `main.send` admission and request receipt for a plain `/compact` message, with optional instructions. A maintenance turn cannot be sent as steer or open a replacement binding. Attachments keep normal prompt semantics. The timeline reports success only from the settled compaction event, and replaying the same request does not schedule a second compaction.
 
+### K0 — single EX02 SQLite baseline and engine import guards
+
+Folded the 27-entry EX01 release ledger into one `1_ExodusV010` baseline
+and changed `RELEASE_APPLICATION_ID` to `0x45583032` (`EX02`) so older
+profiles and backups are rejected rather than rewritten. Fresh installs
+keep the same tables, indexes, triggers, and seed rows as the previous
+1–27 chain. Structure policy now ratchets engine imports, raw
+`orchestration_*` SQL, and the remaining `exodus` folders.
+
+| File                                                       | Reason                                                              | Call boundary                                             | Regression tests                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `apps/server/src/composition/startup/migrations/`          | Fold migrations 2–27 into `ExodusV010`; drop superseded modules     | `runMigrations`, `BUILD_MIGRATION_HEAD`                   | `ReleaseBaseline.test.ts` catalog + EX01/unknown-ledger/old-archive reject             |
+| `apps/server/src/platform/sqlite/releaseDatabaseFormat.ts` | New application id; one-row `releaseMigrationManifest`              | `inspectDatabaseFormat`, `profileDatabaseIncompatibility` | same; `Sqlite.test.ts`; `serviceLauncherBackupProfile.test.ts`                         |
+| `scripts/ci/repository-structure-policy.json`              | Engine-import and orchestration-SQL ratchets; ban `exodus` dir name | `check-repository-structure.mjs`                          | `check-repository-structure.test.ts`; `node scripts/ci/check-repository-structure.mjs` |
+
 ### Rich-view invocation recovery
 
 Pi forwards its tool-call ID as MCP HTTP metadata. The rich-view adapter scopes

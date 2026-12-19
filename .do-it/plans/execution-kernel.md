@@ -50,5 +50,58 @@
 
 ## 已确认
 
-- **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。基线之后已追加的 26 条迁移（`releaseDatabaseFormat.ts` 清单 2–27）在 K0 先压回 `1_ExodusV010`，之后各卡的表结构变更直接写进基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构，所以压平时须同时更换 `RELEASE_APPLICATION_ID`，旧库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 的“已压平至单一基线”随 K0 更新为实测状态。用户外部项目文件与凭据文件仍不触碰。
+- **库结构直接改单一基线。** 不保留现有开发数据库和旧备份。K0 已把原先 27 条清单折入 `1_ExodusV010`，并更换 `RELEASE_APPLICATION_ID` 为 `EX02`（`0x45583032`）。之后各卡的表结构变更直接写进该基线，不再追加迁移。格式守卫只比对 `application_id` 与迁移记录的编号和名称，不比对表结构；EX01 库与旧备份一律按不兼容拒绝，不静默改写。架构 §5 已改为实测状态。用户外部项目文件与凭据文件仍不触碰。
 - **移动端同批迁移。** 移动端现在消费 `deriveThreadQueueWorkflowState` 等引擎投影，K7 与 Web 一起改读领域投影，不为移动端保留双投影。移动端改动按[移动端验证](../../.agents/skills/test-exodus-mobile/SKILL.md)取证，原生设备未跑时记 `NOT_VERIFIED`。
+
+## K0 消费者清单
+
+盘点基于本卡工作树、结构图 AST 边与 `apps/server/src` 源码扫描。测试与 client-runtime 不计入引擎导入守卫。标 **FACT** 的为本次实测；标 **ASSUMPTION** 的为归属判断。
+
+### 引擎入口与域外调用者
+
+结构守卫 `no-engine-imports-outside-engine` 实测 **112** 个生产文件、**283** 条 import 边（FACT；含 `apps/server/scripts/migrate-dev-db.ts`。基线表写的 103/约 265 是更早提交上的计数）。按调用域：transport 56、conversation 19、composition 17、execution 9、work 5、workflow 4、bot 1、scripts 1。
+
+| 入口（引擎内）                                                                                                                                       | 域外调用者（按域）                                                  | 当前状态所有者                      | 目标卡                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------- | --------------------------- |
+| `ThreadManagementService`（60 导入）                                                                                                                 | transport 40、conversation 9、composition 5、work 4、bot、execution | 引擎线程命令/队列                   | **K4**                      |
+| `Orchestrator`、`ThreadCommandExecutor`、`ThreadLaunchService`                                                                                       | composition、conversation、transport                                | 引擎编排与启动                      | **K4**                      |
+| `EventSink`、`EventStore`、`ProviderEventIngestor`                                                                                                   | composition、conversation、bot、transport、execution                | 引擎提交扇出；产品另有独立事件写入  | **K1**                      |
+| `CommandReceiptStore`                                                                                                                                | composition、conversation、execution                                | 引擎回执表                          | **K2**                      |
+| `EffectOutbox`、`outboxEffectHandlers`、`EffectWorker`、`EffectExecutor`                                                                             | composition、conversation、execution                                | 引擎 outbox                         | **K3**                      |
+| `ProviderRuntimeRecoveryService`、`RestartBackgroundNote`、`UsageLimitRecoveryWorker`、`ProviderContinuationService`                                 | composition、transport                                              | 引擎重启恢复                        | **K3**                      |
+| `workReconciler` 所读 subagent 投影、`DelegatedTaskQuestionReactor`、`runtimeRequests`                                                               | work、composition                                                   | 引擎 Worker 投影 + 产品 WorkAttempt | **K5**                      |
+| `ProviderSessionManager`、`ProviderAdapterRegistry`、`providerRuntimeTypes`                                                                          | composition、bot、execution、transport                              | 引擎会话/运行时适配                 | **K6**                      |
+| `ProjectionStore`（25）、`ProjectionMaintenance`、`WireProjection`、`ThreadSearch`、timeline/shell 流                                                | composition、transport、conversation、scripts、bot、execution       | 引擎影子投影                        | **K7**                      |
+| `CheckpointStore`/`Capture`/`Rollback`/`DiffQuery`、`ThreadIssueService`、`WorktreeBranchSync`、`ThreadPullRequestService`、`PullRequestSyncReactor` | composition、transport                                              | 引擎内编码能力                      | **K8**                      |
+| `runtimeLayer.ts`（38 处引擎导入）                                                                                                                   | composition                                                         | 共享装配                            | 随各卡拆；**K9** 删引擎时清 |
+
+其余约 40 个只被 composition/transport 引用的执行细节（结算、标题、删除、策略、错误类型等）随 **K4** 内核切面一起迁走，不单开卡（ASSUMPTION）。
+
+### `orchestration_*` 裸 SQL（引擎 / transport / 迁移之外）
+
+`no-orchestration-sql-outside-engine` 实测 **73** 个 `apps/server/src` 文件（FACT；与基线表一致）。按域：conversation 26、work 10、execution 9、composition 5、workspace 4、bot 3、content 3、host 3、source 3、access 2、observation 2、platform 2、protocol 1。
+
+完整路径记在 `scripts/ci/repository-structure-policy.json` 的 `contentGuards.no-orchestration-sql-outside-engine.allowedFiles`。
+
+### `orchestration_events` 写入者
+
+FACT，生产 `INSERT`/`UPDATE` 共 **6** 处（计划写 4 INSERT + 1 UPDATE；多出 `resourceAdmission` 的 `INSERT OR IGNORE`）：
+
+| 模块                                                   | 操作             | 目标卡 |
+| ------------------------------------------------------ | ---------------- | ------ |
+| `platform/sqlite/DomainEvents.ts`                      | INSERT           | K1     |
+| `platform/sqlite/OrchestrationEventStore.ts`           | INSERT ×2        | K1     |
+| `observation/truth/observationStore.ts`                | INSERT           | K1     |
+| `observation/awareness/observationProjectionStream.ts` | INSERT           | K1     |
+| `host/admission/resourceAdmission.ts`                  | INSERT OR IGNORE | K1     |
+| `bot/lifecycle/deletionResources.ts`                   | UPDATE           | K1     |
+
+### K4 切换顺序与回退点（建议）
+
+1. 先完成 **K1–K3**（单一事件、回执、outbox/恢复），内核不要再写入 `orchestration_*`。
+2. 再切非交互装配：composition 恢复/维护、workflow 端口、bot 删除、work origin。
+3. 会话面按 **Main → Room → Fork** 切 `ThreadManagementService` / `Orchestrator` / `ThreadLaunchService`（conversation 19 个文件是实质业务消费者）。
+4. transport 56 个文件保持薄调用；最后把它们改指向新内核，不要在 K4 中删除引擎。
+5. **回退点：** 最后一个 Main/Room/Fork 消费者切走之前。旧引擎目录仍在，可把该消费者改回引擎入口。切完最后一个消费者之后，回退只能整卡还原，不能双跑。引擎目录删除只在 **K9**。
+
+ASSUMPTION：Main 先于 Room/Fork，因为 Room 投递与 Fork 切点都依赖 Main binding FIFO 与 Run 顺序已经由内核拥有。
