@@ -179,7 +179,9 @@ A local draft, open menu, or layout preference is not a second business store.
   before `PAGE_ENTER`; rapid selection resolves to the latest page. Floating
   details owns spatial motion at the dock or popup, while body changes fade
   using the page tokens without a second translation. Inbox deck FLIP uses the
-  shared panel-enter and card-exit timing. Production Motion consumers read
+  shared panel-enter and card-exit timing and cancels its owned native
+  animations on reversal, unmount, or a live reduced-motion change.
+  Production Motion consumers read
   `useExodusReducedMotion` so app, OS, and MotionConfig preferences agree.
   Chromium regressions cover Settings continuity, rapid selection, live app
   preference changes, branch-preview final geometry, and floating-body swaps.

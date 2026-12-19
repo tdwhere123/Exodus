@@ -284,6 +284,43 @@ it("requires a real horizontal release, and does not send again on the swipe cli
   expect(changed.mock.calls).toEqual([[true], [true]]);
 });
 
+it("cancels an active deck transition when the app requests reduced motion", async () => {
+  const previous = document.documentElement.getAttribute("data-ex-reduced-motion");
+  document.documentElement.removeAttribute("data-ex-reduced-motion");
+  try {
+    await using screen = await render(
+      <div data-exodus-shell="" data-exodus-theme="ember">
+        <InboxNotificationArchiveArea
+          environmentId={environmentId}
+          generation={1}
+          notifications={[notice(3), notice(2), notice(1)]}
+          save={vi.fn(async () => "ok" as const)}
+          onOpen={vi.fn(async () => true)}
+        />
+      </div>,
+    );
+    const button = screen.container.querySelector<HTMLButtonElement>("[data-inbox-group-toggle]")!;
+    await act(() => button.click());
+    const list = screen.container.querySelector<HTMLElement>("[data-inbox-deck]")!;
+    const animations = list
+      .getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.target?.hasAttribute("data-inbox-notice"),
+      );
+    expect(animations.length).toBeGreaterThan(0);
+    await act(() => document.documentElement.setAttribute("data-ex-reduced-motion", "true"));
+    await expect
+      .poll(() => animations.every((animation) => animation.playState === "idle"))
+      .toBe(true);
+    expect(list.getAttribute("data-open")).toBe("true");
+  } finally {
+    if (previous === null) document.documentElement.removeAttribute("data-ex-reduced-motion");
+    else document.documentElement.setAttribute("data-ex-reduced-motion", previous);
+  }
+});
+
 it("uses a separate history page for old archived rows and labels restoration without claiming the live list", async () => {
   archived.entries = [entry(1, true)];
   const save = vi.fn(async () => "ok" as const);

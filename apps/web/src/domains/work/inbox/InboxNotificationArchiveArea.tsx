@@ -137,6 +137,7 @@ function uniformFlip(
   opening: boolean,
 ) {
   const transition = opening ? PANEL_TRANSITION : CARD_EXIT_TRANSITION;
+  const animations: Animation[] = [];
   for (const element of list.children) {
     const old = before.get(element);
     if (!old || !(element instanceof HTMLElement) || element.hidden) continue;
@@ -153,14 +154,19 @@ function uniformFlip(
       Math.abs(scale - matrix.a) < 0.001
     )
       continue;
-    element.animate(
-      [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: end }],
-      {
-        duration: transition.duration * 1000,
-        easing: `cubic-bezier(${transition.ease.join(", ")})`,
-      },
+    animations.push(
+      element.animate(
+        [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: end }],
+        {
+          duration: transition.duration * 1000,
+          easing: `cubic-bezier(${transition.ease.join(", ")})`,
+        },
+      ),
     );
   }
+  return () => {
+    for (const animation of animations) animation.cancel();
+  };
 }
 
 function NotificationDeck({
@@ -235,7 +241,7 @@ function NotificationDeck({
     const starts = before.current;
     before.current = null;
     if (list.current && starts?.expanded === expanded && !reduced) {
-      uniformFlip(list.current, starts.positions, expanded);
+      return uniformFlip(list.current, starts.positions, expanded);
     }
   }, [expanded, reduced]);
 
