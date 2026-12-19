@@ -356,7 +356,9 @@ export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMes
 
 /** An independent queued run cannot always be folded into the active reply. */
 export function queuedMessageForSteer(
-  run: Pick<OrchestrationV2Run, "freshContext" | "outputSchema">,
+  run: Pick<OrchestrationV2Run, "freshContext"> & {
+    readonly outputSchema?: OrchestrationV2Run["outputSchema"] | true;
+  },
   message: OrchestrationV2ConversationMessage | undefined,
 ): OrchestrationV2ConversationMessage | undefined {
   return message !== undefined &&

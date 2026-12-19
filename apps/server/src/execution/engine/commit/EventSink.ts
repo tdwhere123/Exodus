@@ -278,12 +278,14 @@ const layerBase: Layer.Layer<
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
       outcomes: ReadonlyArray<RunOutcome>,
     ) =>
-      runOutcomes
-        .record(outcomes)
-        .pipe(
-          Effect.andThen(eventStore.publishCommitted(events)),
-          Effect.andThen(publishLiveEvents(events)),
-        );
+      (events.some(({ event }) => event.type === "run.created" || event.type === "run.updated")
+        ? eventStore.notifyExodusCommitted
+        : Effect.void
+      ).pipe(
+        Effect.andThen(runOutcomes.record(outcomes)),
+        Effect.andThen(eventStore.publishCommitted(events)),
+        Effect.andThen(publishLiveEvents(events)),
+      );
 
     // The enclosing write or commit span already traces this projection bookkeeping.
     const recordProjectedSequence = Effect.fnUntraced(function* (sequence: number) {

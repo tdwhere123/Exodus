@@ -52,6 +52,8 @@ import {
   threadKey,
 } from "../../../protocol/identity/entities.ts";
 import { getProjectionArrayReplacementIndex } from "../projection/orchestrationV2Projection.ts";
+import type { DomainProjectionState } from "../../../protocol/projection/projectionReducer.ts";
+import { selectThreadQueueRuns } from "../../../protocol/projection/projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
   [],
@@ -293,6 +295,9 @@ export function createEnvironmentThreadDetailAtoms<E>(
     environmentId: ScopedThreadRef["environmentId"],
     threadId: ScopedThreadRef["threadId"],
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, E>>,
+  domainProjectionAtom: (
+    environmentId: ScopedThreadRef["environmentId"],
+  ) => Atom.Atom<AsyncResult.AsyncResult<DomainProjectionState, E>>,
 ) {
   const threadStateValueAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
@@ -416,14 +421,42 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-assistant-message-text:${key}`));
   });
 
+  const queueProjectionAtomFamily = Atom.family((key: string) => {
+    let previousRuns: Parameters<typeof deriveThreadQueueWorkflowState>[0]["runs"] = [];
+    return Atom.make((get) => {
+      const { environmentId, threadId } = parseThreadKey(key);
+      const domain = AsyncResult.getOrElse(get(domainProjectionAtom(environmentId)), () => null);
+      const threadState = get(threadStateValueAtomFamily(key));
+      const projection = threadState.status === "live" ? Option.getOrNull(threadState.data) : null;
+      if (domain === null || projection === null) return null;
+      if (
+        domain.replaying ||
+        domain.cursor === null ||
+        domain.resync !== null ||
+        domain.pendingSnapshot !== null
+      )
+        return null;
+      const binding = Object.values(domain.bindings).find(
+        (candidate) => candidate.threadId === threadId && candidate.status === "valid",
+      );
+      // Private Room/Worker queues still belong to their scoped thread projection.
+      if (binding?.kind === "room_member" || binding?.kind === "ephemeral_worker")
+        return projection;
+      const runs = selectThreadQueueRuns(domain, threadId);
+      if (runs === null) return null;
+      if (!arrayElementsEqual(previousRuns, runs)) previousRuns = runs;
+      return { ...projection, runs: previousRuns };
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue-projection:${key}`));
+  });
+
   const queueWorkflowAtomFamily = Atom.family((key: string) => {
     let previous: Pick<
-      OrchestrationV2ThreadProjection,
+      Parameters<typeof deriveThreadQueueWorkflowState>[0],
       "thread" | "runs" | "messages" | "providerThreads" | "providerSessions"
     > | null = null;
     let value: ThreadQueueWorkflowState | null = null;
     return Atom.make((get) => {
-      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
+      const projection = get(queueProjectionAtomFamily(key));
       if (projection === null) {
         previous = null;
         value = null;
@@ -470,13 +503,16 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-run-stop:${key}`));
   });
   const queuedCountAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<OrchestrationV2ThreadProjection, "runs" | "messages"> | null = null;
-    let count = 0;
+    let previous: Pick<
+      Parameters<typeof deriveThreadQueueWorkflowState>[0],
+      "runs" | "messages"
+    > | null = null;
+    let count: number | null = null;
     return Atom.make((get) => {
-      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
+      const projection = get(queueProjectionAtomFamily(key));
       if (projection === null) {
         previous = null;
-        count = 0;
+        count = null;
       } else if (projection.runs !== previous?.runs || projection.messages !== previous?.messages) {
         const { runs, messages } = projection;
         previous = { runs, messages };

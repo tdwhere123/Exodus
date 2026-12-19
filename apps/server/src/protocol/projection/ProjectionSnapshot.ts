@@ -29,6 +29,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import {
   readAutomationReportSnapshotPages,
+  readExecutionRunSnapshotPages,
   readPages,
   readProjectGrantRequestSnapshotPages,
   type SnapshotRows,
@@ -616,6 +617,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     conversationReadStates: [],
     projectGrantRequests: [],
     automationReports: [],
+    executionRuns: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -651,6 +653,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     (conversations) => stage({ conversations }),
   );
   yield* readBindingAndSkillSnapshotPages(sql, pageSize, readers.readManagedSkillPackages, stage);
+  yield* readExecutionRunSnapshotPages(sql, pageSize, Math.max(1, cursor.sequence), stage);
   yield* readRoomEntityPages(sql, pageSize, stage);
   yield* readRoomMessageAndDeliveryPages(sql, pageSize, stage);
   yield* readWorkSnapshotPages(sql, pageSize, readers, stage);

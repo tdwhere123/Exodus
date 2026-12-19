@@ -69,7 +69,7 @@ export function FloatingWorkingControl(props: {
   readonly onScrollToEnd: () => void;
   readonly agents: SubagentPillSegment | null;
   readonly onOpenAgents: () => void;
-  readonly queuedCount: number;
+  readonly queuedCount: number | null;
   readonly onOpenQueue: () => void;
   readonly lift?: SharedValue<number>;
 }) {
@@ -90,7 +90,7 @@ export function FloatingWorkingControl(props: {
         ? [props.status.action]
         : [];
   const [agentsWidth, setAgentsWidth] = useState(0);
-  const hasQueue = props.queuedCount > 0;
+  const hasQueue = props.queuedCount !== null && props.queuedCount > 0;
   const hasPreview = props.devicePreview !== null || props.browserPreview !== null;
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
@@ -274,7 +274,7 @@ export function FloatingWorkingControl(props: {
           </Text>
         </Pressable>
       ) : null}
-      {hasQueue ? (
+      {hasQueue && props.queuedCount !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("{count, plural, other {Open queue, {count} messages}}", {

@@ -156,17 +156,27 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const busyRef = useRef(false);
-  const queuedRuns = workflow?.queuedRuns ?? [];
+  const count = workflow?.queuedRuns.length;
 
-  const hadQueuedRuns = useRef(queuedRuns.length > 0);
+  const hadQueuedRuns = useRef(false);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pops the navigator once the server-side queue empties after it had runs
   useEffect(() => {
-    if (queuedRuns.length > 0) {
+    if (count === undefined) return;
+    if (count > 0) {
       hadQueuedRuns.current = true;
       return;
     }
     if (hadQueuedRuns.current) navigation.goBack();
-  }, [navigation, queuedRuns.length]);
+  }, [navigation, count]);
+
+  if (workflow == null) {
+    return (
+      <Text className="pt-6 text-center text-sm text-foreground-muted">
+        <T>Waiting for queue status…</T>
+      </Text>
+    );
+  }
+  const { queuedRuns } = workflow;
 
   const act = async (runId: RunId, action: QueueAction) => {
     if (busyRef.current) return;

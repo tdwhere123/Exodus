@@ -33,6 +33,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Current conversation queues
+
+Main and Fork queue reads use the domain snapshot and its journal cursor.
+Only eligible current bindings contribute active runs. The result schema
+is reduced to a presence flag before transmission. A binding change requires
+a replacement snapshot before the client acknowledges the new cursor.
+Room and Worker queues still rely on their private thread projections.
+
 ### Native Pi failures
 
 A failed turn carries the original runtime event to the commit boundary.

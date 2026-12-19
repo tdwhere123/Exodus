@@ -12,8 +12,32 @@ import type {
 import type { BotModelReadiness } from "@exodus/contracts/bot";
 import type { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
 
-import type { DomainProjectionState } from "./projectionReducer.ts";
+import { emptyDomainProjectionState, type DomainProjectionState } from "./projectionReducer.ts";
 import { isUserViewed } from "../../work/item/selectors.ts";
+
+export function selectThreadQueueRuns(state: DomainProjectionState, threadId: ThreadId) {
+  if (
+    state.replaying ||
+    state.cursor === null ||
+    state.resync !== null ||
+    state.pendingSnapshot !== null
+  )
+    return null;
+  const bound = Object.values(state.bindings).some(
+    (binding) =>
+      binding.threadId === threadId &&
+      binding.status === "valid" &&
+      (binding.kind === "bot_main" || binding.kind === "bot_fork") &&
+      Object.values(state.currentBindings).some(
+        (current) => current.bindingId === binding.bindingId,
+      ),
+  );
+  if (!bound) return null;
+  return Object.values(state.executionRuns)
+    .map((item) => item.run)
+    .filter((run) => run.threadId === threadId)
+    .sort((left, right) => left.ordinal - right.ordinal);
+}
 
 export interface ThreadBindingContext {
   readonly threadId: ThreadId;
@@ -155,4 +179,23 @@ export function selectThreadBindingIndex(
   }
 
   return new Map([...index.entries()].map(([threadId, entry]) => [threadId, entry.context]));
+}
+// Presentation subscribers do not consume the transport cursor or tombstone versions.
+// A resync must still invalidate even a view that only observes a single table.
+const presentationFields = (
+  Object.keys(emptyDomainProjectionState) as (keyof DomainProjectionState)[]
+).filter((key) => key !== "cursor" && key !== "watermarks");
+
+export function sameDomainRecords(
+  previous: DomainProjectionState,
+  next: DomainProjectionState,
+  fields: readonly (keyof DomainProjectionState)[] = presentationFields,
+) {
+  return (
+    previous === next ||
+    (previous.replaying === next.replaying &&
+      previous.resync === next.resync &&
+      previous.pendingSnapshot === next.pendingSnapshot &&
+      fields.every((key) => previous[key] === next[key]))
+  );
 }

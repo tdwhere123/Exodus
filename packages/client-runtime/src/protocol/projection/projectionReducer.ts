@@ -44,6 +44,10 @@ type PendingSnapshot = {
 };
 
 export interface DomainProjectionState {
+  readonly replaying: boolean;
+  readonly executionRuns: Readonly<
+    Record<string, NonNullable<DomainProjectionSnapshot["executionRuns"]>[number]>
+  >;
   readonly mattersRevision: number;
   readonly cursor: ProjectionCursor | null;
   readonly pendingSnapshot: PendingSnapshot | null;
@@ -75,6 +79,8 @@ export interface DomainProjectionState {
 }
 
 export const emptyDomainProjectionState: DomainProjectionState = {
+  replaying: false,
+  executionRuns: {},
   mattersRevision: 0,
   cursor: null,
   pendingSnapshot: null,
@@ -130,7 +136,7 @@ export function applyDomainProjectionStreamItem(
     case "snapshot_required":
       return requireSnapshot(state, item.reason);
     case "synchronized":
-      return adoptCursor(state, item.cursor);
+      return adoptCursor(state.replaying ? { ...state, replaying: false } : state, item.cursor);
     case "delta":
       return applyDelta(state, item.delta.cursor, item.delta.event.change);
   }
@@ -162,7 +168,7 @@ function requireSnapshot(
 ): DomainProjectionState {
   return state.resync?.reason === reason && state.pendingSnapshot === null
     ? state
-    : { ...state, pendingSnapshot: null, resync: { reason } };
+    : { ...state, executionRuns: {}, pendingSnapshot: null, resync: { reason } };
 }
 
 function applySnapshotPage(
@@ -243,6 +249,12 @@ function replaceWithSnapshot(
     "bot",
     (page) => page.bots,
     (bot) => bot.botId,
+    versionOf,
+  );
+  const executionRuns = indexBy(
+    "execution_run",
+    (page) => page.executionRuns,
+    (item) => item.run.id,
     versionOf,
   );
   const botReadiness = indexBy(
@@ -382,6 +394,8 @@ function replaceWithSnapshot(
     pendingSnapshot: null,
     resync: null,
     bots,
+    executionRuns,
+    replaying: false,
     botReadiness,
     grants,
     conversations,
@@ -664,6 +678,7 @@ function applyChange(
 }
 
 const projectionTables = {
+  execution_run: "executionRuns",
   bot: "bots",
   bot_readiness: "botReadiness",
   grant: "grants",
@@ -688,6 +703,8 @@ const projectionTables = {
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
   switch (entity.entity) {
+    case "execution_run":
+      return "value" in entity ? entity.value.run.id : entity.runId;
     case "bot":
     case "bot_readiness":
       return ("value" in entity ? entity.value : entity).botId;
@@ -766,23 +783,4 @@ function versionOf(entity: { readonly version: number }): number {
 
 function watermarkKey(entity: string, id: string): string {
   return `${entity}:${id}`;
-}
-
-// Presentation subscribers do not consume the transport cursor or tombstone versions.
-// A resync must still invalidate even a view that only observes a single table.
-const presentationFields = (
-  Object.keys(emptyDomainProjectionState) as (keyof DomainProjectionState)[]
-).filter((key) => key !== "cursor" && key !== "watermarks");
-
-export function sameDomainRecords(
-  previous: DomainProjectionState,
-  next: DomainProjectionState,
-  fields: readonly (keyof DomainProjectionState)[] = presentationFields,
-) {
-  return (
-    previous === next ||
-    (previous.resync === next.resync &&
-      previous.pendingSnapshot === next.pendingSnapshot &&
-      fields.every((key) => previous[key] === next[key]))
-  );
 }

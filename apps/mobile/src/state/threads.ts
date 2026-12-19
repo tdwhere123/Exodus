@@ -1,4 +1,5 @@
 import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/execution";
+import { getExodusEnvironmentStreams } from "@exodus/client-runtime/protocol/projection";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -43,6 +44,11 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
+  (environmentId) =>
+    getExodusEnvironmentStreams(connectionAtomRuntime).domainProjection({
+      environmentId,
+      input: {},
+    }),
 );
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,

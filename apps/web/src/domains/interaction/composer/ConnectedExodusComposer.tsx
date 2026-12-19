@@ -1,4 +1,5 @@
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { selectThreadQueueRuns } from "@exodus/client-runtime/protocol/projection";
 import { PROJECT_FILES_ROOT_PATH } from "~/space/viewRegistry";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { vcsEnvironment } from "~/environments/workspace/sourceControl";
@@ -198,6 +199,7 @@ function ConnectedExodusComposerLive({
     "conversations",
     "bindings",
     "currentBindings",
+    "executionRuns",
     "grants",
     "projectGrantRequests",
     "rooms",
@@ -368,7 +370,9 @@ function ConnectedExodusComposerLive({
         )
       : null;
   const online =
-    domainProjection.status === "ready" && environment?.connection.phase === "connected";
+    domainProjection.status === "ready" &&
+    !domainState.replaying &&
+    environment?.connection.phase === "connected";
   const canReadFiles = useEnvironmentScope(resolvedEnvironmentId, AuthFilesystemReadScope);
   const cwd =
     location?.kind === "bound" && boundProject?.id === location.projectId && !boundProject.isScratch
@@ -390,7 +394,8 @@ function ConnectedExodusComposerLive({
     {
       target,
       threadId,
-      threadState,
+      threadState: online ? threadState : undefined,
+      queueRuns: !online || threadId === null ? null : selectThreadQueueRuns(domainState, threadId),
       resourceWait: resourceWaitSummary,
     },
   );
@@ -417,8 +422,10 @@ function ConnectedExodusComposerLive({
               ? queueState
               : deriveConversationQueueStateFromThread({
                   target: { ...multiRoom, recipientBotIds: [botId] },
+                  queueRuns: null,
                   threadId,
-                  threadState: threadId === null ? undefined : otherThreads.get(threadId),
+                  threadState:
+                    !online || threadId === null ? undefined : otherThreads.get(threadId),
                   resourceWait: null,
                 }).queueState;
           // An existing binding without its thread projection is not a new conversation.

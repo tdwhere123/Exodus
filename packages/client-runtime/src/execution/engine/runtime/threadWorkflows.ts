@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@exodus/contracts/execution";
 import type { ChatAttachment } from "@exodus/contracts/content";
+import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
 import { copySorted } from "@exodus/shared/Array";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -17,6 +18,12 @@ type Projection = ThreadStructure;
 type Run = Projection["runs"][number];
 type Message = Projection["messages"][number];
 type ProviderSession = Projection["providerSessions"][number];
+type DomainQueueRun = NonNullable<DomainProjectionSnapshot["executionRuns"]>[number]["run"];
+// Private Room projections still provide the full field. Queue controls only test presence.
+type QueueRun = Omit<DomainQueueRun, "outputSchema"> & {
+  readonly outputSchema?: Run["outputSchema"] | true;
+};
+type QueueProjection = Omit<Projection, "runs"> & { readonly runs: ReadonlyArray<QueueRun> };
 
 const ACTIVE_RUN_STATUSES = new Set<Run["status"]>(["preparing", "starting", "running", "waiting"]);
 const MERGE_BACK_RUN_STATUSES = new Set<Run["status"]>(["waiting", "completed"]);
@@ -27,7 +34,7 @@ const MERGE_BACK_BLOCKING_RUN_STATUSES = new Set<Run["status"]>([
 ]);
 
 export interface QueuedThreadRun {
-  readonly run: Run;
+  readonly run: QueueRun;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly messageId: Message["id"];
@@ -38,14 +45,16 @@ export interface QueuedThreadRun {
 }
 
 export interface ThreadQueueWorkflowState {
-  readonly activeRun: Run | null;
+  readonly activeRun: QueueRun | null;
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
   readonly canPromoteToSteer: boolean;
   readonly canSendNow: boolean;
 }
 
-export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
+export function resolveActiveThreadRun<R extends Pick<Run, "status">>(projection: {
+  readonly runs: ReadonlyArray<R>;
+}): R | null {
   return projection.runs.findLast((run) => ACTIVE_RUN_STATUSES.has(run.status)) ?? null;
 }
 
@@ -72,7 +81,7 @@ export function resolveLatestMergeBackRun(projection: Projection): Run | null {
   return hasNewerActiveRun ? null : latestProviderFinishedRun;
 }
 
-function resolveThreadProviderSession(projection: Projection): ProviderSession | null {
+function resolveThreadProviderSession(projection: QueueProjection): ProviderSession | null {
   const activeRun = resolveActiveThreadRun(projection);
   const providerThreadId = activeRun?.providerThreadId ?? projection.thread.activeProviderThreadId;
   const activeProviderThread =
@@ -155,9 +164,12 @@ function isAutomaticDelivery(message: Message | undefined): boolean {
   return message?.delegatedCompletion !== undefined || message?.notification !== undefined;
 }
 
-export function getUserQueuedThreadRuns(
-  projection: Pick<Projection, "runs" | "messages">,
-): ReadonlyArray<Run> {
+export function getUserQueuedThreadRuns<
+  R extends Pick<Run, "status" | "userMessageId">,
+>(projection: {
+  readonly runs: ReadonlyArray<R>;
+  readonly messages: Projection["messages"];
+}): ReadonlyArray<R> {
   if (!projection.runs.some((run) => run.status === "queued")) return [];
 
   const automaticCompletionMessageIds = new Set(
@@ -169,7 +181,7 @@ export function getUserQueuedThreadRuns(
 }
 
 export interface ThreadQueueEntry {
-  readonly run: Run;
+  readonly run: QueueRun;
   readonly message: Message | undefined;
   /** An unstarted plain user message that can be edited where it waits. */
   readonly hasEditableText: boolean;
@@ -179,7 +191,7 @@ export interface ThreadQueueEntry {
 }
 
 export interface ThreadQueue {
-  readonly activeRun: Run | null;
+  readonly activeRun: QueueRun | null;
   readonly activeRunCanSteer: boolean;
   /** Every queued run, automatic deliveries included, in the host's delivery order. */
   readonly entries: ReadonlyArray<ThreadQueueEntry>;
@@ -191,7 +203,7 @@ export interface ThreadQueue {
  * before its provider turn attaches, so neither waits on `queuePosition` or a provider
  * turn. A held queue still accepts a sent steer; only promotion is refused while held.
  */
-export function deriveThreadQueue(projection: Projection): ThreadQueue {
+export function deriveThreadQueue(projection: QueueProjection): ThreadQueue {
   const activeRun = resolveActiveThreadRun(projection);
   const messageById = new Map(projection.messages.map((message) => [message.id, message]));
   const activeMessage = activeRun ? messageById.get(activeRun.userMessageId) : undefined;
@@ -222,7 +234,7 @@ export function deriveThreadQueue(projection: Projection): ThreadQueue {
 }
 
 export function deriveThreadQueueWorkflowState(
-  projection: Projection,
+  projection: QueueProjection,
   resolve: MFunctionType = mFallback,
 ): ThreadQueueWorkflowState {
   const queue = deriveThreadQueue(projection);

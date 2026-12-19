@@ -16,7 +16,8 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { emptyDomainProjectionState } from "../../../../../src/protocol/projection/projectionReducer.ts";
 
 import type { ConnectionCatalogEntry } from "../../../../../src/host/connection/model/catalog.ts";
 import * as EnvironmentRegistry from "../../../../../src/host/connection/supervisor/registry.ts";
@@ -215,7 +216,8 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     ),
   );
   const raw = createEnvironmentThreadStateAtoms(runtime);
-  const details = createEnvironmentThreadDetailAtoms(raw.stateAtom);
+  const domain = Atom.make(AsyncResult.success(emptyDomainProjectionState));
+  const details = createEnvironmentThreadDetailAtoms(raw.stateAtom, () => domain);
   const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
   const stateAtom = details.stateAtom(ref);
   const makeRegistry = Effect.acquireRelease(

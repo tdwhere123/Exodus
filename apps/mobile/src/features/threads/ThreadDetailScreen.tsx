@@ -917,7 +917,7 @@ function ThreadDetailBody(
   const showWorkingControl = floatingStatus !== null;
   const showFloatingStatus =
     showWorkingControl ||
-    queuedCount > 0 ||
+    (queuedCount !== null && queuedCount > 0) ||
     agentsSegment !== null ||
     devicePreviews.length > 0 ||
     browserTabs.tabs.length > 0;

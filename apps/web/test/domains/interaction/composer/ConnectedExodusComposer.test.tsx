@@ -1,3 +1,4 @@
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -51,6 +52,7 @@ import {
 } from "./composer.test-fixtures";
 
 const mockedConnectedState = vi.hoisted(() => ({
+  connected: true,
   environmentId: null as EnvironmentId | null,
   projects: [] as ReadonlyArray<
     Pick<EnvironmentProject, "id" | "environmentId" | "title" | "isScratch">
@@ -68,7 +70,9 @@ const mockedConnectedState = vi.hoisted(() => ({
 vi.mock("~/environments/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => mockedConnectedState.environmentId,
-  useEnvironment: () => ({ connection: { phase: "connected" } }),
+  useEnvironment: () => ({
+    connection: { phase: mockedConnectedState.connected ? "connected" : "disconnected" },
+  }),
   useEnvironmentProviders: () => mockedConnectedState.providersByEnvironment,
 }));
 
@@ -166,6 +170,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
     mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
     mockedConnectedState.domainState = {
       ...emptyDomainProjectionState,
+      cursor: ProjectionCursor.make({ streamId: "queue-stream", sequence: 1 }),
       bots: {
         [BOT_ALPHA]: {
           botId: BOT_ALPHA,
@@ -276,6 +281,17 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(activeHtml).toContain("claude-sonnet-4");
     expect(activeHtml).toContain('data-slot="composer-send-button"');
     expect(activeHtml).toContain('aria-keyshortcuts="Control+Enter Meta+Enter"');
+    mockedConnectedState.connected = false;
+    try {
+      const disconnected = renderToStaticMarkup(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConnectedExodusComposer store={activeStore} />
+        </GTProvider>,
+      );
+      expect(disconnected).toContain('data-thread-status="loading"');
+    } finally {
+      mockedConnectedState.connected = true;
+    }
 
     // Scratch project backing a projectless Main Bot must never leak into chip or @file mentions.
     const scratchProjectId = ProjectId.make("project-scratch");
@@ -365,6 +381,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
       };
       const { queueState } = deriveConversationQueueStateFromThread({
         target: derivedScratchTarget,
+        queueRuns: Option.getOrNull(threadState.data)?.runs ?? null,
         threadState,
         threadId,
         resourceWait: null,

@@ -122,32 +122,46 @@ describe("domain projection subscription", () => {
     }),
   );
 
-  it.effect("resumes from the applied cursor after disconnect", () =>
-    Effect.gen(function* () {
-      const { requests, attempts, send, open } = yield* scripted();
-      const fiber = yield* collect(open, 3);
-      expect(yield* Queue.take(requests)).toEqual({ after: null });
-      yield* Queue.offer(
-        attempts,
-        Stream.make(snapshot(4, [bot(1)]), delta(5, 2)).pipe(
-          Stream.concat(Stream.fail(socketClosed)),
-        ),
-      );
-      yield* TestClock.adjust(249);
-      expect(yield* Queue.size(requests)).toBe(0);
-      yield* TestClock.adjust(1);
-      expect(yield* Queue.take(requests)).toEqual({ after: cursor(5) });
-      yield* send(delta(5, 2), delta(6, 3));
-      const last = Array.from(yield* Fiber.join(fiber)).at(-1);
-      expect(last?.cursor).toEqual(cursor(6));
-      expect(last?.bots["bot-1"]?.version).toBe(3);
-    }),
+  it.effect(
+    "withholds live controls after a stream failure until the resumed cursor synchronizes",
+    () =>
+      Effect.gen(function* () {
+        const { requests, attempts, send, open } = yield* scripted();
+        const fiber = yield* collect(open, 5);
+        expect(yield* Queue.take(requests)).toEqual({ after: null });
+        yield* Queue.offer(
+          attempts,
+          Stream.make(snapshot(4, [bot(1)]), delta(5, 2)).pipe(
+            Stream.concat(Stream.fail(socketClosed)),
+          ),
+        );
+        yield* TestClock.adjust(249);
+        expect(yield* Queue.size(requests)).toBe(0);
+        yield* TestClock.adjust(1);
+        expect(yield* Queue.take(requests)).toEqual({ after: cursor(5) });
+        yield* send(
+          delta(5, 2),
+          delta(6, 3),
+          decodeItem({ kind: "synchronized", cursor: cursor(6) }),
+        );
+        const states = Array.from(yield* Fiber.join(fiber));
+        expect(states.map((state) => [state.cursor?.sequence, state.replaying])).toEqual([
+          [4, false],
+          [5, false],
+          [5, true],
+          [6, true],
+          [6, false],
+        ]);
+        const last = states.at(-1);
+        expect(last?.cursor).toEqual(cursor(6));
+        expect(last?.bots["bot-1"]?.version).toBe(3);
+      }),
   );
 
   it.effect("re-requests a snapshot when the live stream reports an expired cursor", () =>
     Effect.gen(function* () {
       const { requests, send, open } = yield* scripted();
-      const fiber = yield* collect(open, 3);
+      const fiber = yield* collect(open, 4);
       expect(yield* Queue.take(requests)).toEqual({ after: null });
       yield* send(snapshot(1, [bot(1, "old-bot")]));
       yield* TestClock.adjust(250);
@@ -167,7 +181,7 @@ describe("domain projection subscription", () => {
   it.effect("keeps newer entity state when a resumed stream repeats an older version", () =>
     Effect.gen(function* () {
       const { requests, send, open } = yield* scripted();
-      const fiber = yield* collect(open, 3);
+      const fiber = yield* collect(open, 4);
       yield* Queue.take(requests);
       yield* send(snapshot(2, [bot(5)]), delta(3, 6));
       yield* TestClock.adjust(250);

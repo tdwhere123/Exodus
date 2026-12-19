@@ -1,3 +1,4 @@
+import { sameDomainRecords } from "../../protocol/projection/projection.ts";
 import type { Bot, BotId, RoomId } from "@exodus/contracts/protocol/identity";
 import type {
   MessageId,
@@ -11,7 +12,6 @@ import {
   currentBindingKey,
   grantKey,
   roomMemberKey,
-  sameDomainRecords,
   type DomainProjectionState,
 } from "../../protocol/projection/projectionReducer.ts";
 

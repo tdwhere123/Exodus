@@ -346,9 +346,8 @@ function resolveThreadLoadState(input: {
     if (input.threadState.status === "absent") {
       return { loadState: { status: "no_thread" }, thread: undefined };
     }
-    // The Room timeline has its own stream and can be ahead of a cached member queue.
-    // Wait for that native member stream before exposing queue controls or choices.
-    if (input.target.kind === "room" && input.threadState.status !== "live") {
+    // A cached thread cannot establish queue readiness after a disconnect.
+    if (input.threadState.status !== "live") {
       return { loadState: { status: "loading" }, thread: undefined };
     }
     if (Option.isSome(input.threadState.data)) {
@@ -419,6 +418,7 @@ export function isMainThinking(state: EnvironmentThreadState, queue: Conversatio
 }
 
 export function deriveConversationQueueStateFromThread(input: {
+  readonly queueRuns: Parameters<typeof deriveThreadQueue>[0]["runs"] | null;
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;
   readonly threadState?: EnvironmentThreadState | undefined;
@@ -440,7 +440,17 @@ export function deriveConversationQueueStateFromThread(input: {
     };
   }
 
-  const queue = deriveThreadQueue(thread);
+  // Room member queues retain their private thread scope until that projection migrates.
+  const runs = input.target?.kind === "room" ? thread.runs : input.queueRuns;
+  if (runs === null) {
+    const loading = { status: "loading" as const };
+    return {
+      queueState: { ...queueBase, loadState: loading },
+      openQuestionCount: null,
+      threadLoadState: loading,
+    };
+  }
+  const queue = deriveThreadQueue({ ...thread, runs });
   const activeAttemptId = queue.activeRun?.activeAttemptId ?? null;
   const activeRun =
     queue.activeRun && activeAttemptId !== null

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { getExodusEnvironmentStreams } from "@exodus/client-runtime/protocol/projection";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadStateAtoms,
@@ -206,7 +207,12 @@ export const { threadShellsAtom, quietThreadShellsAtom, threadShellsForProjectRe
 
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadDetails = {
-  ...createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom),
+  ...createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom, (environmentId) =>
+    getExodusEnvironmentStreams(connectionAtomRuntime).domainProjection({
+      environmentId,
+      input: {},
+    }),
+  ),
   threadsAtom: canonicalThreadShells.environmentThreadsAtom,
   activeThreadIdsAtom: canonicalThreadShells.activeThreadIdsAtom,
 };

@@ -1,3 +1,4 @@
+import { sameDomainRecords } from "../../../src/protocol/projection/projection.ts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -38,7 +39,6 @@ import {
   foldDomainProjectionStream,
   grantKey,
   roomMemberKey,
-  sameDomainRecords,
   skillConfigKey,
 } from "../../../src/protocol/projection/projectionReducer.ts";
 

@@ -103,6 +103,12 @@ Node 26.13.1、pnpm 12.14.0 串行执行 `pnpm --dir <包> exec vp test run --ma
 
 在 `apps/server` 执行 `pnpm exec vp test run --maxWorkers 2 agentRuntimeBridge ProviderEventIngestor RunExecutionService RunTerminalAuthority ProviderSessionManager piCompatibility.integration piProductionDriver.integration piModelEvidence.integration`，8 文件 245 项通过。删去重复终态标志后复跑前四个筛选，4 文件 129 项通过。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 和 `pnpm check:structure` 通过，三项函数预算收紧，922 条警告，无过期例外。
 
+**K7 Main 和 Fork 队列。** 领域快照读取当前有效绑定的运行，增量共用事件日志游标，结束时移除。运行约束只传存在标记，既不传出自定义格式也不传工作目录。绑定变化先要求重建，断线重连仍从之前的游标重放，避免漏队列。Web 在断线和仅有缓存时禁用队列操作，移动端在状态未知时保持等待。Room、Worker 私有队列以及消息、审批和提供者状态仍有旧读者。
+
+首轮用例发现快照、增量都带出了输出格式正文，改为 SQL 仅传存在标记，重跑拒绝敏感正文及撤权重放通过。仓库根执行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。`apps/server` 的 `ExecutionQueueProjection.test ProjectionStream.test OrchestrationEventStore.test` 通过 24 项，`packages/client-runtime` 的 `threadDetail.test threads-atoms.test projectionReducer.test projectionSubscription.test` 通过 55 项，`apps/web` 的 `composerInteraction.test ConnectedExodusComposer.test` 通过 37 项。补充断线回归后复跑服务端 `ExecutionQueueProjection.test` 2 项和 Web `ConnectedExodusComposer.test hotspotRegressions` 9 项通过。移动端原生界面未实测。
+
+复审后增加仅领域订阅中断、传输连接仍健康的回归。中断和正常结束都保留最近应用的游标，重放期间队列为未知；新的 `synchronized` 到达后恢复操作。
+
 **K7 站内检索。** `exodus_message_search` 仅索引 `exodus_messages.search_text`。流式增量不查线程归属，正式消息写入时排除子任务、占位和非用户发出的用户消息。编辑、撤回与删除由产品侧触发器同步，重建和无索引扫描读取同一列。旧索引、引擎触发器文件、查询时 JSON 正文回退和两条导入例外已删除。旧线程与 turn item 仍提供可见性过滤，不能据此删除。发行基线为 `1_ExodusV010MessageSearch`，已重建样本与目录。源码 +141/−215，测试含目录 +224/−124，开发迁移脚本 +1/−1。
 
 `pnpm --dir apps/server exec vp test run --maxWorkers 2 messageSearchSchema ThreadSearch DatabaseMaintenance ReleaseBaseline releaseDatabaseFormat` 匹配 4 文件、44 项通过，服务端类型与结构检查通过。`node scripts/exodus/bench/execution/bench-projection.mjs` 在相同 1000 条消息、6 次预热、30 次采样下，服务端快照 p50/p95 为 5.16/6.65 ms，增量为 1.37/1.96 ms。该基准不测检索耗时。

@@ -1,4 +1,7 @@
 import {
+  BindingId,
+  BotId,
+  ConversationId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -8,6 +11,7 @@ import {
   NodeId,
   RunId,
   TurnItemId,
+  EntityVersion,
 } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2Checkpoint,
@@ -31,6 +35,13 @@ import {
 } from "../../../../src/execution/engine/runtime/threadDetail.ts";
 import { mergeOlderHistoryIntoProjection } from "../../../../src/execution/engine/projection/thread/threadHistoryMerge.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "../../../../src/execution/engine/projection/threadState.ts";
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "../../../../src/protocol/projection/projectionReducer.ts";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
+
+const emptyDomainAtom = Atom.make(AsyncResult.success(emptyDomainProjectionState));
 
 const later = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");
 
@@ -142,7 +153,10 @@ describe("lastVisitedAtAtom", () => {
     const state = Atom.make(
       AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) }),
     );
-    const details = createEnvironmentThreadDetailAtoms(() => state);
+    const details = createEnvironmentThreadDetailAtoms(
+      () => state,
+      () => emptyDomainAtom,
+    );
     const ref = { environmentId: EnvironmentId.make("env"), threadId: v2ThreadId };
     const registry = AtomRegistry.make();
     const unmountQuiet = registry.mount(details.quietThreadAtom(ref));
@@ -170,7 +184,10 @@ describe("quietThreadAtom", () => {
     const stateAtom = Atom.make(
       AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(initial) }),
     );
-    const quietAtom = createEnvironmentThreadDetailAtoms(() => stateAtom).quietThreadAtom(ref);
+    const quietAtom = createEnvironmentThreadDetailAtoms(
+      () => stateAtom,
+      () => emptyDomainAtom,
+    ).quietThreadAtom(ref);
     const registry = AtomRegistry.make();
     registry.mount(quietAtom);
     return {
@@ -247,7 +264,10 @@ describe("timelineVisibleTurnItemsAtom", () => {
         data: Option.some<OrchestrationV2ThreadProjection>(withItem(assistant)),
       }),
     );
-    const details = createEnvironmentThreadDetailAtoms(() => stateAtom);
+    const details = createEnvironmentThreadDetailAtoms(
+      () => stateAtom,
+      () => emptyDomainAtom,
+    );
     const timelineAtom = details.timelineVisibleTurnItemsAtom(ref);
     const textAtom = details.assistantMessageTextAtom(ref, assistant.id);
     const registry = AtomRegistry.make();
@@ -341,7 +361,7 @@ describe("derived thread state through a streamed message", () => {
     createdBy: "user",
     creationSource: "mobile",
   };
-  const queuedRun: OrchestrationV2Run = {
+  const queuedRun = {
     id: RunId.make("run-2"),
     threadId: v2ThreadId,
     ordinal: 2,
@@ -357,7 +377,7 @@ describe("derived thread state through a streamed message", () => {
     completedAt: null,
     checkpointId: null,
     contextHandoffId: null,
-  };
+  } satisfies OrchestrationV2Run;
   const checkpoint = (ordinal: number): OrchestrationV2Checkpoint => ({
     id: CheckpointId.make(`checkpoint-${ordinal}`),
     threadId: v2ThreadId,
@@ -381,9 +401,50 @@ describe("derived thread state through a streamed message", () => {
 
   function setup() {
     const stateAtom = Atom.make(
-      AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(initial) }),
+      AsyncResult.success({
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "live" as const,
+        data: Option.some(initial),
+      }),
     );
-    const details = createEnvironmentThreadDetailAtoms(() => stateAtom);
+    const bindingId = BindingId.make("queue-binding");
+    const conversationId = ConversationId.make("queue-conversation");
+    const domain: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      cursor: ProjectionCursor.make({ streamId: "queue-stream", sequence: 1 }),
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId,
+          botId: BotId.make("queue-bot"),
+          kind: "bot_main" as const,
+          generation: 1,
+          projectId: null,
+          threadId: v2ThreadId,
+          status: "valid" as const,
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: "2026-06-20T00:00:00.000Z",
+          updatedAt: "2026-06-20T00:00:00.000Z",
+        },
+      },
+      currentBindings: {
+        current: {
+          bindingId,
+          scope: { kind: "conversation" as const, conversationId },
+          version: EntityVersion.make(1),
+          updatedAt: "2026-06-20T00:00:00.000Z",
+        },
+      },
+      executionRuns: { [queuedRun.id]: { run: queuedRun, version: 1 } },
+    };
+    const domainAtom = Atom.make<AsyncResult.AsyncResult<DomainProjectionState>>(
+      AsyncResult.success(domain),
+    );
+    const details = createEnvironmentThreadDetailAtoms(
+      () => stateAtom,
+      () => domainAtom,
+    );
     const queue = details.queueWorkflowAtom(ref);
     const checkpoints = details.checkpointSummariesAtom(ref);
     const registry = AtomRegistry.make();
@@ -393,11 +454,25 @@ describe("derived thread state through a streamed message", () => {
     return {
       queue: () => registry.get(queue),
       checkpoints: () => registry.get(checkpoints),
+      setReplaying: (replaying: boolean) =>
+        registry.set(domainAtom, AsyncResult.success({ ...domain, replaying })),
+      removeDomainRuns: () =>
+        registry.set(domainAtom, AsyncResult.success({ ...domain, executionRuns: {} })),
+      revokeBinding: () =>
+        registry.set(
+          domainAtom,
+          AsyncResult.success({ ...domain, bindings: {}, currentBindings: {} }),
+        ),
+      resetIdentity: () => registry.set(domainAtom, AsyncResult.initial(true)),
       apply: (event: Parameters<typeof applyOrchestrationV2ProjectionEvent>[1]) => {
         projection = applyOrchestrationV2ProjectionEvent(projection, event)!;
         registry.set(
           stateAtom,
-          AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) }),
+          AsyncResult.success({
+            ...EMPTY_ENVIRONMENT_THREAD_STATE,
+            status: "live" as const,
+            data: Option.some(projection),
+          }),
         );
       },
       [Symbol.dispose]: () => registry.dispose(),
@@ -421,6 +496,26 @@ describe("derived thread state through a streamed message", () => {
 
     thread.apply(messageUpdated({ ...queuedMessage, text: "Then run lint", updatedAt: later }));
     expect(thread.queue()?.queuedRuns.map((queued) => queued.text)).toEqual(["Then run lint"]);
+  });
+
+  it("uses domain run removals while the old thread still contains its queued run", () => {
+    using thread = setup();
+    expect(thread.queue()?.queuedRuns).toHaveLength(1);
+    thread.setReplaying(true);
+    expect(thread.queue()).toBeNull();
+    thread.setReplaying(false);
+    expect(thread.queue()?.queuedRuns).toHaveLength(1);
+    thread.removeDomainRuns();
+    expect(thread.queue()?.queuedRuns).toHaveLength(0);
+  });
+
+  it("keeps an unverified identity or revoked binding distinct from an empty queue", () => {
+    using revoked = setup();
+    revoked.revokeBinding();
+    expect(revoked.queue()).toBeNull();
+    using switched = setup();
+    switched.resetIdentity();
+    expect(switched.queue()).toBeNull();
   });
 
   it("keeps checkpoint summaries through streamed text and follows new assistant messages and checkpoints", () => {

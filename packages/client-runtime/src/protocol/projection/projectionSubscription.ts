@@ -22,23 +22,36 @@ const RETRY_DELAY = "250 millis";
 function projectionFollower() {
   let current = emptyDomainProjectionState;
   let retries = 0;
+  // The RPC can end independently of a healthy socket. Preserve the resume cursor
+  // while withholding live controls until this subscription catches up.
+  const pause = Stream.suspend(() => {
+    if (current.cursor === null || current.resync !== null || current.replaying)
+      return Stream.empty;
+    current = { ...current, replaying: true };
+    return Stream.succeed(current);
+  });
   return {
     request: () => domainProjectionSubscribeRequest(current),
     apply: <E, R>(stream: Stream.Stream<DomainProjectionStreamItem, E, R>) =>
-      stream.pipe(
-        Stream.map((item) => {
-          const next = applyDomainProjectionStreamItem(current, item);
-          if (
-            next.pendingSnapshot === null &&
-            next.resync === null &&
-            (next.cursor !== current.cursor || (item.kind === "snapshot" && item.last))
-          ) {
-            retries = 0;
-          }
-          current = next;
-          return current;
-        }),
-        Stream.takeUntil((state) => state.resync !== null && state.pendingSnapshot === null),
+      Stream.concat(
+        pause,
+        stream.pipe(
+          Stream.map((item) => {
+            const next = applyDomainProjectionStreamItem(current, item);
+            if (
+              next.pendingSnapshot === null &&
+              next.resync === null &&
+              (next.cursor !== current.cursor || (item.kind === "snapshot" && item.last))
+            ) {
+              retries = 0;
+            }
+            current = next;
+            return current;
+          }),
+          Stream.takeUntil((state) => state.resync !== null && state.pendingSnapshot === null),
+          Stream.catchCause((cause) => Stream.concat(pause, Stream.failCause(cause))),
+          Stream.concat(pause),
+        ),
       ),
     waitBeforeRetry: Effect.suspend(() =>
       Effect.sleep(subscriptionRetryDelay(RETRY_DELAY, retries++)),

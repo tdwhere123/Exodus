@@ -38,11 +38,12 @@ import {
   deriveComposerContextUsage,
   deriveComposerModelSummary,
   deriveComposerTargetBinding,
-  deriveConversationQueueStateFromThread,
+  deriveConversationQueueStateFromThread as projectConversationQueue,
   deriveMentionBotsFromProjection,
   hasLiveComposerResourceDemand,
   resolveComposerThreadId,
 } from "~/domains/interaction/composer/composerProjection";
+
 import {
   applyComposerMentionSelection,
   buildComposerScopeModelSelection,
@@ -73,6 +74,27 @@ import {
   FORK_TARGET,
   ROOM_TARGET,
 } from "./composer.test-fixtures";
+
+function deriveConversationQueueStateFromThread(
+  input: Omit<Parameters<typeof projectConversationQueue>[0], "queueRuns">,
+) {
+  const thread = input.thread ?? Option.getOrUndefined(input.threadState?.data ?? Option.none());
+  return projectConversationQueue({ ...input, queueRuns: thread?.runs ?? null });
+}
+
+it("keeps an unready domain queue unknown despite a cached thread", () => {
+  const result = projectConversationQueue({
+    target: MAIN_TARGET,
+    thread: {
+      thread: { id: ThreadId.make("old-thread") },
+    } as unknown as OrchestrationV2ThreadProjection,
+    queueRuns: null,
+    resourceWait: null,
+  });
+  expect(result.queueState.loadState).toEqual({ status: "loading" });
+  expect(result.queueState.activeRun).toBeNull();
+  expect(result.openQuestionCount).toBeNull();
+});
 
 describe("Composer text entry and projected queue state", () => {
   it("only steers ordinary follow-ups to a matching, steerable Main run", () => {
@@ -397,7 +419,9 @@ describe("Composer text entry and projected queue state", () => {
       },
       resourceWait: null,
     });
-    expect(cached.queueState.activeRun?.canSteer).toBe(false);
+    expect(cached.threadLoadState).toEqual({ status: "loading" });
+    expect(cached.queueState.activeRun).toBeNull();
+    expect(cached.openQuestionCount).toBeNull();
     expect(derivedQueue.queueState.pausedQueue).toEqual({
       isPaused: true,
       pauseVersion: 3,

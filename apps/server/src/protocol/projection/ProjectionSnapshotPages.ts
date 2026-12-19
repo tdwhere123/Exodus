@@ -4,10 +4,42 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import { queueRunPayload } from "../../platform/sqlite/DomainEvents.ts";
 
 export type SnapshotRows = Partial<
   Record<Exclude<keyof DomainProjectionSnapshot, "cursor">, ReadonlyArray<unknown>>
 >;
+type ExecutionRunRow = { readonly runId: string; readonly payloadJson: string };
+const decodeRunPayload = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExecutionRunPages")(
+  function* (
+    sql: SqlClient.SqlClient,
+    pageSize: number,
+    version: number,
+    stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+  ) {
+    yield* readPages<ExecutionRunRow>(
+      (after) => sql<ExecutionRunRow>`
+        SELECT run_id AS runId, ${queueRunPayload(sql)} AS payloadJson FROM exodus_runs AS run
+        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          AND EXISTS (SELECT 1 FROM exodus_execution_bindings AS binding
+                      JOIN exodus_current_bindings AS current ON current.binding_id = binding.binding_id
+                      WHERE binding.thread_id = run.thread_id
+                        AND binding.status = 'valid' AND binding.kind IN ('bot_main', 'bot_fork'))
+          ${after === undefined ? sql`` : sql`AND run_id > ${after.runId}`}
+        ORDER BY run_id LIMIT ${pageSize}
+      `,
+      pageSize,
+      Effect.fn("ExodusProjection.stageExecutionRuns")(function* (rows) {
+        const executionRuns = yield* Effect.forEach(rows, ({ payloadJson }) =>
+          decodeRunPayload(payloadJson).pipe(Effect.map((run) => ({ run, version }))),
+        );
+        yield* stage({ executionRuns });
+      }),
+    );
+  },
+);
 
 type ProjectGrantRequestRow = {
   readonly requestId: string;

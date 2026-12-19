@@ -2,6 +2,7 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import {
   ProjectionCursor,
   type DomainProjectionStreamItem,
+  type DomainProjectionChange,
   type DomainProjectionSubscribeRequest,
 } from "@exodus/contracts/protocol/projection";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -89,6 +90,28 @@ const readStreamBoundsInTx = Effect.fnUntraced(function* (
   return { watermark, head: Math.max(watermark, latest) };
 });
 
+const readEventLogPage = Effect.fn("ExodusProjection.readEventLogPage")(function* (
+  events: OrchestrationEventStore["Service"],
+  sequence: number,
+  replayHead: number | null,
+) {
+  const { watermark, head } = yield* readStreamBoundsInTx(events);
+  if (sequence < watermark) return { expired: true } as const;
+  const through = replayHead ?? head;
+  const rows = yield* events.readExodusEventsPage({
+    afterSequence: sequence,
+    throughSequence: through,
+    limit: PROJECTION_STREAM_PAGE_SIZE,
+  });
+  return { expired: false, through, rows } as const;
+});
+
+function changesQueueBinding(change: DomainProjectionChange) {
+  const key =
+    change.kind === "upsert" ? change.entity : change.kind === "remove" ? change.key : null;
+  return key?.entity === "binding" || key?.entity === "current_binding";
+}
+
 const createReplayTailStream = (deps: {
   readonly sql: SqlClient.SqlClient;
   readonly events: OrchestrationEventStore["Service"];
@@ -99,21 +122,6 @@ const createReplayTailStream = (deps: {
 }) => {
   let currentProviders = deps.initialProviders;
   let pendingProviders: ReadonlyArray<ServerProvider> | undefined;
-
-  const readEventLogPage = Effect.fn("ExodusProjection.readEventLogPage")(function* (
-    sequence: number,
-    replayHead: number | null,
-  ) {
-    const { watermark, head } = yield* readStreamBoundsInTx(deps.events);
-    if (sequence < watermark) return { expired: true } as const;
-    const through = replayHead ?? head;
-    const rows = yield* deps.events.readExodusEventsPage({
-      afterSequence: sequence,
-      throughSequence: through,
-      limit: PROJECTION_STREAM_PAGE_SIZE,
-    });
-    return { expired: false, through, rows } as const;
-  });
 
   // Stream.paginate hot step; inner readEventLogPage carries the span boundary.
   const advanceTailStep = Effect.fnUntraced(function* (state: ReplayCursorState) {
@@ -134,7 +142,7 @@ const createReplayTailStream = (deps: {
     const step = yield* deps.sql
       .withTransaction(
         Effect.gen(function* () {
-          const page = yield* readEventLogPage(sequence, replayHead);
+          const page = yield* readEventLogPage(deps.events, sequence, replayHead);
           if (page.expired) return page;
           const reportIds = page.rows.flatMap(({ event: { change } }) =>
             change.kind === "upsert" && change.entity.entity === "automation_report"
@@ -148,6 +156,12 @@ const createReplayTailStream = (deps: {
           const items: Array<DomainProjectionStreamItem> = [];
           for (const { sequence: rowSequence, event } of page.rows) {
             const change = event.change;
+            if (changesQueueBinding(change)) {
+              // Never acknowledge this cursor before the replacement snapshot. A
+              // disconnect between two frames must replay the same resync barrier.
+              items.push({ kind: "snapshot_required", reason: "gap" });
+              return { expired: false as const, nextSequence: rowSequence, items, hasMore: false };
+            }
             if (
               change.kind === "upsert" &&
               change.entity.entity === "automation_report" &&
@@ -194,6 +208,8 @@ const createReplayTailStream = (deps: {
     if (step.expired) {
       return [[{ kind: "snapshot_required", reason: "cursor_expired" }], Option.none()] as const;
     }
+    if (step.items.at(-1)?.kind === "snapshot_required")
+      return [step.items, Option.none()] as const;
     if (replayHead === null && step.items.length === 0 && !step.hasMore) {
       const updatedProviders = yield* deps.waitForWakeup;
       if (updatedProviders !== undefined) pendingProviders = updatedProviders;

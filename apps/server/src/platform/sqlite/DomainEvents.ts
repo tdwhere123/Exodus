@@ -258,13 +258,19 @@ export const deleteBySequences = Effect.fn("EventJournal.deleteBySequences")(fun
 export const latestSequence = Effect.fn("OrchestrationEventStore.latestExodusSequence")(function* (
   sql: SqlClient.SqlClient,
 ) {
+  // One committed journal cursor. Unrelated events are skipped by readPage, never replayed elsewhere.
   const [row] = yield* sql<{ readonly sequence: number | null }>`
     SELECT MAX(sequence) AS sequence
-    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
-    WHERE aggregate_kind = 'exodus'
+    FROM exodus_domain_events
   `.pipe(NodeSqliteClient.readOnly);
   return row?.sequence ?? 0;
 });
+
+// Both readers expose only the presence of a result constraint. A schema can
+// contain user text and must never be forwarded to a queue subscriber.
+export const queueRunPayload = (sql: SqlClient.SqlClient) => sql`
+  CASE WHEN json_type(payload_json, '$.outputSchema') IS NULL THEN payload_json
+       ELSE json_set(payload_json, '$.outputSchema', json('true')) END`;
 
 export const readPage = Effect.fn("OrchestrationEventStore.readExodusEventsPage")(function* (
   sql: SqlClient.SqlClient,
@@ -282,10 +288,24 @@ export const readPage = Effect.fn("OrchestrationEventStore.readExodusEventsPage"
     readonly occurredAt: string;
     readonly change: string;
   }>`
-    SELECT sequence, event_type AS eventType, event_id AS eventId, command_id AS requestId,
-           occurred_at AS occurredAt, payload_json AS change
-    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
-    WHERE aggregate_kind = 'exodus'
+    SELECT sequence, CASE WHEN aggregate_kind = 'exodus' THEN event_type ELSE ${EVENT_TYPE} END AS eventType,
+           event_id AS eventId, command_id AS requestId,
+           occurred_at AS occurredAt,
+           CASE WHEN aggregate_kind = 'exodus' THEN payload_json
+             WHEN json_extract(payload_json, '$.status') IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+             THEN json_object('kind', 'upsert', 'entity', json_object(
+               'entity', 'execution_run', 'value', json_object('run', json(${queueRunPayload(sql)}), 'version', sequence)))
+             ELSE json_object('kind', 'remove', 'key', json_object(
+               'entity', 'execution_run', 'runId', json_extract(payload_json, '$.id')), 'version', sequence)
+           END AS change
+    FROM exodus_domain_events
+    WHERE (aggregate_kind = 'exodus'
+      OR (aggregate_kind = 'thread' AND application_event_version = 2
+          AND event_type IN ('run.created', 'run.updated')
+          AND EXISTS (SELECT 1 FROM exodus_execution_bindings AS binding
+                      JOIN exodus_current_bindings AS current ON current.binding_id = binding.binding_id
+                      WHERE binding.thread_id = exodus_domain_events.stream_id
+                        AND binding.status = 'valid' AND binding.kind IN ('bot_main', 'bot_fork'))))
       AND sequence > ${input.afterSequence} AND sequence <= ${input.throughSequence}
     ORDER BY sequence LIMIT ${input.limit}
   `.pipe(NodeSqliteClient.readOnly);

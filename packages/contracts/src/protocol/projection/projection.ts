@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { OrchestrationV2RunJson } from "../../execution/engine/v2/v2Events.ts";
 
 import {
   EventId,
@@ -6,6 +7,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  RunId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
 import { BotModelReadiness, BotSkillConfig, ManagedSkillPackage } from "../../bot/identity/bots.ts";
@@ -51,6 +53,26 @@ export const ProjectionCursor = Schema.Struct({
 }).pipe(Schema.brand("ExodusProjectionCursor"));
 export type ProjectionCursor = typeof ProjectionCursor.Type;
 
+const ExecutionRunProjection = Schema.Struct({
+  run: OrchestrationV2RunJson.mapFields((fields) => ({
+    id: fields.id,
+    threadId: fields.threadId,
+    ordinal: fields.ordinal,
+    providerThreadId: fields.providerThreadId,
+    userMessageId: fields.userMessageId,
+    activeAttemptId: fields.activeAttemptId,
+    status: fields.status,
+    queueRevision: fields.queueRevision,
+    queueHeld: fields.queueHeld,
+    requestedAt: fields.requestedAt,
+    startedAt: fields.startedAt,
+    freshContext: fields.freshContext,
+    // Queue controls need presence, never the user-supplied result schema.
+    outputSchema: Schema.optional(Schema.Literal(true)),
+  })),
+  version: PositiveInt,
+});
+
 export const DomainProjectionSnapshot = Schema.Struct({
   cursor: ProjectionCursor,
   bots: Schema.Array(Bot),
@@ -73,10 +95,12 @@ export const DomainProjectionSnapshot = Schema.Struct({
   conversationReadStates: Schema.optionalKey(Schema.Array(ConversationReadState)),
   projectGrantRequests: Schema.optionalKey(Schema.Array(ProjectGrantRequest)),
   automationReports: Schema.optionalKey(Schema.Array(AutomationReportProjection)),
+  executionRuns: Schema.optionalKey(Schema.Array(ExecutionRunProjection)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
 export const DomainProjectionKey = Schema.Union([
+  Schema.Struct({ entity: Schema.Literal("execution_run"), runId: RunId }),
   Schema.Struct({ entity: Schema.Literal("bot"), botId: BotId }),
   Schema.Struct({ entity: Schema.Literal("bot_readiness"), botId: BotId }),
   Schema.Struct({ entity: Schema.Literal("grant"), botId: BotId, projectId: ProjectId }),
@@ -110,6 +134,7 @@ export const DomainProjectionKey = Schema.Union([
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
 export const DomainProjectionEntity = Schema.Union([
+  Schema.Struct({ entity: Schema.Literal("execution_run"), value: ExecutionRunProjection }),
   Schema.Struct({ entity: Schema.Literal("bot"), value: Bot }),
   Schema.Struct({
     entity: Schema.Literal("bot_readiness"),
