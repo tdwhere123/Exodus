@@ -319,6 +319,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_remote_worker_notices_pending_idx",
+    "tbl_name": "exodus_remote_worker_notices",
+    "sql": "CREATE INDEX exodus_remote_worker_notices_pending_idx ON exodus_remote_worker_notices(created_at, notice_id) WHERE delivered_at IS NULL"
+  },
+  {
+    "type": "index",
     "name": "exodus_room_members_bot_idx",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE INDEX exodus_room_members_bot_idx\n    ON exodus_room_members (bot_id, status, room_id)\n  "
@@ -382,6 +388,12 @@
     "name": "exodus_runtime_interactions_recovery_idx",
     "tbl_name": "exodus_runtime_interactions",
     "sql": "CREATE INDEX exodus_runtime_interactions_recovery_idx\n    ON exodus_runtime_interactions(thread_id)\n    WHERE status = 'pending'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_interactions_run_idx",
+    "tbl_name": "exodus_runtime_interactions",
+    "sql": "CREATE INDEX exodus_runtime_interactions_run_idx ON exodus_runtime_interactions(run_id, kind, status) WHERE run_id IS NOT NULL"
   },
   {
     "type": "index",
@@ -1477,6 +1489,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_remote_worker_notices_1",
+    "tbl_name": "exodus_remote_worker_notices",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_remote_worker_returns_1",
     "tbl_name": "exodus_remote_worker_returns",
     "sql": null
@@ -2311,6 +2329,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_remote_worker_notices",
+    "tbl_name": "exodus_remote_worker_notices",
+    "sql": "CREATE TABLE exodus_remote_worker_notices (\n      notice_id TEXT PRIMARY KEY NOT NULL,\n      attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id),\n      kind TEXT NOT NULL CHECK (kind IN ('question', 'confirmed')),\n      text TEXT NOT NULL,\n      outcome TEXT NOT NULL CHECK (outcome IN ('unknown', 'completed', 'failed', 'cancelled')),\n      grants_json TEXT NOT NULL CHECK (json_valid(grants_json)),\n      created_at TEXT NOT NULL,\n      delivered_at TEXT\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
     "name": "exodus_remote_worker_returns",
     "tbl_name": "exodus_remote_worker_returns",
     "sql": "CREATE TABLE exodus_remote_worker_returns (\n      return_id TEXT PRIMARY KEY CHECK (length(trim(return_id)) > 0),\n      attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id),\n      kind TEXT NOT NULL CHECK (kind IN ('approval', 'question')),\n      audience TEXT NOT NULL CHECK (audience IN ('user', 'bot')),\n      prompt TEXT NOT NULL CHECK (length(trim(prompt)) > 0),\n      created_at TEXT NOT NULL\n    ) STRICT\n  "
@@ -2343,7 +2367,7 @@
     "type": "table",
     "name": "exodus_runtime_interactions",
     "tbl_name": "exodus_runtime_interactions",
-    "sql": "CREATE TABLE exodus_runtime_interactions (\n      runtime_request_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      provider_turn_id TEXT,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      resolved_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
+    "sql": "CREATE TABLE exodus_runtime_interactions (\n      runtime_request_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      run_id TEXT,\n      provider_turn_id TEXT,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      resolved_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
   },
   {
     "type": "table",
@@ -2931,7 +2955,7 @@
     "type": "trigger",
     "name": "exodus_work_attempts_preserve_invariants",
     "tbl_name": "exodus_work_attempts",
-    "sql": "CREATE TRIGGER exodus_work_attempts_preserve_invariants\n    BEFORE UPDATE ON exodus_work_attempts\n    WHEN NEW.attempt_id <> OLD.attempt_id\n      OR NEW.work_item_id <> OLD.work_item_id\n      OR NEW.attempt_ordinal <> OLD.attempt_ordinal\n      OR NEW.binding_id <> OLD.binding_id\n      OR NEW.child_thread_id <> OLD.child_thread_id\n      OR NEW.launch_mode <> OLD.launch_mode\n      OR NEW.parent_run_id IS NOT OLD.parent_run_id\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)\n      OR (OLD.phase = 'result_committed' AND (\n        NEW.phase <> 'result_committed'\n        OR NEW.terminal_outcome IS NOT OLD.terminal_outcome\n        OR NEW.is_archived_late_result <> OLD.is_archived_late_result\n      ))\n    BEGIN\n      SELECT RAISE(\n        ABORT,\n        'WorkAttempt identity, confirmed RunId, and committed terminal outcome are immutable'\n      );\n    END"
+    "sql": "CREATE TRIGGER exodus_work_attempts_preserve_invariants\n    BEFORE UPDATE ON exodus_work_attempts\n    WHEN NEW.attempt_id <> OLD.attempt_id\n      OR NEW.work_item_id <> OLD.work_item_id\n      OR NEW.attempt_ordinal <> OLD.attempt_ordinal\n      OR NEW.binding_id <> OLD.binding_id\n      OR NEW.child_thread_id <> OLD.child_thread_id\n      OR NEW.launch_mode <> OLD.launch_mode\n      OR NEW.parent_run_id IS NOT OLD.parent_run_id\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)\n      OR (OLD.delegated_task_id IS NOT NULL AND NEW.delegated_task_id IS NOT OLD.delegated_task_id)\n      OR (OLD.phase = 'result_committed' AND (\n        NEW.phase <> 'result_committed'\n        OR NEW.terminal_outcome IS NOT OLD.terminal_outcome\n        OR NEW.is_archived_late_result <> OLD.is_archived_late_result\n      ))\n    BEGIN\n      SELECT RAISE(\n        ABORT,\n        'WorkAttempt identity, confirmed RunId, and committed terminal outcome are immutable'\n      );\n    END"
   },
   {
     "type": "trigger",

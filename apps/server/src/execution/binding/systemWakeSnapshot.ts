@@ -24,6 +24,7 @@ import {
   readExecutionSnapshot,
   SnapshotPersonaVersions,
 } from "./executionSnapshots.ts";
+import { workerRunLineage } from "./continuation/workerRunLineage.ts";
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "./workerCausality.ts";
 
 type MessageDispatch = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
@@ -128,15 +129,21 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
     return [];
   }
   return yield* sql<{ runId: RunId; taskId: NodeId }>`
-    SELECT task.run_id AS runId, task.subagent_id AS taskId
-    FROM orchestration_v2_projection_subagents task
-    JOIN exodus_runtime_interactions request
-      ON request.thread_id = task.child_thread_id AND request.kind = 'user_input'
+    ${workerRunLineage(sql, source.childThreadId)}
+    SELECT attempt.parent_run_id AS runId, attempt.delegated_task_id AS taskId
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id AND work.work_item_id = attempt.work_item_id
+    JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
+    JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id AND parent.thread_id = origin.thread_id
+    JOIN owned ON owned.initial_id = attempt.execution_snapshot_id
+    JOIN exodus_runtime_interactions request ON request.run_id = owned.run_id
+      AND request.thread_id = attempt.child_thread_id AND request.kind = 'user_input'
       AND request.status = 'pending' AND json_extract(request.payload_json, '$.escalatedToUserAt') IS NULL
-    WHERE task.thread_id = ${command.threadId} AND task.child_thread_id = ${source.childThreadId}
-      AND task.run_id IS NOT NULL AND task.subagent_id IN ${sql.in(source.taskIds)}
-      AND task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
-      AND ${questionWakePrefix} || task.thread_id || ':' || request.runtime_request_id = ${command.messageId}
+    WHERE origin.thread_id = ${command.threadId} AND attempt.child_thread_id = ${source.childThreadId}
+      AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = origin.bot_id
+      AND attempt.delegated_task_id IN ${sql.in(source.taskIds)} AND attempt.phase <> 'result_committed'
+      AND work.status IN ('open','running','waiting')
+      AND ${questionWakePrefix} || origin.thread_id || ':' || request.runtime_request_id = ${command.messageId}
   `;
 });
 
@@ -159,9 +166,9 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
         const binding = yield* readWakeBinding(command.threadId);
         if (binding === undefined) {
           const [admittedWorker] = yield* sql`
-            SELECT 1 FROM orchestration_v2_projection_subagents task
-            JOIN exodus_work_attempts attempt ON attempt.child_thread_id = task.child_thread_id
-            WHERE task.thread_id = ${command.threadId} LIMIT 1
+            SELECT 1 FROM exodus_work_attempts attempt
+            JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id
+            WHERE parent.thread_id = ${command.threadId} LIMIT 1
           `;
           if (admittedWorker === undefined) return undefined;
           return yield* new SystemWakeDisposed({ reason: "Worker wake target is unavailable." });

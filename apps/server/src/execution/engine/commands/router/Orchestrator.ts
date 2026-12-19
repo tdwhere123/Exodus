@@ -289,17 +289,20 @@ const checkDispatchProject = Effect.fnUntraced(function* (
   }
 });
 
-const checkDispatchModes = Effect.fnUntraced(function* (
-  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell">,
+const prepareTarget = Effect.fn("Execution.prepareTarget")(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell" | "findThread">,
+  settings: ServerSettings.ServerSettingsService["Service"],
   command: OrchestrationV2ServerCommand,
-  opening: OpenThread | null,
+  bindingOpen?: OpenThread | null,
 ) {
-  // Recheck under the lock; the user may have raised modes since sender preflight.
-  if ((yield* DispatchModeLimit) === undefined) return;
+  const opening = yield* prepareBindingOpen(projectionStore, settings, command, bindingOpen);
+  // Recheck under the lock because the user may have raised modes since sender preflight.
+  if ((yield* DispatchModeLimit) === undefined) return opening;
   const threadId = commandThreadId(command);
   const modes =
     opening ?? (yield* projectionStore.getThreadShell(threadId).pipe(mapProjectionError(threadId)));
   if (modes !== null) yield* refuseAboveDispatchModeLimit(command, threadId, modes);
+  return opening;
 });
 
 const makeScopedCommandDispatch = ({
@@ -368,7 +371,15 @@ const makeScopedCommandDispatch = ({
         )
       : threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
   });
-  return { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest };
+  // Parent, child and initial Run commit under the same parent lock.
+  const requestDelegatedTask: OrchestratorV2Shape["requestDelegatedTask"] = Effect.fn(
+    "Execution.requestDelegatedTask",
+  )((command, snapshotId) =>
+    threadDispatch
+      .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
+      .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
+  );
+  return { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest, requestDelegatedTask };
 };
 
 function makeReceiptReplay(
@@ -532,12 +543,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           sourceAuthorization,
         ).pipe(mapDispatchError(command));
         command = execution.command;
-        const opening =
-          bindingOpen !== undefined && command.type === "message.dispatch"
-            ? yield* prepareBindingOpen(projectionStore, serverSettings, command, bindingOpen)
-            : null;
-
-        yield* checkDispatchModes(projectionStore, command, opening);
+        const opening = yield* prepareTarget(projectionStore, serverSettings, command, bindingOpen);
 
         return {
           command,
@@ -651,14 +657,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
   );
 
-  const { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest } = makeScopedCommandDispatch(
-    {
+  const { dispatchWithReceipt, subagentParent, dispatchRuntimeRequest, requestDelegatedTask } =
+    makeScopedCommandDispatch({
       projectionStore,
       threadDispatch,
       findThread,
       dispatchWithReceiptEffect,
-    },
-  );
+    });
 
   const childSettlement = yield* makeChildSettlement({
     projectionStore,
@@ -700,12 +705,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
       commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
     ),
-    // Delegation owns the parent lock; its child, origin task and Run commit together.
-    requestDelegatedTask: Effect.fn("Execution.requestDelegatedTask")((command, snapshotId) =>
-      threadDispatch
-        .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
-        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
-    ),
+    requestDelegatedTask,
     dispatchRuntimeRequest,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({
@@ -748,7 +748,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
   });
   return Context.make(OrchestratorV2, controls).pipe(
-    Context.merge(bindingPorts(projectionStore, dispatchWithReceipt, sendMessage)),
+    Context.merge(
+      bindingPorts(projectionStore, dispatchWithReceipt, sendMessage, (command, snapshotId) =>
+        requestDelegatedTask(command, snapshotId).pipe(Effect.asVoid),
+      ),
+    ),
     withThreadWrites({
       projectionStore,
       threadDispatch,

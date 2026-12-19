@@ -81,7 +81,7 @@ it.effect(
         INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json
         ) VALUES (
-          ${runId}, ${workerCaller.threadId}, 1, 'pi', 'running', ${now}, '{}'
+          ${runId}, ${workerCaller.threadId}, 1, 'pi', 'running', ${now}, ${JSON.stringify({ userMessageId: `worker-prompt-${created.attempt.attemptId}` })}
         )
       `;
       yield* sql`

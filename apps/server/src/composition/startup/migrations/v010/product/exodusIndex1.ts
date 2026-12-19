@@ -1,8 +1,10 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusIndex1Ddl = [
+  `CREATE INDEX exodus_remote_worker_notices_pending_idx ON exodus_remote_worker_notices(created_at, notice_id) WHERE delivered_at IS NULL`,
   `CREATE UNIQUE INDEX exodus_runs_thread_ordinal_idx ON exodus_runs(thread_id, ordinal)`,
   `CREATE INDEX exodus_runs_provider_thread_idx ON exodus_runs(provider_thread_id)`,
   `CREATE INDEX exodus_runs_thread_status_idx ON exodus_runs(thread_id, status)`,
+  `CREATE INDEX exodus_runtime_interactions_run_idx ON exodus_runtime_interactions(run_id, kind, status) WHERE run_id IS NOT NULL`,
   `CREATE INDEX exodus_runtime_interactions_thread_status_idx ON exodus_runtime_interactions(thread_id, status)
   `,
   `CREATE INDEX exodus_messages_thread_created_idx ON exodus_messages(thread_id, created_at, message_id)

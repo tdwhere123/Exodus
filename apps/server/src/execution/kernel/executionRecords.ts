@@ -146,6 +146,7 @@ export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeReq
         runtime_request_id,
         thread_id,
         node_id,
+        run_id,
         provider_turn_id,
         kind,
         status,
@@ -157,6 +158,7 @@ export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeReq
         ${event.payload.id},
         ${event.threadId},
         ${event.payload.nodeId},
+        ${event.runId ?? null},
         ${event.payload.providerTurnId},
         ${event.payload.kind},
         ${event.payload.status},
@@ -168,6 +170,7 @@ export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeReq
       DO UPDATE SET
         thread_id = excluded.thread_id,
         node_id = excluded.node_id,
+        run_id = COALESCE(exodus_runtime_interactions.run_id, excluded.run_id),
         provider_turn_id = excluded.provider_turn_id,
         kind = excluded.kind,
         status = excluded.status,

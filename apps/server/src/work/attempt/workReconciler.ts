@@ -2,9 +2,7 @@ import {
   BindingExecution,
   WorkOriginNoticeWrites,
 } from "../../execution/kernel/BindingExecution.ts";
-import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
-import { derive } from "@exodus/provider-core/server/IdAllocator";
+import { EventId, type NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkDeliveryProjection, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
@@ -20,7 +18,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   type BindingDelivery,
@@ -33,7 +30,7 @@ import {
   StartupBarrierRegistry,
   awaitStartupRecovery,
 } from "../../execution/recovery/startupBarriers.ts";
-import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
+import { readAttemptAdmissionInTx, settleAttemptInTx } from "./attemptSettlement.ts";
 import {
   hasWorkerGrant,
   readWorkerOrigin,
@@ -41,11 +38,8 @@ import {
   verifyWorkflowStepRunningInTx,
 } from "./workAdmission.ts";
 import { reserveWorkerCausalityInTx } from "./workCausalGuards.ts";
-import {
-  settleWorkerResultInTx,
-  verifyWorkerSnapshotAccessInTx,
-} from "../result/workResultPublication.ts";
-import { workerStopCommand } from "../item/workService.ts";
+import { verifyWorkerSnapshotAccessInTx } from "../result/workResultPublication.ts";
+import { stopCancelledWorker } from "../item/attemptDispatch.ts";
 import {
   observeWorkerRunEvents,
   registerIdleSweep,
@@ -62,9 +56,7 @@ import {
 export { deliverWorkerOriginNotice, unconfirmedWorkerNoticeText } from "./originConfirmation.ts";
 import { reconcileRemoteWorkers } from "../remote/remoteWorkerDriver.ts";
 import {
-  attachAttemptRunIdInTx,
   markAttemptDispatchUnknownInTx,
-  markWorkItemWaitingUserDecisionInTx,
   readWorkAttemptByChildThreadInTx,
   readWorkAttemptByDelegatedTaskInTx,
   listWorkDeliveriesForItemInTx,
@@ -168,7 +160,6 @@ export class WorkReconciler extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
-  const threads = yield* ThreadManagementService;
   const originNotices = yield* WorkOriginNoticeWrites;
   const execution = yield* BindingExecution;
   const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
@@ -220,97 +211,8 @@ const make = Effect.gen(function* () {
         if (attempt.executionSnapshotId == null || attempt.phase === "result_committed") {
           return { value: undefined, changes: [] };
         }
-        const prefix = workerContinuationSnapshotPrefix(attempt.executionSnapshotId);
-        const [run] = yield* sql<
-          Pick<OrchestrationV2Run, "id" | "status"> & {
-            readonly confirmedRunId: RunId;
-          }
-        >`
-        SELECT run.run_id AS id, run.status, frozen.run_id AS confirmedRunId
-        FROM exodus_runs run
-        JOIN exodus_execution_snapshots snapshot ON snapshot.run_id = run.run_id
-        JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = ${attempt.executionSnapshotId}
-          AND frozen.run_id IS NOT NULL
-        WHERE run.thread_id = ${threadId} AND snapshot.thread_id = ${threadId}
-          AND snapshot.binding_id = ${attempt.bindingId}
-          AND (snapshot.snapshot_id = ${attempt.executionSnapshotId} OR instr(snapshot.snapshot_id, ${prefix}) = 1)
-        ORDER BY run.ordinal DESC LIMIT 1
-      `;
-        if (run === undefined) return { value: undefined, changes: [] };
-        const runId = run.id;
-        const delegatedTaskId =
-          attempt.parentRunId === null
-            ? undefined
-            : derive.delegatedTaskNode({
-                commandId: workerDelegationCommandId(attempt.executionSnapshotId),
-              });
-        if (delegatedTaskId !== undefined) {
-          const [confirmed] = yield* sql`
-            SELECT 1 FROM orchestration_v2_projection_subagents
-            WHERE subagent_id = ${delegatedTaskId} AND run_id = ${attempt.parentRunId}
-              AND child_thread_id = ${threadId} AND origin = 'app_owned'
-              AND json_extract(payload_json, '$.completionWake') IN ('always', 'never')
-          `;
-          if (confirmed === undefined) return { value: undefined, changes: [] };
-        }
-        const attached = yield* attachAttemptRunIdInTx({
-          attemptId: attempt.attemptId,
-          // The admission Run ID is immutable. The latest bound snapshot supplies the outcome.
-          runId: run.confirmedRunId,
-          ...(delegatedTaskId === undefined ? {} : { delegatedTaskId }),
-        });
-        const terminal =
-          run.status === "completed" ||
-          run.status === "failed" ||
-          run.status === "interrupted" ||
-          run.status === "cancelled";
-        const active =
-          attached.workItem.currentAttemptId === attempt.attemptId &&
-          (attached.workItem.status === "running" || attached.workItem.status === "waiting");
-        const [pending] = active
-          ? yield* sql<{ hasAnyPendingRequest: number; needsHumanDecision: 0 | 1 }>`
-            SELECT count(*) AS hasAnyPendingRequest, COALESCE(MAX(
-              request.kind <> 'user_input'
-              OR ${attached.workItem.origin.initiator.kind} <> 'bot'
-              OR json_extract(request.payload_json, '$.escalatedToUserAt') IS NOT NULL
-            ), 0) AS needsHumanDecision
-            FROM exodus_runtime_interactions request
-            JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
-            WHERE request.thread_id = ${threadId} AND node.run_id = ${runId}
-              AND request.status = 'pending'
-              AND request.kind <> 'dynamic_tool_call' AND request.kind <> 'auth_refresh'
-              AND (${terminal ? 1 : 0} = 0 OR (
-                request.kind = 'user_input'
-                AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
-              ))
-          `
-          : [];
-        if (!terminal || (pending?.hasAnyPendingRequest ?? 0) > 0) {
-          const requestChanges = active
-            ? (yield* markWorkItemWaitingUserDecisionInTx({
-                workItemId: attempt.workItemId,
-                pending: pending?.needsHumanDecision === 1,
-              })).changes
-            : [];
-          return {
-            value: attached.workItem.status === "cancelled" ? attached.attempt : undefined,
-            changes: [...attached.changes, ...requestChanges],
-          };
-        }
-        const result =
-          run.status === "completed"
-            ? yield* settleWorkerResultInTx(
-                threadId,
-                attached.workItem,
-                runId,
-                DateTime.formatIso(yield* DateTime.now),
-              )
-            : { outcome: run.status, result: null };
-        const settled = yield* recordAttemptTerminalInTx({
-          attemptId: attempt.attemptId,
-          ...result,
-        });
-        return { value: undefined, changes: [...attached.changes, ...settled.changes] };
+        const settled = yield* settleAttemptInTx(attempt, DateTime.formatIso(yield* DateTime.now));
+        return { value: settled.stop, changes: settled.changes };
       }),
     );
     if (outcome === null) return;
@@ -321,26 +223,31 @@ const make = Effect.gen(function* () {
       Effect.catch((cause) => Effect.logWarning("Worker origin notice remains owed", cause)),
     );
     if (outcome !== undefined) {
-      // Cancellation is durable; the cancelled sweep owns retries until the run is terminal.
-      yield* execution
-        .stopExecution(workerStopCommand(outcome))
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Cancelled worker stop remains pending", cause),
-          ),
-        );
+      yield* stopCancelledWorker(execution, outcome);
     }
   });
 
   const settleConfirmed = Effect.fn("WorkReconciler.settleConfirmed")(function* (
     attempt: WorkAttempt,
   ) {
-    const [snapshot] = yield* sql<{ readonly runId: RunId | null }>`
-      SELECT run_id AS runId FROM exodus_execution_snapshots WHERE snapshot_id = ${attempt.executionSnapshotId}
-    `;
-    if (snapshot?.runId == null) return false;
+    if (!(yield* withSql(readAttemptAdmissionInTx(attempt))).confirmed) return false;
     yield* settle(attempt.childThreadId);
     return true;
+  });
+
+  const readObservedChild = Effect.fn("WorkReconciler.readObservedChild")(function* (
+    taskId: WorkerObservation["taskId"],
+    bindingId: WorkAttempt["bindingId"],
+    threadId: ThreadId,
+  ) {
+    const [child] = yield* sql<{ threadId: ThreadId }>`
+      SELECT attempt.child_thread_id AS threadId FROM exodus_work_attempts attempt
+      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+      JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
+      JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id AND parent.thread_id = binding.thread_id
+      WHERE attempt.delegated_task_id = ${taskId} AND binding.binding_id = ${bindingId} AND binding.thread_id = ${threadId}
+    `;
+    return child?.threadId;
   });
 
   const observe = Effect.fn("WorkReconciler.observe")(
@@ -350,12 +257,10 @@ const make = Effect.gen(function* () {
     ) {
       if (credential.execution === undefined) return null;
       const { runId, bindingId } = credential.execution;
-      const [child] = yield* sql<{ threadId: ThreadId }>`
-        SELECT child_thread_id AS threadId FROM orchestration_v2_projection_subagents
-        WHERE subagent_id = ${taskId} AND thread_id = ${credential.threadId}
-          AND origin = 'app_owned' AND child_thread_id IS NOT NULL
-      `;
-      if (child !== undefined) yield* settle(child.threadId);
+      if ((yield* authorization.authorizeExecution(credential)).decision !== "allow") return null;
+      const child = yield* readObservedChild(taskId, bindingId, credential.threadId);
+      if (child === undefined) return null;
+      yield* settle(child);
       return yield* commit(
         Effect.gen(function* () {
           const denied = { value: null, changes: [] };
@@ -553,10 +458,11 @@ const make = Effect.gen(function* () {
               "failed",
               "The Worker parent Run is no longer available.",
             );
-          const { runs } = yield* threads.getThreadRecords(origin.threadId, ["runs"], {
-            runIds: [attempt.parentRunId],
-          });
-          const parentNodeId = runs[0]?.rootNodeId;
+          const [parent] = yield* sql<{ rootNodeId: NodeId | null }>`
+            SELECT json_extract(payload_json, '$.rootNodeId') AS rootNodeId FROM exodus_runs
+            WHERE thread_id = ${origin.threadId} AND run_id = ${attempt.parentRunId}
+          `;
+          const parentNodeId = parent?.rootNodeId;
           if (parentNodeId == null) {
             return yield* failedDispatch(
               attempt,
@@ -564,7 +470,7 @@ const make = Effect.gen(function* () {
               "The Worker parent Run is no longer available.",
             );
           }
-          yield* threads.requestDelegatedTask(
+          yield* execution.delegateWorker(
             {
               type: "delegated_task.request",
               commandId: workerDelegationCommandId(attempt.executionSnapshotId!),
@@ -627,6 +533,12 @@ const make = Effect.gen(function* () {
       return yield* Effect.fail("Worker dispatch does not match its frozen admission.");
     }
     if (yield* settleConfirmed(attempt)) return;
+    if (attempt.phase === "result_committed") return;
+    if (attempt.phase === "dispatch_unknown" || attempt.phase === "result_pending") {
+      return yield* Effect.fail(
+        "Worker dispatch remains unconfirmed; reconciliation is required before replay.",
+      );
+    }
     const work = yield* withSql(readWorkItemInTx(attempt.workItemId));
     if (work?.status === "cancelled") {
       return yield* commit(

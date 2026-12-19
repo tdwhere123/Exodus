@@ -1173,7 +1173,7 @@ it.effect.each([
         providerInstanceId,
         modelSelection,
         providerThreadId: null,
-        userMessageId: MessageId.make("message:work-prompt"),
+        userMessageId: MessageId.make(`worker-prompt-${attempt.attemptId}`),
         rootNodeId: null,
         activeAttemptId: null,
         status: input.runStatus,

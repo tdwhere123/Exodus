@@ -1,4 +1,5 @@
 import type {
+  ExecutionSnapshotId,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
@@ -63,6 +64,13 @@ export class BindingExecution extends Context.Service<
     ) => Effect.Effect<ControlState, { readonly _tag: "BindingMissing" | "BindingReadFailed" }>;
     readonly dispatchBindingControl: (command: BindingControlCommand) => Write;
     readonly stopExecution: (command: ExecutionStop) => Write;
+    readonly delegateWorker: (
+      command: Extract<
+        OrchestrationV2ServerCommand,
+        { type: "delegated_task.request"; projectId: string }
+      >,
+      snapshotId: ExecutionSnapshotId,
+    ) => Effect.Effect<void, Error>;
     readonly forkAtRun: (input: ForkAtRun) => Write;
     readonly openSegment: (
       input: Omit<OpenSegment, "type" | "createdBy" | "creationSource">,
@@ -75,11 +83,13 @@ export function makeBindingExecution(
   control: (command: BindingControlCommand | ExecutionStop) => Write,
   fork: (command: Extract<OrchestrationV2ServerCommand, { type: "thread.fork" }>) => Write,
   open: (command: OpenSegment) => Write,
+  delegateWorker: BindingExecution["Service"]["delegateWorker"],
 ) {
   return BindingExecution.of({
     readControlState,
     dispatchBindingControl: control,
     stopExecution: control,
+    delegateWorker,
     forkAtRun: Effect.fn("BindingExecution.forkAtRun")(({ runId, ...input }) =>
       fork({
         ...input,

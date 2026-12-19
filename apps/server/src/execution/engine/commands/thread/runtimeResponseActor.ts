@@ -9,8 +9,8 @@ import * as Effect from "effect/Effect";
 
 import {
   hasEphemeralWorkerExecutionBinding,
-  isNonWakingWorkerSubagent,
   isWorkerQuestionOrigin,
+  isNonWakingWorkerSubagent,
   RuntimeRequestActor,
   RuntimeRequestBotActor,
   workerQuestionEscalation,
@@ -34,7 +34,10 @@ export const resolveRuntimeResponseActor = Effect.fn("Orchestrator.resolveRuntim
     command: RuntimeResponse,
     request: OrchestrationV2RuntimeRequest,
   ): Effect.fn.Return<RuntimeRequestAnswerActor | undefined, OrchestratorV2Error> {
-    let worker = workerResponseDispatchModel(command) !== undefined;
+    const productWorker = yield* hasEphemeralWorkerExecutionBinding(thread.id).pipe(
+      mapProjectionError(thread.id),
+    );
+    let worker = productWorker || workerResponseDispatchModel(command) !== undefined;
     if (!worker && thread.lineage.parentThreadId !== null) {
       let runTaskId: string | undefined;
       if (nodeRunId !== undefined && nodeRunId !== null) {
@@ -52,11 +55,6 @@ export const resolveRuntimeResponseActor = Effect.fn("Orchestrator.resolveRuntim
         parentSubagents: parentRecords.subagents,
         ...(runTaskId === undefined ? {} : { taskIds: [runTaskId] }),
       });
-    }
-    if (!worker) {
-      worker = yield* hasEphemeralWorkerExecutionBinding(thread.id).pipe(
-        mapProjectionError(thread.id),
-      );
     }
     // Normal live approvals have no Worker actor policy. Record an explicit UI attribution
     // only when the trusted caller is human; implicit cleanup and agent calls stay unattributed.
@@ -85,12 +83,12 @@ export const resolveRuntimeResponseActor = Effect.fn("Orchestrator.resolveRuntim
       request.kind === "user_input" &&
       actor === "agent" &&
       bot !== undefined &&
-      thread.lineage.parentThreadId === bot.threadId &&
-      thread.lineage.relationshipToParent === "subagent" &&
+      productWorker &&
+      nodeRunId != null &&
       command.decision === undefined &&
       command.feedback === undefined &&
       (request.escalatedToUserAt == null || workerQuestionEscalation in command) &&
-      (yield* isWorkerQuestionOrigin(thread.id, bot).pipe(mapProjectionError(thread.id)))
+      (yield* isWorkerQuestionOrigin(thread.id, bot, nodeRunId).pipe(mapProjectionError(thread.id)))
     ) {
       return { kind: "bot", botId: bot.botId };
     }

@@ -1,30 +1,18 @@
-import {
-  CommandId,
-  EventId,
-  MessageId,
-  ThreadId,
-  type IsoDateTime,
-  type WorkAttemptId,
-} from "@exodus/contracts/protocol/identity";
+import { EventId, type IsoDateTime } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type {
-  RemoteRunLocator,
-  WorkAttempt,
-  WorkCompletionWake,
-  WorkItem,
-  WorkOrigin,
-} from "@exodus/contracts/work";
+import type { RemoteRunLocator, WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
 import { recordUsageCostInTx } from "../../execution/usage/usageBudget.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   confirmedWorkerFollowUpText,
-  deliverWorkerOriginNotice,
+  flushRemoteWorkerNotices,
   recordConfirmedOriginObligationInTx,
 } from "../attempt/originConfirmation.ts";
 import { encodeRemoteRunJson } from "../item/workRowCodec.ts";
@@ -41,7 +29,9 @@ import {
   type RemoteWorkerReturn,
 } from "./remoteLease.ts";
 
-// Peer calls have already completed. Publish the same redacted attempt as a reconnect snapshot.
+import { recordRemoteWorkerNoticeInTx, type RemoteNoticeGrants } from "./remoteWorkerNotices.ts";
+
+// Publish the same redacted attempt as a reconnect snapshot. No peer call holds this transaction.
 const commitReceipt = Effect.fn("RemoteWorker.commitReceipt")(function* <
   A extends { readonly changes: ReadonlyArray<DomainProjectionChange> },
   E,
@@ -125,6 +115,33 @@ export const writeDispatchUnknown = Effect.fn("RemoteWorker.writeUnknown")(funct
   `;
 });
 
+// Reserve before crossing the process boundary. Cancellation can only close a
+// never-started attempt if it wins the race with this transaction.
+export const reserveRemoteDispatch = Effect.fn("RemoteWorker.reserveDispatch")(function* (
+  prior: WorkAttempt,
+  now: IsoDateTime,
+) {
+  const result = yield* commitReceipt(
+    now,
+    Effect.gen(function* () {
+      const current = yield* readWorkAttemptInTx(prior.attemptId);
+      const work = yield* readWorkItemInTx(prior.workItemId);
+      if (
+        !current ||
+        current.version !== prior.version ||
+        work?.currentAttemptId !== prior.attemptId ||
+        (work.status !== "running" && work.status !== "open")
+      )
+        return { value: undefined, changes: [] };
+      if (current.phase !== "accepted") return { value: current, changes: [] };
+      yield* writeDispatchUnknown(current.attemptId, now);
+      const reserved = yield* readWorkAttemptInTx(current.attemptId);
+      return { value: reserved, changes: reserved ? [workAttemptChange(reserved)] : [] };
+    }),
+  );
+  return result.value;
+});
+
 const usageFacts = (usage: RemoteRunLocator["usage"] | null) => {
   if (usage === null) {
     return {
@@ -171,158 +188,167 @@ const recordRemoteUsage = Effect.fn("RemoteWorker.recordUsage")(function* (input
   });
 });
 
-const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (input: {
-  readonly attemptId: string;
-  readonly initiatorKind: WorkOrigin["initiator"]["kind"];
-  readonly completionWake: WorkCompletionWake;
-  readonly originThreadId: string | null;
-  readonly returns: ReadonlyArray<RemoteWorkerReturn>;
-  readonly now: IsoDateTime;
-}) {
+const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
+  attempt: WorkAttempt,
+  work: WorkItem,
+  returns: ReadonlyArray<RemoteWorkerReturn>,
+  now: IsoDateTime,
+) {
   const sql = yield* SqlClient.SqlClient;
-  for (const item of input.returns) {
+  const questions: RemoteWorkerReturn[] = [];
+  for (const item of returns) {
+    // A remote return cannot make a security decision visible to a Bot.
     const audience =
-      item.kind === "approval" ? "user" : input.initiatorKind === "bot" ? "bot" : "user";
-    yield* sql`
+      item.kind === "question" && work.origin.initiator.kind === "bot" ? "bot" : "user";
+    const inserted = yield* sql`
       INSERT INTO exodus_remote_worker_returns (
         return_id, attempt_id, kind, audience, prompt, created_at
       ) VALUES (
-        ${item.returnId}, ${input.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${input.now}
+        ${item.returnId}, ${attempt.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${now}
       )
       ON CONFLICT(return_id) DO NOTHING
+      RETURNING return_id
     `;
+    if (inserted.length && audience === "bot") questions.push(item);
   }
-  if (input.completionWake === "never" || input.originThreadId === null) return;
-  const threads = yield* Effect.serviceOption(WorkOriginNoticeWrites);
-  if (Option.isNone(threads)) return;
-  for (const item of input.returns) {
-    yield* threads.value
-      .deliver({
-        commandId: CommandId.make(`server:remote-return:${item.returnId}`),
-        threadId: ThreadId.make(input.originThreadId),
-        messageId: MessageId.make(`remote-return:${item.returnId}`),
-        text: item.prompt,
-        notification: {
-          source: { kind: "command" as const },
-          outcome: "unknown" as const,
-          summary: item.kind === "approval" ? "Remote worker approval" : "Remote worker question",
-          detail: item.prompt,
-        },
-      })
-      .pipe(Effect.ignore);
-  }
+  return questions;
 });
 
-export const finishLocalAttempt = Effect.fn("RemoteWorker.finishLocal")(function* (input: {
-  readonly attemptId: WorkAttemptId;
-  readonly outcome: "completed" | "failed" | "cancelled" | "interrupted";
-  readonly failureReason?: string;
-  readonly receipt?: RemoteProgress;
+interface Settlement {
+  readonly attempt: WorkAttempt;
+  readonly canPublish: Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
+  readonly noticeGrants: RemoteNoticeGrants;
   readonly now: IsoDateTime;
-}) {
+  readonly receipt?: RemoteProgress;
+  readonly outcome?: "completed" | "failed" | "cancelled";
+  readonly failureReason?: string;
+}
+
+export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(function* (
+  input: Settlement,
+) {
+  const { attempt, now, receipt, outcome } = input;
   const committed = yield* commitReceipt(
-    input.now,
+    now,
     Effect.gen(function* () {
-      if (input.receipt) yield* writeRemoteProgress(input.receipt);
-      return yield* recordAttemptTerminalInTx({
-        attemptId: input.attemptId,
-        outcome: input.outcome,
-        result: null,
-        failureReason:
-          input.failureReason !== undefined
-            ? input.failureReason
-            : input.outcome === "completed"
-              ? null
-              : input.outcome,
-        now: input.now,
-      });
+      const current = yield* readWorkAttemptInTx(attempt.attemptId);
+      const work = yield* readWorkItemInTx(attempt.workItemId);
+      if (
+        !current ||
+        current.version !== attempt.version ||
+        current.phase === "result_committed" ||
+        !work
+      ) {
+        return { changes: [], value: null };
+      }
+      const publish =
+        work.currentAttemptId === attempt.attemptId &&
+        (work.status === "open" || work.status === "running") &&
+        (yield* input.canPublish);
+      const progress = receipt ? yield* writeRemoteProgress(receipt) : { changes: [] };
+      const questions =
+        publish && receipt ? yield* recordReturns(current, work, receipt.lease.returns, now) : [];
+      const terminal = outcome
+        ? yield* recordAttemptTerminalInTx({
+            attemptId: current.attemptId,
+            outcome,
+            result: null,
+            failureReason: input.failureReason ?? (outcome === "completed" ? null : outcome),
+            now,
+          })
+        : null;
+      const wake =
+        publish &&
+        completionWakeOf(current.completionWake) === "origin" &&
+        work.origin.initiator.kind === "bot";
+      if (terminal) {
+        if (receipt) {
+          yield* recordRemoteUsage({
+            attempt: terminal.attempt,
+            botId: work.responsibleBotId,
+            environmentId: receipt.environmentId,
+            now,
+          });
+        }
+        if (wake && outcome) {
+          yield* recordConfirmedOriginObligationInTx(current.attemptId);
+          yield* recordRemoteWorkerNoticeInTx({
+            noticeId: `worker-result:${current.attemptId}`,
+            attemptId: current.attemptId,
+            kind: "confirmed",
+            text: confirmedWorkerFollowUpText({
+              outcome,
+              failureReason: terminal.attempt.failureReason,
+              resultText: terminal.attempt.remoteRun?.resultText ?? null,
+              cancelled: terminal.workItem.status === "cancelled",
+            }),
+            outcome,
+            grants: input.noticeGrants,
+            now,
+          });
+        } else {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${current.attemptId}`;
+        }
+      }
+      if (wake) {
+        for (const item of questions) {
+          yield* recordRemoteWorkerNoticeInTx({
+            noticeId: `remote-return:${item.returnId}`,
+            attemptId: current.attemptId,
+            kind: "question",
+            text: item.prompt,
+            outcome: "unknown",
+            grants: input.noticeGrants,
+            now,
+          });
+        }
+      }
+      return { changes: terminal?.changes ?? progress.changes, value: true };
     }),
   );
-  const attempt = committed.attempt;
-  const workItem = committed.workItem;
-  const wake = completionWakeOf(attempt.completionWake);
-  const sql = yield* SqlClient.SqlClient;
-  if (wake === "never") {
-    yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}`;
-    return committed;
-  }
-  if (workItem.origin.initiator.kind === "bot") {
-    yield* recordConfirmedOriginObligationInTx(attempt.attemptId);
-    const threads = yield* Effect.serviceOption(WorkOriginNoticeWrites);
-    if (Option.isSome(threads) && workItem.origin.conversationId !== null) {
-      const [originThread] = yield* sql<{ readonly thread_id: string }>`
-        SELECT thread_id FROM exodus_execution_bindings
-        WHERE binding_id = ${workItem.origin.bindingId}
-      `;
-      if (originThread !== undefined) {
-        yield* deliverWorkerOriginNotice(threads.value.deliver, {
-          threadId: originThread.thread_id as ThreadId,
-          attemptId: attempt.attemptId,
-          kind: "confirmed",
-          workerOutcome: input.outcome,
-          text: confirmedWorkerFollowUpText({
-            outcome: input.outcome,
-            failureReason: attempt.failureReason,
-            resultText: attempt.remoteRun?.resultText ?? null,
-            cancelled: workItem.status === "cancelled",
-          }),
-        }).pipe(Effect.ignore);
-      }
-    }
-  }
-  return committed;
+  if (!committed.value) return;
+  const threads = yield* Effect.serviceOption(WorkOriginNoticeWrites);
+  if (Option.isSome(threads))
+    yield* flushRemoteWorkerNotices(threads.value.deliver, attempt.attemptId);
 });
 
 export const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input: {
   readonly attempt: WorkAttempt;
   readonly workItem: WorkItem;
+  readonly canPublish: Settlement["canPublish"];
+  readonly noticeGrants: RemoteNoticeGrants;
   readonly lease: RemoteLease;
   readonly now: IsoDateTime;
 }) {
-  const environmentId =
-    input.attempt.targetEnvironmentId ?? input.workItem.targetEnvironmentId ?? "";
-  if (input.lease.phase === "unknown") {
-    if (input.attempt.phase === "accepted")
-      yield* writeDispatchUnknown(input.attempt.attemptId, input.now);
+  const { attempt, lease, now, canPublish } = input;
+  const environmentId = attempt.targetEnvironmentId ?? input.workItem.targetEnvironmentId ?? "";
+  if (lease.receiptKey !== attempt.dispatchReceiptKey) return;
+  if (lease.phase === "unknown") {
+    if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
     return;
   }
-  const receipt = { attempt: input.attempt, lease: input.lease, environmentId, now: input.now };
-  if (input.lease.phase === "running") {
-    yield* commitReceipt(input.now, writeRemoteProgress(receipt));
-    yield* recordReturns({
-      attemptId: input.attempt.attemptId,
-      initiatorKind: input.workItem.origin.initiator.kind,
-      completionWake: completionWakeOf(input.attempt.completionWake),
-      originThreadId: null,
-      returns: input.lease.returns,
-      now: input.now,
-    });
+  const previous = attempt.remoteRun;
+  if (
+    lease.runId === null ||
+    lease.threadId === null ||
+    lease.bindingId === null ||
+    (attempt.runId !== null && attempt.runId !== lease.runId) ||
+    lease.workspaceStrategy !== (attempt.workspaceStrategy ?? "project_root") ||
+    lease.remoteProjectId !== (attempt.remoteProjectId ?? null) ||
+    (previous &&
+      (previous.runId !== lease.runId ||
+        previous.bindingId !== lease.bindingId ||
+        previous.threadId !== lease.threadId))
+  ) {
     return;
   }
-  const outcome =
-    input.lease.phase === "completed"
-      ? "completed"
-      : input.lease.phase === "failed"
-        ? "failed"
-        : "cancelled";
-  const finished = yield* finishLocalAttempt({
-    attemptId: input.attempt.attemptId,
-    receipt,
-    outcome,
-    now: input.now,
-  });
-  yield* recordRemoteUsage({
-    attempt: finished.attempt,
-    botId: input.workItem.responsibleBotId,
-    environmentId,
-    now: input.now,
-  });
-  yield* recordReturns({
-    attemptId: input.attempt.attemptId,
-    initiatorKind: input.workItem.origin.initiator.kind,
-    completionWake: completionWakeOf(input.attempt.completionWake),
-    originThreadId: null,
-    returns: input.lease.returns,
-    now: input.now,
+  yield* settleRemoteAttempt({
+    attempt,
+    canPublish,
+    noticeGrants: input.noticeGrants,
+    now,
+    receipt: { attempt, lease, environmentId, now },
+    ...(lease.phase === "running" ? {} : { outcome: lease.phase }),
   });
 });

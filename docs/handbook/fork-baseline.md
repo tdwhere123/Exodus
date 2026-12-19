@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Worker dispatch and recovery
+
+Worker admission freezes a task identity. The dispatch receipt and the original
+prompt Run establish execution. Settlement, answer routing and question wakes
+follow accepted responses from that Run. Cancellation preserves unresolved
+dispatches. Remote notices retain their original text and grant revision through
+restart and share the origin confirmation sweep. The engine still projects
+delegated tasks for completion delivery and legacy readers.
+
 ### Binding queue and execution records
 
 The kernel owns intake and thread locks, queue admission order, claims and

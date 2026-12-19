@@ -25,7 +25,6 @@ import {
   type WorkAttemptId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,10 +32,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import {
-  workerDelegationCommandId,
-  workerSnapshotId,
-} from "../../../src/execution/binding/DispatchEffect.ts";
 import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -371,18 +366,11 @@ it.effect(
         SET status = 'succeeded', outcome_code = 'succeeded'
         WHERE thread_id = ${recovered.attempt.childThreadId} AND effect_type = 'exodus.native.dispatch'
       `;
-      const recoveredSubagentId = derive.delegatedTaskNode({
-        commandId: workerDelegationCommandId(workerSnapshotId(recovered.attempt.attemptId)),
-      });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_subagents (
-          subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id,
-          origin, status, updated_at, payload_json
-        ) VALUES (
-          ${recoveredSubagentId}, ${MAIN_THREAD_ID}, ${MAIN_RUN_ID}, 'node-root-1', 'pi',
-          ${recovered.attempt.childThreadId}, 'app_owned', 'completed', ${T1},
-          '{"completionWake":"always"}'
-        )
+        UPDATE exodus_runs SET payload_json = json_set(payload_json, '$.userMessageId',
+          (SELECT json_extract(payload_json, '$.message.messageId') FROM exodus_effect_outbox
+           WHERE thread_id = ${recovered.attempt.childThreadId} AND effect_type = 'exodus.native.dispatch' LIMIT 1))
+        WHERE run_id = ${recoveredRunId}
       `;
       yield* reconcileWorkOnStartup();
       const recoveredItem = (yield* readWorkItemInTx(recovered.workItem.workItemId))!;

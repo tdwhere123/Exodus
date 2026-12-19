@@ -12,6 +12,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
 import { readWorkerOrigin } from "./workAdmission.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
+import {
+  readPendingRemoteWorkerNotices,
+  readRemoteNoticeOrigin,
+} from "../remote/remoteWorkerNotices.ts";
 
 // The row is the owed origin-thread delivery. It survives dispatch_unknown,
 // result_pending, and result_committed. It is removed after the notice is delivered
@@ -176,6 +180,57 @@ const readTerminalResultText = Effect.fn("WorkOriginConfirmation.readResultText"
   return row?.text ?? null;
 });
 
+// Online settlement and restart recovery consume the same frozen remote command.
+export const flushRemoteWorkerNotices = Effect.fn("WorkOriginConfirmation.flushRemote")(function* (
+  deliver: WorkOriginNoticeWrites["Service"]["deliver"],
+  attemptId?: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const pending = yield* readPendingRemoteWorkerNotices(attemptId);
+  for (const notice of pending) {
+    yield* Effect.gen(function* () {
+      if (notice.kind === "confirmed" && (yield* originReceiptIsFinal(notice.attempt_id))) {
+        yield* clearOriginObligationInTx(notice.attempt_id);
+        return;
+      }
+      const origin = yield* readRemoteNoticeOrigin(notice);
+      if (!origin) return;
+      if (notice.kind === "confirmed") {
+        yield* deliverWorkerOriginNotice(deliver, {
+          threadId: origin.threadId,
+          attemptId: notice.attempt_id,
+          kind: "confirmed",
+          workerOutcome: notice.outcome,
+          text: notice.text,
+        });
+      } else {
+        yield* deliver({
+          commandId: CommandId.make(`server:${notice.notice_id}`),
+          messageId: MessageId.make(notice.notice_id),
+          threadId: origin.threadId,
+          text: notice.text,
+          notification: {
+            source: { kind: "command" },
+            outcome: "unknown",
+            summary: "Remote worker question",
+            detail: notice.text,
+          },
+        });
+      }
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE exodus_remote_worker_notices SET delivered_at = ${DateTime.formatIso(yield* DateTime.now)} WHERE notice_id = ${notice.notice_id}`;
+          if (notice.kind === "confirmed") yield* settleObservedOriginNoticeInTx(notice.attempt_id);
+        }),
+      );
+    }).pipe(
+      Effect.catch((cause) => Effect.logWarning("Remote worker notice delivery failed", cause)),
+    );
+  }
+  const remaining = yield* readPendingRemoteWorkerNotices(attemptId);
+  return remaining.length > 0;
+});
+
 export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flush")(function* (
   deliver: WorkOriginNoticeWrites["Service"]["deliver"],
   threadId: ThreadId,
@@ -187,6 +242,10 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}
   `;
   if (owed === undefined) return;
+  if (attempt.targetEnvironmentId !== undefined && attempt.targetEnvironmentId !== "local") {
+    yield* flushRemoteWorkerNotices(deliver, attempt.attemptId);
+    return;
+  }
   if (yield* originReceiptIsFinal(attempt.attemptId)) {
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
@@ -230,10 +289,12 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
 export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed")(
   function* (deliver: WorkOriginNoticeWrites["Service"]["deliver"]) {
     const sql = yield* SqlClient.SqlClient;
+    const remotePending = yield* flushRemoteWorkerNotices(deliver);
     const owed = yield* sql<{ readonly threadId: ThreadId }>`
       SELECT attempt.child_thread_id AS threadId
       FROM exodus_work_origin_confirmations owed
       JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
+      WHERE attempt.target_environment_id = 'local'
     `;
     for (const row of owed) {
       yield* flushOwedOriginConfirmation(deliver, row.threadId).pipe(
@@ -246,10 +307,11 @@ export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.fl
       SELECT 1 AS pending
       FROM exodus_work_origin_confirmations owed
       JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
-      WHERE owed.kind = 'unconfirmed' OR attempt.phase = 'result_committed'
+      WHERE attempt.target_environment_id = 'local'
+        AND (owed.kind = 'unconfirmed' OR attempt.phase = 'result_committed')
       LIMIT 1
     `;
-    return remaining.length > 0;
+    return remotePending || remaining.length > 0;
   },
   Effect.catch((cause) =>
     Effect.logWarning("Worker origin confirmation retry failed", cause).pipe(Effect.as(true)),

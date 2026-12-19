@@ -664,7 +664,11 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     childThreadId: prepared.childThreadId,
     launchMode,
     parentRunId: parent?.runId ?? null,
-    delegatedTaskId: null,
+    // This names the intended dispatch. Only a committed receipt and Run prove admission.
+    delegatedTaskId:
+      parent === null
+        ? null
+        : derive.delegatedTaskNode({ commandId: workerDelegationCommandId(snapshot.snapshotId) }),
     executionSnapshotId: snapshot.snapshotId,
     // The local projectless preparation selected a per-attempt scratch directory.
     ...(prepared.projectId === null ? { workspaceStrategy: "isolated_scratch" as const } : {}),

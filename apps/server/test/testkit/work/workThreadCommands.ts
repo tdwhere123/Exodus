@@ -20,7 +20,14 @@ export function mockWorkThreadCommands(commands: Partial<ThreadManagementService
       ...commands,
       dispatch: () => Effect.die("Work writes must go through the kernel"),
     }),
-    Layer.mock(BindingExecution)({ stopExecution: write }),
+    Layer.mock(BindingExecution)({
+      stopExecution: write,
+      delegateWorker: (command, snapshotId) =>
+        (
+          commands.requestDelegatedTask?.(command, snapshotId) ??
+          Effect.die("Unexpected Worker delegation")
+        ).pipe(Effect.asVoid),
+    }),
     Layer.succeed(WorkOriginNoticeWrites, makeWorkOriginNoticeWrites(write)),
   );
 }

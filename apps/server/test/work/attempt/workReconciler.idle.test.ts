@@ -42,9 +42,15 @@ import {
 } from "../../../src/work/attempt/workReconciler.ts";
 import {
   cancelWorkItemInTx,
+  markAttemptDispatchUnknownInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
 } from "../../../src/work/item/workStore.ts";
+import { reconcileWorkOnStartup } from "../../../src/work/attempt/workRecovery.ts";
+import {
+  readAttemptAdmissionInTx,
+  settleAttemptInTx,
+} from "../../../src/work/attempt/attemptSettlement.ts";
 import { recordConfirmedOriginObligationInTx } from "../../../src/work/attempt/originConfirmation.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";
@@ -222,7 +228,7 @@ const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string)
   yield* sql`
     INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
-    ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, '{}', 'pi')
+    ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, ${JSON.stringify({ userMessageId: `worker-prompt-${created.attempt.attemptId}` })}, 'pi')
   `;
   return {
     childThreadId,
@@ -375,7 +381,7 @@ it.effect("reconciles unresolved attempts on startup recovery without lingering 
       yield* sql`
         INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
-        ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'completed', ${t1}, '{}', 'pi')
+        ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'completed', ${t1}, ${JSON.stringify({ userMessageId: `worker-prompt-${attemptId}` })}, 'pi')
       `;
       yield* sql`
         INSERT INTO exodus_messages (
@@ -515,4 +521,141 @@ it.effect(
       assert.equal(closed, 2);
       assert.lengthOf(cursors, 2);
     }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+const seedQuestion = Effect.fn("seedQuestion")(function* (
+  childThreadId: ThreadId,
+  runId: RunId,
+  status: "pending" | "resolved",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_runtime_interactions (runtime_request_id, thread_id, node_id, run_id, kind, status, created_at, payload_json)
+    VALUES ('question', ${childThreadId}, 'question-node', ${runId}, 'user_input', ${status}, ${t1},
+      '{"responseCapability":{"type":"message"}}')
+  `;
+});
+
+it.effect("requires the original prompt and never replaces the admitted Run", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* seedRunningWorker("identity");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_runs SET payload_json = '{"userMessageId":"unrelated"}' WHERE run_id = ${worker.runId}`;
+    let attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+    assert.equal((yield* readAttemptAdmissionInTx(attempt)).confirmed, false);
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.runId, null);
+    yield* sql`UPDATE exodus_runs SET payload_json = ${JSON.stringify({ userMessageId: `worker-prompt-${worker.attemptId}` })} WHERE run_id = ${worker.runId}`;
+    yield* settleAttemptInTx(attempt, t1);
+    attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+    assert.equal(attempt.runId, worker.runId);
+    yield* sql`UPDATE exodus_execution_snapshots SET run_id = 'unrelated-run' WHERE snapshot_id = ${attempt.executionSnapshotId}`;
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.runId, worker.runId);
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_pending");
+  }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+it.effect("accepts a dispatch receipt without inventing a Run before it is visible", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* seedRunningWorker("receipt");
+    const sql = yield* SqlClient.SqlClient;
+    const attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+    yield* sql`DELETE FROM exodus_runs WHERE run_id = ${worker.runId}`;
+    yield* sql`UPDATE exodus_execution_snapshots SET run_id = NULL WHERE snapshot_id = ${attempt.executionSnapshotId}`;
+    yield* sql`
+      INSERT INTO exodus_effect_outbox (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at)
+      VALUES ('receipt-effect', 'receipt-command', ${worker.childThreadId}, 'exodus.native.dispatch',
+        ${JSON.stringify({ snapshotId: attempt.executionSnapshotId, message: { worker: { attemptId: worker.attemptId } } })},
+        'running', ${t1}, ${t1}, ${t1})
+    `;
+    yield* sql`
+      INSERT INTO exodus_command_receipts (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+      VALUES ('server:exodus:dispatch:receipt-effect', 'thread', ${worker.childThreadId}, 'message.dispatch', ${t1}, 0, 'accepted', NULL)
+    `;
+    assert.deepEqual(yield* readAttemptAdmissionInTx(attempt), { confirmed: true, runId: null });
+    yield* cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null });
+    assert.notEqual((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_committed");
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.runId, null);
+    assert.notEqual((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_committed");
+    yield* sql`UPDATE exodus_command_receipts SET status = 'rejected' WHERE command_id = 'server:exodus:dispatch:receipt-effect'`;
+    assert.deepEqual(yield* readAttemptAdmissionInTx(attempt), { confirmed: false, runId: null });
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.terminalOutcome, "cancelled");
+  }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+it.effect(
+  "requires response lineage for continuation settlement and preserves the admission Run",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const worker = yield* seedRunningWorker("lineage");
+      const sql = yield* SqlClient.SqlClient;
+      const attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+      yield* sql`
+      INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
+      SELECT 'worker-response:' || snapshot_id || ':answer-command',
+        json_set(snapshot_json, '$.snapshotId', 'worker-response:' || snapshot_id || ':answer-command'), 'continuation-run'
+      FROM exodus_execution_snapshots WHERE snapshot_id = ${attempt.executionSnapshotId}
+    `;
+      yield* sql`
+      INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id)
+      VALUES ('continuation-run', ${worker.childThreadId}, 2, 'pi', 'failed', ${t1}, '{"userMessageId":"async-answer:question"}', 'pi')
+    `;
+      yield* reconcileWorkOnStartup();
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_pending");
+      yield* seedQuestion(worker.childThreadId, worker.runId, "resolved");
+      yield* sql`
+      INSERT INTO exodus_command_receipts (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+      VALUES ('answer-command', 'thread', ${worker.childThreadId}, 'runtime-request.respond', ${t1}, 0, 'accepted', NULL)
+    `;
+      yield* settleAttemptInTx((yield* readWorkAttemptInTx(worker.attemptId))!, t1);
+      const settled = (yield* readWorkAttemptInTx(worker.attemptId))!;
+      assert.equal(settled.phase, "result_committed");
+      assert.equal(settled.terminalOutcome, "failed");
+      assert.equal(settled.runId, worker.runId);
+      yield* reconcileWorkOnStartup();
+      assert.deepEqual(yield* readWorkAttemptInTx(worker.attemptId), settled);
+    }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+it.effect("keeps pending message questions as a terminal fence online and after restart", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* seedRunningWorker("question-fence");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_runs SET status = 'failed' WHERE run_id = ${worker.runId}`;
+    yield* seedQuestion(worker.childThreadId, worker.runId, "pending");
+    yield* settleAttemptInTx((yield* readWorkAttemptInTx(worker.attemptId))!, t1);
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_pending");
+    yield* sql`UPDATE exodus_runtime_interactions SET status = 'resolved' WHERE runtime_request_id = 'question'`;
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.terminalOutcome, "failed");
+  }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+it.effect("keeps an unknown dispatch recoverable when cancelled before its Run appears", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* seedRunningWorker("late-cancel");
+    const sql = yield* SqlClient.SqlClient;
+    const attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+    yield* sql`UPDATE exodus_execution_snapshots SET run_id = NULL WHERE snapshot_id = ${attempt.executionSnapshotId}`;
+    yield* markAttemptDispatchUnknownInTx({ attemptId: worker.attemptId, now: t1 });
+    yield* cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null });
+    yield* reconcileWorkOnStartup();
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+    yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${worker.runId} WHERE snapshot_id = ${attempt.executionSnapshotId}`;
+    yield* sql`UPDATE exodus_runs SET status = 'interrupted' WHERE run_id = ${worker.runId}`;
+    yield* reconcileWorkOnStartup();
+    const recovered = (yield* readWorkAttemptInTx(worker.attemptId))!;
+    assert.equal(recovered.runId, worker.runId);
+    assert.equal(recovered.terminalOutcome, "interrupted");
+    assert.isTrue(recovered.isArchivedLateResult);
+  }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
 );

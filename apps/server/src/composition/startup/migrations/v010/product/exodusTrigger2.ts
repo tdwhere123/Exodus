@@ -48,6 +48,7 @@ export const exodusTrigger2Ddl = [
       OR NEW.created_at <> OLD.created_at
       OR NEW.version < OLD.version
       OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)
+      OR (OLD.delegated_task_id IS NOT NULL AND NEW.delegated_task_id IS NOT OLD.delegated_task_id)
       OR (OLD.phase = 'result_committed' AND (
         NEW.phase <> 'result_committed'
         OR NEW.terminal_outcome IS NOT OLD.terminal_outcome

@@ -53,17 +53,29 @@ export const makeBindingSend = (
 export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function* (
   store: Pick<ProjectionStoreV2["Service"], "findThread">,
   settings: Pick<ServerSettingsService["Service"], "getSettings">,
-  command: SendMessage,
-  opening: OpenThread | null,
+  command: OrchestrationV2ServerCommand,
+  opening: OpenThread | null | undefined,
 ) {
-  const thread = yield* store.findThread(command.threadId).pipe(mapDispatchError(command));
-  const target = thread ?? opening;
   const reject = (cause: string) =>
     new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,
       cause,
     });
+  if (command.type === "delegated_task.request" && "projectId" in command) {
+    if (
+      !resolveProjectProviderInstanceEnabled(
+        yield* settings.getSettings.pipe(Effect.orDie),
+        command.projectId,
+        command.modelSelection.instanceId,
+      )
+    )
+      return yield* reject("The provider for this project is disabled.");
+    return null;
+  }
+  if (command.type !== "message.dispatch" || opening === undefined) return null;
+  const thread = yield* store.findThread(command.threadId).pipe(mapDispatchError(command));
+  const target = thread ?? opening;
   if (
     target === null ||
     (thread !== null &&
@@ -94,6 +106,7 @@ export function bindingPorts(
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<unknown, OrchestratorV2Error>,
   sendMessage: Parameters<typeof makeBindingSend>[0],
+  delegateWorker: BindingExecution["Service"]["delegateWorker"],
 ) {
   const send = makeBindingSend(sendMessage);
   const bindingWrite = (write: Effect.Effect<unknown, OrchestratorV2Error>) =>
@@ -119,6 +132,7 @@ export function bindingPorts(
         dispatchWithReceipt(command).pipe(Effect.provideService(StrictNativeForkRequested, true)),
       ),
     (command) => bindingWrite(dispatchWithReceipt(command)),
+    delegateWorker,
   );
   return Context.make(BindingSend, send).pipe(
     Context.add(BindingExecution, bindings),

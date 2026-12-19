@@ -529,6 +529,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           writeBinding,
           writeBinding,
           writeBinding,
+          () => Effect.die("Unexpected Worker delegation"),
         ),
       );
 

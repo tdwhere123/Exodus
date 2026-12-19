@@ -16,6 +16,7 @@ export const exodusTable2Ddl = [
       runtime_request_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
       node_id TEXT NOT NULL,
+      run_id TEXT,
       provider_turn_id TEXT,
       kind TEXT NOT NULL,
       status TEXT NOT NULL,

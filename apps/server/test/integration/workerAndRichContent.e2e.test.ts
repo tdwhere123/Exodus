@@ -186,6 +186,9 @@ it.effect(
       expect(convSnapshot?.conversationId).toBe(mainConversation.conversationId);
       expect(convSnapshot?.projectId).toBe(PROJECT_ALPHA);
 
+      assert(convWork.attempt.executionSnapshotId != null);
+      const commandId = workerDelegationCommandId(convWork.attempt.executionSnapshotId);
+      expect(convWork.attempt.delegatedTaskId).toBe(derive.delegatedTaskNode({ commandId }));
       // Reconcile completion of the conversational Worker -> result publication + UI/user delivery receipts.
       const childRunId = RunId.make("run:journey:worker-conv-1");
       const childMsgId = MessageId.make("msg:journey:worker-conv-1");
@@ -218,7 +221,7 @@ it.effect(
           run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json, provider_instance_id
         ) VALUES (
           ${childRunId}, ${convWork.childThreadId}, 1, 'pi', 'completed', ${JOURNEY_TIME}, ${JOURNEY_TIME},
-          '{}', ${DEFAULT_PI_INSTANCE}
+          ${JSON.stringify({ userMessageId: derive.delegatedTaskMessage({ commandId }) })}, ${DEFAULT_PI_INSTANCE}
         )
       `;
       yield* sql`
@@ -232,20 +235,6 @@ it.effect(
       yield* sql`
         UPDATE exodus_execution_snapshots SET run_id = ${childRunId}
         WHERE snapshot_id = ${convWork.attempt.executionSnapshotId}
-      `;
-      assert(convWork.attempt.executionSnapshotId != null);
-      const delegatedTaskId = derive.delegatedTaskNode({
-        commandId: workerDelegationCommandId(convWork.attempt.executionSnapshotId),
-      });
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_subagents (
-          subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id,
-          origin, status, updated_at, payload_json
-        ) VALUES (
-          ${delegatedTaskId}, ${mainSend.result.threadId}, ${convParentRunId}, 'node:journey:work-conv-root',
-          'pi', ${convWork.childThreadId}, 'app_owned', 'completed', ${JOURNEY_TIME},
-          '{"completionWake":"always"}'
-        )
       `;
       const outbox = yield* EffectOutboxV2;
       const effects = yield* outbox.listByCommandId(admissionEffectCommandId(convStart.receiptId));

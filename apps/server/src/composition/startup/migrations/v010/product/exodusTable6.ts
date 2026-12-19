@@ -147,6 +147,17 @@ export const exodusTable6Ddl = [
       created_at TEXT NOT NULL
     ) STRICT
   `,
+  `CREATE TABLE exodus_remote_worker_notices (
+      notice_id TEXT PRIMARY KEY NOT NULL,
+      attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id),
+      kind TEXT NOT NULL CHECK (kind IN ('question', 'confirmed')),
+      text TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK (outcome IN ('unknown', 'completed', 'failed', 'cancelled')),
+      grants_json TEXT NOT NULL CHECK (json_valid(grants_json)),
+      created_at TEXT NOT NULL,
+      delivered_at TEXT
+    ) STRICT
+  `,
   `CREATE TABLE exodus_calendar_checkpoints (
       subscription_id TEXT PRIMARY KEY
         REFERENCES exodus_observation_cursors(subscription_id) ON DELETE CASCADE,

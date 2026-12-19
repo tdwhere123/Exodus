@@ -50,6 +50,15 @@
 
 **K0 守卫与样本。** 旧例外只减不增。桌面启动与首屏、投影基准共用两段合成历史，已由 `node scripts/fixtures/desktop-launch/rebuild.js` 通过真实迁移重建。投影基准使用实际 EventSink 和存储层，`node scripts/exodus/bench/execution/bench-projection.mjs` 默认 1000 条消息、预热 6 次、30 次采样，服务端快照 p50/p95 为 5.68/7.11 ms，增量为 1.51/2.72 ms。仅测同步处理与序列化，不含网络与渲染。K7 更换投影时重新生成和复测。
 
+**K5 · 已接入派发与结算，仍有旧投影消费者。** 预留委派 ID 只标识 WorkAttempt。内核在父线程锁内核对项目启用状态与快照，已接单的命令不重发。首次 Run 必须匹配原始提示。交互按 run_id 记录，继续执行沿已回答问题、成功回执与续答消息追溯。取消后保留未确认的派发，迟到结果归档。远端首次接单前持久化派发状态，取消后只停止和对账。远端通知在接收事务内冻结正文和授权版本，沿用来源通知扫描，撤权后不补发。
+
+已删除 WorkReconciler 对线程管理服务的依赖、结算与恢复对旧子任务投影的推断及 3 条结构例外。源码 +1020/−619，测试含建表基线 +833/−79。用 Node 26.13.1、pnpm 12.14.0 在仓库根串行执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2`，各批筛选如下。
+
+- `workerAndRichContent.e2e workerOriginFollowUp workReconciler.idle workCancelConvergence runtimeResponseActor.test workerQuestionRouting.integration workerCompletionWake workerDispatchFailure test/work/attempt/workCausalGuards.test.ts`，9 文件 55 项通过。
+- `test/work/remote/ test/work/item/workService.test.ts workerUnconfirmedNotice workCancelConvergence workReconciler.idle`，5 文件 46 项通过。远端使用本地模拟对端及真实 SQLite 重开，未连接其他机器。
+- `pnpm exec vp run --filter @exodus/server build` 构建 Web 和宿主，`node .github/scripts/verify-conversation-journey.mjs . --browser worker` 在沙箱 Chromium 通过。Main 仅收到一次结果，收件箱和动态可见，引用留在未发草稿。
+- `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 与 `pnpm check:structure` 通过。问题反应器、完成通知的认领与取消、部分查询和远程委派仍依赖旧子任务投影。K5 尚未完成删除，双机与整包桌面仍为 `NOT_VERIFIED`。
+
 **K4 共享写入与执行记录。** `c420cd299` 把普通发送与绑定投递交给同一个收件锁和线程写锁，统一重放、发送前补推进、插话提交后推进，移除旧执行器、重复加锁和 7 条引擎导入豁免。源码 +409/−346，测试 +348/−26。随后由内核选择 FIFO 候选、检查暂停与插话栅栏、认领、处理启动失败和终态推进。移除旧顺序和可执行策略，删除 4 条导入、22 条 SQL 和 1 条函数长度豁免，收紧 7 条函数预算。新库基线 `1_ExodusV010ExecutionRecords`。同一事件事务对 `exodus_runs`、`exodus_runtime_interactions`、`exodus_messages` 单写，旧投影仍提供线程谱系和搜索资格，K7 删除。第二批源码 +1268/−1118，测试 +598/−393。
 
 **K4 业务入口。** Work 来源通知复用绑定发送的锁、项目及模型准入与回执，不允许打开已消失的线程。Main、Room、Fork 的绑定控制只读 thread、runs、attempts，严格原生分支保留源与目标的锁。分段打开、成员移除、Worker 取消与 Bot 删除共用写入口，移除旧公开控制方法和 22 条导入豁免。源码 +336/−223，测试 +493/−218。首次跨域回归暴露 3 处夹具错误（上下文合并未移除服务、测试 provider 被禁用），修正后 14 文件 82 项通过。原生提交适配和部分维护、委派、投影消费者仍在 engine 内，需随生命周期、协议及投影切换后删除。

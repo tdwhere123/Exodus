@@ -17,6 +17,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  workerContinuationSnapshotPrefix,
+  workerRunLineage,
+} from "./continuation/workerRunLineage.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "./continuation/workflowWorkerContinuation.ts";
@@ -34,9 +38,6 @@ export const runtimeResponseMessageId = (requestId: string) =>
 
 export const workerOverrideMessageId = (commandId: CommandId) =>
   MessageId.make(`human-override:${commandId}`);
-
-export const workerContinuationSnapshotPrefix = (snapshotId: ExecutionSnapshotId) =>
-  `worker-response:${snapshotId}:`;
 
 export type RuntimeRequestResponseActor = "user" | "agent" | "system";
 
@@ -114,37 +115,55 @@ export const isNonWakingWorkerSubagent = (input: {
   );
 };
 
+// The request's Run must belong to the current attempt's frozen execution, including
+// admitted answer continuations. Thread lineage and subagent projections are not credentials.
 export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestionOrigin")(
-  function* (workerThreadId: ThreadId, caller: ExecutionCallerContext) {
+  function* (threadId: ThreadId, caller: ExecutionCallerContext, requestRunId?: RunId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     if (sql === undefined || caller.kind === "ephemeral_worker") return false;
     const [origin] = yield* sql`
-    SELECT 1
-    FROM exodus_work_attempts attempt
-    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
-      AND work.work_item_id = attempt.work_item_id
-    JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
-    JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
-    JOIN exodus_bots bot ON bot.bot_id = origin.bot_id
-    JOIN orchestration_v2_projection_threads parent ON parent.thread_id = origin.thread_id
-    JOIN orchestration_v2_projection_threads child ON child.thread_id = worker.thread_id
-    WHERE attempt.child_thread_id = ${workerThreadId} AND worker.thread_id = ${workerThreadId}
-      AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
-      AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = ${caller.botId}
-      AND work.status IN ('open', 'running', 'waiting') AND attempt.phase <> 'result_committed'
-      AND origin.bot_id = ${caller.botId} AND origin.thread_id = ${caller.threadId}
-      AND origin.binding_id = ${caller.bindingId} AND origin.generation = ${caller.generation}
-      AND origin.kind <> 'ephemeral_worker' AND origin.status = 'valid'
-      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
-      AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
-      AND child.archived_at IS NULL AND child.deleted_at IS NULL
-      AND (worker.project_id IS NULL OR EXISTS (
-        SELECT 1 FROM exodus_bot_project_grants grant_row
-        WHERE grant_row.bot_id = origin.bot_id AND grant_row.project_id = worker.project_id
-          AND grant_row.status = 'active'
-      ))
-    LIMIT 1
-  `;
+      ${workerRunLineage(sql, threadId)}
+      SELECT 1
+      FROM exodus_work_attempts attempt
+      JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+        AND work.work_item_id = attempt.work_item_id
+      JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
+      JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
+        AND frozen.binding_id = worker.binding_id AND frozen.binding_generation = worker.generation
+        AND frozen.thread_id = worker.thread_id
+        AND (attempt.run_id IS NULL OR frozen.run_id = attempt.run_id)
+      JOIN owned ON owned.initial_id = frozen.snapshot_id AND owned.run_id = COALESCE(${requestRunId ?? null}, frozen.run_id)
+      JOIN exodus_execution_snapshots response ON response.run_id = owned.run_id
+      JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
+      JOIN exodus_bots bot ON bot.bot_id = origin.bot_id
+      JOIN exodus_bots responsible ON responsible.bot_id = worker.bot_id
+      JOIN orchestration_v2_projection_threads parent ON parent.thread_id = origin.thread_id
+      JOIN orchestration_v2_projection_threads child ON child.thread_id = worker.thread_id
+      WHERE attempt.child_thread_id = ${threadId} AND worker.thread_id = ${threadId}
+        AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
+        AND worker.bot_id = work.responsible_bot_id AND worker.project_id IS work.project_id
+        AND worker.project_id IS json_extract(frozen.snapshot_json, '$.projectId')
+        AND worker.project_id IS json_extract(response.snapshot_json, '$.projectId')
+        AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = ${caller.botId}
+        AND work.status IN ('open', 'running', 'waiting') AND attempt.phase <> 'result_committed'
+        AND origin.bot_id = ${caller.botId} AND origin.thread_id = ${caller.threadId}
+        AND origin.binding_id = ${caller.bindingId} AND origin.generation = ${caller.generation}
+        AND origin.conversation_id = ${caller.conversationId} AND origin.project_id IS ${caller.projectId}
+        AND origin.kind = ${caller.kind} AND origin.kind <> 'ephemeral_worker' AND origin.status = 'valid'
+        AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+        AND responsible.lifecycle = 'active' AND responsible.deletion_barrier_at IS NULL
+        AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
+        AND child.archived_at IS NULL AND child.deleted_at IS NULL
+        AND (worker.project_id IS NULL OR (
+          EXISTS (SELECT 1 FROM exodus_bot_project_grants grant_row
+            WHERE grant_row.bot_id = origin.bot_id AND grant_row.project_id = worker.project_id
+              AND grant_row.status = 'active')
+          AND EXISTS (SELECT 1 FROM exodus_bot_project_grants grant_row
+            WHERE grant_row.bot_id = worker.bot_id AND grant_row.project_id = worker.project_id
+              AND grant_row.status = 'active')
+        ))
+      LIMIT 1
+    `;
     return origin !== undefined;
   },
 );
@@ -173,10 +192,8 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
     snapshotId: ExecutionSnapshotId | null;
     responseRunId: RunId | null;
   }>`
-    SELECT attempt.execution_snapshot_id AS snapshotId, node.run_id AS responseRunId
+    SELECT attempt.execution_snapshot_id AS snapshotId, request.run_id AS responseRunId
     FROM exodus_runtime_interactions AS request
-    LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = request.node_id
-      AND node.thread_id = request.thread_id
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
     LEFT JOIN exodus_work_attempts AS attempt ON attempt.binding_id = binding.binding_id
     WHERE request.thread_id = ${command.threadId} AND request.runtime_request_id = ${command.requestId}
@@ -201,12 +218,11 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
   const prefix = workerContinuationSnapshotPrefix(worker.snapshotId);
   const snapshotId = ExecutionSnapshotId.make(`${prefix}${command.commandId}`);
   const rows = yield* sql`
+    ${workerRunLineage(sql, command.threadId)}
     INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
     SELECT ${snapshotId}, json_set(frozen.snapshot_json, '$.snapshotId', ${snapshotId})
     FROM exodus_execution_snapshots AS frozen
-    JOIN exodus_execution_snapshots AS response ON response.run_id = ${worker.responseRunId}
-      AND response.thread_id = frozen.thread_id
-      AND (response.snapshot_id = frozen.snapshot_id OR instr(response.snapshot_id, ${prefix}) = 1)
+    JOIN owned ON owned.initial_id = frozen.snapshot_id AND owned.run_id = ${worker.responseRunId}
     JOIN exodus_work_attempts AS attempt ON attempt.execution_snapshot_id = frozen.snapshot_id
     JOIN exodus_work_items AS work ON work.current_attempt_id = attempt.attempt_id
       AND work.status IN ('open', 'running', 'waiting')

@@ -80,7 +80,7 @@ export const sweepUnresolvedAttempts = Effect.fn("WorkReconciler.sweepUnresolved
     SELECT snapshot.thread_id AS threadId
     FROM exodus_work_attempts attempt
     JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
-    WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
+    WHERE attempt.phase <> 'result_committed' AND (snapshot.run_id IS NOT NULL OR attempt.run_id IS NOT NULL)
   `;
   for (const row of unresolved) {
     yield* settle(row.threadId).pipe(
@@ -102,7 +102,7 @@ export const sweepCancelledAttempts = Effect.fn("WorkReconciler.sweepCancelled")
       ON snapshot.snapshot_id = attempt.execution_snapshot_id
     WHERE item.status = 'cancelled'
       AND attempt.phase <> 'result_committed'
-      AND snapshot.run_id IS NOT NULL
+      AND (snapshot.run_id IS NOT NULL OR attempt.run_id IS NOT NULL)
   `;
   if (pending.length === 0) return false;
   for (const row of pending) {
@@ -118,7 +118,7 @@ export const sweepCancelledAttempts = Effect.fn("WorkReconciler.sweepCancelled")
       ON snapshot.snapshot_id = attempt.execution_snapshot_id
     WHERE item.status = 'cancelled'
       AND attempt.phase <> 'result_committed'
-      AND snapshot.run_id IS NOT NULL
+      AND (snapshot.run_id IS NOT NULL OR attempt.run_id IS NOT NULL)
     LIMIT 1
   `;
   return remaining.length > 0;
@@ -134,13 +134,6 @@ function workerSignal(stored: ApplicationStoredEvent) {
       return { sequence, threadId: event.threadId, confirmedOnly: false };
     case "runtime-request.updated":
       return { sequence, threadId: event.threadId, confirmedOnly: true };
-    case "subagent.updated":
-      if (
-        event.payload.origin === "app_owned" &&
-        (event.payload.completionWake === "always" || event.payload.completionWake === "never")
-      ) {
-        return { sequence, threadId: event.payload.childThreadId, confirmedOnly: true };
-      }
   }
   return { sequence, threadId: null, confirmedOnly: false };
 }

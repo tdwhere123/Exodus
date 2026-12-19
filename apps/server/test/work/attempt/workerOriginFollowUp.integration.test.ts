@@ -33,7 +33,7 @@ import {
 } from "../../../src/protocol/command/DispatchEffect.ts";
 import { DispatchExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { makeBindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import { workerContinuationSnapshotPrefix } from "../../../src/execution/binding/executionDispatch.ts";
+import { workerContinuationSnapshotPrefix } from "../../../src/execution/binding/continuation/workerRunLineage.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementService,
@@ -188,7 +188,7 @@ const admitUnknownWorker = (name: string) =>
         available_at, created_at, updated_at
       ) VALUES (
         ${`effect-${name}`}, ${`command-${name}`}, ${childThreadId}, 'exodus.native.dispatch',
-        ${JSON.stringify({ message: { worker: { attemptId } } })}, 'running', ${t1}, ${t1}, ${t1}
+        ${JSON.stringify({ snapshotId, message: { worker: { attemptId } } })}, 'running', ${t1}, ${t1}, ${t1}
       )
     `;
     return { attemptId, workItemId, bindingId, childThreadId, snapshotId };
@@ -215,7 +215,8 @@ const insertRun = (input: {
       INSERT INTO exodus_runs (
         run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
       ) VALUES (
-        ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', ${input.status}, ${t1}, '{}', 'pi'
+        ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', ${input.status}, ${t1},
+        ${JSON.stringify({ userMessageId: input.ordinal === 1 ? `worker-prompt-attempt-${input.threadId.slice("thread-".length)}` : "async-answer:continuation-question" })}, 'pi'
       )
     `;
   });
@@ -336,6 +337,14 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
       assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
       assert.equal(confirmed().length, 0);
 
+      yield* sql`
+        INSERT INTO exodus_runtime_interactions (runtime_request_id, thread_id, node_id, run_id, kind, status, created_at, resolved_at, payload_json)
+        VALUES ('continuation-question', ${worker.childThreadId}, 'continuation-node', ${admissionRunId}, 'user_input', 'resolved', ${t1}, ${t1}, '{}')
+      `;
+      yield* sql`
+        INSERT INTO exodus_command_receipts (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+        VALUES ('resume', 'thread', ${worker.childThreadId}, 'runtime-request.respond', ${t1}, 0, 'accepted', NULL)
+      `;
       yield* insertRun({
         runId: continuationRunId,
         threadId: worker.childThreadId,

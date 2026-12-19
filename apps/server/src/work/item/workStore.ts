@@ -1,3 +1,4 @@
+import { readAttemptDispatchInTx } from "./attemptDispatch.ts";
 import { recordTerminalOriginObligationsInTx } from "./workTerminalOriginObligation.ts";
 import {
   DeliveryId,
@@ -535,6 +536,9 @@ export const settleUnstartedCancellationInTx = Effect.fn(
     WHERE snapshot_id = ${attempt.executionSnapshotId} AND run_id IS NOT NULL
   `;
   if (started !== undefined) return null;
+  const dispatch = yield* readAttemptDispatchInTx(attempt);
+  if (dispatch?.mayHaveStarted || (attempt.phase !== "accepted" && !dispatch?.rejected))
+    return null;
   const settled: WorkAttempt = {
     ...attempt,
     phase: "result_committed",

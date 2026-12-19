@@ -1,6 +1,6 @@
+import { stopCancelledWorker } from "./attemptDispatch.ts";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
-  CommandId,
   type BotId,
   type IsoDateTime,
   type ReceiptId,
@@ -157,12 +157,10 @@ const decode = <S extends Schema.ConstraintDecoder<unknown, never>>(
   envelope: CommandEnvelope,
 ) => decodePayload(schema, envelope.payload);
 
-export const workerStopCommand = (attempt: Pick<WorkAttempt, "attemptId" | "childThreadId">) => ({
-  type: "thread.stop" as const,
-  commandId: CommandId.make(`server:exodus:worker-stop:${attempt.attemptId}`),
-  threadId: attempt.childThreadId,
-  reason: "Worker cancelled by user.",
-});
+const remoteAttempt = (attempt: WorkAttempt) =>
+  isRemotePlacement({
+    targetEnvironmentId: attempt.targetEnvironmentId ?? LOCAL_TARGET_ENVIRONMENT,
+  });
 
 export type WorkCommandTag =
   | typeof WorkCancelCommand
@@ -465,8 +463,7 @@ const make = Effect.gen(function* () {
       if (
         decoded.outcome.kind === "success" &&
         "attempt" in decoded.outcome.value &&
-        decoded.outcome.value.attempt.targetEnvironmentId !== undefined &&
-        decoded.outcome.value.attempt.targetEnvironmentId !== LOCAL_TARGET_ENVIRONMENT
+        remoteAttempt(decoded.outcome.value.attempt)
       ) {
         yield* driveRemoteAttempt(decoded.outcome.value.attempt.attemptId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -617,29 +614,21 @@ const make = Effect.gen(function* () {
           }),
         );
         if (receipt.outcome.kind === "success") {
-          const item = yield* readWorkItemInTx(payload.workItemId).pipe(
+          const attempt = yield* readWorkItemInTx(payload.workItemId).pipe(
+            Effect.flatMap((item) =>
+              item?.currentAttemptId == null
+                ? Effect.undefined
+                : readWorkAttemptInTx(item.currentAttemptId),
+            ),
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(() => internalFault),
           );
-          if (item?.currentAttemptId != null) {
-            const attempt = yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(() => internalFault),
-            );
-            if (attempt?.runId != null && attempt.phase !== "result_committed") {
-              // The receipt is already committed. A failed stop is retried by the reconciler
-              // while the attempt stays non-terminal, including when the run emits nothing else.
-              yield* threads
-                .stopExecution(workerStopCommand(attempt))
-                .pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning(
-                      "Cancelled worker stop will be retried by reconciliation",
-                      cause,
-                    ),
-                  ),
-                );
-            }
+          if (
+            attempt?.runId != null &&
+            attempt.phase !== "result_committed" &&
+            !remoteAttempt(attempt)
+          ) {
+            yield* stopCancelledWorker(threads, attempt);
           }
         }
         return receipt;

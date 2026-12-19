@@ -43,10 +43,11 @@ export const readParentWorkerCausality = Effect.fn("WorkerCausality.readParent")
       ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
       AND message.thread_id = run.thread_id
     JOIN exodus_work_attempts attempt ON attempt.binding_id = snapshot.binding_id OR EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_subagents task
-      WHERE task.child_thread_id = attempt.child_thread_id AND task.run_id = attempt.parent_run_id
-        AND task.thread_id = run.thread_id AND task.origin = 'app_owned'
-        AND task.subagent_id IN (
+      SELECT 1 FROM exodus_execution_bindings origin
+      JOIN exodus_work_items owner ON owner.origin_binding_id = origin.binding_id
+      WHERE owner.work_item_id = attempt.work_item_id AND origin.thread_id = run.thread_id
+        AND attempt.launch_mode = 'parent_run_delegation' AND attempt.target_environment_id = 'local'
+        AND attempt.delegated_task_id IN (
           SELECT value FROM json_each(message.payload_json, '$.delegatedCompletion.taskIds')
           UNION ALL
           SELECT value FROM json_each(message.payload_json, '$.notification.source.taskIds')
@@ -103,8 +104,6 @@ const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function*
     SELECT count(DISTINCT message.message_id) AS total
     FROM exodus_work_items work
     JOIN exodus_work_attempts attempt ON attempt.work_item_id = work.work_item_id
-    JOIN orchestration_v2_projection_subagents task ON task.child_thread_id = attempt.child_thread_id
-      AND task.run_id = attempt.parent_run_id AND task.origin = 'app_owned'
     JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
     JOIN exodus_messages message ON message.thread_id = binding.thread_id
     LEFT JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
@@ -113,7 +112,7 @@ const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function*
         SELECT 1 FROM json_each(frozen.snapshot_json, '$.workerCausality.roots') root
         WHERE json_extract(root.value, '$.rootId') = ${rootId}
       ))
-      AND task.subagent_id IN (
+      AND attempt.delegated_task_id IN (
         SELECT value FROM json_each(message.payload_json, '$.delegatedCompletion.taskIds')
         UNION ALL
         SELECT value FROM json_each(message.payload_json, '$.notification.source.taskIds')
@@ -139,7 +138,7 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
     depth: number;
     hasTargetAccess: 0 | 1;
   }>`
-    SELECT task.subagent_id AS taskId,
+    SELECT attempt.delegated_task_id AS taskId,
       CASE WHEN work.causal_root_id IS NOT NULL
         THEN COALESCE(json_extract(root.value, '$.rootId'), work.causal_root_id) END AS rootId,
       COALESCE(json_extract(root.value, '$.depth'),
@@ -147,15 +146,8 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
       ((worker.status = 'valid' OR (
         ${wakeKind} = 'completion'
         AND worker.status = 'invalidated' AND worker.invalidation_reason = 'cancelled'
-        AND worker.kind = 'ephemeral_worker' AND worker.thread_id = task.child_thread_id
-        AND worker.bot_id = work.responsible_bot_id AND worker.project_id IS work.project_id
-        AND origin.status = 'valid' AND origin.thread_id = task.thread_id
-        AND origin.bot_id = work.origin_initiator_bot_id
-        AND origin.conversation_id = work.origin_conversation_id
         AND work.status = 'cancelled'
-        AND attempt.launch_mode = 'parent_run_delegation' AND attempt.target_environment_id = 'local'
-        AND attempt.delegated_task_id = task.subagent_id AND attempt.run_id = frozen.run_id
-        AND frozen.binding_id = worker.binding_id AND frozen.thread_id = task.child_thread_id
+        AND attempt.run_id = frozen.run_id AND task.subagent_id IS NOT NULL
         AND (task.status IN ('cancelled', 'interrupted') OR task.subagent_id = ${terminalCancellationTaskId})
         AND COALESCE(task.completion_delivery_state, 'pending') IN ('pending', 'claimed')
         AND EXISTS (
@@ -170,18 +162,26 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
         WHERE grant_row.bot_id = work.responsible_bot_id AND grant_row.project_id = work.project_id
           AND grant_row.status = 'active'
       ))) AS hasTargetAccess
-    FROM orchestration_v2_projection_subagents task
-    JOIN exodus_work_attempts attempt ON attempt.child_thread_id = task.child_thread_id
-      AND attempt.parent_run_id = task.run_id
-    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id AND work.work_item_id = attempt.work_item_id
     JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
     JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = attempt.execution_snapshot_id
+    JOIN exodus_runs child ON child.run_id = frozen.run_id AND child.thread_id = attempt.child_thread_id
+      AND (attempt.run_id IS NULL OR child.run_id = attempt.run_id)
     LEFT JOIN json_each(frozen.snapshot_json, '$.workerCausality.roots') root
     JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
+    LEFT JOIN orchestration_v2_projection_subagents task ON worker.status = 'invalidated'
+      AND task.child_thread_id = attempt.child_thread_id AND task.run_id = attempt.parent_run_id
+      AND task.thread_id = origin.thread_id AND task.origin = 'app_owned' AND task.subagent_id = attempt.delegated_task_id
     WHERE origin.thread_id = ${threadId} AND work.origin_initiator_kind = 'bot'
-      AND task.origin = 'app_owned'
-      AND json_extract(task.payload_json, '$.completionWake') = 'always'
-      AND task.subagent_id IN ${sql.in(taskIds)}
+      AND origin.status = 'valid' AND origin.bot_id = work.origin_initiator_bot_id
+      AND origin.conversation_id = work.origin_conversation_id
+      AND worker.kind = 'ephemeral_worker' AND worker.thread_id = attempt.child_thread_id
+      AND worker.bot_id = work.responsible_bot_id AND worker.project_id IS work.project_id
+      AND frozen.binding_id = worker.binding_id AND frozen.thread_id = attempt.child_thread_id
+      AND frozen.binding_generation = worker.generation
+      AND attempt.launch_mode = 'parent_run_delegation' AND attempt.target_environment_id = 'local'
+      AND attempt.completion_wake = 'origin' AND attempt.delegated_task_id IN ${sql.in(taskIds)}
   `;
   if (new Set(workers.map((worker) => worker.taskId)).size !== taskIds.length) {
     return { allowed: false, reason: "Worker wake no longer has an admitted attempt." } as const;

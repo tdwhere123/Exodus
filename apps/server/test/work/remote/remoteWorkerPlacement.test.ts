@@ -1,3 +1,4 @@
+import { cancelWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -20,6 +21,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
+import { flushOwedOriginConfirmations } from "../../../src/work/attempt/originConfirmation.ts";
 import {
   OrchestrationEventStore,
   layer as eventStoreLayer,
@@ -38,6 +41,7 @@ import {
   stopRemoteWorkerLease,
   type ExecutorReceipt,
   type RemotePeerCaller,
+  type RemoteLeaseView,
   type RemoteWorkerExecutorShape,
 } from "../../../src/work/remote/remoteLease.ts";
 import {
@@ -200,6 +204,331 @@ const runningReceipt = (receiptKey: string): ExecutorReceipt => ({
   usage: null,
   returns: [],
 });
+
+const admitNoticeWorker = Effect.gen(function* () {
+  yield* seed;
+  yield* registerHost;
+  yield* grantHost(projectId);
+  const admitted = yield* admitRemoteStartWorker({
+    actor: { kind: "bot", caller, runId: RunId.make("notice-run") },
+    payload,
+    origin,
+    responsibleBotId: botId,
+  });
+  if (!("attempt" in admitted.value)) return yield* Effect.die("worker was not admitted");
+  const attempt = admitted.value.attempt;
+  const receiptKey = attempt.dispatchReceiptKey;
+  if (!receiptKey) return yield* Effect.die("missing receipt");
+  const lease: RemoteLeaseView = {
+    ...runningReceipt(receiptKey),
+    receiptKey,
+    workspaceStrategy: payload.workspaceStrategy,
+    remoteProjectId: projectId,
+    reused: true,
+  };
+  return { attempt, lease };
+});
+
+it.effect.each(["denied", "unavailable"] as const)(
+  "keeps an unknown dispatch unresolved when stop returns %s after revocation",
+  (failure) =>
+    Effect.gen(function* () {
+      const { attempt } = yield* admitNoticeWorker;
+      const sql = yield* SqlClient.SqlClient;
+      let stops = 0;
+      const peer: RemoteWorkerPeerShape = {
+        accept: () => Effect.fail("unreachable"),
+        status: () => Effect.fail(failure),
+        stop: () =>
+          Effect.sync(() => {
+            stops += 1;
+          }).pipe(Effect.andThen(Effect.fail(failure))),
+        inspect: () => Effect.die("unexpected inspection"),
+      };
+      yield* driveRemoteAttempt(attempt.attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, peer),
+      );
+      // A later accept refusal also cannot establish the first unknown call's outcome.
+      yield* driveRemoteAttempt(attempt.attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, {
+          ...peer,
+          accept: () => Effect.fail(failure),
+        }),
+      );
+      yield* sql`UPDATE exodus_bot_host_grants SET status = 'revoked', revision = 2, revoked_at = ${t1}`;
+      yield* driveRemoteAttempt(attempt.attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, peer),
+      );
+      const current = yield* readWorkAttemptInTx(attempt.attemptId);
+      assert.equal(current?.phase, "dispatch_unknown");
+      assert.isNull(current?.terminalOutcome);
+      assert.isNull(current?.failureReason);
+      assert.equal(stops, 1);
+    }).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
+      Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+    ),
+);
+
+it.effect.each([
+  { kind: "question", reject: true },
+  { kind: "confirmed", reject: true },
+  { kind: "question", reject: false },
+  { kind: "confirmed", reject: false },
+] as const)(
+  "reopens SQLite with the same $kind body and no duplicate after success (reject=$reject)",
+  ({ kind, reject }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-remote-notice-" });
+        const filename = `${dir}/origin.sqlite`;
+        const { attempt, lease } = yield* admitNoticeWorker.pipe(
+          Effect.provide(NodeSqliteClient.layer({ filename })),
+        );
+        const returned: RemoteLeaseView =
+          kind === "question"
+            ? {
+                ...lease,
+                returns: [
+                  {
+                    returnId: "durable-question",
+                    kind: "question",
+                    audience: "bot",
+                    prompt: "Which file?",
+                  },
+                ],
+              }
+            : { ...lease, phase: "completed", resultText: "The remote conclusion" };
+        const peer: RemoteWorkerPeerShape = {
+          accept: () => Effect.succeed(returned),
+          status: () => Effect.succeed(returned),
+          stop: () => Effect.fail("unreachable"),
+          inspect: () => Effect.die("unexpected inspection"),
+        };
+        type Notice = Parameters<WorkOriginNoticeWrites["Service"]["deliver"]>[0];
+        const sent: Notice[] = [];
+        const drive = (writes: WorkOriginNoticeWrites["Service"]) =>
+          driveRemoteAttempt(attempt.attemptId).pipe(
+            Effect.provideService(RemoteWorkerPeer, peer),
+            Effect.provideService(WorkOriginNoticeWrites, writes),
+            Effect.provide(NodeSqliteClient.layer({ filename })),
+          );
+        yield* drive({
+          deliver: (notice) =>
+            Effect.sync(() => {
+              sent.push(notice);
+            }).pipe(
+              Effect.andThen(
+                reject
+                  ? Effect.fail({
+                      _tag: "BindingCommandFailed" as const,
+                      cause: "temporary rejection",
+                    })
+                  : Effect.void,
+              ),
+            ),
+        });
+        assert.equal(sent.length, 1);
+        const deliver: WorkOriginNoticeWrites["Service"]["deliver"] = (notice) =>
+          Effect.sync(() => {
+            sent.push(notice);
+          });
+        // Each provide closes its SQLite connection. No in-memory settlement state survives.
+        yield* flushOwedOriginConfirmations(deliver).pipe(
+          Effect.provide(NodeSqliteClient.layer({ filename })),
+        );
+        const expected = reject ? 2 : 1;
+        assert.equal(sent.length, expected);
+        if (reject) assert.deepEqual(sent[1], sent[0]);
+        if (kind === "confirmed") assert.include(sent[0]!.text, "The remote conclusion");
+        yield* flushOwedOriginConfirmations(deliver).pipe(
+          Effect.provide(NodeSqliteClient.layer({ filename })),
+        );
+        yield* drive({ deliver });
+        assert.equal(sent.length, expected);
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [notice] = yield* sql<{
+            readonly delivered_at: string | null;
+          }>`SELECT delivered_at FROM exodus_remote_worker_notices WHERE attempt_id = ${attempt.attemptId}`;
+          assert.isString(notice?.delivered_at);
+          if (kind === "confirmed") {
+            const owed =
+              yield* sql`SELECT 1 FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}`;
+            assert.equal(owed.length, 0);
+          }
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      }),
+    ).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
+      Effect.provide(NodeServices.layer),
+    ),
+);
+
+it.effect.each([
+  "revoked",
+  "reissued",
+  "origin_invalidated",
+  "worker_invalidated",
+  "cancelled",
+  "stale",
+  "quiet",
+] as const)("withholds a durable remote notice during recovery when %s", (blocker) =>
+  Effect.gen(function* () {
+    const { attempt, lease } = yield* admitNoticeWorker;
+    const peer: RemoteWorkerPeerShape = {
+      accept: () => Effect.succeed({ ...lease, phase: "completed", resultText: "Private result" }),
+      status: () => Effect.succeed(lease),
+      stop: () => Effect.fail("unreachable"),
+      inspect: () => Effect.die("unexpected inspection"),
+    };
+    // No notice service: only the persistent obligation is committed online.
+    yield* driveRemoteAttempt(attempt.attemptId).pipe(
+      Effect.provideService(RemoteWorkerPeer, peer),
+    );
+    const sql = yield* SqlClient.SqlClient;
+    if (blocker === "revoked")
+      yield* sql`UPDATE exodus_bot_host_grants SET status = 'revoked', revision = 2, revoked_at = ${t1}`;
+    if (blocker === "reissued") yield* sql`UPDATE exodus_bot_host_grants SET revision = 3`;
+    if (blocker === "origin_invalidated")
+      yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'cancelled' WHERE binding_id = ${origin.bindingId}`;
+    if (blocker === "worker_invalidated")
+      yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'cancelled' WHERE binding_id = ${attempt.bindingId}`;
+    if (blocker === "cancelled")
+      yield* sql`UPDATE exodus_work_items SET status = 'cancelled' WHERE work_item_id = ${attempt.workItemId}`;
+    if (blocker === "stale")
+      yield* sql`UPDATE exodus_work_items SET current_attempt_id = NULL WHERE work_item_id = ${attempt.workItemId}`;
+    if (blocker === "quiet")
+      yield* sql`UPDATE exodus_work_attempts SET completion_wake = 'never' WHERE attempt_id = ${attempt.attemptId}`;
+    let sent = 0;
+    const pending = yield* flushOwedOriginConfirmations(() =>
+      Effect.sync(() => {
+        sent += 1;
+      }),
+    );
+    assert.equal(sent, 0);
+    assert.equal(pending, false);
+    const [notice] = yield* sql<{
+      readonly delivered_at: string | null;
+    }>`SELECT delivered_at FROM exodus_remote_worker_notices WHERE attempt_id = ${attempt.attemptId}`;
+    assert.isNull(notice?.delivered_at);
+  }).pipe(
+    Effect.provideService(RemoteDispatchCapability, remoteExecution),
+    Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+  ),
+);
+
+it.effect("routes only new remote questions through the current authorized Bot origin", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* registerHost;
+    yield* grantHost(projectId);
+    const sql = yield* SqlClient.SqlClient;
+    const admitted = yield* admitRemoteStartWorker({
+      actor: { kind: "bot", caller, runId: RunId.make("run-return") },
+      payload,
+      origin,
+      responsibleBotId: botId,
+    });
+    if (!("attempt" in admitted.value)) return yield* Effect.die("worker was not admitted");
+    const { attemptId, dispatchReceiptKey } = admitted.value.attempt;
+    if (!dispatchReceiptKey) return yield* Effect.die("missing receipt");
+    const running = {
+      ...runningReceipt(dispatchReceiptKey),
+      receiptKey: dispatchReceiptKey,
+      workspaceStrategy: payload.workspaceStrategy,
+      remoteProjectId: projectId,
+      reused: true,
+    };
+    const notices: Array<[string, string]> = [];
+    const drive = (peer: RemoteWorkerPeerShape) =>
+      driveRemoteAttempt(attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, peer),
+        Effect.provideService(WorkOriginNoticeWrites, {
+          deliver: (notice) =>
+            Effect.sync(() => {
+              notices.push([notice.threadId, notice.text]);
+            }),
+        }),
+      );
+    const question = {
+      returnId: "question",
+      kind: "question" as const,
+      audience: "user" as const,
+      prompt: "Which file?",
+    };
+    const peer: RemoteWorkerPeerShape = {
+      accept: () => Effect.succeed(running),
+      status: () =>
+        Effect.succeed<RemoteLeaseView>({
+          ...running,
+          returns: [
+            question,
+            { returnId: "approval", kind: "approval", audience: "bot", prompt: "Allow write?" },
+          ],
+        }),
+      stop: () =>
+        Effect.succeed<RemoteLeaseView>({
+          ...running,
+          phase: "cancelled",
+          returns: [{ ...question, returnId: "stopped" }],
+        }),
+      inspect: () => Effect.die("unexpected inspection"),
+    };
+    yield* drive(peer);
+    for (const stale of [{ receiptKey: "other" }, { runId: "previous" }]) {
+      yield* drive({
+        ...peer,
+        status: () => Effect.succeed({ ...running, ...stale, returns: [question] }),
+      });
+    }
+    assert.deepEqual(notices, []);
+    yield* drive(peer);
+    yield* drive(peer);
+    assert.deepEqual(notices, [[caller.threadId, question.prompt]]);
+    const rows = yield* sql<{ readonly kind: string; readonly audience: string }>`
+      SELECT kind, audience FROM exodus_remote_worker_returns
+      WHERE attempt_id = ${attemptId} ORDER BY kind
+    `;
+    assert.deepEqual(
+      rows.map((row) => [row.kind, row.audience]),
+      [
+        ["approval", "user"],
+        ["question", "bot"],
+      ],
+    );
+    yield* drive({
+      ...peer,
+      status: () =>
+        Effect.gen(function* () {
+          yield* sql`UPDATE exodus_bot_host_grants SET revision = revision + 2`;
+          return { ...running, returns: [{ ...question, returnId: "reissued" }] };
+        }).pipe(Effect.orDie),
+    });
+    yield* sql`
+      UPDATE exodus_execution_bindings
+      SET status = 'invalidated', invalidation_reason = 'cancelled', version = version + 1
+      WHERE binding_id = ${origin.bindingId}
+    `;
+    yield* drive({
+      ...peer,
+      status: () => Effect.succeed({ ...running, returns: [{ ...question, returnId: "invalid" }] }),
+    });
+    yield* sql`
+      UPDATE exodus_bot_host_grants SET status = 'revoked', revoked_at = ${t1}, revision = 4
+    `;
+    yield* drive(peer);
+    assert.deepEqual(notices, [[caller.threadId, question.prompt]]);
+    const denied = yield* sql`
+      SELECT return_id FROM exodus_remote_worker_returns WHERE return_id IN ('reissued', 'stopped')
+    `;
+    assert.equal(denied.length, 0);
+  }).pipe(
+    Effect.provideService(RemoteDispatchCapability, remoteExecution),
+    Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+  ),
+);
 
 it.effect("places, reconciles, and stops a remote worker without a second run", () =>
   Effect.gen(function* () {
@@ -655,11 +984,19 @@ it.effect("keeps an automation remote worker from waking Main", () =>
       ...runningReceipt(receiptKey),
       phase: "completed",
       resultText: "Quiet conclusion",
+      returns: [{ returnId: "quiet", kind: "question", audience: "bot", prompt: "Which file?" }],
       usage: { inputTokens: 3, outputTokens: 4, costUnits: null },
     });
     yield* driveRemoteAttempt(admitted.value.attempt.attemptId).pipe(
       Effect.provideService(RemoteWorkerPeer, peer),
+      Effect.provideService(WorkOriginNoticeWrites, {
+        deliver: () => Effect.die("quiet worker woke Main"),
+      }),
     );
+    const [quiet] = yield* sql<{ readonly audience: string }>`
+      SELECT audience FROM exodus_remote_worker_returns WHERE return_id = 'quiet'
+    `;
+    assert.equal(quiet?.audience, "user");
     const [confirmation] = yield* sql<{ readonly attempt_id: string }>`
       SELECT attempt_id FROM exodus_work_origin_confirmations
       WHERE attempt_id = ${admitted.value.attempt.attemptId}
@@ -1381,4 +1718,60 @@ it.effect("rejects nested acceptance before any effects; known refusal remains d
       assert.equal(calls, 1);
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["in flight", "unreachable"] as const)(
+  "only stops a cancelled remote dispatch after its first accept is %s",
+  (timing) =>
+    Effect.gen(function* () {
+      const { attempt, lease } = yield* admitNoticeWorker;
+      const cancel = cancelWorkItemInTx({ workItemId: attempt.workItemId, expectedVersion: null });
+      let accepts = 0;
+      let stops = 0;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const peer: RemoteWorkerPeerShape = {
+        accept: () =>
+          Effect.gen(function* () {
+            accepts++;
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            if (timing === "unreachable") return yield* Effect.fail("unreachable" as const);
+            return lease;
+          }),
+        status: () => Effect.die("Cancelled dispatch must stop"),
+        stop: () =>
+          Effect.gen(function* () {
+            stops++;
+            if (stops === 1) return yield* Effect.fail("denied" as const);
+            return { ...lease, phase: "cancelled" as const };
+          }),
+        inspect: () => Effect.die("Unexpected inspection"),
+      };
+      const drive = driveRemoteAttempt(attempt.attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, peer),
+      );
+      const first = yield* Effect.forkChild(drive);
+      yield* Deferred.await(started);
+      if (timing === "in flight") yield* cancel;
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(first);
+      if (timing === "unreachable") yield* cancel;
+      yield* drive;
+      const pending = yield* readWorkAttemptInTx(attempt.attemptId);
+      assert.equal(
+        pending?.phase,
+        timing === "unreachable" ? "dispatch_unknown" : "result_pending",
+      );
+      assert.isNull(pending?.terminalOutcome);
+      yield* drive;
+      const settled = yield* readWorkAttemptInTx(attempt.attemptId);
+      assert.equal(settled?.terminalOutcome, "cancelled");
+      assert.isTrue(settled?.isArchivedLateResult);
+      assert.equal(accepts, 1);
+      assert.equal(stops, 2);
+    }).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
+      Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+    ),
 );

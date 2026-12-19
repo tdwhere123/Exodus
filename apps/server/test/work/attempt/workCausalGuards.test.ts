@@ -97,7 +97,21 @@ const seedAttempt = Effect.fn("WorkerCausalityTest.seedAttempt")(function* (id: 
   };
 });
 
-const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, parentRunId = root) {
+const bindChildRun = Effect.fn("WorkerCausalityTest.bindChildRun")(function* (
+  attempt: { childThreadId: ThreadId; executionSnapshotId: ExecutionSnapshotId | null },
+  runId: RunId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO exodus_runs (run_id,thread_id,ordinal,provider,status,requested_at,payload_json)
+    VALUES (${runId},${attempt.childThreadId},1,'pi','running',${now},'{}')`;
+  yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${runId} WHERE snapshot_id = ${attempt.executionSnapshotId}`;
+});
+
+const create = Effect.fn("WorkerCausalityTest.create")(function* (
+  id: string,
+  parentRunId = root,
+  taskId = `${id}-worker`,
+) {
   const sql = yield* SqlClient.SqlClient;
   const attempt = yield* seedAttempt(id);
   return yield* sql.withTransaction(
@@ -110,6 +124,7 @@ const create = Effect.fn("WorkerCausalityTest.create")(function* (id: string, pa
       responsibleBotId: botId,
       projectId: null,
       ...attempt,
+      delegatedTaskId: NodeId.make(taskId),
       launchMode: "parent_run_delegation",
       parentRunId,
     }),
@@ -122,8 +137,12 @@ it.effect("inherits root and depth from the actual parent wake and stops at the 
     yield* setup();
     const first = yield* create("first");
     expect(
+      yield* checkWorkerWakeBudget(threadId, "planned", ["first-worker"], "completion"),
+    ).toMatchObject({ allowed: false });
+    expect(
       (yield* reserveWorkerCausalityInTx(first.workItem, first.attempt, now)).value,
     ).toBeUndefined();
+    yield* bindChildRun(first.attempt, RunId.make("first-child-run"));
     const wakeRun = RunId.make("parent-wake");
     yield* sql`
       UPDATE exodus_execution_snapshots
@@ -131,12 +150,6 @@ it.effect("inherits root and depth from the actual parent wake and stops at the 
         '$.workerCausality.depth', ${MAX_WORKER_CAUSAL_DEPTH},
         '$.workerCausality.roots[0].depth', ${MAX_WORKER_CAUSAL_DEPTH})
       WHERE snapshot_id = ${first.attempt.executionSnapshotId}
-    `;
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_subagents
-        (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
-      VALUES ('first-worker', ${threadId}, ${root}, 'root', 'pi', ${first.attempt.childThreadId},
-        'app_owned', 'completed', ${now}, '{"completionWake":"always"}')
     `;
     yield* sql`
       INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
@@ -211,7 +224,7 @@ it.effect(
       yield* setup();
       const secondary = RunId.make("secondary-root");
       const wakeRun = RunId.make("coalesced-wake");
-      const secondaryWorker = yield* create("secondary-only", secondary);
+      const secondaryWorker = yield* create("secondary-only", secondary, "secondary-worker");
       expect(
         (yield* reserveWorkerCausalityInTx(secondaryWorker.workItem, secondaryWorker.attempt, now))
           .value,
@@ -232,10 +245,11 @@ it.effect(
           json_object('rootId', ${secondary}, 'depth', 1)
         )), ${wakeRun})
     `;
-      const child = yield* create("coalesced-child", wakeRun);
+      const child = yield* create("coalesced-child", wakeRun, "coalesced-worker");
       expect(
         (yield* reserveWorkerCausalityInTx(child.workItem, child.attempt, now)).value,
       ).toBeUndefined();
+      yield* bindChildRun(child.attempt, RunId.make("coalesced-run"));
       expect(yield* readWorkerFanOut(root)).toBe(1);
       expect(yield* readWorkerFanOut(secondary)).toBe(MAX_WORKER_CAUSAL_FAN_OUT);
       expect(
@@ -249,15 +263,6 @@ it.effect(
       expect(
         (yield* reserveWorkerCausalityInTx(excess.workItem, excess.attempt, now)).value,
       ).toContain("fan-out");
-      yield* sql`
-      INSERT INTO orchestration_v2_projection_subagents
-        (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
-      VALUES ('secondary-worker', ${threadId}, ${secondary}, 'root', 'pi',
-        ${secondaryWorker.attempt.childThreadId}, 'app_owned', 'completed', ${now},
-        '{"completionWake":"always"}'),
-        ('coalesced-worker', ${threadId}, ${wakeRun}, 'root', 'pi',
-        ${child.attempt.childThreadId}, 'app_owned', 'completed', ${now}, '{"completionWake":"always"}')
-    `;
       expect(
         yield* checkWorkerWakeBudget(
           threadId,
@@ -297,8 +302,12 @@ it.effect("bounds total WorkItems and wake messages within a root", () =>
     yield* setup();
     const first = yield* create("first");
     expect(
+      yield* checkWorkerWakeBudget(threadId, "planned", ["first-worker"], "completion"),
+    ).toMatchObject({ allowed: false });
+    expect(
       (yield* reserveWorkerCausalityInTx(first.workItem, first.attempt, now)).value,
     ).toBeUndefined();
+    yield* bindChildRun(first.attempt, RunId.make("first-child-run"));
     for (let index = 1; index < MAX_WORKER_CAUSAL_FAN_OUT; index++) {
       const worker = yield* create(`sibling-${index}`);
       expect(
@@ -309,12 +318,6 @@ it.effect("bounds total WorkItems and wake messages within a root", () =>
     expect((yield* reserveWorkerCausalityInTx(extra.workItem, extra.attempt, now)).value).toContain(
       "fan-out",
     );
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_subagents
-        (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
-      VALUES ('first-worker', ${threadId}, ${root}, 'root', 'pi', ${first.attempt.childThreadId},
-        'app_owned', 'completed', ${now}, '{"completionWake":"always"}')
-    `;
     for (let index = 0; index < MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT; index++) {
       yield* sql`
         INSERT INTO exodus_messages
@@ -343,7 +346,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* setup();
-      const worker = yield* create("cancelled-native");
+      const worker = yield* create("cancelled-native", root, "cancelled-native-task");
       yield* reserveWorkerCausalityInTx(worker.workItem, worker.attempt, now);
       const { attempt } = worker;
       const workItemId = worker.workItem.workItemId;
@@ -357,11 +360,7 @@ it.effect(
           now,
         }),
       );
-      yield* sql`
-      UPDATE exodus_execution_snapshots
-      SET run_id = ${childRunId}
-      WHERE snapshot_id = ${attempt.executionSnapshotId}
-    `;
+      yield* bindChildRun(attempt, childRunId);
       yield* sql`
       INSERT INTO orchestration_v2_projection_subagents
         (subagent_id, thread_id, run_id, parent_node_id, provider,
