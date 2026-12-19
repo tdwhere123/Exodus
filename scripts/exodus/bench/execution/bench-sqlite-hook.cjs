@@ -171,7 +171,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
         // EXPLAIN on the real prepared statement with its real bound parameters; publish
         // only non-sensitive operation/table and query planner's access paths.
         if (
-          (target === "orchestration_events" ||
+          (target === "exodus_domain_events" ||
             target?.startsWith("orchestration_v2_projection_")) &&
           !seenPlans.has(sql)
         ) {

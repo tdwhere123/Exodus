@@ -46,8 +46,8 @@ const pauseBeforeCommit = Effect.fn("RoomCrashFixture.pauseBeforeCommit")(functi
             `
             : yield* sql`
               SELECT 1 FROM orchestration_command_receipts receipt
-              JOIN orchestration_events opened ON opened.command_id = receipt.command_id
-              JOIN orchestration_events started ON started.command_id = receipt.command_id
+              JOIN exodus_domain_events opened ON opened.command_id = receipt.command_id
+              JOIN exodus_domain_events started ON started.command_id = receipt.command_id
               WHERE receipt.command_type = 'message.dispatch' AND receipt.status = 'accepted'
                 AND opened.event_type = 'thread.created' AND started.event_type = 'run.created'
                 AND opened.stream_id = started.stream_id

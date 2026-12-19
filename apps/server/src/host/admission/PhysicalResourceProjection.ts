@@ -202,7 +202,7 @@ const readPersistedOperationalNoticesInTx = Effect.fn(
     readonly payloadJson: string;
   }>`
     SELECT event_id AS eventId, stream_id AS streamId, occurred_at AS occurredAt, payload_json AS payloadJson
-    FROM orchestration_events INDEXED BY idx_orch_events_stream_sequence
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_stream_sequence
     WHERE aggregate_kind = 'host_resource'
       AND occurred_at >= ${cutoffIso}
     ORDER BY sequence DESC

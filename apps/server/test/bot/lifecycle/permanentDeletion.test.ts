@@ -1016,7 +1016,7 @@ it.effect(
         })),
       );
       const reportJournal = sql<{ event_id: string; sequence: number; stream_version: number }>`
-      SELECT * FROM orchestration_events
+      SELECT * FROM exodus_domain_events
       WHERE event_id IN (${`publish:${privateReportId}`}, ${`publish:${roomReportId}`})
       ORDER BY sequence
     `;
@@ -1065,7 +1065,7 @@ it.effect(
       });
       assert.deepEqual(
         yield* sql`
-      SELECT sequence FROM orchestration_events
+      SELECT sequence FROM exodus_domain_events
       WHERE instr(payload_json, ${`Title of ${privateReportId}`}) > 0
          OR instr(payload_json, ${`Summary of ${privateReportId}`}) > 0
          OR instr(payload_json, ${`Author of ${privateReportId}`}) > 0

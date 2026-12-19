@@ -1,8 +1,8 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineIndex1Ddl = [
-  `CREATE UNIQUE INDEX idx_orch_events_stream_version ON orchestration_events(aggregate_kind, stream_id, stream_version)`,
-  `CREATE INDEX idx_orch_events_stream_sequence ON orchestration_events(aggregate_kind, stream_id, sequence)`,
-  `CREATE INDEX idx_orch_events_command_id ON orchestration_events(command_id)`,
+  `CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)`,
+  `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
+  `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,
   `CREATE INDEX idx_orch_command_receipts_aggregate ON orchestration_command_receipts(aggregate_kind, aggregate_id)`,
   `CREATE INDEX idx_orch_command_receipts_sequence ON orchestration_command_receipts(result_sequence)`,
   `CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`,
@@ -45,21 +45,21 @@ export const engineIndex1Ddl = [
   `CREATE INDEX orchestration_v2_projection_provider_session_bindings_thread_idx
     ON orchestration_v2_projection_provider_session_bindings(thread_id)
   `,
-  `CREATE INDEX idx_orchestration_events_application_sequence ON orchestration_events(application_event_version, sequence)`,
+  `CREATE INDEX idx_exodus_domain_events_application_sequence ON exodus_domain_events(application_event_version, sequence)`,
   `CREATE INDEX orchestration_v2_effect_outbox_claim_idx ON orchestration_v2_effect_outbox(status, available_at, lease_expires_at, created_at)`,
   `CREATE INDEX orchestration_v2_effect_outbox_command_idx ON orchestration_v2_effect_outbox(command_id, effect_id)`,
   `CREATE INDEX orchestration_v2_effect_outbox_thread_status_idx ON orchestration_v2_effect_outbox(thread_id, status, effect_type)`,
-  `CREATE INDEX idx_orchestration_events_application_high_water
-    ON orchestration_events(sequence)
+  `CREATE INDEX idx_exodus_domain_events_application_high_water
+    ON exodus_domain_events(sequence)
     WHERE aggregate_kind = 'project'
       OR (application_event_version = 2 AND aggregate_kind = 'thread')
   `,
-  `CREATE INDEX idx_orchestration_events_agent_stream_sequence
-    ON orchestration_events(stream_id, sequence)
+  `CREATE INDEX idx_exodus_domain_events_agent_stream_sequence
+    ON exodus_domain_events(stream_id, sequence)
     WHERE application_event_version = 2 AND aggregate_kind = 'thread'
   `,
-  `CREATE INDEX orchestration_events_v2_created_threads_idx
-    ON orchestration_events(stream_id)
+  `CREATE INDEX exodus_domain_events_v2_created_threads_idx
+    ON exodus_domain_events(stream_id)
     WHERE application_event_version = 2
       AND aggregate_kind = 'thread'
       AND event_type = 'thread.created'

@@ -144,7 +144,7 @@ export const readCounts = Effect.gen(function* () {
       (SELECT count(*) FROM exodus_observation_cursors) AS cursors,
       (SELECT count(*) FROM exodus_observation_coverage_intervals) AS intervals,
       (SELECT count(*) FROM exodus_observation_entities) AS entities,
-      (SELECT count(*) FROM orchestration_events WHERE aggregate_kind = 'exodus_observation') AS projections
+      (SELECT count(*) FROM exodus_domain_events WHERE aggregate_kind = 'exodus_observation') AS projections
   `;
   return counts;
 });

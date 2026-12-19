@@ -69,7 +69,7 @@ const seedEvents = Effect.fn("test.seedSequenceEvents")(function* (
     readonly stream_id: string;
     readonly command_id: string | null;
   }>`
-    INSERT INTO orchestration_events ${sql.insert(rows)}
+    INSERT INTO exodus_domain_events ${sql.insert(rows)}
     RETURNING sequence, aggregate_kind, application_event_version, stream_id, command_id
   `;
 });
@@ -110,7 +110,7 @@ it.effect("keeps application and scoped agent high-water marks separate from leg
     assert.equal(yield* store.latestAgentSequence(target), targetEvent.sequence);
     assert.equal(yield* store.latestAgentSequence(ThreadId.make("missing")), 0);
 
-    yield* sql`DELETE FROM orchestration_events WHERE sequence > ${legacyProject.sequence}`;
+    yield* sql`DELETE FROM exodus_domain_events WHERE sequence > ${legacyProject.sequence}`;
     assert.equal(yield* store.latestApplicationSequence, legacyProject.sequence);
     assert.equal(yield* store.latestAgentSequence(), 0);
     assert.equal(yield* store.latestAgentSequence(target), 0);

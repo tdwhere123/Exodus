@@ -23,7 +23,7 @@ export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
 export const BUILD_MIGRATION_HEAD = migrationManifest.at(-1)![0];
 const loader = Migrator.fromRecord({
-  "1_ExodusV010": ExodusV010,
+  [releaseMigrationManifest[0].join("_")]: ExodusV010,
 });
 const migrate = Migrator.make({});
 

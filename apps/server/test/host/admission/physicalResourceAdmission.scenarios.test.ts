@@ -667,7 +667,7 @@ it.effect(
 );
 
 it.effect(
-  "scenario 6: fails closed on degraded containment, classifies enforcement boundaries truthfully, and keeps orchestration_events notices bounded without 1Hz telemetry rows",
+  "scenario 6: fails closed on degraded containment, classifies enforcement boundaries truthfully, and keeps exodus_domain_events notices bounded without 1Hz telemetry rows",
   () =>
     Effect.gen(function* () {
       // Missing bwrap binary causes protected heavy admission to fail closed with 503 containment_unavailable.
@@ -748,11 +748,11 @@ it.effect(
         expect(querySnap.notices.length).toBeLessThanOrEqual(256);
 
         const [persistedCount] = yield* sql<{ readonly count: number }>`
-          SELECT count(*) AS count FROM orchestration_events WHERE aggregate_kind = 'host_resource'
+          SELECT count(*) AS count FROM exodus_domain_events WHERE aggregate_kind = 'host_resource'
         `;
         expect(persistedCount!.count).toBeLessThanOrEqual(256);
         const telemetrySampleRows = yield* sql<{ readonly eventType: string }>`
-          SELECT event_type AS eventType FROM orchestration_events
+          SELECT event_type AS eventType FROM exodus_domain_events
           WHERE event_type LIKE '%telemetry%' OR event_type LIKE '%sample%'
         `;
         expect(telemetrySampleRows).toEqual([]);

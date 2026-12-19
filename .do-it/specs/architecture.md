@@ -188,7 +188,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 5. 持久化、0.1.0 压平基线与接纳
 
-- **0.1.0 单基线压平与零旧库兼容包袱**：产品尚未正式发版，版本统一为 `0.1.0`。K0 把原先 EX01（`0x45583031`）上的 27 条迁移清单折入单一基线 `1_ExodusV010`（`apps/server/src/composition/startup/migrations/ExodusV010.ts`），并更换 `PRAGMA application_id = 0x45583032`（EX02）。`inspectDatabaseFormat` 只认 EX02；EX01 库、未知账本与旧备份一律拒绝，绝不静默改写或破坏用户外部项目文件、凭据文件及 `EXB1` 加密备份。不为旧测试库、旧内部协议或待重写的旧 Mobile 保留长期兼容表：
+- **0.1.0 单基线压平与零旧库兼容包袱**：产品尚未正式发版，版本统一为 `0.1.0`。K0 把原先 EX01（`0x45583031`）上的 27 条迁移清单折入单一基线 `1_ExodusV010DomainEvents`（`apps/server/src/composition/startup/migrations/ExodusV010.ts`），并更换 `PRAGMA application_id = 0x45583032`（EX02）。`inspectDatabaseFormat` 只认 EX02；EX01 库、未知账本与旧备份一律拒绝，绝不静默改写或破坏用户外部项目文件、凭据文件及 `EXB1` 加密备份。不为旧测试库、旧内部协议或待重写的旧 Mobile 保留长期兼容表：
   - 彻底删除已退役的 5 张 `scheduled_tasks` / `scheduled_task_webhook_*` 表及其残留清理分支；
   - 随 `execution/engine` 拆除，彻底删除 22 张 T3 `orchestration_v2_projection_*` 影子和 FTS 表与 11 个引擎触发器（实查 62 张 `exodus_*` 表对 `orchestration_v2_*` **零 SQLite 外键依赖**）；
   - 将共享底层原语收敛为单一表：`exodus_domain_events`（取代 `orchestration_events`）、`exodus_effect_outbox`（取代 `orchestration_v2_effect_outbox`）、`exodus_projects`（取代 `projection_projects`）、单一 `exodus_command_receipts`（合并重复的 `orchestration_command_receipts`）、单一 `exodus_handoff_evidence`（淘汰重复的 `context_handoffs`/`context_transfers`），辅以极简 `exodus_runs` / `exodus_runtime_interactions` / `exodus_messages`（含 FTS5 历史检索）。
@@ -198,7 +198,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 6. 投影、实时连接与重连
 
-- 领域投影、Observation 投影与宿主物理资源等待/运维投影均复用统一连接监管、快照、游标、增量移除（含作用域退出与撤权）与重快照协议（基于 `orchestration_events` 各自独立 stream/cursor，彻底淘汰 250ms 全表轮询与无分页快照）；`client-runtime` 按环境/作用域共享唯一 follower 与命令组合，最后一个读者卸载时释放订阅而不影响服务端采集。
+- 领域投影、Observation 投影与宿主物理资源等待/运维投影均复用统一连接监管、快照、游标、增量移除（含作用域退出与撤权）与重快照协议（基于 `exodus_domain_events` 各自独立 stream/cursor，彻底淘汰 250ms 全表轮询与无分页快照）；`client-runtime` 按环境/作用域共享唯一 follower 与命令组合，最后一个读者卸载时释放订阅而不影响服务端采集。
 - 客户端 reducer 负责 schema、不可变 ID、单调版本、墓碑与游标校验，**不运行与服务端竞争的独立业务状态机**（如 Room `native_accepted` 后 Run 失败须与服务端及完整快照保持一致）；遇不可变冲突或协议异常触发 resync，绝不静默丢弃实体同时推进游标。
 - 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
 - `EventSink` 共享扇出保持 `PubSub.unbounded`，`publishAll` 与 SQLite 提交路径不得因慢消费者阻塞，也不得把事务内原子写入拆成提交后异步监听。每条订阅的 live 尾有界（`LIVE_STREAM_MAX_ITEMS` / 序列化字节上限）。RPC `stream({ bounded: true })`（`streamStoredEventsFrom` 默认，含 WS `threadStreams`）溢出时失败，由客户端按最后序号重连；内部 `stream` / `streamDomainEvents` / reactions 与 `ProviderContinuationService` 的 `run.updated` 监视（`bounded: false`）溢出后按已投递持久序号分页追平并无缝接上 live 尾，禁止静默丢事件、乱序或对已投递序号重复投递。退订必须释放该订阅的 PubSub 与 buffer。

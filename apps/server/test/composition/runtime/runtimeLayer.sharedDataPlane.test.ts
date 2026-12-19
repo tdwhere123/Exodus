@@ -91,7 +91,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
         },
       });
       const rows = yield* sql<{ event_type: string; payload_json: string }>`
-        SELECT event_type, payload_json FROM orchestration_events
+        SELECT event_type, payload_json FROM exodus_domain_events
         WHERE command_id = ${"compact-pr-sync"}
       `;
       assert.equal(rows.length, 1);

@@ -33,6 +33,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Single event journal
+
+`platform/sqlite/DomainEvents.ts` owns appends to `exodus_domain_events`.
+The fresh schema and all readers use the new journal and index names.
+The release ledger rejects profiles carrying the previous baseline name.
+
 ### Source control and the execution boundary
 
 Checkpoint storage and queries, issue linking, pull request synchronization and

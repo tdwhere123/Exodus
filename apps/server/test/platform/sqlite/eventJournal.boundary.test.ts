@@ -48,7 +48,7 @@ const detached = (id: string, threadId: ThreadId): OrchestrationV2DomainEvent =>
 
 const versions = (sql: SqlClient.SqlClient, streamId: string) =>
   sql<{ readonly stream_version: number; readonly event_id: string; readonly sequence: number }>`
-    SELECT stream_version, event_id, sequence FROM orchestration_events
+    SELECT stream_version, event_id, sequence FROM exodus_domain_events
     WHERE stream_id = ${streamId}
     ORDER BY stream_version
   `;
@@ -118,7 +118,7 @@ it.effect(
         [0, 1],
       );
       const all = yield* sql<{ readonly sequence: number; readonly event_id: string }>`
-        SELECT sequence, event_id FROM orchestration_events ORDER BY sequence
+        SELECT sequence, event_id FROM exodus_domain_events ORDER BY sequence
       `;
       assert.deepEqual(
         all.map((row) => row.sequence),
@@ -153,7 +153,7 @@ it.effect("rolls back a domain row together with its journal event", () =>
       [],
     );
     assert.deepEqual(
-      yield* sql`SELECT event_id FROM orchestration_events WHERE event_id = 'exodus-rollback'`,
+      yield* sql`SELECT event_id FROM exodus_domain_events WHERE event_id = 'exodus-rollback'`,
       [],
     );
   }).pipe(

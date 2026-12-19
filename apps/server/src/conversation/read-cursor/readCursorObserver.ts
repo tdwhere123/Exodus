@@ -112,7 +112,7 @@ const readPersistedReadStateMapInTx = Effect.fn(
 )(function* (txSql: SqlClient.SqlClient) {
   const rows = yield* txSql<{ readonly payloadJson: string }>`
     SELECT payload_json AS payloadJson
-    FROM orchestration_events INDEXED BY idx_orchestration_events_exodus_sequence
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
     WHERE aggregate_kind = 'exodus'
       AND event_type = 'exodus.projection.changed'
       AND (
@@ -145,7 +145,7 @@ const readLatestPersistedReadStateJsonInTx = Effect.fn(
 )(function* (txSql: SqlClient.SqlClient, conversationId: ConversationId) {
   const [row] = yield* txSql<{ readonly payloadJson: string }>`
     SELECT payload_json AS payloadJson
-    FROM orchestration_events INDEXED BY idx_orchestration_events_exodus_sequence
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
     WHERE aggregate_kind = 'exodus'
       AND event_type = 'exodus.projection.changed'
       AND (

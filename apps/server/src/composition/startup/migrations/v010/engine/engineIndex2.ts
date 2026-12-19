@@ -66,7 +66,7 @@ export const engineIndex2Ddl = [
 \r                 　﻿') GLOB '/*'
   `,
   `CREATE INDEX idx_projection_projects_workspace_root_deleted_at ON projection_projects(workspace_root, deleted_at)`,
-  `CREATE INDEX idx_orchestration_events_exodus_sequence
-    ON orchestration_events(sequence) WHERE aggregate_kind = 'exodus'
+  `CREATE INDEX idx_exodus_domain_events_exodus_sequence
+    ON exodus_domain_events(sequence) WHERE aggregate_kind = 'exodus'
   `,
 ];

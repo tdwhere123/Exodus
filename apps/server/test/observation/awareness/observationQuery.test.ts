@@ -251,7 +251,7 @@ it.effect(
 );
 
 it.effect(
-  "streams orchestration_events replay deltas, scope-exit removals, cursor resync, and SQL-bounded history",
+  "streams exodus_domain_events replay deltas, scope-exit removals, cursor resync, and SQL-bounded history",
   () =>
     Effect.gen(function* () {
       yield* insertBaseFixtures;

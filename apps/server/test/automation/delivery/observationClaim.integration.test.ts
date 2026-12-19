@@ -502,7 +502,7 @@ it.live(
         const sql = yield* SqlClient.SqlClient;
         const ids = [first.eventId, second.eventId, duringPause.eventId];
         const projectedFacts = sql`
-        SELECT sequence FROM orchestration_events
+        SELECT sequence FROM exodus_domain_events
         WHERE aggregate_kind = 'exodus_observation'
           AND json_extract(payload_json, '$.entity.entity') = 'event'
           AND json_extract(payload_json, '$.entity.value.eventId') IN ${sql.in(ids)}

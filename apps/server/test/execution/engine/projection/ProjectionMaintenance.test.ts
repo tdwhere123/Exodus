@@ -228,12 +228,12 @@ const insertRunningRunUpdate = (threadId: ThreadId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql<{ readonly sequence: number }>`
-      INSERT INTO orchestration_events (
+      INSERT INTO exodus_domain_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
       ) VALUES (
         'event:prune:run-running', 'thread', ${threadId},
-        (SELECT MAX(stream_version) + 1 FROM orchestration_events WHERE stream_id = ${threadId}),
+        (SELECT MAX(stream_version) + 1 FROM exodus_domain_events WHERE stream_id = ${threadId}),
         'run.updated', '2026-11-01T00:00:00.000Z', 'server', '{"status":"running"}', '{}', 2
       ) RETURNING sequence
     `,
@@ -243,7 +243,7 @@ const remainingEventIds = (threadId: ThreadId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql<{ readonly event_id: string }>`
-      SELECT event_id FROM orchestration_events WHERE stream_id = ${threadId} ORDER BY sequence
+      SELECT event_id FROM exodus_domain_events WHERE stream_id = ${threadId} ORDER BY sequence
     `,
   ).pipe(Effect.map((rows) => rows.map((row) => row.event_id)));
 

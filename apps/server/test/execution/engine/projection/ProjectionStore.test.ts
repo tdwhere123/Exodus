@@ -4109,7 +4109,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // The raw SQL edits below stand in for committed writes, which always append a thread event.
       let revision = 0;
       const committed = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-        sql`INSERT INTO orchestration_events (
+        sql`INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -6332,7 +6332,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -6355,7 +6355,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         WHERE thread_id = ${threadId} AND type = 'user_message'
       `;
       yield* sql`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -7102,7 +7102,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           url: "https://github.com/acme/project/pull/42",
         })})) WHERE thread_id = ${readThreadId}`;
       const [latest] = yield* sql<{ readonly sequence: number }>`
-        SELECT COALESCE(MAX(sequence), 0) AS sequence FROM orchestration_events`;
+        SELECT COALESCE(MAX(sequence), 0) AS sequence FROM exodus_domain_events`;
       const trace = traceSqlStatements();
       const discovery = yield* projectionStore
         .getPullRequestSnapshot({})

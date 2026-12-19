@@ -179,7 +179,7 @@ const readTimelineDataForCursorInTx = Effect.fn("ConversationReadCursorStore.rea
     const [revision] = yield* sql<{ readonly sequence: number }>`
     SELECT COALESCE(MAX((
       SELECT MAX(sequence)
-      FROM orchestration_events
+      FROM exodus_domain_events
       WHERE aggregate_kind = 'thread' AND application_event_version = 2
         AND stream_id = thread.value
     )), 0) AS sequence

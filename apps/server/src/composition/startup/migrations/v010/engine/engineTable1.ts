@@ -1,6 +1,6 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineTable1Ddl = [
-  `CREATE TABLE orchestration_events (
+  `CREATE TABLE exodus_domain_events (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       event_id TEXT NOT NULL UNIQUE,
       aggregate_kind TEXT NOT NULL,

@@ -1117,7 +1117,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
         action === "clear_and_send" ? "starting" : "queued",
       );
       const beforeReplay = yield* readRuns;
-      yield* sql`DELETE FROM orchestration_events WHERE command_id = ${commandId}`;
+      yield* sql`DELETE FROM exodus_domain_events WHERE command_id = ${commandId}`;
       const sequence = yield* eventSink.latestSequence({ threadId });
       for (const choice of [
         { action, expectedPauseVersion: PositiveInt.make(2) },
@@ -1199,7 +1199,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
         yield* sql`UPDATE orchestration_command_receipts SET result_proof_json = NULL
           WHERE command_id = ${command.commandId}`;
       } else {
-        yield* sql`DELETE FROM orchestration_events WHERE command_id = ${command.commandId}`;
+        yield* sql`DELETE FROM exodus_domain_events WHERE command_id = ${command.commandId}`;
       }
       if (scenario === "later-hold" || scenario === "later-release") {
         // Restore the newer writer transaction before a postcommit queue claim can run.

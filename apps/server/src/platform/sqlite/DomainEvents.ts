@@ -70,7 +70,7 @@ const nextStreamVersion = (sql: SqlClient.SqlClient, event: JournalEvent): Fragm
   event.streamVersion === undefined
     ? sql`COALESCE(
         (
-          SELECT MAX(stream_version) + 1 FROM orchestration_events
+          SELECT MAX(stream_version) + 1 FROM exodus_domain_events
           WHERE aggregate_kind = ${event.aggregateKind} AND stream_id = ${event.streamId}
         ),
         0
@@ -85,7 +85,7 @@ export const insert = Effect.fn("EventJournal.insert")(function* (
   const rows: Array<JournalInsertedRow> = [];
   for (const event of events) {
     const inserted = yield* sql<JournalInsertedRow>`
-      ${sql.unsafe(options?.ifAbsent ? "INSERT OR IGNORE" : "INSERT")} INTO orchestration_events (
+      ${sql.unsafe(options?.ifAbsent ? "INSERT OR IGNORE" : "INSERT")} INTO exodus_domain_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
         command_id, causation_event_id, correlation_id, actor_kind,
         payload_json, metadata_json, application_event_version
@@ -212,11 +212,11 @@ export const appendHostResourceNotices = Effect.fn("EventJournal.appendHostResou
 export const pruneHostResourceNotices = Effect.fn("EventJournal.pruneHostResourceNotices")(
   function* (sql: SqlClient.SqlClient, occurredAt: string) {
     yield* sql`
-      DELETE FROM orchestration_events WHERE aggregate_kind = ${HOST_RESOURCE_AGGREGATE_KIND}
+      DELETE FROM exodus_domain_events WHERE aggregate_kind = ${HOST_RESOURCE_AGGREGATE_KIND}
         AND (
           julianday(occurred_at) < julianday(${occurredAt}) - ${HOST_RESOURCE_NOTICE_RETENTION_DAYS}
           OR sequence IN (
-            SELECT sequence FROM orchestration_events
+            SELECT sequence FROM exodus_domain_events
             WHERE aggregate_kind = ${HOST_RESOURCE_AGGREGATE_KIND}
             ORDER BY sequence DESC LIMIT -1 OFFSET ${PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT}
           )
@@ -233,7 +233,7 @@ export const rewriteExodusAutomationReportUpsertsToRemoves = Effect.fn(
 ) {
   for (const report of reports) {
     yield* sql`
-      UPDATE orchestration_events
+      UPDATE exodus_domain_events
       SET payload_json = json_object(
         'kind', 'remove',
         'key', json_object('entity', 'automation_report', 'reportId', ${report.reportId}),
@@ -252,7 +252,7 @@ export const deleteBySequences = Effect.fn("EventJournal.deleteBySequences")(fun
   sequences: ReadonlyArray<number>,
 ) {
   if (sequences.length === 0) return;
-  yield* sql`DELETE FROM orchestration_events WHERE sequence IN ${sql.in(sequences)}`;
+  yield* sql`DELETE FROM exodus_domain_events WHERE sequence IN ${sql.in(sequences)}`;
 });
 
 export const latestSequence = Effect.fn("OrchestrationEventStore.latestExodusSequence")(function* (
@@ -260,7 +260,7 @@ export const latestSequence = Effect.fn("OrchestrationEventStore.latestExodusSeq
 ) {
   const [row] = yield* sql<{ readonly sequence: number | null }>`
     SELECT MAX(sequence) AS sequence
-    FROM orchestration_events INDEXED BY idx_orchestration_events_exodus_sequence
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
     WHERE aggregate_kind = 'exodus'
   `.pipe(NodeSqliteClient.readOnly);
   return row?.sequence ?? 0;
@@ -284,7 +284,7 @@ export const readPage = Effect.fn("OrchestrationEventStore.readExodusEventsPage"
   }>`
     SELECT sequence, event_type AS eventType, event_id AS eventId, command_id AS requestId,
            occurred_at AS occurredAt, payload_json AS change
-    FROM orchestration_events INDEXED BY idx_orchestration_events_exodus_sequence
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
     WHERE aggregate_kind = 'exodus'
       AND sequence > ${input.afterSequence} AND sequence <= ${input.throughSequence}
     ORDER BY sequence LIMIT ${input.limit}

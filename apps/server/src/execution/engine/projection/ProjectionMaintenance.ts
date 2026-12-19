@@ -81,7 +81,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         const windowEnd = Math.min(cursor + REFERENCE_SCAN_WINDOW, throughSequence);
         const rows = yield* sql<{ readonly prompt_sequence: number }>`
           SELECT json_extract(payload_json, '$.promptSequence') AS prompt_sequence
-          FROM orchestration_events
+          FROM exodus_domain_events
           WHERE sequence > ${cursor}
             AND sequence <= ${windowEnd}
             AND event_type IN ('subagent.updated', 'turn-item.updated')
@@ -104,10 +104,10 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       const keptHeadReferences = yield* sql<{ readonly prompt_sequence: number }>`
         SELECT json_extract(event.payload_json, '$.promptSequence') AS prompt_sequence
         FROM (
-          SELECT MAX(sequence) AS sequence FROM orchestration_events
+          SELECT MAX(sequence) AS sequence FROM exodus_domain_events
           GROUP BY aggregate_kind, stream_id
         ) AS heads
-        JOIN orchestration_events AS event ON event.sequence = heads.sequence
+        JOIN exodus_domain_events AS event ON event.sequence = heads.sequence
         WHERE heads.sequence <= ${throughSequence}
           AND event.event_type IN ('subagent.updated', 'turn-item.updated')
           AND json_type(event.payload_json, '$.promptSequence') = 'integer'
@@ -130,13 +130,13 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
                 AND json_extract(event.payload_json, '$.status') = 'running' THEN 0
               -- The newest row keeps each stream's high water, stream_version, and snapshot sequence.
               WHEN event.sequence = (
-                SELECT MAX(newer.sequence) FROM orchestration_events AS newer
+                SELECT MAX(newer.sequence) FROM exodus_domain_events AS newer
                 WHERE newer.aggregate_kind = event.aggregate_kind
                   AND newer.stream_id = event.stream_id
               ) THEN 0
               ELSE 1
             END AS prunable
-          FROM orchestration_events AS event
+          FROM exodus_domain_events AS event
           WHERE event.sequence > ${cursor}
             AND event.sequence <= ${throughSequence}
           ORDER BY event.sequence ASC
@@ -160,7 +160,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
                       AND json_type(payload_json, '$.promptSequence') = 'integer'
                     THEN json_extract(payload_json, '$.promptSequence')
                   END AS prompt_sequence
-                FROM orchestration_events
+                FROM exodus_domain_events
                 WHERE sequence > ${referencesThrough}
               `;
               for (const row of appended) {
@@ -201,7 +201,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         const prunedThrough = read(EVENT_LOG_PRUNED_THROUGH)?.last_sequence ?? 0;
         // Foreground commits during the pass wait for the next one.
         const bounds = yield* sql<{ readonly sequence: number | null }>`
-          SELECT MAX(sequence) AS sequence FROM orchestration_events
+          SELECT MAX(sequence) AS sequence FROM exodus_domain_events
         `.pipe(NodeSqliteClient.readOnly);
         const head = bounds[0]?.sequence ?? 0;
 

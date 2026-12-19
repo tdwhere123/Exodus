@@ -187,7 +187,7 @@ const seedCompaction = Effect.fnUntraced(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`WITH RECURSIVE history(n) AS (
     SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 151
-  ) INSERT INTO orchestration_events (
+  ) INSERT INTO exodus_domain_events (
     event_id, aggregate_kind, stream_id, stream_version, event_type,
     occurred_at, actor_kind, payload_json, metadata_json, application_event_version
   ) SELECT 'event-' || n, 'thread', 'thread', n,
@@ -228,7 +228,7 @@ it.effect("discovers on the in-process read-only pool and deletes on the writer 
         writer.filter(({ sql }) => /\bSELECT\b/.test(sql) && !sql.includes("AS prompt_sequence")),
         [],
       );
-      assert(writer.some(({ sql }) => sql.includes("DELETE FROM orchestration_events")));
+      assert(writer.some(({ sql }) => sql.includes("DELETE FROM exodus_domain_events")));
     }).pipe(
       Effect.provide(
         ProjectionMaintenance.layer.pipe(
@@ -259,7 +259,7 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
           end(time, exit);
           const query = span.attributes.get("db.query.text");
           if (typeof query !== "string" || !query.includes("LIMIT")) return;
-          if (!query.includes("FROM orchestration_events AS event")) return;
+          if (!query.includes("FROM exodus_domain_events AS event")) return;
           eventPages++;
           // Model a page exceeding the active budget, without wall-clock sleeps.
           activeNanos += 30_000_000n;
@@ -287,7 +287,7 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
         ["Started"],
       );
       // Foreground commits must not extend the compactor's initial scan bounds.
-      yield* sql`INSERT INTO orchestration_events (
+      yield* sql`INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES ('after-start', 'thread', 'thread', 152, 'thread.visited', '2026-10-17', 'server', '{}', '{}', 2)`;
@@ -334,7 +334,7 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
       ["Ended"],
     );
     // 151 stopped being the stream head when 152 committed mid-pass; 152 is past the bound.
-    assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events ORDER BY sequence`, [
+    assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events ORDER BY sequence`, [
       { sequence: 152 },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
@@ -1269,7 +1269,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
 
       const remaining = yield* sql<{ readonly event_id: string }>`
         SELECT event_id
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE aggregate_kind = 'thread'
           AND stream_id = ${threadId}
         ORDER BY sequence ASC
@@ -1616,7 +1616,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             readonly aggregate_kind: string;
             readonly application_event_version: number;
           }>`
-            INSERT INTO orchestration_events ${sql.insert(chunk)}
+            INSERT INTO exodus_domain_events ${sql.insert(chunk)}
             RETURNING sequence, command_id, aggregate_kind, application_event_version
           `,
         { concurrency: 1 },
@@ -1644,7 +1644,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const pageLimits: Array<number> = [];
       const recordReads: Statement.Transformer = (statement) => {
         const [query, params] = statement.compile();
-        if (query.includes("FROM orchestration_events") && query.includes("command_id")) {
+        if (query.includes("FROM exodus_domain_events") && query.includes("command_id")) {
           const limit = params.at(-1);
           if (typeof limit === "number") {
             pageLimits.push(limit);
@@ -2805,7 +2805,7 @@ it.effect("allows writes while compaction waits for the reader to discover obsol
       assert.isFalse(yield* Deferred.isDone(compacted));
       assert.deepEqual(yield* sql`SELECT value FROM concurrent_writes`, [{ value: "committed" }]);
       yield* sql`
-          INSERT INTO orchestration_events (
+          INSERT INTO exodus_domain_events (
             event_id, aggregate_kind, stream_id, stream_version, event_type,
             occurred_at, actor_kind, payload_json, metadata_json, application_event_version
           ) VALUES (
@@ -2818,7 +2818,7 @@ it.effect("allows writes while compaction waits for the reader to discover obsol
       const result = yield* Fiber.join(compaction);
       assert.equal(discoverySpan.attributes.get("db.connection"), "reader");
       assert.equal(result.deletedEventCount, 151);
-      assert.deepEqual(yield* sql`SELECT event_id FROM orchestration_events ORDER BY sequence`, [
+      assert.deepEqual(yield* sql`SELECT event_id FROM exodus_domain_events ORDER BY sequence`, [
         { event_id: "after-bound" },
       ]);
     }).pipe(Effect.provide(maintenanceLayer));

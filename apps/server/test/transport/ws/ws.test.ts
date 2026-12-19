@@ -361,7 +361,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
       updatedAt: now,
     } satisfies OrchestrationProjectShell;
     const insert = (version: number, unknown = false) => sql<{ sequence: number }>`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -476,7 +476,7 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     const insert = (version: number, text: string, streaming: boolean) => sql<{
       sequence: number;
     }>`
-      INSERT INTO orchestration_events (
+      INSERT INTO exodus_domain_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
       ) VALUES (
@@ -545,7 +545,7 @@ it.effect("shell groups read distinct threads once and keep each event's own seq
     const now = "2026-10-27T00:00:00.000Z";
     const insert = (aggregateKind: "thread" | "project", streamId: string, version: number) =>
       sql<{ sequence: number }>`
-      INSERT INTO orchestration_events (
+      INSERT INTO exodus_domain_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
       ) VALUES (
@@ -2152,7 +2152,7 @@ it.effect.each([
       const now = "2026-10-13T00:00:00.000Z";
       const threadId = ThreadId.make("thread:pruned");
       const insert = (version: number) => sql<{ sequence: number }>`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -2215,7 +2215,7 @@ it.effect.each(["thread", "shell"] as const)(
       const now = "2026-10-13T00:00:00.000Z";
       const threadId = ThreadId.make("thread:prune-race");
       const insert = (version: number) => sql<{ sequence: number }>`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (
@@ -2273,7 +2273,7 @@ it.effect.each(["thread", "shell"] as const)(
           projection_name, schema_version, last_sequence, updated_at
         ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${second!.sequence}, ${now})
       `;
-      yield* sql`DELETE FROM orchestration_events WHERE sequence = ${second!.sequence}`;
+      yield* sql`DELETE FROM exodus_domain_events WHERE sequence = ${second!.sequence}`;
       yield* Deferred.succeed(releaseRead, undefined);
       const exit = yield* Fiber.join(fiber);
       assert.deepEqual(Exit.isFailure(exit) ? Cause.squash(exit.cause) : exit, "snapshot");
@@ -2307,7 +2307,7 @@ it.effect.each([
       const now = "2026-10-13T00:00:00.000Z";
       const threadId = ThreadId.make("thread:idle");
       const [last] = yield* sql<{ sequence: number }>`
-        INSERT INTO orchestration_events (
+        INSERT INTO exodus_domain_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES (

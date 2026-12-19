@@ -333,7 +333,7 @@ it.effect(
 
       // Observation projection events recorded for disclosure create + revokes.
       const events = yield* sql<{ readonly cnt: number }>`
-      SELECT COUNT(*) AS cnt FROM orchestration_events
+      SELECT COUNT(*) AS cnt FROM exodus_domain_events
       WHERE aggregate_kind = 'exodus_observation'
         AND json_extract(payload_json, '$.entity.entity') = 'disclosure_grant'
     `;

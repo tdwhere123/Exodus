@@ -126,7 +126,7 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         yield* sql`INSERT INTO orchestration_v2_projection_runs
           (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
           VALUES (${`run-${threadId}`}, ${threadId}, 1, 'codex', ${runStatus}, '2026-08-01', '{}')`;
-        yield* sql`INSERT INTO orchestration_events
+        yield* sql`INSERT INTO exodus_domain_events
           (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
           VALUES (${`event-${threadId}`}, 'thread', ${threadId}, 0, 'thread.created', '2026-08-01', 'user', '{}', '{}', 2)`;
       }
@@ -261,7 +261,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
           const threads = yield* sql<{ thread_id: string }>`
             SELECT thread_id FROM orchestration_v2_projection_threads ORDER BY thread_id`;
           const events = yield* sql<{ stream_id: string }>`
-            SELECT stream_id FROM orchestration_events ORDER BY stream_id`;
+            SELECT stream_id FROM exodus_domain_events ORDER BY stream_id`;
           const sessions = yield* sql<{ provider_session_id: string }>`
             SELECT provider_session_id FROM orchestration_v2_projection_provider_sessions`;
           const [pullRequest] = yield* sql<{ url: string | null; watch: string | null }>`
@@ -339,7 +339,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           return yield* sql<{ seq: number }>`
-            SELECT seq FROM sqlite_sequence WHERE name = 'orchestration_events'`;
+            SELECT seq FROM sqlite_sequence WHERE name = 'exodus_domain_events'`;
         }),
       );
 
@@ -355,10 +355,10 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
           const [archivedRows] = yield* sql<{ count: number }>`
             SELECT
               (SELECT COUNT(*) FROM orchestration_v2_projection_runs WHERE thread_id = 'archived-thread')
-              + (SELECT COUNT(*) FROM orchestration_events WHERE stream_id = 'archived-thread')
+              + (SELECT COUNT(*) FROM exodus_domain_events WHERE stream_id = 'archived-thread')
               AS count`;
           const [sequence] = yield* sql<{ seq: number }>`
-            SELECT seq FROM sqlite_sequence WHERE name = 'orchestration_events'`;
+            SELECT seq FROM sqlite_sequence WHERE name = 'exodus_domain_events'`;
           return { archivedRows: archivedRows?.count, sequence: sequence?.seq };
         }),
       );

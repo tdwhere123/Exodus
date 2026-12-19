@@ -1817,7 +1817,7 @@ layer("ProviderEventIngestorV2", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const storedBytes = yield* sql<{ readonly events: number; readonly projection: number }>`
         SELECT
-          (SELECT SUM(LENGTH(payload_json)) FROM orchestration_events
+          (SELECT SUM(LENGTH(payload_json)) FROM exodus_domain_events
             WHERE stream_id = ${threadEvent.threadId} AND event_type = 'turn-item.updated') AS events,
           (SELECT SUM(LENGTH(payload_json)) FROM orchestration_v2_projection_turn_items
             WHERE thread_id = ${threadEvent.threadId}) AS projection

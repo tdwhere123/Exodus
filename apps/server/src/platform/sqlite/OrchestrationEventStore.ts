@@ -283,16 +283,16 @@ const makeEventStore = Effect.gen(function* () {
   const exodusStreamId = uuidV4Unsafe();
   const promptHints = new Map<string, number>();
   const restoredPayloadJson = sql`CASE
-    WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
-      AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer'
+    WHEN exodus_domain_events.event_type IN ('subagent.updated', 'turn-item.updated')
+      AND json_type(exodus_domain_events.payload_json, '$.promptSequence') = 'integer'
     THEN json_set(
-      json_remove(orchestration_events.payload_json, '$.promptSequence'),
+      json_remove(exodus_domain_events.payload_json, '$.promptSequence'),
       '$.prompt',
       (SELECT json_extract(anchor.payload_json, '$.prompt')
-       FROM orchestration_events AS anchor
-       WHERE anchor.sequence = json_extract(orchestration_events.payload_json, '$.promptSequence'))
+       FROM exodus_domain_events AS anchor
+       WHERE anchor.sequence = json_extract(exodus_domain_events.payload_json, '$.promptSequence'))
     )
-    ELSE orchestration_events.payload_json
+    ELSE exodus_domain_events.payload_json
   END`;
 
   const appendProjectEvent = Effect.fn("OrchestrationEventStore.appendProjectEvent")(
@@ -365,14 +365,14 @@ const makeEventStore = Effect.gen(function* () {
         application_event_version,
         causation_event_id,
         correlation_id
-      FROM orchestration_events
+      FROM exodus_domain_events
       ${
         // Otherwise the sequence index wins and command lookups scan every V2 event.
         input.commandId !== undefined
-          ? sql`INDEXED BY idx_orch_events_command_id`
+          ? sql`INDEXED BY idx_exodus_domain_events_command_id`
           : input.onlyAgentEvents === true
             ? sql``
-            : sql`INDEXED BY idx_orchestration_events_application_high_water`
+            : sql`INDEXED BY idx_exodus_domain_events_application_high_water`
       }
       WHERE sequence > ${input.afterSequence}
         AND sequence <= ${input.throughSequence ?? Number.MAX_SAFE_INTEGER}
@@ -412,7 +412,7 @@ const makeEventStore = Effect.gen(function* () {
           const storedPayload =
             hint !== undefined && subagent !== undefined
               ? sql`CASE WHEN EXISTS (
-                  SELECT 1 FROM orchestration_events
+                  SELECT 1 FROM exodus_domain_events
                   WHERE sequence = ${hint}
                     AND json_type(payload_json, '$.promptSequence') IS NULL
                     AND json_extract(payload_json, '$.prompt') = ${subagent.prompt}
@@ -529,7 +529,7 @@ const makeEventStore = Effect.gen(function* () {
         COALESCE(MAX(event_type = 'thread.created'), 0) AS "hasCreateEvent"
       FROM (
         SELECT ${restoredPayloadJson} AS payload_json, event_type
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE aggregate_kind = 'thread'
           AND stream_id = ${input.threadId}
           AND application_event_version = 2
@@ -553,7 +553,7 @@ const makeEventStore = Effect.gen(function* () {
       SELECT
         COUNT(*) AS "eventCount",
         COALESCE(SUM(octet_length(${restoredPayloadJson})), 0) AS "rawPayloadBytes"
-      FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_application_high_water
       WHERE sequence > ${input.afterSequence}
         AND sequence <= ${input.throughSequence}
         AND (
@@ -574,12 +574,12 @@ const makeEventStore = Effect.gen(function* () {
   ) =>
     sql<{ readonly sequence: number | null }>`
       SELECT MAX(sequence) AS sequence
-      FROM orchestration_events
+      FROM exodus_domain_events
       ${
         threadId === undefined
           ? // The planner can otherwise pick the covering stream index and scan every agent event.
-            sql`INDEXED BY idx_orchestration_events_application_sequence`
-          : sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
+            sql`INDEXED BY idx_exodus_domain_events_application_sequence`
+          : sql`INDEXED BY idx_exodus_domain_events_agent_stream_sequence`
       }
       WHERE application_event_version = 2
         AND aggregate_kind = 'thread'
@@ -593,7 +593,7 @@ const makeEventStore = Effect.gen(function* () {
   // The OR planner otherwise scans every V2 event instead of seeking the final sequence.
   const latestApplicationSequence = sql<{ readonly sequence: number | null }>`
     SELECT MAX(sequence) AS sequence
-    FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
+    FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_application_high_water
     WHERE aggregate_kind = 'project'
       OR (application_event_version = 2 AND aggregate_kind = 'thread')
   `.pipe(

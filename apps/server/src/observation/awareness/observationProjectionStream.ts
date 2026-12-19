@@ -171,7 +171,7 @@ export const makeObservationProjectionStream = Effect.gen(function* () {
     const watermark = yield* eventStore.prunedThroughSequence;
     const [row] = yield* sql<{ readonly sequence: number | null }>`
       SELECT MAX(sequence) AS sequence
-      FROM orchestration_events INDEXED BY idx_orch_events_stream_sequence
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_stream_sequence
       WHERE aggregate_kind = ${OBSERVATION_PROJECTION_AGGREGATE_KIND}
         AND stream_id = ${OBSERVATION_PROJECTION_STREAM_ID}
     `;
@@ -196,7 +196,7 @@ export const makeObservationProjectionStream = Effect.gen(function* () {
     }>`
       SELECT sequence, event_type AS eventType, event_id AS eventId,
              command_id AS requestId, occurred_at AS occurredAt, payload_json AS changeJson
-      FROM orchestration_events INDEXED BY idx_orch_events_stream_sequence
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_stream_sequence
       WHERE aggregate_kind = ${OBSERVATION_PROJECTION_AGGREGATE_KIND}
         AND stream_id = ${OBSERVATION_PROJECTION_STREAM_ID}
         AND sequence > ${afterSequence}

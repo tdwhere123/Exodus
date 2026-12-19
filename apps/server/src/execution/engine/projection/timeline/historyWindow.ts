@@ -307,7 +307,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
           const revisions = yield* sql<{
             sequence: number;
           }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-        FROM orchestration_events WHERE application_event_version = 2
+        FROM exodus_domain_events WHERE application_event_version = 2
         AND aggregate_kind = 'thread' AND stream_id = ${threadId}`;
           const snapshotSequence = revisions[0]?.sequence ?? 0;
           const select = (

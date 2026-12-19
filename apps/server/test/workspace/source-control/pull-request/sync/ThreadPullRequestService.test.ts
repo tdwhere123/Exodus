@@ -1007,7 +1007,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                   payload: { ...thread, lastVisitedAt: thread.lastVisitedAt ?? null },
                 });
                 const sql = yield* SqlClient.SqlClient;
-                yield* sql`INSERT INTO orchestration_events (
+                yield* sql`INSERT INTO exodus_domain_events (
                     sequence, event_id, aggregate_kind, stream_id, stream_version, event_type,
                     occurred_at, actor_kind, payload_json, metadata_json, application_event_version
                   ) VALUES (7, 'pr-discovery', 'thread', ${thread.id}, 1, 'thread.created',

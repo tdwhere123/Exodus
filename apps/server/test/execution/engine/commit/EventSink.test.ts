@@ -193,7 +193,7 @@ it.effect("inserts only the final native receipt and keeps its first committed o
     // insert. Any staged event, projection, and competing receipt must roll back.
     const otherId = CommandId.make("conflict-before-final-receipt");
     yield* sql`
-      CREATE TEMP TRIGGER inject_collision AFTER INSERT ON orchestration_events
+      CREATE TEMP TRIGGER inject_collision AFTER INSERT ON exodus_domain_events
       WHEN NEW.command_id = 'conflict-before-final-receipt'
       BEGIN
         INSERT INTO orchestration_command_receipts

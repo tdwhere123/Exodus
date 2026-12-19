@@ -164,7 +164,7 @@ it.effect("refuses new projects in the legacy T3 home and creates no directories
     assert.deepEqual(yield* fs.readDirectory(data), ["keep.txt"]);
     assert.equal(yield* fs.readFileString(marker), "legacy fixture");
     assert.deepEqual(yield* sql`SELECT project_id FROM projection_projects`, []);
-    assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events`, []);
+    assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events`, []);
     assert.deepEqual(yield* sql`SELECT command_id FROM orchestration_command_receipts`, []);
     assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
     assert.equal((yield* create("nearby", nearby)).workspaceRoot, nearby);
@@ -222,7 +222,7 @@ it.effect("rejects canonical T3 home aliases and preserves old project rebind re
     assert.deepEqual(yield* sql`SELECT workspace_root FROM projection_projects`, [
       { workspace_root: protectedRoot },
     ]);
-    assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events`, []);
+    assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events`, []);
     assert.equal((yield* update("legacy:move:recover", legitimate)).workspaceRoot, legitimate);
     assert.deepEqual(
       yield* sql`SELECT project_id, status, revision FROM exodus_bot_project_grants`,
@@ -447,7 +447,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const changes = yield* sql<{ readonly event_type: string }>`
         SELECT event_type
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE aggregate_kind = 'project' AND stream_id = ${projectId}
         ORDER BY sequence ASC
       `;
@@ -628,7 +628,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       }>`
         SELECT events.sequence, events.event_type,
           receipts.result_sequence AS receipt_sequence, receipts.status, receipts.aggregate_kind
-        FROM orchestration_events AS events
+        FROM exodus_domain_events AS events
         JOIN orchestration_command_receipts AS receipts ON receipts.command_id = events.command_id
         WHERE events.stream_id = ${projectId}
         ORDER BY events.sequence
@@ -682,7 +682,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       `;
       assert.deepEqual(receipts, [{ status: "rejected", aggregate_id: projectId }]);
       const events = yield* sql`
-        SELECT sequence FROM orchestration_events WHERE command_id = ${invalid.commandId}
+        SELECT sequence FROM exodus_domain_events WHERE command_id = ${invalid.commandId}
       `;
       assert.deepEqual(events, []);
       assert.deepEqual(Option.getOrThrow(yield* service.getById(projectId)).scripts, []);
@@ -818,7 +818,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       const deleted = yield* service.delete(input);
       assert.deepEqual(yield* service.delete(input), deleted);
       const events = yield* sql<{ readonly command_id: string }>`
-        SELECT command_id FROM orchestration_events
+        SELECT command_id FROM exodus_domain_events
         WHERE stream_id = ${projectId} AND event_type = 'project.deleted'
       `;
       assert.deepEqual(events, [{ command_id: input.commandId }]);
@@ -845,7 +845,7 @@ it.layer(layerTest)("ProjectService", (it) => {
         .pipe(Effect.flip);
       assert.instanceOf(again, ProjectService.ProjectNotFoundError);
       const events = yield* sql<{ readonly event_type: string }>`
-        SELECT event_type FROM orchestration_events
+        SELECT event_type FROM exodus_domain_events
         WHERE stream_id = ${projectId} ORDER BY sequence ASC
       `;
       assert.deepEqual(
@@ -875,7 +875,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       assert.equal(failure._tag, "ProjectOperationError");
       const leftovers = yield* sql<{ readonly count: number }>`
         SELECT
-          (SELECT COUNT(*) FROM orchestration_events WHERE command_id = ${input.commandId}) +
+          (SELECT COUNT(*) FROM exodus_domain_events WHERE command_id = ${input.commandId}) +
           (SELECT COUNT(*) FROM orchestration_command_receipts WHERE command_id = ${input.commandId}) +
           (SELECT COUNT(*) FROM projection_projects WHERE project_id = ${projectId}) AS count
       `;
@@ -1246,7 +1246,7 @@ it.effect("rejects an update that waited on the lock while its project was delet
     `;
     assert.deepEqual(receipts, [{ status: "rejected" }]);
     const events = yield* sql<{ readonly event_type: string }>`
-      SELECT event_type FROM orchestration_events
+      SELECT event_type FROM exodus_domain_events
       WHERE stream_id = ${projectId} ORDER BY sequence ASC
     `;
     assert.deepEqual(

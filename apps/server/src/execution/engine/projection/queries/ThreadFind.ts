@@ -296,10 +296,10 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         JOIN source_threads s ON s.thread_id = t.thread_id
         WHERE json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
       )
-      SELECT COALESCE(MAX(sequence), 0) AS sequence FROM orchestration_events
+      SELECT COALESCE(MAX(sequence), 0) AS sequence FROM exodus_domain_events
       -- The planner otherwise walks every V2 event backwards from the newest,
       -- which takes seconds for a thread that has been idle a long time.
-      INDEXED BY idx_orch_events_stream_sequence
+      INDEXED BY idx_exodus_domain_events_stream_sequence
       WHERE application_event_version = 2 AND aggregate_kind = 'thread'
         AND stream_id IN (SELECT thread_id FROM source_threads)
     `;

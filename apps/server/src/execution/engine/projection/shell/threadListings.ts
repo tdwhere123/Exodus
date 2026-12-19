@@ -56,7 +56,7 @@ export function makeThreadListings(deps: {
                     ),
                   );
             const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-              SELECT MAX(sequence) AS snapshot_sequence FROM orchestration_events
+              SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
               WHERE application_event_version = 2 AND aggregate_kind = 'thread'
             `;
             return { threadRows, providerThreadRows, pendingTurnItemRows, sequenceRows };

@@ -49,7 +49,7 @@ const countBusinessWrites = Effect.fn("AdmissionFixture.countBusinessWrites")(fu
   }>`
     SELECT COALESCE((SELECT version FROM exodus_bots WHERE bot_id = ${botId}), 0) AS version,
            (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts,
-           (SELECT COUNT(*) FROM orchestration_events WHERE aggregate_kind = 'exodus') AS events,
+           (SELECT COUNT(*) FROM exodus_domain_events WHERE aggregate_kind = 'exodus') AS events,
            (SELECT COUNT(*) FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch') AS effects
   `;
   return row;
@@ -355,7 +355,7 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
         const dispatchId = CommandId.make("server:exodus:dispatch:" + receipt.receiptId + ":0");
         assert.deepEqual(
           yield* sql`
-            SELECT event_type AS kind, command_id AS commandId FROM orchestration_events
+            SELECT event_type AS kind, command_id AS commandId FROM exodus_domain_events
             WHERE stream_id = ${threadId} AND event_type IN ('thread.created', 'run.created')
             ORDER BY sequence
           `,
@@ -367,7 +367,7 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
         assert.deepEqual(yield* nativeReceipts("message.dispatch"), [{ count: 1 }]);
         assert.deepEqual(
           yield* sql`
-        SELECT COUNT(*) AS count FROM orchestration_events
+        SELECT COUNT(*) AS count FROM exodus_domain_events
         WHERE stream_id = ${threadId} AND event_type = 'message.updated'
           AND json_extract(payload_json, '$.id') = ${messageId}
       `,

@@ -135,7 +135,7 @@ const seedTables = Effect.fnUntraced(function* (
   }
   for (const event of events) {
     yield* sql`
-      INSERT INTO orchestration_events (
+      INSERT INTO exodus_domain_events (
         event_id, sequence, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
       ) VALUES (

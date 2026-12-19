@@ -142,7 +142,7 @@ it.effect(
       assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
       assert.deepEqual(
         yield* sql`
-          SELECT event_type AS kind FROM orchestration_events WHERE command_id = ${dispatch.commandId}
+          SELECT event_type AS kind FROM exodus_domain_events WHERE command_id = ${dispatch.commandId}
         `,
         // The thread's replay anchor now belongs to this same delivery.
         [{ kind: "thread.created" }],
@@ -213,7 +213,7 @@ it.effect("links a user dispatch to its own run when sending releases the held q
     assert.deepEqual(
       yield* sql`
         SELECT event_type AS type, payload_json ->> '$.id' AS runId
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE command_id = ${commandId} AND event_type IN ('run.updated', 'run.created')
         ORDER BY sequence LIMIT 2
       `,
@@ -299,7 +299,7 @@ it.effect(
       assert.lengthOf(messages, 1);
       assert.deepEqual(
         yield* sql`
-      SELECT COUNT(*) AS count FROM orchestration_events
+      SELECT COUNT(*) AS count FROM exodus_domain_events
       WHERE stream_id = ${threadId} AND event_type = 'thread.created'
     `,
         [{ count: 1 }],
@@ -313,7 +313,7 @@ it.effect("a failed Run commit also rolls back the opening event and its deliver
     const worker = yield* OrchestrationEffectWorkerV2;
     const receipt = yield* admitFixture();
     yield* sql`
-      CREATE TEMP TRIGGER fail_first_run BEFORE INSERT ON orchestration_events
+      CREATE TEMP TRIGGER fail_first_run BEFORE INSERT ON exodus_domain_events
       WHEN NEW.event_type = 'run.created'
       BEGIN SELECT RAISE(ABORT, 'failed first Run'); END
     `;
@@ -321,7 +321,7 @@ it.effect("a failed Run commit also rolls back the opening event and its deliver
     assert.deepEqual(
       yield* sql`
       SELECT
-        (SELECT COUNT(*) FROM orchestration_events WHERE stream_id = ${threadId}) AS events,
+        (SELECT COUNT(*) FROM exodus_domain_events WHERE stream_id = ${threadId}) AS events,
         (SELECT COUNT(*) FROM orchestration_command_receipts WHERE aggregate_id = ${threadId}) AS receipts,
         (SELECT COUNT(*) FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}) AS threads
     `,

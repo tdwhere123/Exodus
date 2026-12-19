@@ -264,7 +264,7 @@ const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcom
         OR receipt.command_type <> ${type} OR receipt.status <> 'accepted'
         THEN 'rejected'
       WHEN EXISTS (
-        SELECT 1 FROM orchestration_events AS event
+        SELECT 1 FROM exodus_domain_events AS event
         WHERE event.command_id = receipt.command_id AND event.aggregate_kind = 'thread'
           AND event.stream_id = ${threadId} AND event.application_event_version = 2
           AND json_extract(event.metadata_json, '$.runId') = ${runId}

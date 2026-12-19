@@ -115,6 +115,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_domain_events_v2_created_threads_idx",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX exodus_domain_events_v2_created_threads_idx\n    ON exodus_domain_events(stream_id)\n    WHERE application_event_version = 2\n      AND aggregate_kind = 'thread'\n      AND event_type = 'thread.created'\n  "
+  },
+  {
+    "type": "index",
     "name": "exodus_execution_adoptions_run_idx",
     "tbl_name": "exodus_execution_adoptions",
     "sql": "CREATE INDEX exodus_execution_adoptions_run_idx\n    ON exodus_execution_adoptions (run_id, observation_id)\n  "
@@ -415,6 +421,48 @@
   },
   {
     "type": "index",
+    "name": "idx_exodus_domain_events_agent_stream_sequence",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_agent_stream_sequence\n    ON exodus_domain_events(stream_id, sequence)\n    WHERE application_event_version = 2 AND aggregate_kind = 'thread'\n  "
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_application_high_water",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_application_high_water\n    ON exodus_domain_events(sequence)\n    WHERE aggregate_kind = 'project'\n      OR (application_event_version = 2 AND aggregate_kind = 'thread')\n  "
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_application_sequence",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_application_sequence ON exodus_domain_events(application_event_version, sequence)"
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_command_id",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)"
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_exodus_sequence",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_exodus_sequence\n    ON exodus_domain_events(sequence) WHERE aggregate_kind = 'exodus'\n  "
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_stream_sequence",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)"
+  },
+  {
+    "type": "index",
+    "name": "idx_exodus_domain_events_stream_version",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)"
+  },
+  {
+    "type": "index",
     "name": "idx_exodus_fork_bring_backs_fork",
     "tbl_name": "exodus_fork_bring_backs",
     "sql": "CREATE INDEX idx_exodus_fork_bring_backs_fork\n    ON exodus_fork_bring_backs(fork_conversation_id, created_at, bring_back_id)\n  "
@@ -457,48 +505,6 @@
   },
   {
     "type": "index",
-    "name": "idx_orch_events_command_id",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orch_events_command_id ON orchestration_events(command_id)"
-  },
-  {
-    "type": "index",
-    "name": "idx_orch_events_stream_sequence",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orch_events_stream_sequence ON orchestration_events(aggregate_kind, stream_id, sequence)"
-  },
-  {
-    "type": "index",
-    "name": "idx_orch_events_stream_version",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE UNIQUE INDEX idx_orch_events_stream_version ON orchestration_events(aggregate_kind, stream_id, stream_version)"
-  },
-  {
-    "type": "index",
-    "name": "idx_orchestration_events_agent_stream_sequence",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orchestration_events_agent_stream_sequence\n    ON orchestration_events(stream_id, sequence)\n    WHERE application_event_version = 2 AND aggregate_kind = 'thread'\n  "
-  },
-  {
-    "type": "index",
-    "name": "idx_orchestration_events_application_high_water",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orchestration_events_application_high_water\n    ON orchestration_events(sequence)\n    WHERE aggregate_kind = 'project'\n      OR (application_event_version = 2 AND aggregate_kind = 'thread')\n  "
-  },
-  {
-    "type": "index",
-    "name": "idx_orchestration_events_application_sequence",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orchestration_events_application_sequence ON orchestration_events(application_event_version, sequence)"
-  },
-  {
-    "type": "index",
-    "name": "idx_orchestration_events_exodus_sequence",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX idx_orchestration_events_exodus_sequence\n    ON orchestration_events(sequence) WHERE aggregate_kind = 'exodus'\n  "
-  },
-  {
-    "type": "index",
     "name": "idx_projection_projects_workspace_root_deleted_at",
     "tbl_name": "projection_projects",
     "sql": "CREATE INDEX idx_projection_projects_workspace_root_deleted_at ON projection_projects(workspace_root, deleted_at)"
@@ -508,12 +514,6 @@
     "name": "idx_task_folders_real_root",
     "tbl_name": "task_folders",
     "sql": "CREATE INDEX idx_task_folders_real_root ON task_folders (real_root)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_events_v2_created_threads_idx",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE INDEX orchestration_events_v2_created_threads_idx\n    ON orchestration_events(stream_id)\n    WHERE application_event_version = 2\n      AND aggregate_kind = 'thread'\n      AND event_type = 'thread.created'\n  "
   },
   {
     "type": "index",
@@ -579,7 +579,7 @@
     "type": "index",
     "name": "orchestration_v2_projection_messages_deferred_command_idx",
     "tbl_name": "orchestration_v2_projection_messages",
-    "sql": "CREATE INDEX orchestration_v2_projection_messages_deferred_command_idx\n    ON orchestration_v2_projection_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') GLOB '/*'\n  "
+    "sql": "CREATE INDEX orchestration_v2_projection_messages_deferred_command_idx\n    ON orchestration_v2_projection_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f                 　﻿') GLOB '/*'\n  "
   },
   {
     "type": "index",
@@ -1141,6 +1141,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_domain_events_1",
+    "tbl_name": "exodus_domain_events",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_draft_proposals_1",
     "tbl_name": "exodus_draft_proposals",
     "sql": null
@@ -1639,12 +1645,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_events_1",
-    "tbl_name": "orchestration_events",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_effect_outbox_1",
     "tbl_name": "orchestration_v2_effect_outbox",
     "sql": null
@@ -2065,6 +2065,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_domain_events",
+    "tbl_name": "exodus_domain_events",
+    "sql": "CREATE TABLE exodus_domain_events (\n      sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n      event_id TEXT NOT NULL UNIQUE,\n      aggregate_kind TEXT NOT NULL,\n      stream_id TEXT NOT NULL,\n      stream_version INTEGER NOT NULL,\n      event_type TEXT NOT NULL,\n      occurred_at TEXT NOT NULL,\n      command_id TEXT,\n      causation_event_id TEXT,\n      correlation_id TEXT,\n      actor_kind TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      metadata_json TEXT NOT NULL,\n      application_event_version INTEGER NOT NULL DEFAULT 1\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_draft_proposals",
     "tbl_name": "exodus_draft_proposals",
     "sql": "CREATE TABLE \"exodus_draft_proposals\" (\n      proposal_id TEXT PRIMARY KEY,\n      environment_id TEXT NOT NULL,\n      resource_kind TEXT NOT NULL CHECK (resource_kind IN ('workspace_file', 'managed_document')),\n      project_id TEXT,\n      relative_path TEXT,\n      cwd TEXT,\n      document_id TEXT,\n      base_digest TEXT NOT NULL CHECK (length(base_digest) = 64),\n      patch TEXT,\n      content TEXT,\n      author_kind TEXT NOT NULL CHECK (author_kind IN ('bot', 'user')),\n      author_bot_id TEXT,\n      author_label TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (status IN ('pending', 'applying', 'applied', 'rejected', 'stale')),\n      claim_digest TEXT,\n      claim_revision TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      CHECK (patch IS NOT NULL OR content IS NOT NULL),\n      CHECK (\n        (status = 'applying' AND claim_digest IS NOT NULL AND length(claim_digest) = 64)\n        OR (status <> 'applying' AND claim_digest IS NULL)\n      ),\n      CHECK (\n        (\n          resource_kind = 'workspace_file'\n          AND project_id IS NOT NULL\n          AND relative_path IS NOT NULL\n          AND cwd IS NOT NULL\n          AND document_id IS NULL\n        )\n        OR (\n          resource_kind = 'managed_document'\n          AND document_id IS NOT NULL\n          AND project_id IS NULL\n          AND relative_path IS NULL\n          AND cwd IS NULL\n        )\n      )\n    ) STRICT\n  "
@@ -2446,12 +2452,6 @@
     "name": "orchestration_command_receipts",
     "tbl_name": "orchestration_command_receipts",
     "sql": "CREATE TABLE \"orchestration_command_receipts\" (\n      command_id TEXT PRIMARY KEY,\n      aggregate_kind TEXT NOT NULL,\n      aggregate_id TEXT NOT NULL,\n      accepted_at TEXT NOT NULL,\n      result_sequence INTEGER NOT NULL,\n      status TEXT NOT NULL,\n      error TEXT,\n      command_type TEXT NOT NULL DEFAULT 'legacy',\n      result_proof_json TEXT CHECK (\n        result_proof_json IS NULL OR (\n          json_valid(result_proof_json)\n          AND json_type(result_proof_json) = 'object'\n          AND json_type(result_proof_json, '$.schemaVersion') = 'integer'\n          AND result_proof_json ->> '$.schemaVersion' = 1\n          AND json_type(result_proof_json, '$.commandType') = 'text'\n          AND json_type(result_proof_json, '$.target') = 'object'\n          AND json_type(result_proof_json, '$.outcome') = 'object'\n          AND json_type(result_proof_json, '$.affectedRunIds') = 'array'\n        ) IS TRUE\n      )\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_events",
-    "tbl_name": "orchestration_events",
-    "sql": "CREATE TABLE orchestration_events (\n      sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n      event_id TEXT NOT NULL UNIQUE,\n      aggregate_kind TEXT NOT NULL,\n      stream_id TEXT NOT NULL,\n      stream_version INTEGER NOT NULL,\n      event_type TEXT NOT NULL,\n      occurred_at TEXT NOT NULL,\n      command_id TEXT,\n      causation_event_id TEXT,\n      correlation_id TEXT,\n      actor_kind TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      metadata_json TEXT NOT NULL,\n      application_event_version INTEGER NOT NULL DEFAULT 1\n    )"
   },
   {
     "type": "table",

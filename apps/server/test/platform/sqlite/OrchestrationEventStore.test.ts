@@ -186,7 +186,7 @@ layer("OrchestrationEventStore", (it) => {
       yield* store.appendAgentEvents({ events });
 
       const stored = yield* sql<{ readonly payload_json: string }>`
-        SELECT payload_json FROM orchestration_events
+        SELECT payload_json FROM exodus_domain_events
         WHERE stream_id = ${threadId} ORDER BY sequence ASC
       `;
       assert.deepEqual(
@@ -259,7 +259,7 @@ layer("OrchestrationEventStore", (it) => {
         .pipe(Effect.flip);
       assert.equal(rolledBack, "rollback");
       const rowsAfterRollback = yield* sql`
-        SELECT sequence FROM orchestration_events WHERE stream_id = ${threadId}
+        SELECT sequence FROM exodus_domain_events WHERE stream_id = ${threadId}
       `;
       assert.deepEqual(rowsAfterRollback, []);
 
@@ -275,7 +275,7 @@ layer("OrchestrationEventStore", (it) => {
       }>`
         SELECT json_extract(payload_json, '$.prompt') AS prompt,
           json_extract(payload_json, '$.promptSequence') AS prompt_sequence
-        FROM orchestration_events WHERE stream_id = ${threadId} ORDER BY sequence
+        FROM exodus_domain_events WHERE stream_id = ${threadId} ORDER BY sequence
       `;
       assert.deepEqual(stored, [
         { prompt: event.payload.prompt, prompt_sequence: null },
@@ -409,7 +409,7 @@ layer("OrchestrationEventStore", (it) => {
         readonly version?: number;
       }) {
         const rows = yield* sql<{ readonly sequence: number }>`
-          INSERT INTO orchestration_events (
+          INSERT INTO exodus_domain_events (
             event_id, aggregate_kind, stream_id, stream_version, event_type,
             occurred_at, actor_kind, payload_json, metadata_json, application_event_version
           ) VALUES (
@@ -483,7 +483,7 @@ layer("OrchestrationEventStore", (it) => {
           payload: string,
         ) {
           const [row] = yield* sql<{ sequence: number }>`
-          INSERT INTO orchestration_events (
+          INSERT INTO exodus_domain_events (
             event_id, aggregate_kind, stream_id, stream_version, event_type,
             occurred_at, actor_kind, payload_json, metadata_json, application_event_version
           ) VALUES (
@@ -591,7 +591,7 @@ it.effect.each(["high-water", "replay"] as const)(
         const blockRead: Statement.Transformer = (statement) => {
           const [query] = statement.compile();
           if (
-            query.includes("FROM orchestration_events") &&
+            query.includes("FROM exodus_domain_events") &&
             query.includes("MAX(sequence)") === (phase === "high-water")
           ) {
             return Deferred.succeed(readStarted, undefined).pipe(

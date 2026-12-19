@@ -173,6 +173,7 @@ it.effect(
           "wal",
           "empty-with-sidecar",
           "EX01",
+          "ExodusV010",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");
@@ -187,7 +188,7 @@ it.effect(
                 open.exec("PRAGMA journal_mode=WAL;");
               if (name === "EX01")
                 open.exec(`PRAGMA application_id=${SUPERSEDED_RELEASE_APPLICATION_ID}`);
-              if (name === "closed EX02 unknown #")
+              if (name === "closed EX02 unknown #" || name === "ExodusV010")
                 open.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
               open.exec(
                 "CREATE TABLE ordinary_note(body TEXT); INSERT INTO ordinary_note VALUES('ordinary fixture');",

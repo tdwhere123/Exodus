@@ -10,11 +10,17 @@ import {
   databaseRestorePending,
   restoreDatabaseBackup,
 } from "../../../../src/host/connection/service/serviceLauncherBackup.ts";
-import { RELEASE_APPLICATION_ID } from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
+import {
+  RELEASE_APPLICATION_ID,
+  releaseMigrationManifest,
+} from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
 
 const stampCurrentRelease = (path: string) => {
   using db = new NodeSqlite.DatabaseSync(path);
   db.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
+  db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = 1").run(
+    releaseMigrationManifest[0][1],
+  );
 };
 
 const seed = new URL(
@@ -123,7 +129,7 @@ describe("release profile database recovery", () => {
             "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE launcher_probe (value TEXT); DELETE FROM effect_sql_migrations; PRAGMA wal_checkpoint(TRUNCATE)",
           );
           db.exec(
-            "BEGIN; INSERT INTO effect_sql_migrations (migration_id,name) VALUES(1,'ExodusV010'); INSERT INTO launcher_probe VALUES('committed'); COMMIT",
+            `BEGIN; INSERT INTO effect_sql_migrations (migration_id,name) VALUES(1,'${releaseMigrationManifest[0][1]}'); INSERT INTO launcher_probe VALUES('committed'); COMMIT`,
           );
           await NodeFSP.copyFile(original, backup);
           await NodeFSP.copyFile(original + "-wal", backup + "-wal");

@@ -179,7 +179,7 @@ export const reconcileRoomNativeDelivery = Effect.fn("RoomDelivery.reconcileNati
   `;
   if (receipt !== undefined && receipt.matches !== 1) return { kind: "unknown" };
   const [event] = yield* sql<{ runId: RunId }>`
-    SELECT json_extract(payload_json, '$.id') AS runId FROM orchestration_events
+    SELECT json_extract(payload_json, '$.id') AS runId FROM exodus_domain_events
     WHERE command_id = ${commandId} AND aggregate_kind = 'thread'
       AND stream_id = ${delivery.threadId} AND application_event_version = 2
       AND event_type = 'run.created'

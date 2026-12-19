@@ -193,7 +193,7 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
   // inside the read transaction. Without the index hint SQLite walks every newer V2 event.
   const latestThreadEventSequence = (threadId: ThreadId, threadIds: ReadonlyArray<ThreadId>) =>
     sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-      FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_agent_stream_sequence
       WHERE application_event_version = 2
       AND aggregate_kind = 'thread' AND stream_id IN ${sql.in(threadIds)}`.pipe(
       Effect.map((rows) => rows[0]?.sequence ?? 0),

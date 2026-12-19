@@ -184,7 +184,7 @@ it.effect("retries a partial project deletion without repeating child events or 
         readonly event_type: string;
       }>`
         SELECT sequence, stream_id, command_id, event_type
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE event_type IN ('thread.deleted', 'project.deleted')
           AND stream_id IN (${threadIds[0]}, ${threadIds[1]}, ${projectId})
         ORDER BY sequence ASC
@@ -374,7 +374,7 @@ it.effect("rejects a child deletion command ID already accepted for an unrelated
       assert.isNull((yield* projections.getThreadProjection(threadId)).thread.deletedAt);
       assert.isNull((yield* projections.getThreadProjection(otherThreadId)).thread.deletedAt);
       const deletions = yield* sql`
-        SELECT sequence FROM orchestration_events
+        SELECT sequence FROM exodus_domain_events
         WHERE event_type IN ('thread.deleted', 'project.deleted')
           AND stream_id IN (${threadId}, ${otherThreadId}, ${projectId})
       `;

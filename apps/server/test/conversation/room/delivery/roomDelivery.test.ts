@@ -216,7 +216,7 @@ const nativeReceipt = Effect.fn("RoomDeliveryTest.nativeReceipt")(function* (inp
   `;
   if (accepted) {
     yield* sql`
-      INSERT INTO orchestration_events
+      INSERT INTO exodus_domain_events
         (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, command_id,
           actor_kind, payload_json, metadata_json, application_event_version)
       VALUES (${commandId}, 'thread', ${threadId}, 1, 'run.created', ${when}, ${commandId}, 'user',

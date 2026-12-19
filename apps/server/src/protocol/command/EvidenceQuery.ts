@@ -55,7 +55,7 @@ export const makeEvidenceQuery = Effect.fn("ExodusEvidenceQuery.make")(function*
       SELECT r.command_id AS commandId, r.aggregate_id AS threadId,
              (
                SELECT e.payload_json ->> '$.runId'
-               FROM orchestration_events AS e
+               FROM exodus_domain_events AS e
                WHERE r.command_type = 'message.dispatch' AND e.command_id = r.command_id
                  AND e.aggregate_kind = 'thread' AND e.stream_id = r.aggregate_id
                  AND e.event_type = 'message.updated' AND e.payload_json ->> '$.id' = r.message_id

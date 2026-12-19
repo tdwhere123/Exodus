@@ -181,14 +181,14 @@ it.effect(
       ]);
       assert.deepEqual(yield* sql`SELECT count(*) AS total FROM exodus_bots`, [{ total: 0 }]);
       assert.deepEqual(
-        yield* sql`SELECT count(*) AS total FROM orchestration_events WHERE aggregate_kind = 'thread'`,
+        yield* sql`SELECT count(*) AS total FROM exodus_domain_events WHERE aggregate_kind = 'thread'`,
         [{ total: 0 }],
       );
       yield* TestClock.setTime(Date.parse(fourthDue));
       yield* restarted.runDueWork();
       assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, fourthDue);
       assert.deepEqual(
-        yield* sql`SELECT count(*) AS total FROM orchestration_events WHERE aggregate_kind = 'thread'`,
+        yield* sql`SELECT count(*) AS total FROM exodus_domain_events WHERE aggregate_kind = 'thread'`,
         [{ total: 0 }],
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
@@ -292,7 +292,7 @@ it.effect("retains the history gap after a later snapshot advances the cursor", 
     );
     assert.lengthOf(
       yield* sql`
-      SELECT event_id FROM orchestration_events
+      SELECT event_id FROM exodus_domain_events
       WHERE aggregate_kind = 'exodus_observation'
         AND json_extract(payload_json, '$.entity.entity') = 'coverage_interval'
     `,
@@ -720,7 +720,7 @@ it.effect("batches distinct sources and ordered projection changes while ignorin
     assert.deepEqual(
       yield* sql`
       SELECT json_extract(payload_json, '$.entity.value.dedupeKey') AS dedupe_key
-      FROM orchestration_events WHERE json_extract(payload_json, '$.entity.entity') = 'event'
+      FROM exodus_domain_events WHERE json_extract(payload_json, '$.entity.entity') = 'event'
       ORDER BY stream_version
     `,
       [{ dedupe_key: "first" }, { dedupe_key: "second" }],

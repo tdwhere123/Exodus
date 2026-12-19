@@ -116,7 +116,7 @@ const readNativeCounts = Effect.fn("RoomCrashTest.readNativeCounts")(function* (
       WHERE command_type = 'thread.create') AS creates,
       (SELECT count(*) FROM orchestration_command_receipts
       WHERE command_type = 'message.dispatch' AND status = 'accepted') AS dispatches,
-      (SELECT count(*) FROM orchestration_events WHERE aggregate_kind = 'thread'
+      (SELECT count(*) FROM exodus_domain_events WHERE aggregate_kind = 'thread'
       AND application_event_version = 2 AND event_type = 'message.updated'
       AND json_extract(payload_json, '$.id') LIKE 'room-delivery:%') AS messages
   `;

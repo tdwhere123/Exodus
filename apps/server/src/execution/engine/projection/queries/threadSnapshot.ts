@@ -267,7 +267,7 @@ export function makeThreadSnapshotQueries(deps: {
           const projection = yield* getThreadProjection(threadId);
           const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
+            FROM exodus_domain_events
             WHERE application_event_version = 2
               AND aggregate_kind = 'thread'
               AND stream_id = ${threadId}
@@ -345,7 +345,7 @@ export function makeThreadSnapshotQueries(deps: {
                 };
           const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
+            FROM exodus_domain_events
             WHERE application_event_version = 2
               AND aggregate_kind = 'thread'
               AND stream_id = ${threadId}
@@ -389,7 +389,7 @@ export function makeThreadSnapshotQueries(deps: {
           ORDER BY t.updated_at ASC, t.thread_id ASC
         `;
         const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-          SELECT MAX(sequence) AS snapshot_sequence FROM orchestration_events
+          SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
           WHERE application_event_version = 2 AND aggregate_kind = 'thread'
         `;
         return { rows, sequenceRows };

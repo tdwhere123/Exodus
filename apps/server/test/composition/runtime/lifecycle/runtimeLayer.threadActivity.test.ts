@@ -73,7 +73,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const visitPayloadKeys = (commandId: string) =>
         sql<{ readonly payload_json: string }>`
-          SELECT payload_json FROM orchestration_events WHERE command_id = ${commandId}
+          SELECT payload_json FROM exodus_domain_events WHERE command_id = ${commandId}
         `.pipe(
           Effect.map((rows) =>
             rows.map((row) => Object.keys(JSON.parse(row.payload_json)).toSorted()),

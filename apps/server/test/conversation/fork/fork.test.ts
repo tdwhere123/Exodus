@@ -791,7 +791,7 @@ it.effect(
         note: "Confirmed lexer escape handling fix in fork.",
       });
       yield* sql`
-        CREATE TRIGGER reject_citation_event BEFORE INSERT ON orchestration_events
+        CREATE TRIGGER reject_citation_event BEFORE INSERT ON exodus_domain_events
         WHEN NEW.event_type = 'turn-item.updated'
         BEGIN SELECT RAISE(ABORT, 'fixture: citation event unavailable'); END
       `;
@@ -853,7 +853,7 @@ it.effect(
         message: "Confirmed lexer escape handling fix in fork.",
       });
       const eventTypes = yield* sql`
-        SELECT event_type FROM orchestration_events
+        SELECT event_type FROM exodus_domain_events
         WHERE aggregate_kind = 'thread' AND stream_id = ${mainCaller.threadId}
         ORDER BY sequence
       `;

@@ -338,7 +338,7 @@ it.effect("still fails RPC bounded subscribers on overflow so they can resume fr
     const readClosed = yield* Deferred.make<void>();
     const blockHighWater: Statement.Transformer = (statement) => {
       const [query] = statement.compile();
-      if (query.includes("FROM orchestration_events") && query.includes("MAX(sequence)")) {
+      if (query.includes("FROM exodus_domain_events") && query.includes("MAX(sequence)")) {
         return Deferred.succeed(readStarted, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.ensuring(Deferred.succeed(readClosed, undefined)),
@@ -488,7 +488,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
         const blockRead: Statement.Transformer = (statement) => {
           const [query] = statement.compile();
           if (
-            query.includes("FROM orchestration_events") &&
+            query.includes("FROM exodus_domain_events") &&
             query.includes("MAX(sequence)") === (phase === "high-water")
           ) {
             return Deferred.succeed(readStarted, undefined).pipe(
@@ -541,7 +541,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
         const releaseRead = yield* Deferred.make<void>();
         const blockHighWater: Statement.Transformer = (statement) => {
           const [query] = statement.compile();
-          return query.includes("MAX(sequence)") && query.includes("FROM orchestration_events")
+          return query.includes("MAX(sequence)") && query.includes("FROM exodus_domain_events")
             ? Deferred.succeed(readStarted, undefined).pipe(
                 Effect.andThen(Deferred.await(releaseRead)),
                 Effect.as(statement),
@@ -621,17 +621,17 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
         ],
       });
       const original = yield* sql<{ readonly payload_json: string }>`
-          SELECT payload_json FROM orchestration_events
+          SELECT payload_json FROM exodus_domain_events
           WHERE sequence = ${history[0]!.sequence}
         `;
       yield* Effect.acquireRelease(
         sql`
-            UPDATE orchestration_events SET payload_json = 'unreadable unrelated payload'
+            UPDATE exodus_domain_events SET payload_json = 'unreadable unrelated payload'
             WHERE sequence = ${history[0]!.sequence}
           `,
         () =>
           sql`
-              UPDATE orchestration_events SET payload_json = ${original[0]!.payload_json}
+              UPDATE exodus_domain_events SET payload_json = ${original[0]!.payload_json}
               WHERE sequence = ${history[0]!.sequence}
             `.pipe(Effect.orDie),
       );

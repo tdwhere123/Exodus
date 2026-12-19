@@ -127,9 +127,9 @@ const readTimelineSnapshotVersionInTx = Effect.fn("ExodusTimelineQuery.readSnaps
     const encodedThreads = encodeIdList([...new Set(threadIds)]);
     const [row] = yield* sql<SnapshotVersionRow>`
     SELECT
-      COALESCE((SELECT MAX(sequence) FROM orchestration_events WHERE aggregate_kind = 'exodus'), 0) AS exodus_seq,
+      COALESCE((SELECT MAX(sequence) FROM exodus_domain_events WHERE aggregate_kind = 'exodus'), 0) AS exodus_seq,
       COALESCE((
-        SELECT MAX(sequence) FROM orchestration_events
+        SELECT MAX(sequence) FROM exodus_domain_events
         WHERE aggregate_kind = 'thread'
           AND stream_id IN (SELECT value FROM json_each(${encodedThreads}))
       ), 0) AS thread_seq,

@@ -503,7 +503,7 @@ it.effect(
 );
 
 it.live(
-  "atomically writes fork bring-back conclusions into orchestration_events while preserving causal lineage and guarding unsafe handoff replays",
+  "atomically writes fork bring-back conclusions into exodus_domain_events while preserving causal lineage and guarding unsafe handoff replays",
   () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
@@ -567,7 +567,7 @@ it.live(
       });
       expect(bringBackReceipt.outcome.kind).toBe("success");
 
-      // Verify atomic bring-back row + passive system_notice in native orchestration_events (no active wake).
+      // Verify atomic bring-back row + passive system_notice in native exodus_domain_events (no active wake).
       const [bringBackRow] = yield* sql<{
         readonly forkConversationId: string;
         readonly targetConversationId: string;
@@ -593,7 +593,7 @@ it.live(
       }>`
         SELECT event_type AS eventType, json_extract(payload_json, '$.type') AS itemType,
                json_extract(payload_json, '$.runId') AS runId
-        FROM orchestration_events
+        FROM exodus_domain_events
         WHERE stream_id = ${first.result.threadId}
           AND event_id IN (
             ${`fork-citation-message:${bringBackRow!.bringBackId}`},

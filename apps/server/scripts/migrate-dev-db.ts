@@ -348,7 +348,7 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
         if (cleared.has(name) || virtualTables.includes(name)) continue;
         const nullable = threadIdNullable.get(name);
         const filter =
-          name === "orchestration_events"
+          name === "exodus_domain_events"
             ? // Two ranges let SQLite seek the (aggregate_kind, stream_id) index instead of scanning.
               `WHERE (aggregate_kind = 'thread' AND stream_id IN (SELECT thread_id FROM copied_threads))
                 OR aggregate_kind < 'thread' OR aggregate_kind > 'thread'`
@@ -473,7 +473,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
       yield* sql`DELETE FROM orchestration_v2_projection_context_transfers
         WHERE source_thread_id NOT IN (SELECT thread_id FROM kept_threads)
            OR target_thread_id NOT IN (SELECT thread_id FROM kept_threads)`;
-      yield* sql`DELETE FROM orchestration_events
+      yield* sql`DELETE FROM exodus_domain_events
         WHERE (aggregate_kind = 'thread'
             AND stream_id NOT IN (SELECT thread_id FROM kept_threads))
            OR (aggregate_kind = 'project'
@@ -507,7 +507,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
     FROM projection_projects p
     ORDER BY p.updated_at DESC`;
   const [events] = yield* sql<{ count: number }>`
-    SELECT COUNT(*) AS count FROM orchestration_events`;
+    SELECT COUNT(*) AS count FROM exodus_domain_events`;
 
   return {
     projects: keptProjects as ReadonlyArray<KeptProject>,

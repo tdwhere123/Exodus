@@ -265,7 +265,7 @@ const readPriorBotSnapshotInTx = Effect.fn("ExodusProjection.readPriorBotSnapsho
       readonly payloadJson: string;
     }>`
       SELECT sequence, payload_json AS payloadJson
-      FROM orchestration_events INDEXED BY idx_orchestration_events_exodus_sequence
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_exodus_sequence
       WHERE aggregate_kind = 'exodus'
         AND stream_id = 'exodus'
         AND event_type = 'exodus.projection.changed'

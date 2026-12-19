@@ -56,7 +56,7 @@ export const layer: Layer.Layer<
     const verify = Effect.gen(function* () {
       const expectedThreadRows = yield* sql<{ readonly thread_id: string }>`
         SELECT DISTINCT stream_id AS thread_id
-        FROM orchestration_events INDEXED BY orchestration_events_v2_created_threads_idx
+        FROM exodus_domain_events INDEXED BY exodus_domain_events_v2_created_threads_idx
         WHERE application_event_version = 2
           AND aggregate_kind = 'thread'
           AND event_type = 'thread.created'
