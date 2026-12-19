@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { Button } from "~/ui/primitives/button";
+import { ChartPointTargets, ChartInspection } from "./ChartInspection";
 
 const GRAPH_TONES = [
   "var(--ex-graph-1)",
@@ -50,7 +51,7 @@ function toKeyedLabels(labels: ReadonlyArray<string>) {
   return labels.map((label, position) => {
     const count = seen.get(label) ?? 0;
     seen.set(label, count + 1);
-    return { label, position, key: count === 0 ? label : `${label}#${count}` };
+    return { label, position, key: JSON.stringify([label, count]) };
   });
 }
 
@@ -60,7 +61,7 @@ function toKeyedSeries(series: RichChartProps["series"]) {
     const base = entry.seriesId ?? entry.name;
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
-    return { entry, position, key: count === 0 ? base : `${base}#${count}` };
+    return { entry, position, key: JSON.stringify([base, count]) };
   });
 }
 
@@ -285,19 +286,6 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
             )}
             {component.subtitle && <p data-slot="rich-card-subtitle">{component.subtitle}</p>}
           </div>
-          {hoveredIdx !== null && (
-            <div data-slot="rich-chart-readout" role="status">
-              <span>{component.labels[hoveredIdx]}</span>
-              {keyedSeries.map(({ entry: s, key }) => (
-                <span key={key} data-ex-tabular="">
-                  {s.name}:{" "}
-                  {s.values[hoveredIdx] == null
-                    ? "-"
-                    : formatNumber(s.values[hoveredIdx]!, component.unit)}
-                </span>
-              ))}
-            </div>
-          )}
         </header>
       )}
       <svg
@@ -344,11 +332,7 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
             const singleW = slotW / Math.max(1, keyedSeries.length);
             const groupStart = PAD.left + idx * bandW + (bandW - slotW) / 2;
             return (
-              <g
-                key={key}
-                onMouseEnter={() => setHoveredIdx(idx)}
-                onMouseLeave={() => setHoveredIdx(null)}
-              >
+              <g key={key}>
                 {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }, visibleIdx) => {
                   const val = s.values[idx];
                   if (val === null || val === undefined) return null;
@@ -427,10 +411,8 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
                             key={pt.labelKey}
                             cx={pt.x}
                             cy={pt.y}
-                            r="3"
+                            r={hoveredIdx === pt.idx ? 5 : 3}
                             fill={toneOf(sIdx)}
-                            onMouseEnter={() => setHoveredIdx(pt.idx)}
-                            onMouseLeave={() => setHoveredIdx(null)}
                           />
                         ))}
                     </g>
@@ -459,7 +441,28 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
               </text>
             );
           })}
+        {!isSparkline && keyedSeries.length > 0 && (
+          <ChartPointTargets
+            count={count}
+            xFor={component.chartType === "bar" ? (idx) => PAD.left + (idx + 0.5) * bandW : xFor}
+            left={PAD.left}
+            right={WIDTH - PAD.right}
+            top={PAD.top}
+            height={PLOT_H}
+            active={hoveredIdx}
+            onSelect={setHoveredIdx}
+          />
+        )}
       </svg>
+      {!isSparkline && keyedSeries.length > 0 && (
+        <ChartInspection
+          labels={component.labels}
+          series={keyedSeries}
+          unit={component.unit}
+          active={hoveredIdx}
+          onSelect={setHoveredIdx}
+        />
+      )}
       {allSeries.length > 0 && keyedSeries.length === 0 && (
         <p data-slot="rich-chart-readout" role="status">
           {gt("Select a series to display.")}

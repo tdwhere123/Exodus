@@ -597,6 +597,31 @@
   gap: 5px;
 }
 
+[data-slot="rich-chart-inspection"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="rich-chart-inspection"] [data-slot="rich-chart-readout"] {
+  flex-basis: 100%;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="rich-chart-inspection"] select {
+  max-inline-size: 100%;
+}
+
+[data-slot="rich-chart-inspection"] select:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 2px;
+}
+
 [data-slot="rich-legend-name"][data-hidden="true"] {
   text-decoration: line-through;
   color: var(--ex-text-muted);

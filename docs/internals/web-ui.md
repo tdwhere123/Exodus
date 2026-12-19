@@ -189,9 +189,18 @@ the frame host's inherited colors and observes theme, palette, and style changes
 along its ancestor chain, then updates the existing sandboxed frame.
 
 Table filtering reports the matching row count locally. Line, area, and grouped
-bar chart legends are keyboard-operable series toggles. Hidden series keep their
-original color identities when restored, and hiding every series offers a local
-selection prompt. These actions do not submit a form or invoke a model. Native
+bar chart legends are keyboard-operable series toggles. Series identities encode
+the base ID and occurrence as a tuple so duplicate names and suffix-like IDs
+cannot share visibility state. Hidden series keep their original color identities
+when restored, and hiding every series offers a local selection prompt.
+
+Line, area, and grouped bar charts expose full-height pointer targets for every
+horizontal-axis position. Hovering or selecting a position keeps its readout
+visible, highlights matching line points, and displays each visible series' exact
+value and unit. Missing values remain distinct from zero. A labeled native select
+provides keyboard and touch access, disambiguates repeated labels by position,
+and falls back to its selection prompt when a revision removes the selected
+position. Inspection is local and does not invoke a model. These actions do not submit a form or invoke a model. Native
 rich-content controls expose keyboard focus using the current focus-ring token.
 Browser regressions live in `PrimitivePalette.browser.test.tsx`,
 `HtmlRenderPalette.browser.test.tsx`, and `HtmlRenderSurface.browser.test.tsx`.

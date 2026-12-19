@@ -119,6 +119,40 @@ describe("rich content follows the current global palette", () => {
     await expect.element(screen.getByRole("cell", { name: "Forest" })).toBeVisible();
   });
 
+  it.each(["line", "bar", "area"] as const)(
+    "keeps duplicate names and suffix-like IDs independent in %s legends",
+    async (chartType) => {
+      await using screen = await render(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <PrimitiveChart
+            component={{
+              id: id("distinct-series"),
+              chartType,
+              labels: ["Mon", "Tue"],
+              series: [
+                { name: "Read", values: [2, 4] },
+                { name: "Read", values: [8, 12] },
+                { seriesId: "Read#1", name: "Write", values: [3, 6] },
+              ],
+            }}
+          />
+        </GTProvider>,
+      );
+      const geometry = () => screen.container.querySelectorAll("[data-series-id]");
+      const originalCount = geometry().length;
+      const write = screen.getByRole("button", { name: "Write", exact: true });
+      await write.click();
+      expect(geometry().length).toBe((originalCount * 2) / 3);
+      for (const button of screen.container.querySelectorAll("button")) {
+        expect(button.getAttribute("aria-pressed")).toBe(
+          button.textContent === "Write" ? "false" : "true",
+        );
+      }
+      await write.click();
+      expect(geometry().length).toBe(originalCount);
+    },
+  );
+
   it.each(["line", "sparkline"] as const)(
     "shows hidden data after a revision removes %s legend controls",
     async (chartType) => {
@@ -143,8 +177,12 @@ describe("rich content follows the current global palette", () => {
       await screen.getByRole("button", { name: "Write", exact: true }).click();
       expect(screen.container.querySelector("[data-series-id]")).toBeNull();
       await screen.rerender(scene(chartType === "sparkline", chartType));
-      expect(screen.container.querySelector('[data-series-id="read"]')).not.toBeNull();
-      expect(screen.container.querySelector('[data-series-id="write"]')).not.toBeNull();
+      expect(
+        screen.container.querySelector(`[data-series-id='${JSON.stringify(["read", 0])}']`),
+      ).not.toBeNull();
+      expect(
+        screen.container.querySelector(`[data-series-id='${JSON.stringify(["write", 0])}']`),
+      ).not.toBeNull();
       expect(screen.container.querySelector("[aria-pressed]")).toBeNull();
     },
   );
@@ -174,7 +212,7 @@ describe("rich content follows the current global palette", () => {
       const read = screen.getByRole("button", { name: "Read", exact: true });
       const write = screen.getByRole("button", { name: "Write", exact: true });
       const geometry = (name: string) =>
-        screen.container.querySelector(`[data-series-id="${name}"]`);
+        screen.container.querySelector(`[data-series-id='${JSON.stringify([name, 0])}']`);
       const color = () =>
         getComputedStyle(
           geometry("write")!.querySelector("path[stroke]") ?? geometry("write")!,
