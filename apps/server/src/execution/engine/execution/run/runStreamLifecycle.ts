@@ -105,7 +105,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
         : { relatedProviderThreadIds: input.relatedProviderThreadIds }),
     }),
   );
-  const rootTerminalSeen = yield* Ref.make(false);
   const rootRunFinalized = yield* Ref.make(false);
   const providerThreadOwnerLost = yield* Ref.make(false);
   const pendingBackgroundProviderTurns = new Set<ProviderTurnId>();
@@ -428,11 +427,9 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     }
   });
   const agentTurnsSettled = Effect.gen(function* () {
-    if (!(yield* Ref.get(rootTerminalSeen))) {
-      return false;
-    }
     const terminal = yield* Ref.get(terminalEvent);
-    if (terminal !== null && terminal.status !== "completed" && !childTurnsContinue(terminal)) {
+    if (terminal === null) return false;
+    if (terminal.status !== "completed" && !childTurnsContinue(terminal)) {
       return true;
     }
     if (pendingBackgroundProviderTurns.size > 0) {
@@ -494,7 +491,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     routeIdentity,
     eventSubscription,
     eventRouting,
-    rootTerminalSeen,
     rootRunFinalized,
     providerThreadOwnerLost,
     pendingBackgroundProviderTurns,

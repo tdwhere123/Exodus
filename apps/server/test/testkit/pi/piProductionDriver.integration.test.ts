@@ -246,7 +246,7 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* gate.wait;
       yield* revokeProject("revoke-before-provider-request");
       yield* gate.release;
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.harness.endpoint.requestCount).toBe(0);
       expect(pi.http.permits).toContain(403);
     }).pipe(Effect.provide(layer)),
@@ -283,7 +283,7 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* gate.wait;
       yield* revokeProject("revoke-source-project", { projectId: projectB });
       yield* gate.release;
-      expect(yield* session.settle).toMatchObject({ status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(pi.harness.endpoint.requestCount).toBe(0);
     }).pipe(Effect.provide(layer)),
@@ -338,7 +338,7 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* gate.wait;
       yield* revokeProject("revoke-mcp-source-project", { projectId: projectB });
       yield* gate.release;
-      expect(yield* session.settle).toMatchObject({ status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(pi.harness.endpoint.requestCount).toBe(0);
     }).pipe(Effect.provide(layer)),
@@ -400,7 +400,7 @@ describe("Pinned Pi production driver orchestration", () => {
         yield* revokeProject("revoke-before-provider-continuation").pipe(
           Effect.ensuring(Effect.sync(() => release.resolve())),
         );
-        expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+        expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
         expect(pi.harness.endpoint.requestCount).toBe(1);
         expect(pi.http.permits).toContain(403);
       }).pipe(Effect.provide(layer)),
@@ -538,7 +538,7 @@ describe("Pinned Pi production driver orchestration", () => {
         Effect.ensuring(Effect.sync(() => codex.releaseHandshake())),
       );
       yield* Effect.promise(() => codex.connected).pipe(Effect.timeout("5 seconds"));
-      expect(yield* session.settle).toMatchObject({ status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(codex.responseCreates).toBe(0);
       expect(codex.httpRequests).toBe(0);

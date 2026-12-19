@@ -329,6 +329,7 @@ export function routeProviderEvent(
     case "prompt_suggestion.updated":
       // The session manager handles these itself; runs never see them.
       return [false, state];
+    case "turn.settled":
     case "turn.terminal":
       return event.providerTurnId === state.rootProviderTurnId
         ? [true, { ...state, rootTurnEnded: true }]

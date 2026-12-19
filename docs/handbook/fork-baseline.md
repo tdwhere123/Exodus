@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Native Pi failures
+
+A failed turn carries the original runtime event to the commit boundary.
+The error item is still needed by the timeline and recovery readers. Commit
+produces it once, subject to current Run ownership. The Run finalizer uses a
+control value after ingestion and never republishes the failure. A single
+terminal reference now controls both end-of-stream and late writes. Stop
+continues to translate a requested abort into an interruption.
+
 ### Local Worker completion and status
 
 The work reconciler settles the current attempt before the parent thread can

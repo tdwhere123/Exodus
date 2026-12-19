@@ -126,7 +126,7 @@ const startTurn = Effect.fn("PiCompatibility.startTurn")(function* (
 
 const collectTurn = (runtime: ProviderAdapterV2SessionRuntime) =>
   runtime.events.pipe(
-    Stream.takeUntil((event) => event.type === "turn.terminal"),
+    Stream.takeUntil((event) => event.type === "turn.terminal" || event.type === "turn.settled"),
     Stream.runCollect,
   );
 
@@ -394,9 +394,9 @@ describe("Pinned Pi RPC compatibility", () => {
       yield* startTurn(session, "Send a rejected prompt");
       const events = yield* collectTurn(session.runtime);
       expect(events.at(-1)).toMatchObject({
-        type: "turn.terminal",
-        status: "failed",
-        failure: { message: expect.stringContaining("Rejected by local fixture") },
+        type: "turn.settled",
+        outcome: "failed",
+        errorMessage: expect.stringContaining("Rejected by local fixture"),
       });
       expect(harness.endpoint.requestCount).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(piTestServices)),

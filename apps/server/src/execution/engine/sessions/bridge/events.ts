@@ -21,7 +21,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
-import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
 import {
@@ -536,13 +535,13 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   yield* emit(
     outcome === "failed"
       ? {
-          ...baseTerminal,
-          status: "failed",
+          ...event,
+          outcome: "failed",
+          driver,
+          providerThreadId: thread.id,
+          providerTurnId: turn.providerTurn.id,
+          runOrdinal: baseTerminal.runOrdinal,
           failureItemOrdinal: PositiveInt.make(Math.max(1, turn.nextItemOrdinal)),
-          failure: makeProviderFailure({
-            message: event.errorMessage ?? "Turn failed",
-            class: "provider_error",
-          }),
         }
       : { ...baseTerminal, status: outcome, failure: null },
   );

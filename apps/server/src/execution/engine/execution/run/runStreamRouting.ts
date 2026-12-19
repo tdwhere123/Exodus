@@ -8,6 +8,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import { runtimeFailureTerminal } from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
 import { isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
@@ -26,7 +27,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   latestRootProviderTurn,
   routeIdentity,
   eventRouting,
-  rootTerminalSeen,
   rootRunFinalized,
   providerThreadOwnerLost,
   pendingBackgroundProviderTurns,
@@ -56,7 +56,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     | "latestRootProviderTurn"
     | "routeIdentity"
     | "eventRouting"
-    | "rootTerminalSeen"
     | "rootRunFinalized"
     | "providerThreadOwnerLost"
     | "pendingBackgroundProviderTurns"
@@ -154,7 +153,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     event: ProviderAdapterV2Event,
     deliveredEvent: ProviderAdapterV2Event,
   ) {
-    const rootTerminalAlreadySeen = yield* Ref.get(rootTerminalSeen);
+    const rootTerminalAlreadySeen = (yield* Ref.get(terminalEvent)) !== null;
     const isRootProviderThreadUpdate =
       event.type === "provider_thread.updated" &&
       event.providerThread.id === input.providerThread.id;
@@ -345,10 +344,10 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         Math.max(current, event.turnItem.ordinal),
       );
     }
-    if (event.type === "turn.terminal") {
-      yield* Ref.set(terminalEvent, event);
-      yield* Ref.set(rootTerminalSeen, true);
-      yield* finalizeRootRun(event);
+    if (event.type === "turn.terminal" || event.type === "turn.settled") {
+      const terminal = event.type === "turn.settled" ? runtimeFailureTerminal(event) : event;
+      yield* Ref.set(terminalEvent, terminal);
+      yield* finalizeRootRun(terminal);
     }
     if (event.type === "background_work.updated") {
       if (event.pending) {

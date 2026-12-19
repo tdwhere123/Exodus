@@ -1607,6 +1607,86 @@ layer("ProviderEventIngestorV2", (it) => {
     }),
   );
 
+  it.effect("commits a native failed turn once and reads its compatible error projection", () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const eventStore = yield* EventStore.EventStoreV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const threadEvent = yield* threadCreatedEvent(now);
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadEvent.threadId,
+      });
+      const providerThreadId = ProviderThreadId.make("native-failed-thread");
+      const providerTurnId = ProviderTurnId.make("native-failed-turn");
+      const native = {
+        type: "turn.settled" as const,
+        outcome: "failed" as const,
+        turnId: providerTurnId,
+        timestamp: now,
+        errorMessage: "Provider disconnected. token=private-value",
+        driver: CODEX_DRIVER,
+        providerThreadId,
+        providerTurnId,
+        runOrdinal: 1,
+        failureItemOrdinal: 2,
+      };
+      const identity = {
+        threadId: threadEvent.threadId,
+        runId: RunId.make("native-failed-run"),
+        attemptId: RunAttemptId.make("native-failed-attempt"),
+        providerThreadId,
+      };
+      const routing = makeProviderEventRoutingState({ identity, providerTurnId });
+      assert.isTrue(routeProviderEvent(native, identity, routing)[0]);
+      assert.isFalse(
+        routeProviderEvent(
+          { ...native, providerTurnId: ProviderTurnId.make("stale") },
+          identity,
+          routing,
+        )[0],
+      );
+      yield* eventSink.write({ events: [threadEvent] });
+      const stored = yield* ingestor.ingestNormalized({
+        providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadEvent.threadId,
+        event: native,
+      });
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0]?.event.type, "turn-item.updated");
+      const projection = yield* projectionStore.getThreadProjection(threadEvent.threadId);
+      const errors = projection.visibleTurnItems.filter(({ item }) => item.type === "error");
+      assert.equal(errors.length, 1);
+      const error = errors[0]?.item;
+      assert.equal(error?.type, "error");
+      if (error?.type !== "error") return;
+      assert.equal(error.failure.class, "provider_error");
+      assert.equal(error.failure.message, "Provider disconnected. token=[REDACTED]");
+      assert.equal(error.providerTurnId, providerTurnId);
+      const rejected = yield* ingestor.ingestNormalized({
+        providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadEvent.threadId,
+        runId: identity.runId,
+        event: native,
+        writeIfRunCurrent: {
+          runId: identity.runId,
+          activeAttemptId: identity.attemptId,
+          expectedStatus: "running",
+        },
+      });
+      assert.equal(rejected.length, 0);
+      const journal = yield* eventStore
+        .read({ threadId: threadEvent.threadId })
+        .pipe(Stream.runCollect);
+      assert.equal(journal.filter(({ event }) => event.type === "turn-item.updated").length, 1);
+    }),
+  );
+
   it.effect("stores tool image bytes only where a tool-output-image asset serves them", () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;

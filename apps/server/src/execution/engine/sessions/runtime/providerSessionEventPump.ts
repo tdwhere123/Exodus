@@ -136,7 +136,7 @@ export const makeProviderSessionEventPump = ({
         }
         return observeActivity(
           entry.runtime.providerSessionId,
-          event.type === "turn.terminal"
+          event.type === "turn.terminal" || event.type === "turn.settled"
             ? markIdle(entry.runtime.providerSessionId, event.providerThreadId, event.runOrdinal)
             : metadataOnly
               ? Effect.void

@@ -734,6 +734,48 @@ describe("AgentRuntimeBridge", () => {
             assert.equal(writes.length, 2);
           }),
       );
+      it.effect("forwards a native failure to commit without emitting a legacy terminal", () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { runtime, eventQueue, startedTurns } = yield* openBridge();
+            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
+              Effect.forkScoped,
+            );
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            yield* runtime.startTurn(turnInput(providerThread));
+            const turnId = startedTurns[0]!.turnId;
+            const native: AgentRuntimeEvent = {
+              type: "turn.settled",
+              turnId,
+              timestamp: yield* DateTime.now,
+              outcome: "failed",
+              errorMessage: "Provider disconnected",
+            };
+            yield* Queue.offer(eventQueue, native);
+            const adapted: Array<ProviderAdapterV2Event> = [];
+            for (;;) {
+              const event = yield* Queue.take(received);
+              adapted.push(event);
+              if (event.type !== "turn.settled") continue;
+              assert.equal(event.turnId, native.turnId);
+              assert.equal(event.errorMessage, native.errorMessage);
+              assert.strictEqual(event.timestamp, native.timestamp);
+              assert.equal(event.providerTurnId, ProviderTurnId.make(turnId));
+              break;
+            }
+            assert.isFalse(adapted.some((event) => event.type === "turn.terminal"));
+            assert.isFalse(adapted.some((event) => event.type === "turn_item.updated"));
+            yield* runtime.startTurn({
+              ...turnInput(providerThread),
+              runId: RunId.make("after-native-failure"),
+              runOrdinal: 2,
+              providerTurnOrdinal: 2,
+            });
+            assert.equal(startedTurns.length, 2);
+          }),
+        ),
+      );
       it.effect(
         "refuses mismatched native identities and drops requests when a process is replaced",
         () =>

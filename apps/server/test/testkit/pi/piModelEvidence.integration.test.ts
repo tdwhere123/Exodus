@@ -59,7 +59,7 @@ it.live.each(["token rejected", "grant revoked"] as const)(
         expect(yield* read).toEqual([assembly]);
         reply.resolve();
       }
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(requestedIds).toBeUndefined();
       expect(pi.http.permits).toEqual([failure === "grant revoked" ? 403 : 204]);
       expect(pi.harness.endpoint.requests.map(({ method, url }) => [method, url])).toEqual(
@@ -88,7 +88,7 @@ it.live("settles Anthropic evidence when federation is followed by inference", (
     );
     const session = yield* launch(pi);
     yield* session.start("Protected Anthropic question");
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
     expect(pi.http.permits).toEqual([204, 204]);
     expect(permitIds).toEqual([undefined, []]);
     expect(pi.harness.endpoint.requests).toMatchObject([
@@ -141,7 +141,7 @@ it.live.each(["active", "revoked"] as const)(
         yield* revokeProject("revoke-before-anthropic-thread-fallback");
         rejectThread.resolve();
       }
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.http.permits.slice(0, 2)).toEqual([204, 204]);
       expect(permitIds).toEqual([undefined, ...pi.http.permits.slice(1).map(() => [])]);
       const [token, thread, fallback] = pi.harness.endpoint.requests;
@@ -219,7 +219,7 @@ it.live.each([
       );
       const session = yield* launch(pi);
       yield* session.start("Protected Google question");
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
       expect(pi.http.permits).toEqual([204]);
       expect(permitIds).toEqual([[]]);
       expect(pi.harness.endpoint.requests).toMatchObject([{ method: "POST", url: expectedPath }]);
@@ -328,7 +328,7 @@ it.live("settles Codex evidence on the request frame after the WebSocket handsha
     const read = readContextEvidence(session.runId);
     expect(yield* read).toMatchObject([{ status: "prepared" }]);
     codex.releaseHandshake();
-    expect(yield* session.settle).toMatchObject({ status: "failed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
     expect(codex.responseCreates).toBeGreaterThan(0);
     expect(permitIds[1]).toEqual([]);
     expect(yield* read).toMatchObject([{ status: "submitted" }]);

@@ -99,6 +99,10 @@ Node 26.13.1、pnpm 12.14.0 串行执行 `pnpm --dir <包> exec vp test run --ma
 - `apps/server` 的 `McpEndpointPort ProviderInstanceRegistryHydration.test piOAuthDiscovery ProviderRegistry.test ProviderSessionManager.test CheckpointRollbackService` 通过 182 项。首轮真实 Pi 测试因占位注册表影响本地凭据而失败 30 项，改为只读宿主活动会话后复跑 `executionPermit.integration piProductionDriver.integration piSteerReturn.integration piStrictFork.integration piIdleCompaction.integration` 通过 37 项。未设置 `EXODUS_TEST_DO_IT_PI`，原生 Fork 替换时保留授权包与释放子树的 1 项跳过。
 - 三包 `pnpm --dir <包> exec effect-tsgo tsrs --noEmit --pretty false` 和 `pnpm check:structure` 通过，结构检查 918 条警告，无过期例外。
 
+**K6 原生失败事件。** 非 Stop 失败保留原生 `turn.settled` 进入提交层。会话桥不再构造失败对象和重复终态，运行收尾读取同一个终态引用。SQLite 只写一次现有读者需要的错误条目，校验过期运行拒写并复读事件日志。内容增量、工具和其他终态仍有旧桥消费者。
+
+在 `apps/server` 执行 `pnpm exec vp test run --maxWorkers 2 agentRuntimeBridge ProviderEventIngestor RunExecutionService RunTerminalAuthority ProviderSessionManager piCompatibility.integration piProductionDriver.integration piModelEvidence.integration`，8 文件 245 项通过。删去重复终态标志后复跑前四个筛选，4 文件 129 项通过。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 和 `pnpm check:structure` 通过，三项函数预算收紧，922 条警告，无过期例外。
+
 **K7 站内检索。** `exodus_message_search` 仅索引 `exodus_messages.search_text`。流式增量不查线程归属，正式消息写入时排除子任务、占位和非用户发出的用户消息。编辑、撤回与删除由产品侧触发器同步，重建和无索引扫描读取同一列。旧索引、引擎触发器文件、查询时 JSON 正文回退和两条导入例外已删除。旧线程与 turn item 仍提供可见性过滤，不能据此删除。发行基线为 `1_ExodusV010MessageSearch`，已重建样本与目录。源码 +141/−215，测试含目录 +224/−124，开发迁移脚本 +1/−1。
 
 `pnpm --dir apps/server exec vp test run --maxWorkers 2 messageSearchSchema ThreadSearch DatabaseMaintenance ReleaseBaseline releaseDatabaseFormat` 匹配 4 文件、44 项通过，服务端类型与结构检查通过。`node scripts/exodus/bench/execution/bench-projection.mjs` 在相同 1000 条消息、6 次预热、30 次采样下，服务端快照 p50/p95 为 5.16/6.65 ms，增量为 1.37/1.96 ms。该基准不测检索耗时。

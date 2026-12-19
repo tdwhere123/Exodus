@@ -27,6 +27,19 @@ import {
 import * as Schema from "effect/Schema";
 
 export const ProviderAdapterV2Event = Schema.Union([
+  // Native failures reach commit before becoming a persisted error or a run terminal.
+  Schema.Struct({
+    type: Schema.Literal("turn.settled"),
+    outcome: Schema.Literal("failed"),
+    turnId: Schema.String,
+    timestamp: Schema.DateTimeUtc,
+    errorMessage: Schema.optional(Schema.String),
+    driver: ProviderDriverKind,
+    providerThreadId: ProviderThreadId,
+    providerTurnId: ProviderTurnId,
+    runOrdinal: PositiveInt,
+    failureItemOrdinal: PositiveInt,
+  }),
   Schema.Struct({
     type: Schema.Literal("app_thread.created"),
     driver: ProviderDriverKind,

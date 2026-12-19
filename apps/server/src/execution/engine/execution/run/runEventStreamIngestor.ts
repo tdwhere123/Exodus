@@ -39,7 +39,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
   latestRootProviderTurn,
   eventSubscription,
   eventRouting,
-  rootTerminalSeen,
   rootRunFinalized,
   openRunOwnedSubagents,
   workspaceHandedOff,
@@ -68,7 +67,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
     | "latestRootProviderTurn"
     | "eventSubscription"
     | "eventRouting"
-    | "rootTerminalSeen"
     | "rootRunFinalized"
     | "openRunOwnedSubagents"
     | "workspaceHandedOff"
@@ -110,7 +108,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
         if (yield* agentTurnsSettled) yield* endPreviewActivity;
         return yield* shouldStopProviderEventIngestion;
       }),
-      Ref.get(rootTerminalSeen).pipe(Effect.map((seen) => !seen)),
+      Ref.get(terminalEvent).pipe(Effect.map((terminal) => terminal === null)),
       { threadId: input.run.threadId, delegated: isDelegatedAppThread(input.appThread) },
     )
     .pipe(

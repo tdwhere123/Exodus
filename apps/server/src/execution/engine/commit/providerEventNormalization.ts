@@ -22,7 +22,10 @@ import * as Effect from "effect/Effect";
 import type { SchemaError } from "effect/Schema";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import type { AgentScope } from "@exodus/shared/AgentScope";
-import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
+import {
+  makeProviderFailure,
+  makeProviderFailureTurnItem,
+} from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
@@ -327,21 +330,22 @@ const normalizeSteerUpdated = Effect.fnUntraced(function* (
 const normalizeTurnTerminal = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" }>,
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" | "turn.settled" }>,
 ) {
   const dismissed = yield* deps.dismissNativeUserInputs(
     input,
     event.providerTurnId,
     undefined,
-    event.retainedRuntimeRequestIds,
+    event.type === "turn.terminal" ? event.retainedRuntimeRequestIds : undefined,
   );
-  if (event.status !== "failed") {
+  if (event.type === "turn.terminal" && event.status !== "failed") {
     return dismissed;
   }
   const occurredAt = yield* DateTimeModule.now;
+  const reportedFailure = event.type === "turn.settled" ? runtimeFailure(event) : event.failure;
   const failure = (yield* deps.agentScope.oomKilled(input.threadId))
-    ? { ...event.failure, message: "Killed: out of memory.", code: "oom_kill" }
-    : event.failure;
+    ? { ...reportedFailure, message: "Killed: out of memory.", code: "oom_kill" }
+    : reportedFailure;
   return [
     ...dismissed,
     yield* deps.makeDomainEvent(input, {
@@ -355,13 +359,41 @@ const normalizeTurnTerminal = Effect.fnUntraced(function* (
         providerTurnId: event.providerTurnId,
         itemOrdinal: event.failureItemOrdinal,
         failure,
-        ...(event.retry === undefined ? {} : { retry: event.retry }),
-        ...(event.retryStartedAt === undefined ? {} : { retryStartedAt: event.retryStartedAt }),
+        ...(event.type === "turn.terminal" && event.retry !== undefined
+          ? { retry: event.retry }
+          : {}),
+        ...(event.type === "turn.terminal" && event.retryStartedAt !== undefined
+          ? { retryStartedAt: event.retryStartedAt }
+          : {}),
         occurredAt,
       }),
     }),
   ];
 });
+
+function runtimeFailure(event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>) {
+  return makeProviderFailure({
+    message: event.errorMessage ?? "Turn failed",
+    class: "provider_error",
+  });
+}
+
+/** Run finalization consumes this control only after commit has ingested the native event. */
+export function runtimeFailureTerminal(
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
+): Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal"; readonly status: "failed" }> {
+  return {
+    type: "turn.terminal",
+    driver: event.driver,
+    providerThreadId: event.providerThreadId,
+    providerTurnId: event.providerTurnId,
+    runOrdinal: event.runOrdinal,
+    failureItemOrdinal: event.failureItemOrdinal,
+    status: "failed",
+    failure: runtimeFailure(event),
+    threadDisposition: "reusable",
+  };
+}
 
 export const normalizeProviderEvent = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
@@ -369,6 +401,8 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
 ) {
   const { event } = input;
   switch (event.type) {
+    case "turn.settled":
+      return yield* normalizeTurnTerminal(deps, input, event);
     case "app_thread.created":
       return yield* normalizeAppThreadCreated(deps, input, event);
     case "thread_model_selection.updated":
