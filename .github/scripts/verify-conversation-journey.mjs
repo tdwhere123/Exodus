@@ -22,6 +22,7 @@ import {
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
 import { exerciseAllowedApproval } from "./approval-allow-journey.mjs";
+import { exerciseExtensions } from "./extension-journey.mjs";
 import { accessModelReplies } from "./project-execution-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
 import { exerciseNativeUserFork } from "./main-fork-journey.mjs";
@@ -62,6 +63,7 @@ NodeAssert.ok(
     "onboarding",
     "inbox",
     "settings",
+    "extensions",
     "daily-files",
     "project-access",
     "file-listener",
@@ -81,6 +83,7 @@ NodeAssert.ok(
   ].includes(journey),
 );
 const workspaceJourney = {
+  extensions: exerciseExtensions,
   inbox: exerciseInbox,
   "daily-files": exerciseDailyFiles,
   "project-access": exerciseAccess,

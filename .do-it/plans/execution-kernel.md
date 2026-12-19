@@ -35,7 +35,7 @@
 
 **本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口和队列，仍有旧命令路由及执行器。K5 的本地 Worker 已接入持久结果、通知与查询。K6 尚有运行时事件转换。K7 的消息索引与快照装配已迁移，客户端仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
-Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7570 个源文件，921 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [17 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
+Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7576 个源文件，922 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [21 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
 
 | 卡                                                | 交付                                                                                                                                                                                                                                                                                                                                                                      | 回归场景                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -107,7 +107,9 @@ Node 26.13.1、pnpm 12.14.0 串行执行 `pnpm --dir <包> exec vp test run --ma
 
 K6 失败路径源码 +72/−32，测试 +137/−15。内容路径源码 +354/−209，测试 +408/−68。执行 `pnpm --dir packages/providers/pi exec vp test run --maxWorkers 2 piRuntime.test` 通过 12 项。`pnpm --dir apps/server exec vp test run --maxWorkers 2 agentRuntimeBridge.test runContentStream.test assistantStreaming.test RunExecutionService.test ProviderEventIngestor.test providerEventRouting.test` 匹配 5 文件、150 项通过。服务端类型检查和结构检查通过。接手后中断前的空闲刷新由受控事件验证，未在两台真实宿主间复现。
 
-**K7 Main 和 Fork 队列。** 源码 +340/−99，测试 +375/−36。 领域快照读取当前有效绑定的运行，增量共用事件日志游标，结束时移除。运行约束只传存在标记，既不传出自定义格式也不传工作目录。绑定变化先要求重建，断线重连仍从之前的游标重放，避免漏队列。Web 在断线和仅有缓存时禁用队列操作，移动端在状态未知时保持等待。Room、Worker 私有队列以及消息、审批和提供者状态仍有旧读者。
+在 `de2cf38b8` 对应应用上运行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 piCompatibility.integration piStrictFork.integration piProductionDriver.integration piCurrentRequestSource.integration piBundledConversation.integration`，5 文件 32 项通过。未提供 `EXODUS_TEST_DO_IT_PI`，涉及独立 do-it 包的 1 项按原条件跳过。
+
+**K7 Main 和 Fork 队列。** 源码 +340/−99，测试 +375/−36。领域快照读取当前有效绑定的运行，增量共用事件日志游标，结束时移除。运行约束只传存在标记，既不传出自定义格式也不传工作目录。绑定变化先要求重建，断线重连仍从之前的游标重放，避免漏队列。Web 在断线和仅有缓存时禁用队列操作，移动端在状态未知时保持等待。Room、Worker 私有队列以及消息、审批和提供者状态仍有旧读者。
 
 首轮用例发现快照、增量都带出了输出格式正文，改为 SQL 仅传存在标记，重跑拒绝敏感正文及撤权重放通过。仓库根执行 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>`。`apps/server` 的 `ExecutionQueueProjection.test ProjectionStream.test OrchestrationEventStore.test` 通过 24 项，`packages/client-runtime` 的 `threadDetail.test threads-atoms.test projectionReducer.test projectionSubscription.test` 通过 55 项，`apps/web` 的 `composerInteraction.test ConnectedExodusComposer.test` 通过 37 项。补充断线回归后复跑服务端 `ExecutionQueueProjection.test` 2 项和 Web `ConnectedExodusComposer.test hotspotRegressions` 9 项通过。移动端原生界面未实测。
 

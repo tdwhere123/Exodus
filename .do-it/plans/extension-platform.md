@@ -39,6 +39,8 @@
 
 ### 功能卡与完成条件
 
+**随附包的正式 Web 旅程已通过。** [浏览器验收记录](acceptance.md#6-扩展与本机监听)覆盖英文发现与预览、逐 Bot 授权和撤销、焦点与草稿恢复、中文窄窗重启回读及卸载。该结果仅适用于随附的声明式包。
+
 **首卡离线边界与正式 Web 静默监听已复验。** 当前监听启动对账已将离线差异标为 `offlineBatch`，不再进入默认在线执行。2026-12-19 在 Node 26.13.1 隔离目录与本地 Pi 端点运行 `pnpm --dir apps/server exec vp test run test/workspace/files/observation/workspaceFileAutomation.integration.test.ts --maxWorkers 1`：3/3 通过（48.22s）。随附、发布源、私有包均覆盖授权有效和撤权后的关机改文件、重启对账、再次重启及在线新改动；离线只补事实，旧变更没有新增 Worker、模型请求或报告，有效授权的在线事件只触发一次。此次另补主动暂停后释放整个生产 runtime、关机改文件、新 Host 保持暂停、正式命令恢复的边界；两段暂停变更均无历史补投，恢复后重建基线并保留已闭合缺口。配置保存、实际原生挂载与 Pi 请求分别取证。浏览器操作、桌面及非 Linux 平台、显式补做仍为 `NOT_VERIFIED`。
 
 正式 Web 补验使用 `node .github/scripts/verify-conversation-journey.mjs . --browser file-listener`。登记临时项目并保存文件监听，界面确认挂载和第一次创建。暂停后写一个文件，关闭宿主再写一个，重启确认同一订阅保持暂停。恢复后新建第四个文件，读取到四个文件实体，但非基线事件只有暂停前及恢复后的两次创建。动态页显示恢复后的新事件。模型请求与 Worker 均为零。跨 Bot 真实授权、主动告知和自动化执行的界面联验仍未完成。

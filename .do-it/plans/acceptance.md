@@ -181,15 +181,17 @@ Node 26.13.1、pnpm 12.14.0、Pi 1.10.0，执行 `pnpm exec vp run --filter @exo
 
 同一构建增加 `room-handoff` 和 `file-listener` 两个入口，均通过。前者在正式界面邀请第三位成员，由用户逐轮点名，核对三个独立绑定、模型和已提交回执，上一轮回复进入下一轮输入，字面 @all 没有广播，重启后未重发。后者核对[暂停、离线变更及恢复后的新事件](extension-platform.md#工程批次与验收)，全程没有模型调用。改动后另复跑原有四条 Room 旅程，均通过。
 
-追加 `settings` 及增强后的 `project-access` 正式 Web 用例已通过，分别见[设置验证](web-client.md#主区验证记录)和[项目执行](README.md)。仓库的 CI 配置现覆盖 20 条旅程，尚未运行远端 CI。
+追加 `settings` 及增强后的 `project-access` 正式 Web 用例已通过，分别见[设置验证](web-client.md#主区验证记录)和[项目执行](README.md)。2026-12-20 在 `de2cf38b8` 的应用构建上重跑前述 20 条旅程，并跑通下文的 `extensions`。本地 21 条均通过，已接入 CI 配置，未运行远端 CI。
 
-`pnpm --dir apps/server exec vp test run --maxWorkers 2 test/integration/ test/testkit/lifecycle/richContentEndToEnd.integration test/automation/delivery/observationEndToEnd.integration` 首轮 35 项通过、1 项失败。测试夹具拒绝正常的 Worker 恢复调用，现改为在调用时核对已提交阶段与发布来源，并核对只恢复一次指定子线程。单独重跑 `test/integration/workerAndRichContent.e2e.test.ts` 三项均通过。
+`pnpm --dir apps/server exec vp test run --maxWorkers 2 test/integration/ test/testkit/lifecycle/richContentEndToEnd.integration test/automation/delivery/observationEndToEnd.integration` 首轮 35 项通过、1 项失败。测试夹具拒绝正常的 Worker 恢复调用，现改为在调用时核对已提交阶段与发布来源，并核对只恢复一次指定子线程。单独重跑 `test/integration/workerAndRichContent.e2e.test.ts` 三项均通过，随后原命令 9 文件 36 项全部通过。
 
 仍需独立验证实际网络中断、明确失败后的重发、Bot 自主邀请、非空订阅跨空间返回、系统文件管理器及受派 Worker 对同一项目的读写执行拒绝。上述 Web 检查不覆盖 S57 整包桌面。
 
 ## 6. 扩展与本机监听
 
 验证现有「扩展」和本机监听路径，作为[一期扩展平台专项](extension-platform.md)的迁移基线。沿用现有授权与调度机制。
+
+`node .github/scripts/verify-conversation-journey.mjs . --browser extensions` 在沙箱 Chromium、临时 Linux Host 和中英文界面通过。首次脚本误入设置的技能页，已切换到工作区左下扩展入口。1440 像素宽时用键盘打开，搜索随附 Markdown 包，核对源码、作者与权限，安装后默认禁用。启用后可本地预览，单独授予并撤销 Bot 权限，再禁用。返回时焦点回到触发器，原草稿保留。重启后从常规设置切换到中文，在 720 像素宽的「已安装与连接」内查到相同版本，确认仍禁用且未授权，再卸载。模型请求为零。外部 MCP、第三方安装申请与桌面包未由此项验证。
 
 ### 入口与职责
 

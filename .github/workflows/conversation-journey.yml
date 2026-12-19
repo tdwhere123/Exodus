@@ -179,7 +179,7 @@ jobs:
         timeout-minutes: 20
         run: |
           failed=0
-          for journey in onboarding settings inbox daily-files project-access file-listener; do
+          for journey in onboarding settings inbox daily-files project-access file-listener extensions; do
             echo "::group::$journey"
             node source/.github/scripts/verify-conversation-journey.mjs source --browser "$journey" || failed=1
             echo "::endgroup::"
