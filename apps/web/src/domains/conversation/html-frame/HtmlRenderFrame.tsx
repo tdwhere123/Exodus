@@ -134,7 +134,9 @@ function resolveShellHost(hostElement?: Element | null): Element | null {
 
 export function resolveExodusHtmlRenderTheme(hostElement?: Element | null): HtmlRenderTheme {
   const shell = resolveShellHost(hostElement);
-  const style = shell && typeof getComputedStyle === "function" ? getComputedStyle(shell) : null;
+  const colorHost = hostElement ?? shell;
+  const style =
+    colorHost && typeof getComputedStyle === "function" ? getComputedStyle(colorHost) : null;
   const themeAttr = shell?.getAttribute("data-exodus-theme");
   const isDark =
     themeAttr === "dark" ||

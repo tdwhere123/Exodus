@@ -178,6 +178,24 @@ A local draft, open menu, or layout preference is not a second business store.
   and never takes precedence over readability, focus, caret, or input response.
   Streaming, virtualized scrolling, and drag must not drop frames.
 
+### Rich-content surfaces and local interaction
+
+Rich reading cards use the current container's `--ex-canvas`, including when a
+conversation or resource pane overrides the outer workspace canvas. Recessed
+controls use semantic fills and selected choices mix the current accent with that
+canvas. They do not retain the generic floating-surface background. Palette
+changes preserve local inputs and table filters. The HTML theme bridge samples
+the frame host's inherited colors and observes theme, palette, and style changes
+along its ancestor chain, then updates the existing sandboxed frame.
+
+Table filtering reports the matching row count locally. Line, area, and grouped
+bar chart legends are keyboard-operable series toggles. Hidden series keep their
+original color identities when restored, and hiding every series offers a local
+selection prompt. These actions do not submit a form or invoke a model. Native
+rich-content controls expose keyboard focus using the current focus-ring token.
+Browser regressions live in `PrimitivePalette.browser.test.tsx`,
+`HtmlRenderPalette.browser.test.tsx`, and `HtmlRenderSurface.browser.test.tsx`.
+
 ## Fonts, icons, and assets
 
 - Fonts are bundled offline: `Inter Variable` for Latin, a subset of

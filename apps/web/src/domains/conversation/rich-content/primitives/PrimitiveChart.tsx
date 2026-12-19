@@ -2,6 +2,8 @@ import type { RichChartProps } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
+import { Button } from "~/ui/primitives/button";
+
 const GRAPH_TONES = [
   "var(--ex-graph-1)",
   "var(--ex-graph-2)",
@@ -206,6 +208,7 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
   const gt = useGT();
   const titleId = useId();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [hiddenSeries, setHiddenSeries] = useState<ReadonlyArray<string>>([]);
   const isSparkline = component.chartType === "sparkline";
 
   if (component.chartType === "horizontal_bar") {
@@ -248,7 +251,13 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
     );
   }
 
-  const extent = computeExtent(component.series, component.chartType === "bar");
+  const allSeries = toKeyedSeries(component.series);
+  const showLegend = (component.showLegend ?? component.series.length > 1) && !isSparkline;
+  const keyedSeries = allSeries.filter(({ key }) => !showLegend || !hiddenSeries.includes(key));
+  const extent = computeExtent(
+    keyedSeries.map(({ entry }) => entry),
+    component.chartType === "bar",
+  );
   const span = Math.max(1e-6, extent.max - extent.min);
   const count = component.labels.length;
   const xFor = (idx: number) =>
@@ -258,7 +267,6 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
   const svgH = isSparkline ? 64 : HEIGHT;
   const bandW = count > 0 ? PLOT_W / count : PLOT_W;
   const keyedLabels = toKeyedLabels(component.labels);
-  const keyedSeries = toKeyedSeries(component.series);
 
   return (
     <section
@@ -333,7 +341,7 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
         {component.chartType === "bar" &&
           keyedLabels.map(({ position: idx, key }) => {
             const slotW = bandW * 0.72;
-            const singleW = slotW / Math.max(1, component.series.length);
+            const singleW = slotW / Math.max(1, keyedSeries.length);
             const groupStart = PAD.left + idx * bandW + (bandW - slotW) / 2;
             return (
               <g
@@ -341,7 +349,7 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onMouseLeave={() => setHoveredIdx(null)}
               >
-                {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }) => {
+                {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }, visibleIdx) => {
                   const val = s.values[idx];
                   if (val === null || val === undefined) return null;
                   const yVal = yFor(val);
@@ -350,7 +358,8 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
                   return (
                     <rect
                       key={sKey}
-                      x={groupStart + sIdx * singleW}
+                      data-series-id={sKey}
+                      x={groupStart + visibleIdx * singleW}
                       y={rectY}
                       width={Math.max(2, singleW - 2)}
                       height={rectH}
@@ -391,7 +400,7 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
             if (current.length > 0) segments.push(current);
 
             return (
-              <g key={sKey}>
+              <g key={sKey} data-series-id={sKey}>
                 {segments.map((seg) => {
                   const segKey = seg[0]!.labelKey;
                   const pathD = seg.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
@@ -451,12 +460,33 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
             );
           })}
       </svg>
-      {(component.showLegend ?? component.series.length > 1) && !isSparkline && (
+      {allSeries.length > 0 && keyedSeries.length === 0 && (
+        <p data-slot="rich-chart-readout" role="status">
+          {gt("Select a series to display.")}
+        </p>
+      )}
+      {showLegend && (
         <ul data-slot="rich-chart-legend">
-          {keyedSeries.map(({ entry: s, position: idx, key }) => (
+          {allSeries.map(({ entry: s, position: idx, key }) => (
             <li key={key} data-slot="rich-legend-item">
-              <span data-slot="rich-legend-swatch" style={{ background: toneOf(idx) }} />
-              <span>{s.name}</span>
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                aria-pressed={!hiddenSeries.includes(key)}
+                onClick={() => {
+                  setHoveredIdx(null);
+                  setHiddenSeries((current) =>
+                    current.includes(key)
+                      ? current.filter((hidden) => hidden !== key)
+                      : [...current, key],
+                  );
+                }}
+              >
+                <span data-slot="rich-legend-swatch" style={{ background: toneOf(idx) }} />
+                <span data-slot="rich-legend-name" data-hidden={hiddenSeries.includes(key)}>
+                  {s.name}
+                </span>
+              </Button>
             </li>
           ))}
         </ul>

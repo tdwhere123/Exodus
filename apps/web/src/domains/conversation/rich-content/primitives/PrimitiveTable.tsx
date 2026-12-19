@@ -28,6 +28,7 @@ export function PrimitiveTable({
 }) {
   const gt = useGT();
   const headingId = useId();
+  const resultsId = useId();
   const keys = resolveTableStateKeys(component);
   const rawFilter = stateValues[keys.filterKey];
   const filterQuery = typeof rawFilter === "string" ? rawFilter : "";
@@ -82,6 +83,7 @@ export function PrimitiveTable({
                 type="search"
                 value={filterQuery}
                 aria-label={component.filterPlaceholder ?? gt("Filter rows")}
+                aria-describedby={resultsId}
                 placeholder={component.filterPlaceholder ?? gt("Filter rows…")}
                 data-slot="rich-table-filter-input"
                 onChange={(event) => onSetState(keys.filterKey, event.currentTarget.value)}
@@ -89,6 +91,13 @@ export function PrimitiveTable({
             </label>
           )}
         </header>
+      )}
+      {showFilter && (
+        <p id={resultsId} data-slot="rich-table-results" role="status" aria-atomic="true">
+          <T>
+            <Var>{visibleRows.length}</Var> of <Var>{component.rows.length}</Var> rows
+          </T>
+        </p>
       )}
       <div data-slot="rich-table-scroll">
         <table data-slot="rich-table">
