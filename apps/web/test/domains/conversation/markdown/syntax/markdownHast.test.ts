@@ -1,12 +1,16 @@
 import { codexDirectiveSources } from "@exodus/shared/codexMarkdownDirectives";
+import { installKatex } from "@exodus/shared/markdownWebHast";
 import type { Element, ElementContent, Root } from "hast";
 import { toHtml } from "hast-util-to-html";
+import katex from "katex";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   renderMarkdownHast,
   type MarkdownHastOptions,
 } from "~/domains/conversation/markdown/syntax/markdownHast";
+
+installKatex(katex);
 
 const ASSISTANT: MarkdownHastOptions = {
   math: false,

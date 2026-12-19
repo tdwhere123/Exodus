@@ -1,5 +1,4 @@
 export * from "./commandLabel.ts";
-export * from "./embeddedScripts.ts";
 export * from "./exodusToolSentences.ts";
 export * from "./itemDetail.ts";
 export * from "./presentation.ts";

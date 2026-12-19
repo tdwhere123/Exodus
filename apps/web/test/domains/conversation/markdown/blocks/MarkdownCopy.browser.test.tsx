@@ -260,12 +260,18 @@ describe("markdown copy without async clipboard and rich table HTML", () => {
     expect(writes[0]!["text/html"]).toContain('<meta charset="utf-8">');
   });
 
-  it("renders KaTeX formulas with accessible MathML and copies the original LaTeX", async () => {
+  it("loads KaTeX on demand, renders accessible MathML, and copies the original LaTeX", async () => {
     await using screen = await renderMarkdown("Area $\\pi r^2$ and\n\n$$\nE = mc^2\n$$");
+    // Until KaTeX loads, the formulas stay readable as their TeX source.
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-markdown-math] .katex")).toHaveLength(2),
+    );
     const mathNodes = [...screen.container.querySelectorAll<HTMLElement>("[data-markdown-math]")];
     expect(mathNodes.map((node) => node.dataset.markdownMath)).toEqual(["inline", "display"]);
     for (const node of mathNodes) {
       expect(node.querySelector(".katex")).not.toBeNull();
+      // The stylesheet loads with KaTeX itself, not with the markdown styles.
+      expect(getComputedStyle(node.querySelector(".katex")!).fontFamily).toContain("KaTeX_Main");
       expect(node.querySelector(".katex-mathml math")).not.toBeNull();
       expect(node.querySelector(".katex-html[aria-hidden='true']")).not.toBeNull();
       const box = node.getBoundingClientRect();

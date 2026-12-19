@@ -12,8 +12,11 @@ import {
   serializeAssistantCitation,
 } from "@exodus/shared/assistantCitations";
 import type { Element as HastElement, ElementContent, Root } from "hast";
+import katex from "katex";
 
-import { markdownTree } from "@exodus/shared/markdownWebHast";
+import { installKatex, markdownTree } from "@exodus/shared/markdownWebHast";
+
+installKatex(katex);
 
 // Copied Markdown read back as the chat reads it, to check it says what was copied.
 const elementsOf = (node: Root | HastElement) =>

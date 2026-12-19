@@ -2,7 +2,7 @@ import {
   embeddedScripts,
   withEmbeddedScripts,
   type SyntaxToken,
-} from "@exodus/client-runtime/execution/work-log";
+} from "@exodus/client-runtime/execution/work-log/embedded-scripts";
 import type { T3Highlights } from "@exodus/mobile-highlights-native";
 import { NitroModules } from "react-native-nitro-modules";
 

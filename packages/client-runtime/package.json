@@ -39,6 +39,10 @@
       "types": "./src/execution/engine/work-log/index.ts",
       "default": "./src/execution/engine/work-log/index.ts"
     },
+    "./execution/work-log/embedded-scripts": {
+      "types": "./src/execution/engine/work-log/embeddedScripts.ts",
+      "default": "./src/execution/engine/work-log/embeddedScripts.ts"
+    },
     "./work": {
       "types": "./src/work/index.ts",
       "default": "./src/work/index.ts"

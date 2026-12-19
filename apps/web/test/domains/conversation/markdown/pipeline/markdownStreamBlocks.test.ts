@@ -1,8 +1,12 @@
+import { installKatex } from "@exodus/shared/markdownWebHast";
 import { toHtml } from "hast-util-to-html";
+import katex from "katex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderMarkdownHast } from "~/domains/conversation/markdown/syntax/markdownHast";
 import { splitMarkdownBlocks } from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
+
+installKatex(katex);
 
 // Whitespace between top-level blocks collapses in the rendered message.
 const renderMarkdown = (source: string, math = false) =>

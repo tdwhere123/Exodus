@@ -1,5 +1,4 @@
 @import "../../../ui/surfaces/codeblock.css";
-@import "katex/dist/katex.min.css";
 /* Standalone conversation Markdown styles derived strictly from --ex-* semantic tokens. */
 
 .chat-markdown {

@@ -123,6 +123,10 @@ export function resolveMarkdownOptions(
   return options;
 }
 
+export function withoutMath({ extensions, breaks, escapeHtml, insights }: MarkdownHastOptions) {
+  return resolveMarkdownOptions(extensions, { math: false, breaks, escapeHtml, insights });
+}
+
 const markdownRenderers = new WeakMap<
   MarkdownHastOptions,
   ReturnType<typeof createMarkdownRenderer>

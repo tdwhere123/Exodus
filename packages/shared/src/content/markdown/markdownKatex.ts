@@ -1,5 +1,5 @@
 import type { Element, ElementContent, Root } from "hast";
-import katex from "katex";
+import type Katex from "katex";
 import rehypeRaw from "rehype-raw";
 import { unified } from "unified";
 
@@ -22,6 +22,17 @@ const MATH_SCROLL_CLASSES = [
 const katexHtmlParser = unified().use(rehypeRaw).freeze();
 const mathMetaByElement = new WeakMap<Element, KatexMathMeta>();
 
+// KaTeX is large, so hosts load it on demand and install it here before compiling math.
+let katex: typeof Katex | undefined;
+
+export function installKatex(module: typeof Katex): void {
+  katex = module;
+}
+
+export function isKatexInstalled(): boolean {
+  return katex !== undefined;
+}
+
 /** Reads stored TeX/mode metadata from a KaTeX math wrapper element produced by this module. */
 export function katexMathMetaOf(element: Element): KatexMathMeta | undefined {
   return mathMetaByElement.get(element);
@@ -32,6 +43,7 @@ export function katexMathMetaOf(element: Element): KatexMathMeta | undefined {
  * span preserving copyable LaTeX delimiters for markdown-clipboard and assistant citation selection.
  */
 export function renderKatexMathElement(rawTex: string, display: boolean): Element {
+  if (katex === undefined) throw new Error("Install KaTeX before compiling Markdown math.");
   const tex = rawTex.trim();
   const renderedHtml = katex.renderToString(tex, {
     displayMode: display,

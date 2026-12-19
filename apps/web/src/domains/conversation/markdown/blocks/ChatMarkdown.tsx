@@ -14,7 +14,6 @@ import React, {
   Suspense,
   use,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -26,11 +25,10 @@ import {
   resolveMarkdownFileLinkMeta,
   type MarkdownFileLinkMeta,
 } from "../syntax/markdown-links";
+import { katexRequirement } from "../syntax/katexLoader";
 import type { MarkdownExtensions, MarkdownHastOptions } from "../syntax/markdownHast";
 import { cn } from "~/ui/cn";
 import { resolveDiffThemeName } from "~/ui/code/diffRendering";
-import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
-
 import "../markdown.css";
 import { SharedTooltipProvider } from "../sharedTooltip";
 import { CodexArtifactTemplateCard } from "../markdownCalloutAndTemplate";
@@ -44,16 +42,17 @@ import {
   resolveFileLinkSources,
 } from "../pipeline/markdownHast.logic";
 import { MarkdownHostContext } from "../pipeline/markdownHostContext";
-import {
-  markdownImageGallery,
-  type ConversationImagePreview,
-} from "../pipeline/markdownImageGallery";
+import type { ConversationImagePreview } from "../pipeline/markdownImageGallery";
 import {
   buildChatMarkdownIslandOptions,
   renderHastWithIslands,
   type MarkdownIslandOptions,
 } from "../pipeline/markdownIslands";
-import { getCachedMarkdownRenderer, resolveMarkdownOptions } from "../pipeline/markdownRenderer";
+import {
+  getCachedMarkdownRenderer,
+  resolveMarkdownOptions,
+  withoutMath,
+} from "../pipeline/markdownRenderer";
 import { splitMarkdownBlocks } from "../pipeline/markdownStreamBlocks";
 import { DefaultMarkdownImageDialog, MarkdownMediaElement } from "./ChatMarkdownMedia";
 import {
@@ -74,6 +73,7 @@ import { MarkdownExternalAnchor } from "./MarkdownExternalLink";
 import { MarkdownFileLinkChip } from "./MarkdownFileLink";
 import { MarkdownMermaidCodeBlock } from "./MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./MarkdownTable";
+import { useMarkdownMediaPreview } from "../pipeline/useMarkdownMediaPreview";
 import {
   MarkdownBlockquoteRenderer,
   renderMarkdownSpecialHref,
@@ -148,45 +148,26 @@ function useChatMarkdownState(
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
-  const gt = useGT();
-  const latestGtRef = useRef(gt);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps async error toast translator fresh without invalidating stabilized markdown renderer context
-  useEffect(() => {
-    latestGtRef.current = gt;
-  });
   const host = use(MarkdownHostContext);
   const resolvedTheme = explicitTheme ?? host?.theme ?? detectFallbackAppearance();
   const diffThemeName = host?.diffThemeName ?? resolveDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
-  const mediaRequestId = useRef(0);
-  const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
-  const mediaScopeKey = [
-    threadRef?.environmentId,
-    threadRef?.threadId,
-    explicitEnvironmentId,
+  const {
+    environmentId,
+    mediaScopeKey,
+    localMediaPreview,
+    closeLocalMediaPreview,
+    expandMedia,
+    openMarkdownMedia,
+  } = useMarkdownMediaPreview({
+    host,
     cwd,
     imageBaseDir,
-  ].join("\u0000");
-  // Hide requests from an old scope even if they resolve before effect cleanup.
-  const [localMedia, setLocalMedia] = useState<{
-    scope: string;
-    preview: ConversationImagePreview;
-  } | null>(null);
-  const localMediaPreview = localMedia?.scope === mediaScopeKey ? localMedia.preview : null;
-  const closeLocalMediaPreview = () => setLocalMedia(null);
-  const [mediaScope, setMediaScope] = useState(mediaScopeKey);
-  if (mediaScope !== mediaScopeKey) {
-    setMediaScope(mediaScopeKey);
-    setLocalMedia(null);
-  }
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- layout cleanup invalidates media requests still loading for the old scope before paint
-  useLayoutEffect(
-    () => () => {
-      mediaRequestId.current += 1;
-    },
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Leaving the scope invalidates media requests still loading for it.
-    [mediaScopeKey],
-  );
+    threadRef,
+    explicitEnvironmentId,
+    onImageExpand,
+    markdownRef,
+  });
 
   const mathEnabled = host?.mathEnabled ?? true;
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
@@ -197,46 +178,6 @@ function useChatMarkdownState(
   const textHasIssueHint = mayContainStandaloneIssueLink(text);
 
   const buildComponentState = () => {
-    const expandMedia =
-      onImageExpand ??
-      ((preview: ConversationImagePreview) => setLocalMedia({ scope: mediaScopeKey, preview }));
-
-    const openMarkdownMedia = (
-      source: string,
-      resolvedFilePath?: string,
-      clickedImage?: HTMLImageElement | null,
-    ) => {
-      if (!host?.resolveMediaPreview) return;
-      const requestId = ++mediaRequestId.current;
-      void host
-        .resolveMediaPreview({ source, resolvedFilePath, cwd, threadRef, environmentId })
-        .then(
-          (preview) => {
-            if (!preview || mediaRequestId.current !== requestId) return;
-            const selected = preview.images[preview.index];
-            expandMedia(
-              selected && selected.type !== "video" && markdownRef.current
-                ? markdownImageGallery(clickedImage ?? markdownRef.current, selected)
-                : preview,
-            );
-          },
-          (error: unknown) => {
-            if (mediaRequestId.current !== requestId) return;
-            const description =
-              host.formatMediaUnavailableError?.(error, environmentId) ??
-              (error instanceof Error && error.message.trim().length > 0
-                ? error.message
-                : undefined);
-            toastManager.add(
-              stackedThreadToast({
-                type: "error",
-                title: latestGtRef.current("Unable to open media"),
-                ...(description ? { description } : {}),
-              }),
-            );
-          },
-        );
-    };
     const fileLinkChip = (
       fileLinkMeta: MarkdownFileLinkMeta,
       copyMarkdown: string,
@@ -692,8 +633,10 @@ const MarkdownSource = memo(function MarkdownSource({
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
 }) {
+  const katex = markdown.math ? katexRequirement(text) : null;
+  if (katex?.pending) use(katex.pending);
   const render = getCachedMarkdownRenderer({
-    markdown,
+    markdown: katex?.missing ? withoutMath(markdown) : markdown,
     components: CHAT_MARKDOWN_COMPONENTS,
     urlTransform: markdownUrlTransform,
   });
@@ -751,6 +694,17 @@ function ChatMarkdown({
     insights: renderInsights && text.includes("★ Insight"),
   });
   const blocks = streamingBlocks ?? [text];
+  const renderBlocks = (options: MarkdownHastOptions, cacheable: boolean) =>
+    blocks.map((source, index) => (
+      <MarkdownSource
+        // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
+        key={index}
+        text={source}
+        markdown={options}
+        // Every block before the last is finished, so its parse can be reused.
+        cache={cacheable && (!props.isStreaming || index < blocks.length - 1)}
+      />
+    ));
 
   return (
     <Root
@@ -766,16 +720,10 @@ function ChatMarkdown({
       <ChatMarkdownRendererContext value={componentState}>
         <ChatMarkdownIslandContext value={islandOptions}>
           <SharedTooltipProvider delay={300}>
-            {blocks.map((source, index) => (
-              <MarkdownSource
-                // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
-                key={index}
-                text={source}
-                markdown={markdown}
-                // Every block before the last is finished, so its parse can be reused.
-                cache={!props.isStreaming || index < blocks.length - 1}
-              />
-            ))}
+            {/* Until KaTeX loads, the same blocks show their formulas as TeX source. */}
+            <Suspense fallback={renderBlocks(withoutMath(markdown), false)}>
+              {renderBlocks(markdown, true)}
+            </Suspense>
           </SharedTooltipProvider>
         </ChatMarkdownIslandContext>
       </ChatMarkdownRendererContext>

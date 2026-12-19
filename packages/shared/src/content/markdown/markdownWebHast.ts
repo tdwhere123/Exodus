@@ -11,6 +11,8 @@ import {
   remarkCodexDirectiveSyntax,
 } from "../directives/codexMarkdownDirectives.ts";
 import { katexMathMetaOf, renderKatexMathElement } from "./markdownKatex.ts";
+
+export { installKatex, isKatexInstalled } from "./markdownKatex.ts";
 import {
   chatMarkdownRehypePlugins,
   chatMarkdownRemarkPlugins,

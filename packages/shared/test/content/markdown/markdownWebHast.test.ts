@@ -1,11 +1,15 @@
 import type { Element, ElementContent, Root } from "hast";
 import { toHtml } from "hast-util-to-html";
+import katex from "katex";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   compileChatMarkdownHast,
+  installKatex,
   markdownTree,
 } from "../../../src/content/markdown/markdownWebHast.ts";
+
+installKatex(katex);
 
 function findElements(node: Root | Element, predicate: (el: Element) => boolean): Element[] {
   const matches: Element[] = [];
