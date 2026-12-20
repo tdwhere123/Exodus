@@ -86,7 +86,6 @@ const RPC_AGGREGATES = {
   [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: "exodus",
   [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: "exodus",
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
-  [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: "orchestration",

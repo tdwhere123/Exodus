@@ -49,7 +49,7 @@ export class ProviderTurnControlError extends Schema.TaggedError<ProviderTurnCon
     providerTurnId: ProviderTurnId,
     turnCompleted: Schema.optional(Schema.Boolean),
     steerDeclined: Schema.optional(Schema.Boolean),
-    /** The provider never confirmed the stop; Force stop is the way out. */
+    /** The provider never confirmed the stop. */
     unresponsive: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },

@@ -72,7 +72,7 @@ export function makeBackgroundSettle({
           turnItemRunIds: [run.id],
         })
         .pipe(mapDispatchError(command));
-      // A provider that stopped late already wrote the result; it needs no Force stop.
+      // A provider that stopped late already wrote the result.
       if (turnItems.some((item) => item.type === "run_interrupt_result")) return;
       const request = turnItems.find((item) => item.type === "run_interrupt_request");
       if (request?.type !== "run_interrupt_request" || request.unresponsiveAt !== undefined) return;

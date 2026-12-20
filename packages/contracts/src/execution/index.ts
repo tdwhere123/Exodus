@@ -131,9 +131,6 @@ export {
   EffectOutboxOutcomeCode,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2DispatchCommandResult,
-  OrchestrationV2ForceStopThreadError,
-  OrchestrationV2ForceStopThreadInput,
-  OrchestrationV2ForceStopThreadResult,
 } from "./engine/v2/v2ExecutionCommands.ts";
 
 export {

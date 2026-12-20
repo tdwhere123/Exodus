@@ -21,7 +21,6 @@ export type FloatingWorkingStatus =
       readonly kind: "stop";
       readonly label: string;
       readonly unresponsive: boolean;
-      readonly action: FloatingStatusAction | null;
     }
   | {
       readonly kind: "goal";

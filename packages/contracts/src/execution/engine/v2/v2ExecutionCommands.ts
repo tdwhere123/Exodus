@@ -331,41 +331,6 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
   },
 ) {}
 
-export const OrchestrationV2ForceStopThreadInput = Schema.Struct({
-  threadId: ThreadId,
-  /** The run the user saw ignore Stop; Force stop refuses once a newer run has started. */
-  runId: Schema.optionalKey(RunId),
-});
-export type OrchestrationV2ForceStopThreadInput = typeof OrchestrationV2ForceStopThreadInput.Type;
-
-export const OrchestrationV2ForceStopThreadResult = Schema.Struct({
-  /**
-   * `killed`: its own agent processes were killed. `released`: its provider session was torn
-   * down (killing the agent's process group) or handed to its newer run. `releasing`: teardown
-   * continues on the server. `shared`: the agent process also works for `sharedWithThreadIds`,
-   * so only this thread's turn was ended.
-   */
-  outcome: Schema.Literals(["killed", "released", "releasing", "shared"]),
-  sharedWithThreadIds: Schema.Array(ThreadId),
-});
-export type OrchestrationV2ForceStopThreadResult = typeof OrchestrationV2ForceStopThreadResult.Type;
-
-export class OrchestrationV2ForceStopThreadError extends Schema.TaggedError<OrchestrationV2ForceStopThreadError>()(
-  "OrchestrationV2ForceStopThreadError",
-  {
-    threadId: ThreadId,
-    /** `superseded`: a newer run started since the user asked; nothing was stopped. */
-    reason: Schema.optional(Schema.Literal("superseded")),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return this.reason === "superseded"
-      ? "A new turn started, so nothing was force stopped."
-      : "Failed to force stop the agent.";
-  }
-}
-
 export const EffectOutboxOutcomeCode = Schema.Literals([
   "succeeded",
   "denied",

@@ -47,7 +47,6 @@ import type {
   EnvironmentId,
   MessageId,
   RuntimeRequestId,
-  RunId,
 } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef, ServerConfig as T3ServerConfig } from "@exodus/contracts/host";
 import {
@@ -172,7 +171,6 @@ import {
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { orchestrationEnvironment } from "../../state/orchestration";
 import type {
   PendingUserInputDraftAnswer,
   RunStopPresentation,
@@ -570,43 +568,6 @@ function ThreadDetailBody(
     anyRunStop?.background && props.selectedThread.pendingBackgroundTasks.length === 0
       ? null
       : anyRunStop;
-  const forceStopThread = useAtomCommand(orchestrationEnvironment.forceStopThread, {
-    reportFailure: false,
-  });
-  const canForceStop =
-    useAtomValue(orchestrationEnvironment.forceStopThread.permissionAtom(props.environmentId)) &&
-    props.serverConfig?.environment.capabilities.threadForceStop === true;
-  const [forceStoppingKey, setForceStoppingKey] = useState<string | null>(null);
-  // The run that ignored Stop, so a confirmation left open cannot hit a newer run.
-  const forceStop = async (runId: RunId | undefined) => {
-    const threadKey = selectedThreadKey;
-    setForceStoppingKey(threadKey);
-    const result = await forceStopThread({
-      environmentId: props.environmentId,
-      input:
-        runId === undefined
-          ? { threadId: props.selectedThread.id }
-          : { threadId: props.selectedThread.id, runId },
-    });
-    setForceStoppingKey((current) => (current === threadKey ? null : current));
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) Dialog.alert(gt("Could not force stop the agent"));
-      return;
-    }
-    const others = result.value.sharedWithThreadIds.length;
-    if (result.value.outcome === "releasing") {
-      Dialog.alert(gt("Turn stopped; the agent is still shutting down"));
-    }
-    if (result.value.outcome === "shared") {
-      Dialog.alert(
-        gt("Turn stopped; the agent process kept running"),
-        gt(
-          "{count, plural, =0 {It is shared with other working threads. Stop those to free it.} one {It is shared with {count} working thread. Stop those to free it.} other {It is shared with {count} working threads. Stop those to free it.}}",
-          { count: others },
-        ),
-      );
-    }
-  };
   const statusRequest = props.statusRequests[selectedThreadKey] ?? null;
   const statusPending = isBackgroundWorkStopPending(
     statusRequest,
@@ -828,27 +789,6 @@ function ThreadDetailBody(
         kind: "stop",
         unresponsive,
         label: unresponsive ? gt("Not responding to Stop") : gt("Stopping…"),
-        action:
-          unresponsive && canForceStop
-            ? {
-                label:
-                  forceStoppingKey === selectedThreadKey
-                    ? gt("Force stopping...")
-                    : gt("Force stop"),
-                accessibilityLabel: gt("Force stop the agent"),
-                disabled: forceStoppingKey === selectedThreadKey,
-                onPress: () =>
-                  Dialog.confirm({
-                    title: gt("Force stop the agent?"),
-                    message: gt(
-                      "It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.",
-                    ),
-                    confirmText: gt("Force stop"),
-                    destructive: true,
-                    onConfirm: () => void forceStop(runStop.runId),
-                  }),
-              }
-            : null,
       };
     }
     if (props.activePendingApproval !== null || props.activePendingUserInput !== null) {

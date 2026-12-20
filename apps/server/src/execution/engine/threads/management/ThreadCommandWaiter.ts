@@ -2,31 +2,15 @@ import {
   isTerminalRunStatus,
   type TerminalRunStatus,
 } from "../../../../protocol/command/rpcCommandPolicy.ts";
-import {
-  OrchestrationV2ForceStopThreadError,
-  type OrchestrationV2Run,
-} from "@exodus/contracts/execution";
-import {
-  CommandId,
-  type NodeId,
-  type ThreadId,
-  type ProviderSessionId,
-} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import { CommandId, type NodeId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import {
-  FORCE_STOP_REASON,
-  settleForceStoppedRun,
-} from "../../commands/stop/forceStopSettlement.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
-import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
-import type * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import {
   mapProjectionError,
@@ -44,12 +28,10 @@ import {
   type ThreadManagementWaitResult,
 } from "./threadManagementTypes.ts";
 import {
-  isActiveRun,
   latestRun,
   latestRestartContinuation,
   latestActiveRun,
 } from "./threadManagementProjection.ts";
-import type { AgentScopeShape } from "@exodus/shared/AgentScope";
 
 export const assembleThreadWait = Effect.fn("ThreadManagementService.assembleThreadWait")(
   function* (
@@ -130,32 +112,6 @@ const waitWakeEventTypes = (untilOutput: boolean, untilDelegatedWorkSettled: boo
       : []),
   ] as const;
 
-const laterSessionRunCheck =
-  (
-    getThreadRecords: ThreadManagementServiceShape["getThreadRecords"],
-    threadId: ThreadId,
-    throughRunOrdinal: number,
-  ) =>
-  (providerSessionId: ProviderSessionId) =>
-    getThreadRecords(threadId, ["runs", "providerThreads"]).pipe(
-      Effect.map(({ runs, providerThreads }) => {
-        const onSession = new Set(
-          providerThreads.flatMap((providerThread) =>
-            providerThread.providerSessionId === providerSessionId ? [providerThread.id] : [],
-          ),
-        );
-        return runs.some(
-          (run) =>
-            run.ordinal > throughRunOrdinal &&
-            isActiveRun(run) &&
-            run.providerThreadId !== null &&
-            onSession.has(run.providerThreadId),
-        );
-      }),
-      // An unreadable thread cannot prove the session is safe to release.
-      Effect.orElseSucceed(() => true),
-    );
-
 export const makeThreadCommandWaiter = ({
   getThreadRecords,
   getThreadShell,
@@ -163,10 +119,7 @@ export const makeThreadCommandWaiter = ({
   dispatch,
   orchestrator,
   eventSink,
-  threadDispatch,
   layerScope,
-  agentScope,
-  sessions,
 }: {
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
@@ -180,10 +133,7 @@ export const makeThreadCommandWaiter = ({
     | "awaitRestartContinuation"
   >;
   readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
-  readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
   readonly layerScope: Scope.Scope;
-  readonly agentScope: AgentScopeShape;
-  readonly sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"];
 }) => {
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
     "ThreadManagementService.waitForThread",
@@ -500,141 +450,6 @@ export const makeThreadCommandWaiter = ({
     });
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
-  const forceStopThread: ThreadManagementServiceShape["forceStopThread"] = Effect.fn(
-    "ThreadManagementService.forceStopThread",
-  )(
-    function* (input) {
-      // Under the thread lock no new run can be created between the check and the kill. The
-      // settlement below dispatches, which takes that lock itself, so it runs after release.
-      const { records, target, killed } = yield* threadDispatch.withLock(
-        input.threadId,
-        Effect.gen(function* () {
-          const records = yield* getThreadRecords(input.threadId, [
-            "runs",
-            "providerThreads",
-            "providerTurns",
-          ]);
-          // The run Force stop acts on: the active one, else the latest that started. Queued
-          // follow-ups never ran, so they neither count as targets nor supersede the request.
-          const target =
-            latestActiveRun(records) ??
-            records.runs
-              .filter((run) => run.status !== "queued")
-              .reduce<OrchestrationV2Run | undefined>(
-                (current, run) =>
-                  current === undefined || run.ordinal > current.ordinal ? run : current,
-                undefined,
-              );
-          if (input.runId !== undefined && input.runId !== target?.id) {
-            return yield* new OrchestrationV2ForceStopThreadError({
-              threadId: input.threadId,
-              reason: "superseded",
-            });
-          }
-          // Shared scopes are never tracked per thread, so this only kills the thread's own agent.
-          const killed = yield* agentScope.kill(input.threadId);
-          return { records, target, killed };
-        }),
-      );
-      const sessionIds = new Set(
-        records.providerThreads.flatMap((providerThread) =>
-          providerThread.appThreadId === input.threadId && providerThread.providerSessionId !== null
-            ? [providerThread.providerSessionId]
-            : [],
-        ),
-      );
-      yield* settleForceStoppedRun(
-        orchestrator.dispatch,
-        input.threadId,
-        target,
-        records.providerTurns,
-      );
-      const ownProviderThreadIds = records.providerThreads.flatMap((providerThread) =>
-        providerThread.appThreadId === input.threadId ? [providerThread.id] : [],
-      );
-      // Settling the target can promote a queued follow-up onto the same session; that run is
-      // not Force stop's to end. Only a newer run bound to a provider thread on this session
-      // counts. An unreadable thread counts as one, so its sessions are kept.
-      const throughRunOrdinal = target?.ordinal ?? 0;
-      const laterRunActive = laterSessionRunCheck(
-        getThreadRecords,
-        input.threadId,
-        throughRunOrdinal,
-      );
-      const detach = (providerSessionId: ProviderSessionId) =>
-        sessions
-          .detach({ providerSessionId, threadId: input.threadId, detail: FORCE_STOP_REASON })
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("orchestration-v2.force-stop-detach-failed", {
-                threadId: input.threadId,
-                cause,
-              }),
-            ),
-            Effect.forkIn(layerScope),
-          );
-      let shared = false;
-      const sharedWith = new Set<ThreadId>();
-      const releases: Array<{
-        readonly providerSessionId: ProviderSessionId;
-        readonly fiber: Fiber.Fiber<boolean, ProviderSessionManager.ProviderSessionManagerV2Error>;
-      }> = [];
-      for (const providerSessionId of sessionIds) {
-        if (!(yield* sessions.isLive(providerSessionId))) continue;
-        // Decided just before teardown, so the reply matches what happens to the process.
-        const others = yield* sessions.otherWorkingThreads({
-          providerSessionId,
-          threadId: input.threadId,
-        });
-        for (const threadId of others) sharedWith.add(threadId);
-        if (others.length > 0) {
-          shared = true;
-          yield* detach(providerSessionId);
-          continue;
-        }
-        // The session manager re-checks atomically with turn starts and keeps a session a
-        // sibling began using in the meantime.
-        const fiber = yield* sessions
-          .releaseUnlessBusy({
-            providerSessionId,
-            ownProviderThreadIds,
-            throughRunOrdinal,
-            // A promoted follow-up may not have marked its turn busy yet.
-            keepIf: laterRunActive(providerSessionId),
-            reason: "manual_shutdown",
-            detail: FORCE_STOP_REASON,
-          })
-          .pipe(Effect.forkIn(layerScope));
-        releases.push({ providerSessionId, fiber });
-      }
-      // Teardown waits on the provider's own exit paths; past this bound it keeps going on its own.
-      let releasing = false;
-      for (const release of releases) {
-        const released = yield* Fiber.join(release.fiber).pipe(
-          Effect.timeoutOption(FORCE_STOP_RELEASE_WAIT),
-        );
-        if (Option.isNone(released)) {
-          releasing = true;
-        } else if (!released.value && !(yield* laterRunActive(release.providerSessionId))) {
-          shared = true;
-          yield* detach(release.providerSessionId);
-        }
-      }
-      return {
-        outcome: killed ? "killed" : shared ? "shared" : releasing ? "releasing" : "released",
-        sharedWithThreadIds: [...sharedWith],
-      } as const;
-    },
-    (effect, input) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          isForceStopThreadError(cause)
-            ? cause
-            : new OrchestrationV2ForceStopThreadError({ threadId: input.threadId, cause }),
-        ),
-      ),
-  );
-
   return {
     waitForThread: withAssembledWait(
       { getProjectThreadRecords, orchestrator: { getThreadRecords } },
@@ -643,9 +458,6 @@ export const makeThreadCommandWaiter = ({
     settleAfterRun,
     settleThread,
     interruptThread,
-    forceStopThread,
   };
 };
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
-const FORCE_STOP_RELEASE_WAIT = "10 seconds";
-const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);

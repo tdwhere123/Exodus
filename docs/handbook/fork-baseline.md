@@ -35,6 +35,10 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+The legacy force-stop RPC, mobile action and per-thread process kill are gone.
+A Stop timeout reports missing confirmation. Normal settlement, binding queue
+control, process cleanup after exit and OOM diagnostics remain in place.
+
 The binding checks the admitted execution snapshot. Workspace resolves the
 project folders and the provider owns its runtime settings. The old project
 policy layer, replay hooks in production and duplicate session events are gone.

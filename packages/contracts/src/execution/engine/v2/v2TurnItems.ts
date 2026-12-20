@@ -337,7 +337,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("run_interrupt_request"),
     message: Schema.String,
-    /** Set when the provider did not confirm the stop in time; clients then offer Force stop. */
+    /** Set when the provider did not confirm the stop in time. */
     unresponsiveAt: Schema.optionalKey(Schema.DateTimeUtc),
   }),
   Schema.Struct({

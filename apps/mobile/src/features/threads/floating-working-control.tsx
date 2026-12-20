@@ -84,11 +84,7 @@ export function FloatingWorkingControl(props: {
   const extensionOnly = props.status?.kind === "extension";
   const useGlass = NATIVE_LIQUID_GLASS_SUPPORTED && !extensionOnly;
   const actions: ReadonlyArray<FloatingStatusAction> =
-    props.status?.kind === "goal"
-      ? props.status.actions
-      : props.status?.kind === "stop" && props.status.action !== null
-        ? [props.status.action]
-        : [];
+    props.status?.kind === "goal" ? props.status.actions : [];
   const [agentsWidth, setAgentsWidth] = useState(0);
   const hasQueue = props.queuedCount !== null && props.queuedCount > 0;
   const hasPreview = props.devicePreview !== null || props.browserPreview !== null;

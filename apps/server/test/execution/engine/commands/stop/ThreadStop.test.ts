@@ -26,13 +26,10 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
-import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -59,15 +56,8 @@ import * as EffectWorker from "../../../../../src/execution/engine/effects/Effec
 import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
-import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
-import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2InterruptInput,
-  ProviderAdapterV2TurnInput,
-} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("pi");
@@ -1761,22 +1751,22 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("an unanswered Stop is flagged until Force stop ends the run with its own reason", () =>
+it.effect("an unanswered Stop is flagged until background settlement confirms interruption", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = ThreadId.make("thread:force-stop");
+    const threadId = ThreadId.make("thread:unresponsive-stop");
     yield* createTestThread(threadId);
     yield* send(threadId, "work", "start_immediately");
     const now = yield* DateTime.now;
     const started = yield* projections.getThreadProjection(threadId);
     const run = started.runs[0]!;
     const providerThreadId = run.providerThreadId!;
-    const providerTurnId = ProviderTurnId.make("provider-turn:force-stop");
+    const providerTurnId = ProviderTurnId.make("provider-turn:unresponsive-stop");
     const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
       projections.apply({
         ...event,
-        id: EventId.make(`event:force-stop:${event.type}`),
+        id: EventId.make(`event:unresponsive-stop:${event.type}`),
         threadId,
       } as OrchestrationV2DomainEvent);
     const attempt = started.attempts[0]!;
@@ -1812,7 +1802,7 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
       runId: run.id,
       occurredAt: now,
       payload: {
-        id: TurnItemId.make("turn-item:force-stop:interrupt-request"),
+        id: TurnItemId.make("turn-item:unresponsive-stop:interrupt-request"),
         threadId,
         runId: run.id,
         nodeId: run.rootNodeId!,
@@ -1838,7 +1828,7 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
     yield* orchestrator.dispatch({
       ...target,
       type: "thread.interrupt.unresponsive",
-      commandId: CommandId.make("force-stop:unresponsive"),
+      commandId: CommandId.make("unresponsive-stop:unresponsive"),
     });
     const flagged = yield* request;
     assert.isTrue(
@@ -1849,8 +1839,8 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
     yield* orchestrator.dispatch({
       ...target,
       type: "thread.background-work.settle",
-      commandId: CommandId.make("force-stop:settle"),
-      reason: "Force stopped by user",
+      commandId: CommandId.make("unresponsive-stop:settle"),
+      reason: "Background work stopped",
     });
     const settled = yield* projections.getThreadProjection(threadId);
     assert.deepEqual(
@@ -1860,95 +1850,99 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
     const result = settled.turnItems.find((item) => item.type === "run_interrupt_result");
     assert.equal(
       result?.type === "run_interrupt_result" ? result.message : undefined,
-      "Force stopped by user",
+      "Background work stopped",
     );
 
     // A provider confirming late changes nothing once the run has ended.
     const late = yield* orchestrator.dispatch({
       ...target,
       type: "thread.interrupt.unresponsive",
-      commandId: CommandId.make("force-stop:late-unresponsive"),
+      commandId: CommandId.make("unresponsive-stop:late-unresponsive"),
     });
     assert.lengthOf(late.storedEvents, 0);
+    // Ordinary user interrupts still reject a run that has already settled.
+    const ordinary = yield* orchestrator
+      .dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("late-user-stop"),
+        threadId,
+        runId: run.id,
+        reason: "Background work stopped",
+      })
+      .pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(ordinary));
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(["Stop", "Force stop"] as const)(
-  "%s ends a running run whose provider turn already completed",
-  (action) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const threadId = ThreadId.make("thread:stop-completed-turn");
-      yield* createTestThread(threadId);
-      yield* send(threadId, "go", "start_immediately");
-      const now = yield* DateTime.now;
-      const started = yield* projections.getThreadProjection(threadId);
-      const run = started.runs[0]!;
-      const attempt = started.attempts[0]!;
-      const providerThreadId = run.providerThreadId!;
-      const providerTurnId = ProviderTurnId.make("provider-turn:stop-completed-turn");
-      const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
-        projections.apply({
-          ...event,
-          id: EventId.make(`event:stop-completed-turn:${event.type}`),
-          threadId,
-        } as OrchestrationV2DomainEvent);
-      yield* apply({
-        type: "run.updated",
-        runId: run.id,
-        occurredAt: now,
-        payload: { ...run, status: "running", startedAt: now, activeAttemptId: attempt.id },
-      });
-      yield* apply({
-        type: "run-attempt.updated",
-        occurredAt: now,
-        payload: { ...attempt, status: "completed", startedAt: now, completedAt: now },
-      });
-      yield* apply({
-        type: "provider-turn.updated",
-        occurredAt: now,
-        payload: {
-          id: providerTurnId,
-          providerThreadId,
-          nodeId: run.rootNodeId!,
-          runAttemptId: attempt.id,
-          nativeTurnRef: null,
-          ordinal: 1,
-          status: "completed",
-          startedAt: now,
-          completedAt: now,
-        },
-      });
-      // The provider session was already released.
-      yield* apply({
-        type: "provider-thread.updated",
-        occurredAt: now,
-        payload: {
-          ...started.providerThreads.find((thread) => thread.id === providerThreadId)!,
-          providerSessionId: ProviderSessionId.make("session:gone"),
-        },
-      });
-      yield* send(threadId, "follow", "queue_after_active");
+it.effect("Stop ends a running run whose provider turn already completed", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:stop-completed-turn");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "go", "start_immediately");
+    const now = yield* DateTime.now;
+    const started = yield* projections.getThreadProjection(threadId);
+    const run = started.runs[0]!;
+    const attempt = started.attempts[0]!;
+    const providerThreadId = run.providerThreadId!;
+    const providerTurnId = ProviderTurnId.make("provider-turn:stop-completed-turn");
+    const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
+      projections.apply({
+        ...event,
+        id: EventId.make(`event:stop-completed-turn:${event.type}`),
+        threadId,
+      } as OrchestrationV2DomainEvent);
+    yield* apply({
+      type: "run.updated",
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "running", startedAt: now, activeAttemptId: attempt.id },
+    });
+    yield* apply({
+      type: "run-attempt.updated",
+      occurredAt: now,
+      payload: { ...attempt, status: "completed", startedAt: now, completedAt: now },
+    });
+    yield* apply({
+      type: "provider-turn.updated",
+      occurredAt: now,
+      payload: {
+        id: providerTurnId,
+        providerThreadId,
+        nodeId: run.rootNodeId!,
+        runAttemptId: attempt.id,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "completed",
+        startedAt: now,
+        completedAt: now,
+      },
+    });
+    // The provider session was already released.
+    yield* apply({
+      type: "provider-thread.updated",
+      occurredAt: now,
+      payload: {
+        ...started.providerThreads.find((thread) => thread.id === providerThreadId)!,
+        providerSessionId: ProviderSessionId.make("session:gone"),
+      },
+    });
+    yield* send(threadId, "follow", "queue_after_active");
 
-      if (action === "Stop") {
-        yield* orchestrator.dispatch({
-          type: "thread.stop",
-          commandId: CommandId.make("stop-completed-turn"),
-          threadId,
-        });
-      } else {
-        const threads = yield* ThreadManagementService.ThreadManagementService;
-        yield* threads.forceStopThread({ threadId });
-      }
-      const stopped = yield* projections.getThreadProjection(threadId);
-      assert.notEqual(stopped.runs[0]?.status, "running", "the stopped run is still running");
-      assert.deepInclude(stopped.attempts[0], { status: "completed", completedAt: now });
-      assert.isTrue(
-        stopped.turnItems.some((item) => item.type === "run_interrupt_result"),
-        "the stopped run has no interrupt result",
-      );
-    }).pipe(Effect.provide(layerTest)),
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-completed-turn"),
+      threadId,
+    });
+    const stopped = yield* projections.getThreadProjection(threadId);
+    assert.notEqual(stopped.runs[0]?.status, "running", "the stopped run is still running");
+    assert.deepInclude(stopped.attempts[0], { status: "completed", completedAt: now });
+    assert.isTrue(
+      stopped.turnItems.some((item) => item.type === "run_interrupt_result"),
+      "the stopped run has no interrupt result",
+    );
+  }).pipe(Effect.provide(layerTest)),
 );
 
 // A finished delegated child whose native subagent the provider never reported ending,
@@ -2110,331 +2104,4 @@ it.effect(
         nestedRoot: "interrupted",
       });
     }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect(
-  "Force stop accepts its target finishing before settlement without pausing its queued successor",
-  () =>
-    Effect.gen(function* () {
-      const killed = yield* Deferred.make<void>();
-      const releaseKill = yield* Deferred.make<void>();
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const threads = yield* ThreadManagementService.ThreadManagementService;
-        const threadId = ThreadId.make("thread:finished-during-force-stop");
-        yield* createTestThread(threadId);
-        yield* send(threadId, "first", "start_immediately");
-        yield* send(threadId, "next", "queue_after_active");
-        const before = yield* threads.getThreadProjection(threadId);
-        const [target, queued] = before.runs;
-        assert.isDefined(target);
-        assert.equal(queued?.status, "queued");
-        const stopping = yield* threads
-          .forceStopThread({ threadId, runId: target!.id })
-          .pipe(Effect.forkChild);
-        yield* Deferred.await(killed);
-        const now = yield* DateTime.now;
-        yield* projections.apply({
-          id: EventId.make("event:settled-during-force-stop"),
-          type: "run.updated",
-          threadId,
-          runId: target!.id,
-          occurredAt: now,
-          payload: { ...target!, status: "completed", completedAt: now },
-        });
-        yield* Deferred.succeed(releaseKill, undefined);
-        yield* Fiber.join(stopping);
-        const after = yield* threads.getThreadProjection(threadId);
-        assert.deepEqual(
-          after.runs.map(({ id, status }) => [id, status]),
-          [
-            [target!.id, "completed"],
-            [queued!.id, "queued"],
-          ],
-        );
-        assert.isNull(after.thread.queuePause?.hold ?? null);
-        assert.isFalse(after.turnItems.some((item) => item.type === "run_interrupt_request"));
-        // A regular user interrupt must not silently accept an already settled run.
-        const ordinary = yield* orchestrator
-          .dispatch({
-            type: "run.interrupt",
-            commandId: CommandId.make("late-user-stop"),
-            threadId,
-            runId: target!.id,
-            reason: "Force stopped by user",
-          })
-          .pipe(Effect.exit);
-        assert.isTrue(Exit.isFailure(ordinary));
-      }).pipe(
-        Effect.provide(
-          layerTest.pipe(
-            Layer.provide(
-              Layer.succeed(AgentScope, {
-                ...AgentScope.defaultValue(),
-                kill: () =>
-                  Deferred.succeed(killed, undefined).pipe(
-                    Effect.andThen(Deferred.await(releaseKill)),
-                    Effect.as(true),
-                  ),
-              }),
-            ),
-          ),
-        ),
-      );
-    }),
-);
-
-it.effect.each([
-  { followUp: "started its turn", startedBeforeRelease: true },
-  { followUp: "was promoted", startedBeforeRelease: false },
-  { followUp: "switched provider instance", startedBeforeRelease: true, switchesInstance: true },
-  { followUp: "has fresh context", startedBeforeRelease: true, freshContext: true },
-])(
-  "Force stop keeps only the session of a queued follow-up that $followUp",
-  ({ startedBeforeRelease, switchesInstance = false, freshContext = false }) =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("thread-stop-force-stop-follow-up");
-      const driver = adapter.driver;
-      const otherInstanceId = ProviderInstanceId.make("pi-other");
-      const eventQueues = new Map<ProviderSessionId, Queue.Queue<ProviderAdapterV2Event>>();
-      const started: Array<ProviderAdapterV2TurnInput> = [];
-      const interrupted: Array<ProviderAdapterV2InterruptInput> = [];
-      let opened = 0;
-      // Fresh context on a one-thread-per-session provider puts the follow-up on its own session.
-      // The session itself reports shared threads so fresh-context cleanup leaves the stopped
-      // run's session to Force stop, as pending background work would.
-      const adapterCapabilities = freshContext
-        ? {
-            ...CodexProviderCapabilitiesV2,
-            sessions: {
-              ...CodexProviderCapabilitiesV2.sessions,
-              supportsMultipleProviderThreadsPerSession: false,
-            },
-          }
-        : CodexProviderCapabilitiesV2;
-      const liveAdapter = (instanceId: ProviderInstanceId): ProviderRuntimeEntry => ({
-        ...adapter,
-        instanceId,
-        getCapabilities: () => Effect.succeed(adapterCapabilities),
-        openSession: (input) =>
-          Effect.gen(function* () {
-            opened += 1;
-            const now = yield* DateTime.now;
-            const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-            eventQueues.set(input.providerSessionId, events);
-            return {
-              instanceId,
-              driver,
-              providerSessionId: input.providerSessionId,
-              providerSession: {
-                id: input.providerSessionId,
-                driver,
-                providerInstanceId: instanceId,
-                status: "ready",
-                cwd,
-                model: modelSelection.model,
-                capabilities: CodexProviderCapabilitiesV2,
-                createdAt: now,
-                updatedAt: now,
-                lastError: null,
-              },
-              events: Stream.fromQueue(events),
-              ensureThread: ({ threadId }) =>
-                Effect.succeed({
-                  id: ProviderThreadId.make(
-                    `provider-thread:${input.providerSessionId}:${threadId}`,
-                  ),
-                  driver,
-                  providerInstanceId: instanceId,
-                  providerSessionId: input.providerSessionId,
-                  appThreadId: threadId,
-                  ownerNodeId: null,
-                  nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
-                  nativeConversationHeadRef: null,
-                  status: "idle",
-                  firstRunOrdinal: null,
-                  lastRunOrdinal: null,
-                  handoffIds: [],
-                  forkedFrom: null,
-                  createdAt: now,
-                  updatedAt: now,
-                }),
-              resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
-              startTurn: (turn) =>
-                Effect.gen(function* () {
-                  started.push(turn);
-                  yield* Queue.offer(events, {
-                    type: "provider_turn.updated",
-                    driver,
-                    providerTurn: {
-                      id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                      providerThreadId: turn.providerThread.id,
-                      nodeId: turn.rootNodeId,
-                      runAttemptId: turn.attemptId,
-                      nativeTurnRef: {
-                        driver,
-                        nativeId: `native:${turn.attemptId}`,
-                        strength: "strong",
-                      },
-                      ordinal: turn.providerTurnOrdinal,
-                      status: "running",
-                      startedAt: now,
-                      completedAt: null,
-                    },
-                  });
-                }),
-              steerTurn: () => Effect.die("unused"),
-              interruptTurn: (interrupt) =>
-                Effect.sync(() => {
-                  interrupted.push(interrupt);
-                }),
-              respondToRuntimeRequest: () => Effect.die("unused"),
-              readThreadSnapshot: () => Effect.die("unused"),
-              rollbackThread: () => Effect.die("unused"),
-              forkThread: () => Effect.die("unused"),
-            };
-          }),
-      });
-      // The settlement promotes the follow-up; optionally its turn starts before Force stop releases.
-      const layerSessionsStartingFollowUpFirst = Layer.effect(
-        ProviderSessionManager.ProviderSessionManagerV2,
-        Effect.gen(function* () {
-          const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          return ProviderSessionManager.ProviderSessionManagerV2.of({
-            ...sessions,
-            releaseUnlessBusy: (input) =>
-              (startedBeforeRelease ? worker.drain().pipe(Effect.orDie) : Effect.void).pipe(
-                Effect.andThen(sessions.releaseUnlessBusy(input)),
-              ),
-          });
-        }),
-      );
-      const layerLive = ThreadManagementService.layer.pipe(
-        Layer.provide(layerSessionsStartingFollowUpFirst),
-        Layer.provideMerge(
-          Layer.mergeAll(
-            layerDatabase,
-            ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-            EventStore.layer.pipe(Layer.provide(layerDatabase)),
-            EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-            ProviderReplayHarness.layerWithRegistry(
-              { name: "thread-stop-force-stop-follow-up" },
-              ProviderAdapterRegistry.layerFromAdapters([
-                liveAdapter(instanceId),
-                liveAdapter(otherInstanceId),
-              ]),
-              { databaseLayer: layerDatabase, runEffectWorker: false },
-            ),
-          ),
-        ),
-        Layer.provideMerge(ServerSettings.layerTest()),
-        Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-      );
-
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const threads = yield* ThreadManagementService.ThreadManagementService;
-        const threadId = ThreadId.make("thread:force-stop-follow-up");
-        const runningTurn = liveCommittedEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create:force-stop-follow-up"),
-          threadId,
-          projectId: ProjectId.make("project:thread-stop"),
-          title: "Force stop follow-up",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const firstRunning = yield* runningTurn;
-        yield* send(threadId, "first", "start_immediately");
-        yield* worker.drain();
-        yield* Fiber.join(firstRunning);
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("send:force-stop-follow-up"),
-          threadId,
-          messageId: MessageId.make("message:force-stop-follow-up"),
-          text: "follow-up",
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          ...(switchesInstance
-            ? { modelSelection: { ...modelSelection, instanceId: otherInstanceId } }
-            : {}),
-          ...(freshContext ? { freshContext } : {}),
-          createdBy: "user",
-          creationSource: "web",
-        });
-
-        const result = yield* threads.forceStopThread({ threadId });
-        yield* worker.drain();
-
-        assert.deepEqual(
-          started.map((turn) => turn.runOrdinal),
-          [1, 2],
-          "the queued follow-up did not start its turn",
-        );
-        assert.equal(
-          opened,
-          switchesInstance || freshContext ? 2 : 1,
-          "Force stop tore down the session the follow-up was promoted onto",
-        );
-        const [stopped, followUp] = [started[0]!, started[1]!];
-        const providerSessionId = followUp.providerThread.providerSessionId!;
-        assert.equal(
-          yield* sessions.isLive(stopped.providerThread.providerSessionId!),
-          !switchesInstance && !freshContext,
-          "Force stop kept the stopped run's session for a follow-up on another session",
-        );
-        assert.isFalse(
-          interrupted.some((interrupt) =>
-            String(interrupt.providerTurnId).includes(followUp.attemptId),
-          ),
-          "Force stop of the first run interrupted the follow-up's turn",
-        );
-        assert.isTrue(
-          yield* sessions.isLive(providerSessionId),
-          "Force stop of the first run released the session the follow-up's turn is running on",
-        );
-        assert.deepEqual(
-          result,
-          { outcome: "released", sharedWithThreadIds: [] },
-          "Force stop detached the thread the follow-up runs on as if its session were shared",
-        );
-
-        // The first run's provider never confirms the stop; the follow-up's turn ends normally.
-        yield* Queue.offer(eventQueues.get(providerSessionId)!, {
-          type: "turn.settled",
-          origin: "host" as const,
-          driver,
-          providerThreadId: followUp.providerThread.id,
-          providerTurnId: ProviderTurnId.make(`provider-turn:${followUp.attemptId}`),
-          runOrdinal: followUp.runOrdinal,
-          outcome: "completed",
-          failure: null,
-          threadDisposition: "reusable",
-        });
-        yield* worker.drain();
-        yield* TestClock.adjust("31 minutes");
-        assert.isFalse(
-          yield* sessions.isLive(providerSessionId),
-          "the stopped run's unconfirmed turn kept the session from going idle",
-        );
-      }).pipe(Effect.provide(layerLive));
-    }),
 );

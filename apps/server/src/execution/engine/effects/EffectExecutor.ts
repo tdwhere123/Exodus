@@ -243,8 +243,7 @@ export const layerExecutor = Layer.effect(
                       }),
                 ),
                 Effect.map((outcome) => ({ unresponsive: false, outcome }) as const),
-                // Settling here would end the run while the agent may still be running; the
-                // user decides with Force stop instead.
+                // A timeout does not establish that the provider stopped.
                 Effect.catchIf(
                   (cause) => request.subagent === undefined && cause.unresponsive === true,
                   () => Effect.succeed({ unresponsive: true, outcome: undefined } as const),

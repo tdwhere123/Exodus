@@ -384,7 +384,7 @@ export const OrchestrationV2DelegationInternalCommandMembers = [
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
-    /** Replaces the Stop's own reason on the result, as Force stop does. */
+    /** Replaces the Stop's own reason on the result. */
     reason: Schema.optional(Schema.String),
     subagent: Schema.optional(
       Schema.Struct({

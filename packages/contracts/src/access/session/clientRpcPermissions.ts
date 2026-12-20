@@ -21,7 +21,6 @@ import {
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import { WORKSPACE_COLLAB_METHODS } from "../../workspace/files/collaboration.ts";
-import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestrationV2.ts";
 import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
@@ -176,8 +175,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // The server runs this file: saving it is running code there, as a terminal does.
   [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
-  // Force stop kills agent processes, as Stop on a terminal does.
-  [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.

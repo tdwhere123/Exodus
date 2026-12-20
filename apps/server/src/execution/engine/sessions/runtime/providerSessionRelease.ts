@@ -23,12 +23,7 @@ import {
   writeReleasedSubagentEvents,
   writeReleaseRecords,
 } from "../sessionReleaseReconciliation.ts";
-import {
-  RELEASE_SCOPE_CLOSE_TIMEOUT_MS,
-  type OwnBusyTurns,
-  isOwnBusyTurn,
-  mapReleaseError,
-} from "./providerSessionTypes.ts";
+import { RELEASE_SCOPE_CLOSE_TIMEOUT_MS, mapReleaseError } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { makeSessionMcpCredentials } from "./sessionMcpCredentials.ts";
 import type { makeSessionSubscribers } from "./sessionSubscribers.ts";
@@ -109,7 +104,6 @@ export const makeProviderSessionRelease = ({
     readonly providerSessionId: ProviderSessionId;
     readonly onlyIfIdle?: boolean;
     readonly onlyIfIdleGeneration?: number;
-    readonly keepIfBusyOtherThan?: OwnBusyTurns;
     readonly keepIf?: Effect.Effect<boolean>;
   }): Effect.fn.Return<readonly [Option.Option<LiveSessionEntry>, DateTime.Utc]> {
     const key = sessionKey(input.providerSessionId);
@@ -132,20 +126,7 @@ export const makeProviderSessionRelease = ({
           ) {
             return ["kept", current] as const;
           }
-          const own = input.keepIfBusyOtherThan;
-          if (
-            keepRequested ||
-            (own !== undefined &&
-              [...existing.busyTurns].some((turnKey) => !isOwnBusyTurn(turnKey, own)))
-          ) {
-            if (own === undefined) return ["kept", current] as const;
-            // The caller settled its own turns; one whose end never arrives must not keep
-            // the session from going idle once the turn it was kept for ends.
-            const busyTurns = new Set(
-              [...existing.busyTurns].filter((turnKey) => !isOwnBusyTurn(turnKey, own)),
-            );
-            return ["kept", new Map(current).set(key, { ...existing, busyTurns })] as const;
-          }
+          if (keepRequested) return ["kept", current] as const;
           const updated = new Map(current);
           updated.delete(key);
           return ["removed", updated] as const;
@@ -229,7 +210,6 @@ export const makeProviderSessionRelease = ({
     readonly cancelIdleFiber?: boolean;
     readonly onlyIfIdle?: boolean;
     readonly onlyIfIdleGeneration?: number;
-    readonly keepIfBusyOtherThan?: OwnBusyTurns;
     readonly keepIf?: Effect.Effect<boolean>;
     readonly gracefulSubscribers?: boolean;
     readonly eventStreamCause?: Cause.Cause<ProviderAdapterV2Error>;

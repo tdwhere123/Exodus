@@ -37,25 +37,7 @@ export const PROVIDER_INTERRUPT_TIMEOUT_MS = 15 * 1000;
 const busyTurnPrefix = (providerThreadId: ProviderThreadId) => `${providerThreadId}#`;
 export const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: number) =>
   `${busyTurnPrefix(providerThreadId)}${runOrdinal}`;
-export interface OwnBusyTurns {
-  readonly providerThreadIds: ReadonlyArray<ProviderThreadId>;
-  readonly throughRunOrdinal: number;
-}
-export const isOwnBusyTurn = (turnKey: string, own: OwnBusyTurns) =>
-  own.providerThreadIds.some((id) => {
-    const prefix = busyTurnPrefix(id);
-    return (
-      turnKey.startsWith(prefix) && Number(turnKey.slice(prefix.length)) <= own.throughRunOrdinal
-    );
-  });
 export const UNLOAD_THREAD_TIMEOUT_MS = 10 * 1000;
-export const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-]);
-
 /** Matches planDelegatedCompletionDelivery: true while a delegated task's result still wakes the thread. */
 export const delegatedTaskWillWake = (records: {
   readonly thread: Pick<OrchestrationV2AppThread, "archivedAt" | "deletedAt">;
@@ -197,28 +179,6 @@ export interface ProviderSessionManagerV2Shape {
     readonly detail?: string;
     readonly revokeMcpCredential?: boolean;
   }) => Effect.Effect<void, ProviderSessionManagerV2Error>;
-  /**
-   * Releases the session unless, at the moment of removal, a turn is busy on it other than one
-   * of `ownProviderThreadIds` from a run up to `throughRunOrdinal`. Checked atomically with turn
-   * starts. Succeeds with whether it was released.
-   */
-  readonly releaseUnlessBusy: (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly ownProviderThreadIds: ReadonlyArray<ProviderThreadId>;
-    readonly throughRunOrdinal: number;
-    /** Keeps the session when it succeeds with true, checked atomically with the removal. */
-    readonly keepIf?: Effect.Effect<boolean>;
-    readonly reason: ProviderSessionReleaseReason;
-    readonly detail?: string;
-  }) => Effect.Effect<boolean, ProviderSessionManagerV2Error>;
-  /**
-   * Other threads with a run or background work on this session's shared process; empty when
-   * it serves one thread.
-   */
-  readonly otherWorkingThreads: (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly threadId: ThreadId;
-  }) => Effect.Effect<ReadonlyArray<ThreadId>>;
   /**
    * Forgets that the thread has this provider thread loaded, so its next resume reaches the
    * adapter. Leaves the attachment, idle unload and MCP credential alone, unlike detach.

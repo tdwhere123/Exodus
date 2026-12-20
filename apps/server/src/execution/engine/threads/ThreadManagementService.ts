@@ -1,11 +1,9 @@
-import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
-import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
@@ -58,7 +56,6 @@ export class ThreadManagementService extends Context.Service<
 >()("@exodus/server/execution/engine/threads/ThreadManagementService") {}
 
 const make = Effect.gen(function* () {
-  const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSinkV2;
@@ -82,7 +79,6 @@ const make = Effect.gen(function* () {
   ) => projections.listAppOwnedChildThreadIds(threadId).pipe(mapProjectionError(threadId));
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const layerScope = yield* Effect.scope;
-  const agentScope = yield* AgentScope;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceipts;
   const worktreeRestore = yield* ThreadWorktreeRestore;
@@ -122,19 +118,15 @@ const make = Effect.gen(function* () {
     receipts,
     worktreeRestore,
   });
-  const { waitForThread, settleAfterRun, settleThread, interruptThread, forceStopThread } =
-    makeThreadCommandWaiter({
-      getThreadRecords,
-      getThreadShell,
-      getProjectThreadRecords,
-      dispatch,
-      orchestrator,
-      eventSink,
-      threadDispatch,
-      layerScope,
-      agentScope,
-      sessions,
-    });
+  const { waitForThread, settleAfterRun, settleThread, interruptThread } = makeThreadCommandWaiter({
+    getThreadRecords,
+    getThreadShell,
+    getProjectThreadRecords,
+    dispatch,
+    orchestrator,
+    eventSink,
+    layerScope,
+  });
   const { awaitBackgroundTasks, stopDelegatedTasks } = makeThreadBackgroundTasks({
     dispatch,
     getThreadRecords,
@@ -183,7 +175,6 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    forceStopThread,
     awaitBackgroundTasks,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
@@ -208,6 +199,6 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | EventSinkV2
   | ServerSettings.ServerSettingsService
   | CommandReceiptStore.CommandReceipts
-> = Layer.effect(ThreadManagementService, make).pipe(Layer.provide(ThreadCommandExecutor.layer));
+> = Layer.effect(ThreadManagementService, make);
 
 export const layer = layerWithWorktreeRestore.pipe(Layer.provide(layerThreadWorktreeRestoreNoop));

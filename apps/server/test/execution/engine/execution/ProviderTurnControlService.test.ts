@@ -213,8 +213,6 @@ function layerSessions(liveSessionId: ProviderSessionId, runtime: ProviderAdapte
       closeInstance: () => Effect.void,
       release: () => Effect.void,
       detach: () => Effect.void,
-      otherWorkingThreads: () => Effect.succeed([]),
-      releaseUnlessBusy: () => Effect.succeed(true),
       forgetLoadedProviderThread: () => Effect.void,
     }),
   );

@@ -160,7 +160,7 @@ const BACKGROUND_WORK_KINDS: Record<
 };
 
 export interface RunStopPresentation {
-  /** `unresponsive`: the provider did not confirm the stop in time, so Force stop is offered. */
+  /** `unresponsive`: the provider did not confirm the stop in time. */
   readonly state: "stopping" | "unresponsive";
   readonly runId: ThreadStructure["runs"][number]["id"];
   readonly requestedAt: string;

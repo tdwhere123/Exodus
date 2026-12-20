@@ -26,7 +26,6 @@ import {
   type AuthSessionState,
 } from "@exodus/contracts/access";
 import { ThreadId, EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import { EXODUS_WS_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
   createExodusDispatchCommand,
@@ -384,7 +383,6 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
-    ORCHESTRATION_V2_WS_METHODS.forceStopThread,
     WS_METHODS.workflowsAnswer,
     WS_METHODS.workflowsResume,
     WS_METHODS.workflowsCancel,

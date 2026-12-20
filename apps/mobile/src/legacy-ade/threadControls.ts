@@ -300,7 +300,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       commandOutput: emptyQuery,
     },
     turnDiff: emptyQuery,
-    forceStopThread: retiredCommand("legacy:force-stop-thread"),
     turnItem: emptyQuery,
     fullThreadDiff: emptyQuery,
     threadFind: emptyQuery,

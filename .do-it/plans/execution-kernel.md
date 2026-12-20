@@ -33,6 +33,10 @@
 
 ## 工作卡
 
+**K4 停止（接续 `24de7bbf8`）。** 删除未接入产品的 `forceStopThread` RPC、客户端权限、移动端入口、专用结算、会话释放分支及进程强杀接口。保留绑定级 Stop、排队控制、退出回收和 OOM 诊断。超时仍表示未确认，迟到的真实结算仍可写入。源码 +19/−701、测试目录 +29/−762，删除函数豁免 1 项，收紧 5 项。
+
+- Node 26.13.1、pnpm 12.14.0。用 `pnpm --dir apps/server exec vp test run --maxWorkers 2 ThreadStop.test ThreadManagementService.test ProviderSessionManager.test EffectWorker.test ProviderTurnControlService.test resourceCleanupExecutorAssembly.test rpcCoverage.test agentScope.test test/transport/ws/ws.test.ts --testTimeout 15000` 通过 8 文件 233 项。`packages/client-runtime` 同参数 `commandPermissions.test threadRunPresentation.test` 43 项，单 worker `rpcCoverage.test` 1 项通过。结构检查通过，lint 16 警告。修复 WS 创建路径的服务依赖声明后 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37。真实桌面和移动端 UI 为 `NOT_VERIFIED`。
+
 **当前集成（接续 `615a3c7b2`）。** 删除 `engine/projects` 和 `engine/live`，移除 18 条引擎导入豁免、两条函数长度豁免。服务端旧目录余 235 个文件，客户端余 44 个文件，仍有 12 张 `orchestration_v2_projection_*` 表。服务端、契约和应用源码合计 +1056/−1988，测试目录 +845/−1071。
 
 - **K4** 工作区解析目录，绑定层复核准入快照。删除旧策略服务和生产重放钩子。前一次派发回执不明时保持未知，直到同一命令的回执可核对。Worker 接单时保留冻结的派发标识，标识本身不证明已派发。

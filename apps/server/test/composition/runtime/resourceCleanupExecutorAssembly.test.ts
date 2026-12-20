@@ -61,8 +61,6 @@ const layerExecutorDependencies = Layer.mergeAll(
       closeInstance: () => Effect.void,
       release: () => Effect.void,
       detach: () => Effect.void,
-      otherWorkingThreads: () => Effect.succeed([]),
-      releaseUnlessBusy: () => Effect.succeed(true),
       forgetLoadedProviderThread: () => Effect.void,
     }),
   ),

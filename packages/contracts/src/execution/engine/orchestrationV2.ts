@@ -28,8 +28,6 @@ import {
   OrchestrationV2DispatchCommandResult,
   OrchestrationV2ExecutionCommandMembers,
   OrchestrationV2ExecutionInternalCommandMembers,
-  OrchestrationV2ForceStopThreadInput,
-  OrchestrationV2ForceStopThreadResult,
 } from "./v2/v2ExecutionCommands.ts";
 import {
   OrchestrationV2CreationSource,
@@ -161,9 +159,6 @@ export {
   EffectOutboxOutcomeCode,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2DispatchCommandResult,
-  OrchestrationV2ForceStopThreadError,
-  OrchestrationV2ForceStopThreadInput,
-  OrchestrationV2ForceStopThreadResult,
 } from "./v2/v2ExecutionCommands.ts";
 
 export {
@@ -230,7 +225,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
-  forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -511,10 +505,6 @@ export const OrchestrationV2RpcSchemas = {
   getThreadProjection: {
     input: OrchestrationV2GetThreadProjectionInput,
     output: OrchestrationV2ThreadProjection,
-  },
-  forceStopThread: {
-    input: OrchestrationV2ForceStopThreadInput,
-    output: OrchestrationV2ForceStopThreadResult,
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,

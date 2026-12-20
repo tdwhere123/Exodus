@@ -22,7 +22,6 @@ import { providerThreadLoadKey } from "./liveSessionEntry.ts";
 import {
   type ProviderSessionManagerV2Shape,
   type ProviderSessionManagerV2LayerOptions,
-  WORKING_RUN_STATUSES,
   ProviderSessionLookupError,
   mapCloseError,
   mapReleaseError,
@@ -206,49 +205,6 @@ export const layerWithOptions = (
             ),
         ),
         release: releaseEntry,
-        releaseUnlessBusy: Effect.fn("ProviderSessionManager.releaseUnlessBusy")(function* (input) {
-          const key = sessionKey(input.providerSessionId);
-          const before = (yield* Ref.get(sessions)).get(key);
-          yield* releaseEntry({
-            providerSessionId: input.providerSessionId,
-            reason: input.reason,
-            ...(input.detail === undefined ? {} : { detail: input.detail }),
-            keepIfBusyOtherThan: {
-              providerThreadIds: input.ownProviderThreadIds,
-              throughRunOrdinal: input.throughRunOrdinal,
-            },
-            ...(input.keepIf === undefined ? {} : { keepIf: input.keepIf }),
-          });
-          // Scope, not presence: open can install a replacement under the same id meanwhile, and
-          // a kept entry is rewritten with the same scope.
-          const released =
-            before !== undefined && (yield* Ref.get(sessions)).get(key)?.scope !== before.scope;
-          // The stopped turn's markBusy cancelled the idle timer and its markIdle may never come.
-          if (!released) yield* scheduleIdleReleaseInternal(input.providerSessionId);
-          return released;
-        }),
-        otherWorkingThreads: Effect.fn("ProviderSessionManager.otherWorkingThreads")(
-          function* (input) {
-            const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
-            if (entry === undefined || !entry.supportsMultipleProviderThreads) return [];
-            return yield* Effect.filter(
-              [...entry.attachedThreadIds].filter((threadId) => threadId !== input.threadId),
-              (threadId) =>
-                // Runs, not the shell's activeRunId: the shell omits silent runs such as idle
-                // compaction. Background work outlives its run and still needs the process.
-                Effect.zipWith(
-                  projectionStore.getThreadRecords(threadId, ["runs"]),
-                  projectionStore.getThreadShell(threadId),
-                  ({ runs }, shell) =>
-                    runs.some((run) => WORKING_RUN_STATUSES.has(run.status)) ||
-                    (shell?.pendingBackgroundTasks?.length ?? 0) > 0,
-                ).pipe(
-                  // An unreadable thread may still be working; never kill it unseen.
-                  Effect.orElseSucceed(() => true),
-                ),
-            );
-          },
-        ),
         detach: Effect.fn("ProviderSessionManager.detach")(
           function* (input) {
             const key = sessionKey(input.providerSessionId);

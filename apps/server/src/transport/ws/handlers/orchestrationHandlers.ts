@@ -104,7 +104,6 @@ type LegacyThreadCommandDependencies =
 
 export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projections = yield* ProjectionStoreV2;
   const getTurnItem = makeTurnItemQuery(projections.getTurnItem);
   const intakeContext = yield* Effect.context<LegacyThreadCommandDependencies>();
@@ -208,8 +207,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             ),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
-      threadManagement.forceStopThread(input),
     [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
       getTurnItem(input).pipe(
         Effect.mapError(

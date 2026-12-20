@@ -1,9 +1,6 @@
 import type { TerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
-  OrchestrationV2ForceStopThreadError,
-  OrchestrationV2ForceStopThreadInput,
-  OrchestrationV2ForceStopThreadResult,
   ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2Command,
@@ -619,13 +616,6 @@ export interface ThreadManagementServiceShape {
   readonly interruptThread: (
     input: ThreadManagementInterruptInput,
   ) => Effect.Effect<ThreadManagementInterruptResult, ThreadManagementFailure>;
-  /**
-   * Kills the thread's agent for a provider that no longer responds, then ends
-   * its turn as interrupted. Never kills a process other working threads share.
-   */
-  readonly forceStopThread: (
-    input: OrchestrationV2ForceStopThreadInput,
-  ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;

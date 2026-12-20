@@ -40,14 +40,13 @@ import {
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 
-import { terminalRunStatus } from "./forceStopSettlement.ts";
-export { alreadySettledForceStop } from "./forceStopSettlement.ts";
+import { isTerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 
 const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* (
   command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
   projection: {
     readonly thread: { readonly queuePause?: OrchestrationV2QueuePause | null };
-    readonly runs: ReadonlyArray<{ readonly id: RunId; readonly status: string }>;
+    readonly runs: OrchestrationV2ThreadProjection["runs"];
   },
   terminate: Effect.Effect<
     | {
@@ -73,7 +72,7 @@ const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function
     command.reason === "writer-takeover" &&
     pause?.hold != null &&
     run !== undefined &&
-    terminalRunStatus(run.status)
+    isTerminalRunStatus(run.status)
   ) {
     return { effects: undefined, keepPause: true };
   }

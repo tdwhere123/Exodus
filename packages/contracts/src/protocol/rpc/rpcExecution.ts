@@ -6,7 +6,6 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CommandOutputError,
   OrchestrationV2DispatchCommandError,
-  OrchestrationV2ForceStopThreadError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2RpcSchemas,
@@ -123,12 +122,6 @@ const WsOrchestrationV2GetThreadProjectionRpc = Rpc.make(
   },
 );
 
-const WsOrchestrationV2ForceStopThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.forceStopThread, {
-  payload: OrchestrationV2RpcSchemas.forceStopThread.input,
-  success: OrchestrationV2RpcSchemas.forceStopThread.output,
-  error: Schema.Union([OrchestrationV2ForceStopThreadError, EnvironmentAuthorizationError]),
-});
-
 const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
   payload: OrchestrationV2RpcSchemas.getTurnItem.input,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
@@ -167,7 +160,6 @@ const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
 
 export const executionRpcs = [
   WsOrchestrationV2DispatchCommandRpc,
-  WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

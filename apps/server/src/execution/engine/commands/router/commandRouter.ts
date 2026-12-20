@@ -80,7 +80,6 @@ import { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import { makeRecordCommands, makeAccessRequestPlanner } from "../thread/recordCommands.ts";
 import { makeRuntimeRequestCommands } from "../thread/runtimeRequests.ts";
 import { makeCheckpointRollbackCommands } from "../stop/checkpointRollback.ts";
-import { alreadySettledForceStop } from "../stop/runInterrupt.ts";
 import { isLiveRun, makeStopCommands } from "../stop/threadStop.ts";
 import { makeThreadLifecycleCommands } from "../thread/threadLifecycle.ts";
 import {
@@ -123,7 +122,6 @@ function makeMessagePlanner(
 }
 
 const makeRunControlPlanner = ({
-  projectionStore,
   dispatchUserRunInterrupt,
   dispatchThreadStop,
   dispatchQueuedMessagePromoteToSteer,
@@ -131,7 +129,6 @@ const makeRunControlPlanner = ({
   dispatchQueuedRunCancel,
   dispatchQueuedRunEdit,
 }: {
-  readonly projectionStore: ProjectionStoreV2["Service"];
   readonly dispatchUserRunInterrupt: ReturnType<
     typeof makeStopCommands
   >["dispatchUserRunInterrupt"];
@@ -158,9 +155,6 @@ const makeRunControlPlanner = ({
     let cancelUnsettledEffects: CancelUnsettledEffectsSpec | undefined;
     switch (command.type) {
       case "run.interrupt":
-        if (yield* alreadySettledForceStop(projectionStore, command)) {
-          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
-        }
         cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
         break;
       case "thread.stop":
@@ -556,7 +550,6 @@ export function makeCommandRouter({
     dispatchThreadMetadataMutation,
   });
   const planRunControl = makeRunControlPlanner({
-    projectionStore,
     dispatchUserRunInterrupt,
     dispatchThreadStop,
     dispatchQueuedMessagePromoteToSteer,
