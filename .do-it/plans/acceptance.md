@@ -19,6 +19,22 @@ S01–S58 描述用户可观察的行为，不绑定实现。[执行内核替换
 
 S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核对，不把当前平台的结果外推到旧版本或其他平台。
 
+**执行协议 5 的本地验证。** 产品源码 `11fed6465`，Node 26.13.1、pnpm 12.14.0，临时宿主和本地模型端点。分组有交叉，按组记录。
+
+- `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37，`pnpm check:structure` 7589 个源文件、0 错误、0 失效例外、887 个警告。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 6/6。提交钩子执行改动文件格式与 lint 检查、`vp run knip:check`。按接手基线执行 `pnpm check:structure --base-ref 5461acd77` 时发现退役条件文字变更，恢复原条件后通过。
+- `pnpm lint` 0 错误、16 个警告。未执行全仓测试。完整 S01–S37、R7 性能标准、桌面安装包、原生移动端和真实跨机仍未在该候选上验证。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 ReleaseBaseline.test.ts messageSearchSchema.test.ts executionPermit.integration.test.ts piProductionDriver.integration.test.ts piSteerReturn.integration.test.ts piStrictFork.integration.test.ts piIdleCompaction.integration.test.ts`，7 文件 47 项通过。原生 Fork 授权包用例缺少夹具路径跳过，补跑 `EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 1 piStrictFork.integration.test.ts -t 'retains the granted package'`，选中 1 项通过，其余 4 项已在首轮通过。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 executionHttp.test.ts boundedSnapshotTransport.test.ts traceRelayRequest.test.ts transferBudgetV2.integration.test.ts WorktreeBranchSync.test.ts runtimeLayer.lifecycleThreads.test.ts` 6 文件 49 项。旧导出地址 404，新地址有权限时 200，权限撤回后 403。真实传输预算用例通过。
+- `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 test/execution/ test/transport/rpc/environmentHttpAuth.test.ts` 49 文件 693 项。迁移脚本曾改写多仓库测试夹具里的相对路径，已恢复原路径并复跑。
+- `pnpm exec vp test run --maxWorkers 2 scripts/ci/check-changed.test.ts scripts/mobile/mobile-e2e/fixtureEnvironment.test.ts scripts/exodus/bench/desktop/idle-main-session.test.mjs packages/shared/test/relay/relayTracing.test.ts` 4 文件 38 项。首轮桌面启动筛选遗漏结算与投影路径，修正 CI 选择器后通过。此项仅验证任务选择。
+
+切换过程中另有以下证据。后续 HTTP 路由和结构规则有变化，保留原验证范围。
+
+- `pnpm --dir packages/contracts exec vp test run --maxWorkers 2 test/execution/ test/protocol/rpc/ test/host/connection/` 79 项，`pnpm --dir packages/shared exec vp test run --maxWorkers 2 test/execution/` 165 项。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 RemoteDelegation.test.ts workReconciler.idle.test.ts workerCompletionWake DelegatedCompletionDelivery.test.ts RemoteDelegatedTask.test.ts ProviderTurnSubmission.test.ts RunExecutionService.test.ts agentRuntimeBridge.test.ts SteeringCompletion.integration.test.ts ProviderSwitch.integration.test.ts` 376 项，`pnpm --dir apps/server exec vp test run --maxWorkers 2 test/transport/ws/ws.test.ts test/execution/streams/ test/execution/history/ control-reads.test.ts runtimeLayer.queueRecovery.test.ts ThreadFork.execution.test.ts RpcAuthorization.test.ts` 264 项。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 ThreadIssueService.test.ts ThreadPullRequestService PullRequestSyncReactor projectlessDeAde.integration.test.ts test/transport/ws/ws.test.ts test/composition/runtime/runtimeLayer.test.ts` 152 项，`pnpm --dir apps/server exec vp test run --maxWorkers 2 WorktreeBranchSync.test.ts storageCleanup.test.ts test/execution/projection/ProjectionStore.test.ts test/composition/runtime/runtimeLayer.test.ts runtimeLayer.lifecycleThreads.test.ts` 352 项。覆盖工作树分支冲突、路径已变、归档、共享和软链接。
+- 使用临时 Poppler 执行 `EXODUS_TEST_DOCUMENT_EXPORT=1 EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/conversation/ test/testkit/execution/`，16 文件 40 项通过。覆盖真实 Pi、插件、PDF 和 DOCX 导出读回。
+
 **编排协议 4 的本地验证。** 采用 Node 26.13.1、pnpm 12.14.0 和本地模型端点。下列分组有重叠，不能将通过数相加，也不能据此关闭 S01–S37 或 R7。
 
 - `38f10c480` 在 SQLite 中插入不属于当前运行、载荷已无法解码的历史交接。修复前排队启动失败后没有结算事件，单条取消与清空队列均报投影读取错误。修复后 `pnpm --dir apps/server exec vp test run --maxWorkers 1 ThreadFork.execution.test.ts -t 'queued-start failure|cancelling a queued parent|queue.clear releases' --testTimeout 12000` 三项通过。现有断言继续核对释放、重试与后续内容。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 Orchestrator.control-reads.test.ts threadMetadata.test.ts ThreadDeletion.test.ts runtimeLayer.lifecycleThreads.test.ts runtimeLayer.queueRecovery.test.ts runtimeLayer.lifecycleQueue.test.ts ProviderSwitch.integration.test.ts ProviderSessionManager.test.ts test/execution/kernel/queue/ test/execution/engine/commands/queue/ test/execution/engine/commands/dispatch/ ThreadFork.execution.test.ts ThreadLaunchService.test.ts DelegatedCompletionDelivery.test.ts RemoteDelegatedTask.test.ts`，16 文件 523 项通过。
@@ -250,6 +266,13 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 | 跨层门禁             | 同一候选提交构建、类型、代码和路径守卫、CI 回归；不靠放宽门禁消红               | 待验     |
 
 #### 本地正式 Web 复跑
+
+`11fed6465` 在执行协议 5 下完成同一正式构建的 25/25 条旅程。执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 后，依次运行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。每条使用临时宿主、沙箱 Chromium、固定 Pi 1.10.0 和本地可编程模型端点。没有付费模型调用。
+
+- 主会话与 Worker　`main`、`worker-project`、`worker`、`main-retry`、`main-reconnect`、`main-stop`。覆盖原生 Fork 返回、项目权限降级和撤回、双 Worker 完成、回执丢失、断线及停止恢复。
+- 审批与 Room　`approval`、`approval-allow`、`room-handoff`、`room`、`room-coordinator`、`room-draft`、`room-reconnect`。审批拒绝未写文件，同意只写一次。三人按顺序交接，重启后回执保留。
+- 项目与日常使用　`project-access`、`onboarding`、`rich`、`files`、`daily-files`、`file-listener`、`settings`、`inbox`。
+- 扩展　`extensions`、`extension-local`、`extension-registry`、`extension-author`。Bot 草稿仍须人工批准才能安装。
 
 `f19f1c4eb` 执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。使用临时宿主、沙箱 Chromium、固定 Pi 和本地模型端点，串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。下列 25 个入口全部退出 0，包含 Main 重试与重连、Room 交接、项目 Worker 权限降级与撤权、扩展安装与回退。未验证桌面安装包和原生移动端。
 

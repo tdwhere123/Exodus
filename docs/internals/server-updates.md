@@ -107,7 +107,7 @@ stopped backends and replays the failure for the same token.
 Restart continuation is an environment-owned preference, on by default. A
 `settings.json` that fails to decode turns it off, since the file may hold an
 opt-out. The
-[v2 recovery service](../../apps/server/src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts)
+[runtime recovery service](../../apps/server/src/execution/reactions/ProviderRuntimeRecoveryService.ts)
 requires matching durable run, provider thread, session, and native resume identity.
 Queued runs never started, so recovery holds them and continues the run they wait
 behind. A settled run qualifies only when the restart cancels awaited work and
@@ -129,7 +129,7 @@ readiness or the launcher's commit boundary. Graceful shutdown captures intent b
 closing providers, then reconciles after ingestion has stopped so a late completion
 cannot be overwritten by a stale cancellation.
 
-The [continuation handler](../../apps/server/src/execution/engine/reactions/RestartContinuation.ts)
+The [continuation handler](../../apps/server/src/execution/reactions/RestartContinuation.ts)
 rechecks the preference, provider selection, newer user work, a stop the user requested,
 and maintenance turns such as `/compact` before dispatching. Intent and delivery both
 refuse a thread that is archived, settled, or still snoozed, a cut turn whose provider

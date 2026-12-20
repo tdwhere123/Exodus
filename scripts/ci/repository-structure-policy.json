@@ -1930,7 +1930,7 @@
         "packages/shared/test/exodus"
       ],
       "ownerCard": "K0-K9",
-      "retirementGate": "Retire remaining execution lifecycle function budgets and legacy SQL references"
+      "retirementGate": "Delete execution/engine, orchestration_* SQL, and the grandfathered exodus folders with K9"
     },
     "scheduledTaskContractBridges": {
       "scopes": [

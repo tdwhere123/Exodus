@@ -76,7 +76,7 @@ resuming snapshots belongs to the shared state services, so every view agrees
 on which data is current.
 
 The shell snapshot loads over HTTP, which needs only the prepared connection, so
-the [shell state](../../packages/client-runtime/src/execution/engine/shell/shell.ts) can ask for
+the [shell state](../../packages/client-runtime/src/execution/shell/shell.ts) can ask for
 it before the socket and the config are ready. Two constraints follow. The live
 config stays the authority: rows loaded early for a build or with omissions that
 it does not confirm are replaced, never resumed. And an HTTP answer must never
@@ -87,7 +87,7 @@ connect for the HTTP timeout.
 
 Each environment synchronizes at its own time, so a thread list that follows every
 snapshot moves once per environment on each cold start and resume. Mobile lists read
-[steady shells](../../packages/client-runtime/src/execution/engine/shell/steadyShells.ts): an
+[steady shells](../../packages/client-runtime/src/execution/shell/steadyShells.ts): an
 environment's rows stay as shown until its connection's server snapshot arrives,
 it is synchronized, or it disconnects, and environments that get there within two
 seconds of each other show together. Only an environment that is connected or on
@@ -135,7 +135,7 @@ On-demand reads wait for the session's first authoritative snapshot
 snapshot must still bump `generation` once verified, and may reuse a cached
 snapshot only when its omissions match what the session asks for.
 
-[Thread detail](../../packages/client-runtime/src/execution/engine/projection/thread/threads.ts) separates
+[Thread detail](../../packages/client-runtime/src/execution/projection/thread/threads.ts) separates
 subscription lifetime from cache lifetime. Mounted consumers share one live
 stream, which stops when the last consumer unmounts; hidden mounted routes still
 count. A registry-local cache retains state and its replay cursor for five idle
