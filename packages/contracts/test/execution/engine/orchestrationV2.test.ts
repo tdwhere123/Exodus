@@ -281,7 +281,6 @@ describe("orchestration V2 contracts", () => {
         supportsActiveSteering: false,
         supportsQueuedMessages: true,
       },
-      tools: {},
       planning: {
         supportsStructuredQuestions: true,
       },

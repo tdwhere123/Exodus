@@ -18,7 +18,6 @@ export type ExodusMcpToolSummaryAction =
   | "thread-send"
   | "thread-wait"
   | "thread-interrupt"
-  | "background-wait"
   | "thread-configuration"
   | "thread-configure"
   | "thread-fork"
@@ -202,10 +201,6 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
   exodus_thread_read: tool(["Read", "Reading", "Read", "an Exodus thread"], "thread-read"),
   exodus_thread_send: tool(["Send", "Sending", "Sent", "to an Exodus thread"], "thread-send"),
   exodus_thread_wait: tool(["Wait", "Waiting", "Waited", "for an Exodus thread"], "thread-wait"),
-  exodus_background_wait: tool(
-    ["Update", "Updating", "Updated", "background waits"],
-    "background-wait",
-  ),
   exodus_thread_interrupt: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "an Exodus thread"],
     "thread-interrupt",

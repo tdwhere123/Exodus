@@ -85,7 +85,6 @@ export {
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadOpens,
-  OrchestrationV2ToolCapabilities,
   OrchestrationV2TurnCapabilities,
   OrchestrationV2WorkflowOrigin,
 } from "./v2/v2Primitives.ts";

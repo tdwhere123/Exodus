@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
-import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
@@ -17,7 +16,7 @@ import { makeThreadQueries } from "./management/ThreadQueryService.ts";
 import { makeThreadDispatch } from "./management/threadDispatch.ts";
 import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts";
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
-import { makeThreadBackgroundTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
+import { makeStopDelegatedTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
 import { withDelegatedTaskWakePolicy } from "./management/threadDelegation.ts";
 export {
   type ThreadManagementSendMode,
@@ -40,7 +39,6 @@ export {
   ThreadManagementDurableRunProjectionError,
   ThreadManagementWorktreeRestoreError,
   ThreadManagementProviderInstanceDisabledError,
-  ThreadManagementBackgroundWaitError,
   ThreadManagementSiblingCreateError,
   ThreadManagementError,
   type ThreadManagementServiceShape,
@@ -79,7 +77,6 @@ const make = Effect.gen(function* () {
   const listAppOwnedChildThreadIds: ThreadManagementServiceShape["listAppOwnedChildThreadIds"] = (
     threadId,
   ) => projections.listAppOwnedChildThreadIds(threadId).pipe(mapProjectionError(threadId));
-  const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const layerScope = yield* Effect.scope;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceipts;
@@ -130,11 +127,10 @@ const make = Effect.gen(function* () {
     outbox,
     layerScope,
   });
-  const { awaitBackgroundTasks, stopDelegatedTasks } = makeThreadBackgroundTasks({
+  const stopDelegatedTasks = makeStopDelegatedTasks({
     dispatch,
     getThreadRecords,
     mutateRemoteTask: orchestrator.mutateRemoteTask,
-    sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
   const waitForDelegatedTask = withDelegatedTaskWakePolicy(
@@ -178,7 +174,6 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    awaitBackgroundTasks,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
   });
@@ -197,7 +192,6 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | Orchestrator.OrchestratorV2
   | ThreadOrganizationWrites
   | ThreadRetentionWrites
-  | ProviderSessionManager.ProviderSessionManagerV2
   | ProjectionStore.ProjectionStoreV2
   | EventSinkV2
   | ExecutionOutbox

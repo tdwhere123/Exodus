@@ -267,12 +267,6 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly title: string;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
-  /** Updates tasks the agent will resume from. IDs absent from this thread come back unmatched. */
-  readonly awaitBackgroundTasks?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly taskIds: ReadonlyArray<string>;
-    readonly awaited: boolean;
-  }) => Effect.Effect<{ readonly matched: ReadonlyArray<string> }, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
   ) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderAdapterV2Error>;

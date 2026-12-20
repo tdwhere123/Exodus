@@ -1,83 +1,23 @@
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
-import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
-import {
-  type ThreadManagementProviderInstanceDisabledError,
-  ThreadManagementBackgroundWaitError,
-  type ThreadManagementStopInput,
-  type ThreadManagementServiceShape,
+import type {
+  ThreadManagementProviderInstanceDisabledError,
+  ThreadManagementStopInput,
+  ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
 import type { makeThreadDispatch } from "./threadDispatch.ts";
 
-type ThreadBackgroundTaskDependencies = Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
+type StopDelegatedTasksDependencies = Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
   readonly mutateRemoteTask: ThreadManagementServiceShape["mutateRemoteTask"];
-  readonly sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"];
 };
 
-export const makeThreadBackgroundTasks = ({
+export const makeStopDelegatedTasks = ({
   dispatch,
   getThreadRecords,
   mutateRemoteTask,
-  sessions,
-}: ThreadBackgroundTaskDependencies) => {
-  const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
-    "ThreadManagementService.awaitBackgroundTasks",
-  )(function* (input) {
-    const unavailable = (cause?: unknown) =>
-      new ThreadManagementBackgroundWaitError({
-        threadId: input.threadId,
-        reason: "unavailable",
-        ...(cause === undefined ? {} : { cause }),
-      });
-    const records = yield* getThreadRecords(input.threadId, ["providerThreads"]).pipe(
-      Effect.mapError(unavailable),
-    );
-    const providerThread = records.providerThreads.find(
-      (candidate) =>
-        candidate.id === records.thread.activeProviderThreadId &&
-        candidate.appThreadId === input.threadId,
-    );
-    if (records.thread.deletedAt !== null || providerThread?.providerSessionId == null) {
-      return yield* unavailable();
-    }
-    const runtime = yield* sessions
-      .get(providerThread.providerSessionId)
-      .pipe(Effect.mapError(unavailable));
-    if (Option.isNone(runtime)) {
-      return yield* unavailable();
-    }
-    if (runtime.value.awaitBackgroundTasks === undefined) {
-      return yield* new ThreadManagementBackgroundWaitError({
-        threadId: input.threadId,
-        reason: "unsupported",
-      });
-    }
-    const { matched } = yield* runtime.value
-      .awaitBackgroundTasks({ providerThread, taskIds: input.taskIds, awaited: input.awaited })
-      .pipe(
-        Effect.timeout("15 seconds"),
-        Effect.mapError(
-          (cause) =>
-            new ThreadManagementBackgroundWaitError({
-              threadId: input.threadId,
-              reason: "failed",
-              cause,
-            }),
-        ),
-      );
-    if (input.awaited && matched.length === 0) {
-      return yield* new ThreadManagementBackgroundWaitError({
-        threadId: input.threadId,
-        reason: "unmatched",
-      });
-    }
-    const matchedIds = new Set(matched);
-    return { matched, unmatched: input.taskIds.filter((taskId) => !matchedIds.has(taskId)) };
-  });
-
+}: StopDelegatedTasksDependencies) => {
   const stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] = Effect.fn(
     "ThreadManagementService.stopDelegatedTasks",
   )(function* (input) {
@@ -148,7 +88,7 @@ export const makeThreadBackgroundTasks = ({
     }
     if (failures[0] !== undefined) return yield* failures[0];
   });
-  return { awaitBackgroundTasks, stopDelegatedTasks };
+  return stopDelegatedTasks;
 };
 
 export const makeStopThread = ({

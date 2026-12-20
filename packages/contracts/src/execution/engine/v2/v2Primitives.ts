@@ -259,12 +259,6 @@ export const OrchestrationV2TurnCapabilities = Schema.Struct({
 });
 export type OrchestrationV2TurnCapabilities = typeof OrchestrationV2TurnCapabilities.Type;
 
-export const OrchestrationV2ToolCapabilities = Schema.Struct({
-  /** The agent can mark background work it resumes from, so the thread holds as waiting. */
-  supportsBackgroundWait: Schema.optional(Schema.Boolean),
-});
-export type OrchestrationV2ToolCapabilities = typeof OrchestrationV2ToolCapabilities.Type;
-
 export const OrchestrationV2PlanningCapabilities = Schema.Struct({
   supportsStructuredQuestions: Schema.Boolean,
 });
@@ -300,7 +294,6 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
   sessions: OrchestrationV2SessionCapabilities,
   threads: OrchestrationV2ThreadCapabilities,
   turns: OrchestrationV2TurnCapabilities,
-  tools: OrchestrationV2ToolCapabilities,
   planning: OrchestrationV2PlanningCapabilities,
   context: OrchestrationV2ContextCapabilities,
   checkpointing: OrchestrationV2CheckpointCapabilities,

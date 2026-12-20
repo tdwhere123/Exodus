@@ -422,7 +422,6 @@ const linksUnavailable = new OrchestratorMcpFailure({
 
 const THREAD_ONLY = new WeakSet<McpSchema.EnabledWhen["Service"]>([
   McpInvocationContext.hiddenFromOutsideClients,
-  McpInvocationContext.hiddenWithoutBackgroundWait,
 ]);
 
 export const onlyFromCallingThreadWhen = (canSee: () => boolean) => {

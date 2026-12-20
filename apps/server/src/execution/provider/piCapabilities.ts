@@ -49,7 +49,6 @@ export const PI_PROVIDER_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
     supportsActiveSteering: true,
     supportsQueuedMessages: true,
   },
-  tools: { supportsBackgroundWait: false },
   planning: {
     supportsStructuredQuestions: true,
   },

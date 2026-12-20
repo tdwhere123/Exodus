@@ -2,7 +2,6 @@ import type { ProviderSessionManagerV2LayerOptions } from "./providerSessionType
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import type { ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import type * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import { delegatedTaskWillWake } from "./providerSessionTypes.ts";
@@ -10,7 +9,6 @@ import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { PreparedMcpCredential } from "./providerSessionTypes.ts";
 
 export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
-  registry,
   mcpCredentials,
   mcpSessions,
   projectionStore,
@@ -18,7 +16,7 @@ export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
   options,
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
-  "registry" | "mcpCredentials" | "mcpSessions" | "projectionStore" | "agentAccessSettings"
+  "mcpCredentials" | "mcpSessions" | "projectionStore" | "agentAccessSettings"
 > & { readonly options: ProviderSessionManagerV2LayerOptions }) {
   /** ACP and OpenCode consume credentials during openSession; reserve them against revocation until publication. */
   const mcpCredentialReservations = new Map<string, number>();
@@ -53,15 +51,6 @@ export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
               ["preview", browserToolsAvailable],
               ["device", deviceToolsAvailable],
             ]);
-            const backgroundWait = yield* registry.get(providerInstanceId).pipe(
-              Effect.flatMap((adapter) => adapter.getCapabilities()),
-              Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
-              Effect.option,
-            );
-            // A failed capability read cannot tell that the live credential is wrong.
-            if (Option.isSome(backgroundWait)) {
-              expectedCapabilities.set("background-wait", backgroundWait.value);
-            }
             const subagent = yield* projectionStore.getThread(threadId).pipe(
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),

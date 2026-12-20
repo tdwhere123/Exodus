@@ -10,8 +10,7 @@ export type McpCapability =
   | "worktree"
   | "device"
   | "pull-requests"
-  | "issues"
-  | "background-wait";
+  | "issues";
 
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;

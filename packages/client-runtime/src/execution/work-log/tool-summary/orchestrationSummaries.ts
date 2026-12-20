@@ -255,22 +255,6 @@ export const orchestrationSummaries = {
           ),
         );
   },
-  "background-wait": ({ selected, done, resolve }) => {
-    const count = selected.length;
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Updated background waits {count} time} other {Updated background waits {count} times}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to update background waits {count} time} other {Tried to update background waits {count} times}}",
-            { count },
-          ),
-        );
-  },
   "thread-configuration": ({ selected, done, resolve }) => {
     const count = selected.length;
     return done

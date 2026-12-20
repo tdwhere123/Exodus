@@ -432,28 +432,6 @@ export class ThreadManagementSiblingCreateError extends Schema.TaggedError<Threa
   }
 }
 
-export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
-  "ThreadManagementBackgroundWaitError",
-  {
-    threadId: ThreadId,
-    reason: Schema.Literals(["unsupported", "unavailable", "failed", "unmatched"]),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    switch (this.reason) {
-      case "unsupported":
-        return "This provider cannot mark background work as awaited.";
-      case "unavailable":
-        return "This thread has no live provider session.";
-      case "failed":
-        return "Failed to update the awaited background work.";
-      case "unmatched":
-        return "None of these IDs is running background work on this thread, so this request registers no wait for them. If the task already finished, read its output now. Otherwise pass the task ID of a background command or Monitor you started. Subagent, Agent tool, and delegate_task IDs don't go here.";
-    }
-  }
-}
-
 export const ThreadManagementError = Schema.Union([
   ThreadManagementThreadNotFoundError,
   ThreadManagementRunNotFoundError,
@@ -616,14 +594,6 @@ export interface ThreadManagementServiceShape {
   readonly interruptThread: (
     input: ThreadManagementInterruptInput,
   ) => Effect.Effect<ThreadManagementInterruptResult, ThreadManagementFailure>;
-  readonly awaitBackgroundTasks: (input: {
-    readonly threadId: ThreadId;
-    readonly taskIds: ReadonlyArray<string>;
-    readonly awaited: boolean;
-  }) => Effect.Effect<
-    { readonly matched: ReadonlyArray<string>; readonly unmatched: ReadonlyArray<string> },
-    ThreadManagementBackgroundWaitError
-  >;
   readonly stopDelegatedTasks: (input: {
     readonly mutateRemoteTask?: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
     readonly threadId: ThreadId;

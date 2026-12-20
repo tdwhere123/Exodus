@@ -56,6 +56,7 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../access/McpToolAccess.testkit.ts";
+import { OrchestratorToolkit } from "../../../../src/transport/mcp/toolkits/communication/orchestrator/tools.ts";
 import { ThreadToolkit } from "../../../../src/transport/mcp/toolkits/communication/thread/tools.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
@@ -1024,53 +1025,12 @@ it.effect(
     ),
 );
 
-it.effect(
-  "exodus_background_wait marks work from a turn Claude started before Exodus started its run",
-  () =>
-    Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      const result = yield* server
-        .callTool({ name: "exodus_background_wait", arguments: { taskIds: ["checks"] } })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            ...scope,
-            capabilities: new Set<McpInvocationContext.McpCapability>([
-              "orchestration",
-              "background-wait",
-            ]),
-          }),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      expect(result.structuredContent).toEqual({ matched: ["checks"], unmatched: [] });
-    }).pipe(
-      Effect.provide(
-        layerOrchestratorToolkit.pipe(
-          Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
-          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-          Layer.provide(NodeCrypto.layer),
-          Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)(
-              McpToolAccessTestkit.withThreadOwnerQueries({
-                getThreadShell: (id) =>
-                  Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null })),
-                awaitBackgroundTasks: ({ taskIds }) =>
-                  Effect.succeed({ matched: taskIds, unmatched: [] }),
-              }),
-            ),
-          ),
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
-          Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-          Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-          Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
-          Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-          Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-          Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-        ),
-      ),
-    ),
-);
+it("keeps thread waits and task readback registered without adapter wait markers", () => {
+  const tools = Object.keys(OrchestratorToolkit.tools);
+  expect(tools).toContain("exodus_thread_wait");
+  expect(tools).toContain("task_status");
+  expect(tools).not.toContain("exodus_background_wait");
+});
 
 it.effect(
   "reads subagent activity targets and requires orchestration capability to interrupt",

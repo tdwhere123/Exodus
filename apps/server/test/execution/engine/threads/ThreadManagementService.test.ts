@@ -6,9 +6,6 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  ProviderThreadId,
-  ProviderDriverKind,
-  ProviderSessionId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -17,14 +14,12 @@ import {
 import type {
   OrchestrationV2Command,
   OrchestrationV2Run,
-  OrchestrationV2ProviderThread,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
-import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -40,12 +35,9 @@ import { restartContinuationEffectId } from "../../../../src/execution/outbox/ef
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
-import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import {
   ThreadWorktreeRestore,
   WorktreeRecreateError,
@@ -185,7 +177,6 @@ it.effect(
             Layer.provide(projections),
             Layer.provide(layerStorageTest),
             Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
-            Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
             Layer.provide(ServerSettings.layerTest()),
           ),
         ),
@@ -234,7 +225,6 @@ it.effect(
 const layerDispatchChokepointTest =
   (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) => (dispatched: Array<string>) =>
     ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.mock(Orchestrator.OrchestratorV2)({
@@ -373,7 +363,6 @@ it.effect.each([
           ),
       }),
     ),
-    Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
     Layer.provide(
       Layer.merge(
         Layer.mock(Orchestrator.OrchestratorV2)({
@@ -465,7 +454,6 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
     const stored = (sequence: number, event: object) =>
       ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(
@@ -560,7 +548,6 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
       result: null as string | null,
     };
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(
@@ -648,7 +635,6 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
     const stored = (sequence: number, event: object) =>
       ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(
@@ -739,7 +725,6 @@ it.effect(
       const stored = (sequence: number, event: object) =>
         ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
       const layerTest = ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
         Layer.provide(
           Layer.merge(
             Layer.merge(
@@ -847,7 +832,6 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
       completedAt: DateTime.makeUnsafe(1_000),
     } as unknown as OrchestrationV2Run;
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(
@@ -905,7 +889,6 @@ it.effect("waitForThread waits for output only from a run that was asked for one
     const askedRunId = RunId.make("run:thread-management:wait-output:asked");
     const plainRunId = RunId.make("run:thread-management:wait-output:plain");
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(
@@ -952,124 +935,6 @@ it.effect("waitForThread waits for output only from a run that was asked for one
 );
 
 it.effect.each([
-  "live",
-  "no-match",
-  "no-match-clear",
-  "no-session",
-  "unsupported-runtime",
-] as const)(
-  "marks background work awaited on the thread's active provider thread with state %s",
-  (state) =>
-    Effect.gen(function* () {
-      const threadId = ThreadId.make("thread:background-wait");
-      const providerThreadId = ProviderThreadId.make("provider-thread:background-wait");
-      const providerSessionId = ProviderSessionId.make("provider-session:background-wait");
-      const driver = ProviderDriverKind.make("pi");
-      const now = yield* DateTime.now;
-      const providerThread: OrchestrationV2ProviderThread = {
-        id: providerThreadId,
-        driver,
-        providerInstanceId: ProviderInstanceId.make("pi"),
-        providerSessionId,
-        appThreadId: threadId,
-        ownerNodeId: null,
-        nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
-        nativeConversationHeadRef: null,
-        status: "idle",
-        firstRunOrdinal: 1,
-        lastRunOrdinal: 1,
-        handoffIds: [],
-        forkedFrom: null,
-        pendingBackgroundTasks: [{ taskId: "tests", kind: "command" }],
-        contextUsage: null,
-        nativeMetadata: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const calls: Array<{ providerThreadId: ProviderThreadId; awaited: boolean }> = [];
-      const runtime = {
-        driver,
-        providerSessionId,
-        ...(state === "unsupported-runtime"
-          ? {}
-          : {
-              awaitBackgroundTasks: (input: {
-                readonly providerThread: OrchestrationV2ProviderThread;
-                readonly taskIds: ReadonlyArray<string>;
-                readonly awaited: boolean;
-              }) =>
-                Effect.sync(() => {
-                  calls.push({
-                    providerThreadId: input.providerThread.id,
-                    awaited: input.awaited,
-                  });
-                  return { matched: input.taskIds.filter((taskId) => taskId === "tests") };
-                }),
-            }),
-      } as unknown as ProviderAdapterV2SessionRuntime;
-      const layerTest = ThreadManagementService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.merge(
-              Layer.mock(Orchestrator.OrchestratorV2)({}),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                getThreadRecords: () =>
-                  Effect.succeed({
-                    thread: {
-                      id: threadId,
-                      deletedAt: null,
-                      activeProviderThreadId: providerThreadId,
-                    },
-                    providerThreads: [providerThread],
-                  } as unknown as OrchestrationV2ThreadProjection),
-              }),
-            ),
-            Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
-              get: () =>
-                Effect.succeed(state === "no-session" ? Option.none() : Option.some(runtime)),
-            }),
-          ),
-        ),
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerStorageTest),
-      );
-      const result = yield* Effect.gen(function* () {
-        const service = yield* ThreadManagementService.ThreadManagementService;
-        return yield* service
-          .awaitBackgroundTasks({
-            threadId,
-            taskIds: state.startsWith("no-match") ? ["finished"] : ["tests", "finished"],
-            awaited: state !== "no-match-clear",
-          })
-          .pipe(Effect.result);
-      }).pipe(Effect.provide(Layer.merge(layerTest, ThreadCommandExecutor.layer)));
-
-      if (state === "live") {
-        expect(result).toMatchObject({
-          success: { matched: ["tests"], unmatched: ["finished"] },
-        });
-        expect(calls).toEqual([{ providerThreadId, awaited: true }]);
-      } else if (state === "no-match") {
-        expect(result).toMatchObject({
-          failure: { _tag: "ThreadManagementBackgroundWaitError", reason: "unmatched" },
-        });
-        expect(calls).toEqual([{ providerThreadId, awaited: true }]);
-      } else if (state === "no-match-clear") {
-        expect(result).toMatchObject({ success: { matched: [], unmatched: ["finished"] } });
-        expect(calls).toEqual([{ providerThreadId, awaited: false }]);
-      } else {
-        expect(result).toMatchObject({
-          failure: {
-            _tag: "ThreadManagementBackgroundWaitError",
-            reason: state === "no-session" ? "unavailable" : "unsupported",
-          },
-        });
-        expect(calls).toEqual([]);
-      }
-    }),
-);
-
-it.effect.each([
   { status: "completed" as const, followUp: "none", settles: true },
   { status: "failed" as const, followUp: "none", settles: false },
   { status: "interrupted" as const, followUp: "none", settles: false },
@@ -1109,7 +974,6 @@ it.effect.each([
     // The notification starts after the completed run was observed, before settlement commits.
     let raced = false;
     const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.merge(
           Layer.merge(

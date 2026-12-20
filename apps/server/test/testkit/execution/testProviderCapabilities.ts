@@ -28,7 +28,6 @@ export const CodexProviderCapabilitiesV2 = {
     activeSteeringDuringCompaction: true,
     supportsQueuedMessages: true,
   },
-  tools: { supportsBackgroundWait: false },
   planning: {
     supportsStructuredQuestions: true,
   },
@@ -70,9 +69,6 @@ export const ClaudeProviderCapabilitiesV2 = {
     supportsActiveSteering: true,
     activeSteeringInterruptsTools: false,
     supportsQueuedMessages: true,
-  },
-  tools: {
-    supportsBackgroundWait: true,
   },
   planning: {
     supportsStructuredQuestions: true,
@@ -116,9 +112,6 @@ export const CursorProviderCapabilitiesV2 = {
     activeSteeringAcceptsAttachments: false,
     supportsQueuedMessages: true,
   },
-  tools: {
-    supportsBackgroundWait: true,
-  },
   planning: {
     supportsStructuredQuestions: false,
   },
@@ -159,7 +152,6 @@ export const AcpProviderCapabilitiesV2 = {
     supportsActiveSteering: false,
     supportsQueuedMessages: true,
   },
-  tools: { supportsBackgroundWait: false },
   planning: {
     supportsStructuredQuestions: true,
   },

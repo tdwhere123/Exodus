@@ -6,7 +6,6 @@ import * as PeerForwarding from "../../../../../host/connection/peer/PeerForward
 import * as PeerLinkRequests from "../../../../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../../host/connection/peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../../../host/connection/peer/RemoteDelegation.ts";
-import { readCaller } from "../../../access/threadAccess.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../../services/OrchestratorMcpService.ts";
@@ -18,34 +17,6 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.taskStatus(scope, taskId);
-    }),
-  ),
-  // Claude can start a turn by itself before Exodus starts its run, so a live-run check would refuse the mark.
-  exodus_background_wait: McpToolAccess.readsAsCaller((input) =>
-    Effect.gen(function* () {
-      const { scope, threads } = yield* readCaller();
-      const caller = yield* McpInvocationContext.requireThreadScope(
-        scope,
-        "exodus_background_wait",
-      );
-      return yield* threads
-        .awaitBackgroundTasks({
-          threadId: caller.thread.threadId,
-          taskIds: input.taskIds,
-          awaited: input.waiting ?? true,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({
-                code:
-                  cause.reason === "unsupported" || cause.reason === "unmatched"
-                    ? "invalid_request"
-                    : "orchestration_error",
-                message: cause.message,
-              }),
-          ),
-        );
     }),
   ),
   exodus_thread_list: McpToolAccess.reads((input) =>

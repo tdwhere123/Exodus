@@ -142,14 +142,6 @@ const EXODUS_TOOL_SENTENCES: ReadonlyMap<string, ExodusToolSentence> = new Map<
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nbackground waits",
-    {
-      detail: msg(
-        "{status, select, inProgress {Updating background waits} completed {Updated background waits} failed {Failed to update background waits} declined {Declined to update background waits} stopped {Stopped updating background waits} other {Updating background waits}}",
-      ),
-    },
-  ],
-  [
     "Interrupt\nInterrupting\nRequested an interrupt of\nan Exodus thread",
     {
       detail: msg(

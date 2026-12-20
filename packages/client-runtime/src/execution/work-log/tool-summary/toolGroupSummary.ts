@@ -172,7 +172,6 @@ function summaryActionPriority(action: ToolGroupAction | ExodusMcpToolSummaryAct
     case "thread-create":
     case "thread-send":
     case "thread-interrupt":
-    case "background-wait":
     case "thread-configure":
     case "thread-fork":
     case "thread-merge":

@@ -50,7 +50,6 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Send to an Exodus thread", msg("Send to an Exodus thread")],
   ["Wait for an Exodus thread", msg("Wait for an Exodus thread")],
   ["Stop a workflow", msg("Stop a workflow")],
-  ["Update background waits", msg("Update background waits")],
   ["Interrupt an Exodus thread", msg("Interrupt an Exodus thread")],
   ["Hand off thread to a git worktree", msg("Hand off thread to a git worktree")],
   ["Get thread worktree status", msg("Get thread worktree status")],

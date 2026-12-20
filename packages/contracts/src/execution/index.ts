@@ -164,7 +164,6 @@ export {
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadOpens,
-  OrchestrationV2ToolCapabilities,
   OrchestrationV2TurnCapabilities,
   OrchestrationV2WorkflowOrigin,
   PullRequestWakeSection,

@@ -1599,7 +1599,6 @@
       "apps/server/src/execution/engine/threads/launch/threadLaunchDependencies.ts#captureThreadLaunchDependencies": 133,
       "apps/server/src/execution/engine/threads/management/ThreadCommandWaiter.ts#ThreadManagementService.waitForThread": 124,
       "apps/server/src/execution/engine/threads/management/ThreadCommandWaiter.ts#makeThreadCommandWaiter": 341,
-      "apps/server/src/execution/engine/threads/management/threadBackgroundTasks.ts#makeThreadBackgroundTasks": 135,
       "apps/server/src/execution/engine/threads/management/threadMessageCommands.ts#ThreadManagementService.sendToThread": 132,
       "apps/server/src/execution/engine/threads/management/threadMessageCommands.ts#makeThreadMessageCommands": 235,
       "apps/server/src/execution/usage/UsageService.ts#UsageService.scanSummary": 303,

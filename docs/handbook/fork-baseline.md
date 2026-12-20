@@ -33,6 +33,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Pi session tools
+
+Removed the unused adapter wait marker from session credentials, provider
+capabilities, MCP discovery and tool summaries. Delegated task status, thread
+waits and stop requests still use the task and thread owners.
+
 ### Execution admission, settlement and delivery
 
 Pi has no promptless turn resume. The client and server use the same

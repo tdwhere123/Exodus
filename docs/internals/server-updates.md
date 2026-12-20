@@ -110,12 +110,9 @@ opt-out. The
 [v2 recovery service](../../apps/server/src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts)
 requires matching durable run, provider thread, session, and native resume identity.
 Queued runs never started, so recovery holds them and continues the run they wait
-behind. A settled run qualifies only when the restart cancels work the agent waits on
-(a subagent, a background task, or a shell or monitor the agent marked with
-`exodus_background_wait`) and its session was live, so stale records from an older crash
-never wake it. Its continuation prompt is the note of what will not report back. An
-unmarked shell or monitor does not wake a settled run: most are dev servers and their
-watchdogs that nobody waits on, so that note waits for the next user message.
+behind. A settled run qualifies only when the restart cancels awaited work and
+its session was live. Stale entries from an older crash cannot wake it. The
+continuation prompt describes the work that will no longer report back.
 
 A run is marked running before its provider accepts the prompt, so recovery treats a run
 without a provider turn as never started. A user's prompt the provider never received

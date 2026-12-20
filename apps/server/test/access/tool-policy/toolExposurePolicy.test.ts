@@ -789,7 +789,6 @@ describe("toolExposurePolicy", () => {
 
         const explicitlyExcludedLegacyOrAdmin = new Set([
           "task_status",
-          "exodus_background_wait",
           "exodus_thread_launch",
           "exodus_thread_list",
           "exodus_thread_read",

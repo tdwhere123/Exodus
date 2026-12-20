@@ -21,9 +21,7 @@ import {
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
 } from "@exodus/contracts/protocol/mcp";
-import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
-import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
@@ -76,31 +74,6 @@ const TaskStatusTool = Tool.make("task_status", {
   .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(ExodusToolExposureHintsTag, { nativeDirect: true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const BackgroundWaitTool = Tool.make("exodus_background_wait", {
-  description:
-    "Keep this thread in Working while background work runs. Pass its task ID once started. Not for work left running (dev server, watcher). `waiting=false` clears. Doesn't stop tasks.",
-  parameters: Schema.Struct({
-    taskIds: Schema.Array(TrimmedNonEmptyString).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(20),
-    ),
-    waiting: Schema.optional(Schema.Boolean),
-  }),
-  success: Schema.Struct({
-    matched: Schema.Array(Schema.String),
-    unmatched: Schema.Array(Schema.String),
-  }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Wait on background work")
-  // Only marks which tasks keep the thread Working; Claude Plan mode blocks tools without this.
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
 
 const ThreadListTool = Tool.make("exodus_thread_list", {
   description:
@@ -240,7 +213,6 @@ const EnvironmentUnlinkTool = Tool.make("exodus_environment_unlink", {
 
 export const OrchestratorToolkit = Toolkit.make(
   TaskStatusTool,
-  BackgroundWaitTool,
   ThreadListTool,
   ThreadReadTool,
   ThreadUpdateTool,
