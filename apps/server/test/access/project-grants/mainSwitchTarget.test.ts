@@ -12,8 +12,11 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
 import { makeSegmentDispatch } from "../../../src/conversation/segment/segmentService.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import {
   botId,
   grantProject,
@@ -22,6 +25,7 @@ import {
   insertConversation,
   layer,
   mainCaller,
+  operatorPrincipal,
   projectB,
   revokeProject,
 } from "../session/Authorization.testkit.ts";
@@ -107,4 +111,63 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
         JOIN exodus_execution_bindings b ON b.binding_id = c.binding_id`,
       ).toEqual([{ cwd: change === "moved" ? other : folder }]);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.effect("Main approval replay and stale confirmation preserve revocation after reopen", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const folder = `${root}/target`;
+    yield* fs.makeDirectory(folder);
+    const open = () =>
+      admissionLayer.pipe(Layer.provideMerge(Sqlite.layerFromPath(`${root}/state.sqlite`)));
+
+    const { approval, receipt } = yield* Effect.gen(function* () {
+      yield* insertBot(botId);
+      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-11-20T00:00:00.000Z";
+      yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
+      const first = yield* makeCommandDispatch(operatorPrincipal);
+      const second = yield* makeCommandDispatch(operatorPrincipal);
+      const requested = yield* first({
+        requestId: RequestId.make("request-switch"),
+        command: SegmentSwitchProjectCommand,
+        expectedVersion: null,
+        payload: { botId, projectId: projectB },
+      });
+      if (requested.outcome.kind !== "success") return yield* Effect.die(requested.outcome);
+      const pending = decodeSegmentSwitch(requested.outcome.value);
+      if (pending.kind !== "project_grant_pending") return yield* Effect.die(pending);
+      const approval = {
+        requestId: RequestId.make("approve-in-second-window"),
+        command: ApproveProjectGrantRequestCommand,
+        payload: { requestId: pending.request.requestId, expectedVersion: pending.request.version },
+      } as const;
+      const receipt = yield* second(approval);
+      expect(receipt.outcome.kind).toBe("success");
+      const revoked = yield* revokeProject("revoke-switch", { projectId: projectB });
+      expect(revoked.outcome.kind).toBe("success");
+      return { approval, receipt };
+    }).pipe(Effect.provide(open()));
+
+    yield* Effect.gen(function* () {
+      const restored = yield* makeCommandDispatch(operatorPrincipal);
+      expect(yield* restored(approval)).toEqual(receipt);
+      const stale = yield* restored({
+        ...approval,
+        requestId: RequestId.make("approve-in-first-window"),
+      });
+      expect(stale.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT status FROM exodus_bot_project_grants WHERE project_id = ${projectB}`,
+      ).toEqual([{ status: "revoked" }]);
+      expect(
+        yield* sql`SELECT status, invalidation_reason FROM exodus_execution_bindings
+          WHERE project_id = ${projectB}`,
+      ).toEqual([{ status: "invalidated", invalidation_reason: "grant_revoked" }]);
+    }).pipe(Effect.provide(open()));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

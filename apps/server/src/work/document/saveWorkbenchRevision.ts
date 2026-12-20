@@ -86,7 +86,9 @@ const finishRevision = Effect.fn("Workbench.finishRevision")(function* (
     WHERE document_id=${documentId} AND intent_id=${intent.id}`;
   yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now}
     WHERE document_id=${documentId}`;
-  return revisionResult({ ...document, updatedAt: now }, intent, mtimeNs);
+  const { recoveryRequired: _, ...ready } = document;
+  const updated = { ...ready, updatedAt: now };
+  return { document: updated, result: revisionResult(updated, intent, mtimeNs) };
 });
 
 const readRevision = Effect.fn("Workbench.readRevision")(function* (
@@ -171,7 +173,7 @@ const stageRevision = Effect.fn("Workbench.stageRevision")(function* (
           return current.mtimeNs === prior.completedMtimeNs
             ? revisionResult(document, prior, current.mtimeNs)
             : conflict;
-        return yield* finishRevision(document, prior, current.contents, current.mtimeNs);
+        return (yield* finishRevision(document, prior, current.contents, current.mtimeNs)).result;
       }
       // An unfinished creation or an unexplained third digest needs human review.
       // Do not replace it or clear the marker after a mismatched retry.
@@ -256,7 +258,7 @@ export const saveRevision = Effect.fn("Workbench.saveRevision")(function* (
           return current.mtimeNs === intent.completedMtimeNs
             ? revisionResult(document, intent, current.mtimeNs)
             : conflict;
-        return yield* finishRevision(document, intent, current.contents, current.mtimeNs);
+        return (yield* finishRevision(document, intent, current.contents, current.mtimeNs)).result;
       }
       if (
         intent.completedMtimeNs !== null ||
@@ -279,7 +281,7 @@ export const saveRevision = Effect.fn("Workbench.saveRevision")(function* (
       );
       if (digest !== intent.afterDigest || !mtimeNs)
         return yield* Effect.fail({ _tag: "UnknownRevision" as const });
-      return yield* finishRevision(document, intent, plan.contents, mtimeNs);
+      return (yield* finishRevision(document, intent, plan.contents, mtimeNs)).result;
     }),
   );
 });
@@ -290,6 +292,7 @@ export const recoverRecordedRevision = Effect.fn("Workbench.recoverRecordedRevis
   row: Receipt,
   document: WorkbenchDocument,
   target: ReturnType<typeof location>,
+  snapshot?: { contents: string; digest: string; mtimeNs: string },
 ) {
   if (!row.pendingDigest) return document;
   const sql = yield* SqlClient.SqlClient;
@@ -299,11 +302,11 @@ export const recoverRecordedRevision = Effect.fn("Workbench.recoverRecordedRevis
         const intent = yield* readIntent(row.documentId);
         if (!intent || intent.completedMtimeNs !== null || intent.afterDigest !== row.pendingDigest)
           return document;
-        const current = yield* readRevision(target);
+        // Settle the same verified bytes returned by read. Only list lacks a snapshot.
+        const current = snapshot ?? (yield* readRevision(target));
         if (!current || current.digest !== intent.afterDigest) return document;
-        yield* finishRevision(document, intent, current.contents, current.mtimeNs);
-        const { recoveryRequired: _, ...ready } = document;
-        return ready;
+        const settled = yield* finishRevision(document, intent, current.contents, current.mtimeNs);
+        return settled.document;
       }),
     )
     .pipe(Effect.orElseSucceed(() => document));

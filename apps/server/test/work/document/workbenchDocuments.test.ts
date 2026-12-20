@@ -18,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   mainMessageSourceId,
@@ -600,6 +601,78 @@ it.effect(
         kind: "denied",
       });
     }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("reopens an interrupted edit and protects external changes from stale writes", () =>
+  Effect.gen(function* () {
+    const { dbPath } = yield* ServerConfig;
+    const open = () => documentFiles().pipe(Layer.provideMerge(Sqlite.layerFromPath(dbPath)));
+    const { saved, edit, file } = yield* Effect.gen(function* () {
+      const { fs, file } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const edit = {
+        action: "edit",
+        documentId: saved.document.documentId,
+        contents: "second",
+        expectedDigest: saved.digest,
+        expectedMtimeNs: saved.mtimeNs,
+      } as const;
+      // The trigger disappears with this connection, leaving only the committed intent.
+      yield* sql`CREATE TEMP TRIGGER interrupt_receipt
+        BEFORE UPDATE ON main.exodus_workbench_documents
+        WHEN NEW.pending_digest IS NULL BEGIN SELECT RAISE(ABORT,'interrupted'); END`;
+      expect(yield* workbenchDocuments(edit)).toEqual({ kind: "failed" });
+      expect(yield* fs.readFileString(file)).toBe(edit.contents);
+      return { saved, edit, file };
+    }).pipe(Effect.provide(open()));
+
+    yield* TestClock.adjust("1 second");
+    const { documentId } = edit;
+    const read = { action: "read", documentId } as const;
+    const recovered = yield* Effect.gen(function* () {
+      expect(yield* workbenchDocuments({ ...read, botId: owner })).toEqual({ kind: "denied" });
+      expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
+        versions: [{ digest: saved.digest }],
+      });
+      const current = yield* workbenchDocuments(read);
+      if (current.kind !== "read") return yield* Effect.die(current);
+      expect(current.contents).toBe(edit.contents);
+      expect(current.document).not.toHaveProperty("recoveryRequired");
+      expect(current.document.updatedAt).not.toBe(saved.document.updatedAt);
+      expect(yield* workbenchDocuments({ ...edit, contents: "stale" })).toEqual({
+        kind: "conflict",
+      });
+      return current;
+    }).pipe(Effect.provide(open()));
+
+    yield* Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* workbenchDocuments(read)).toEqual(recovered);
+      expect(yield* workbenchDocuments(edit)).toEqual({
+        kind: "saved",
+        document: recovered.document,
+        digest: recovered.digest,
+        mtimeNs: recovered.mtimeNs,
+      });
+      expect(yield* workbenchDocuments({ action: "list" })).toMatchObject({
+        documents: [{ documentId }],
+      });
+      expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
+        versions: [{ digest: recovered.digest }, { digest: saved.digest }],
+      });
+      yield* fs.writeFileString(file, "external");
+      expect(yield* workbenchDocuments(edit)).toEqual({ kind: "conflict" });
+      expect(yield* fs.readFileString(file)).toBe("external");
+    }).pipe(Effect.provide(open()));
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "workbench-reopen-" }).pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );
 
 it.effect("keeps a durable revision intent and reconciles the exact on-disk revision", () =>

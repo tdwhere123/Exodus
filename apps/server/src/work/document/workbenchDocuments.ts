@@ -350,7 +350,7 @@ const execute = Effect.fn("Workbench.execute")(function* (
   }
   const ready =
     input.action === "read" && !input.botId
-      ? yield* recoverRecordedRevision(row, document, target)
+      ? yield* recoverRecordedRevision(row, document, target, { contents, digest, mtimeNs })
       : document;
   return { kind: "read", document: ready, digest, mtimeNs, contents, byteSize } as const;
 });

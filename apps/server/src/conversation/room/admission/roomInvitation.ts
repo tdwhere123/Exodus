@@ -215,9 +215,34 @@ export const invokeRoomMemberInvitation = Effect.fn("RoomInvitation.invoke")(fun
       : invitationBody;
   const target = yield* readRoomMemberTarget(turn.room, recipientBotId, turn.origin.projectId);
   if (target.projectId !== turn.origin.projectId) return yield* Effect.fail(denied);
-  const prepared = yield* prepareRoomMemberExecution(turn.room, target, bodyText);
   // One decision slot for the human turn, not per target, native Run or model tool call.
   const requestId = invitationRequestId(turn);
+  const sql = yield* SqlClient.SqlClient;
+  const stored = yield* readInternalReceipt(sql, requestId).pipe(Effect.mapError(() => fault));
+  // A committed decision does not need a new model/workspace preparation to replay.
+  // Admission still checks its fingerprint and live authority in the receipt transaction.
+  const prepared =
+    stored === undefined
+      ? yield* prepareRoomMemberExecution(turn.room, target, bodyText)
+      : undefined;
+  const revalidateInvitation = Effect.gen(function* () {
+    const live = yield* readHumanTurn(authorization, credential);
+    const [liveRecipient] = yield* readEligibleRecipients(live, recipientBotId);
+    if (
+      live.room.roomId !== turn.room.roomId ||
+      live.room.revision !== turn.room.revision ||
+      live.messageId !== turn.messageId ||
+      live.origin.humanRevision !== turn.origin.humanRevision ||
+      live.origin.humanSourceId !== turn.origin.humanSourceId ||
+      live.origin.issuerMemberRevision !== turn.origin.issuerMemberRevision ||
+      live.origin.issuerGrantRevision !== origin.issuerGrantRevision ||
+      liveRecipient === undefined ||
+      liveRecipient.grantRevision !== origin.recipientGrantRevision
+    ) {
+      return yield* Effect.fail(denied);
+    }
+    return live;
+  });
   const admission = yield* CommandAdmission;
   const receipt = yield* admission
     .admitInternal(
@@ -228,30 +253,17 @@ export const invokeRoomMemberInvitation = Effect.fn("RoomInvitation.invoke")(fun
         encodeValue: encodeInvitation,
       },
       Effect.gen(function* () {
-        const live = yield* readHumanTurn(authorization, credential);
-        const [liveRecipient] = yield* readEligibleRecipients(live, recipientBotId);
-        if (
-          live.room.roomId !== turn.room.roomId ||
-          live.room.revision !== turn.room.revision ||
-          live.messageId !== turn.messageId ||
-          live.origin.humanRevision !== turn.origin.humanRevision ||
-          live.origin.humanSourceId !== turn.origin.humanSourceId ||
-          live.origin.issuerMemberRevision !== turn.origin.issuerMemberRevision ||
-          live.origin.issuerGrantRevision !== origin.issuerGrantRevision ||
-          liveRecipient?.grantRevision !== origin.recipientGrantRevision
-        ) {
-          return yield* Effect.fail(denied);
-        }
-
-        yield* revalidateRoomMember(live.room, prepared, live.origin.projectId);
-        const message = yield* publishRoomMessage(live.room, requestId, {
-          author: { kind: "bot", botId: live.origin.issuerBotId },
+        if (prepared === undefined) return yield* Effect.fail(fault);
+        // authorize has revalidated this turn in the same receipt transaction.
+        yield* revalidateRoomMember(turn.room, prepared, turn.origin.projectId);
+        const message = yield* publishRoomMessage(turn.room, requestId, {
+          author: { kind: "bot", botId: turn.origin.issuerBotId },
           mentions: [{ kind: "bot", botId: recipientBotId }],
-          replyToMessageId: live.messageId,
+          replyToMessageId: turn.messageId,
           bodyText,
         });
         const { delivery, changes, effect } = yield* admitRecipient(
-          live.room,
+          turn.room,
           message,
           prepared,
           requestId,
@@ -271,8 +283,11 @@ export const invokeRoomMemberInvitation = Effect.fn("RoomInvitation.invoke")(fun
           effects: [effect],
         } as const;
       }),
+      revalidateInvitation.pipe(Effect.asVoid),
     )
-    .pipe(Effect.ensuring(discardUnboundRoomScratch(prepared)));
+    .pipe(
+      Effect.ensuring(prepared === undefined ? Effect.void : discardUnboundRoomScratch(prepared)),
+    );
   if (receipt.outcome.kind === "error") return yield* Effect.fail(receipt.outcome.error);
 
   // For replay, receipts remain immutable, but the right to receive them can lapse.
