@@ -33,6 +33,30 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Bounded subscriptions and single-thread Pi sessions
+
+Orchestration protocol 4 requires a bounded thread window and client history
+paging. The socket no longer sends an unbounded fallback. The Worker detail
+reader follows deferred work anchors in the active local window. Update the
+server and clients together.
+
+The execution kernel prepares ordinary mutations, remote task records and
+access requests with one dispatch context. Each dedicated writer keeps its
+own capability and thread lock. Worker status reads the current attempt and
+published source. Pi sessions own one application thread. Replaced sessions
+cannot attach another thread, update their successor or retain its credentials.
+The database upgrade retires the unused native title effect. Timeline titles,
+generation work and command receipts remain intact.
+
+Conversation location locks persist across restarts. Pointer changes, file
+operations and Worker dispatch check live scope. Managed shell admission binds
+human confirmation to the run, tool call, exact command, host, directory,
+binding and grant revision. Only that process can renew its lease. A managed
+file approval covers one canonical target and the exact write content or
+ordered edits. The adapter consumes it before opening and rechecks the
+same operation before truncation. It cannot create parent directories
+outside the lock. Locked autonomous Worker dispatch remains denied.
+
 ### Admission, replay and history
 
 Queued runs now use the same project-level Pi instance selection rule as
@@ -151,9 +175,8 @@ checks replay conflicts and owns queue advancement after commit. The session
 manager uses the Effect queue termination channel and no longer exposes an
 empty provider snapshot. The Git transport uses workspace commands.
 
-Orchestration protocol 3 makes completion markers, compact thread frames and
-body restoration mandatory. Full history and deferred work still depend on
-the reader. Removed the thread-title, link-metadata and worktree-ID RPCs.
+Orchestration protocol 3 made completion markers, compact thread frames and
+body restoration mandatory. Removed the thread-title, link-metadata and worktree-ID RPCs.
 Main and Room queues validate the current conversation and binding together.
 Worker queues stay private.
 

@@ -15,7 +15,7 @@ The v2 checks pin these invariants:
 - Cold opens and history pages stop at about 1 MiB of encoded rows. A window that holds a user
   turn also stops at 10 user turns (20 on older pages) or 500 rows, so ordinary turns stay whole.
   Any other window, including the inside of one turn longer than 500 rows, stops at 75 rows. The
-  snapshot query applies the same rule before it decodes payloads. Clients can opt into deferring
+  snapshot query applies the same rule before it decodes payloads. Socket snapshots defer
   large work groups until expansion. Messages and items outside those groups remain in normal
   history paging. Required control records and
   the at-least-one-row rule can exceed the byte target; it is not a hard cap.
@@ -23,9 +23,10 @@ The v2 checks pin these invariants:
   a run that is still in progress are the exception: all of them accompany the window.
 - Older activity is fetched in bounded HTTP pages and merged without disturbing the live scroll
   window.
-- Clients with confirmed history paging opt into socket snapshot fallbacks that use the same
-  bounded recent-history window and carry the cursor needed to fetch older history. Older clients
-  and WebSocket-only starts retain the compatible full-snapshot fallback.
+- Orchestration protocol 4 always uses a bounded recent-history window on socket opens and
+  replay fallback. A subscription carries the thread ID and an optional resume sequence.
+  The client requires HTTP history paging to recover older rows and deferred work. Worker
+  details expand the local trace anchors in the loaded window while the detail is open.
 - Snapshot queries bound timeline reads per fork ancestor, not total rows: dependency and
   control records still accompany the window. Smaller socket frames alone do not establish a
   whole-server memory reduction.
@@ -72,8 +73,8 @@ These are neither compressed WebSocket captures nor measurements of server RSS, 
 fixtures exclude unrelated settings calls and subscription events. Payload budgets belong in
 these tests so regressions fail locally. The transfer budget integration test
 (`apps/server/integration/transferBudgetV2.integration.test.ts`) sends the opt-ins current clients
-send. Its opt-in objects are typed `Required` against the contracts, so an opt-in added to a
-contract fails typecheck until the test sends it; give a fixture the data the opt-in saves. The
+send. Its HTTP and shell opt-in objects are typed `Required` against the contracts. Thread
+subscriptions exercise the default bounded frame with no opt-in flags. The
 test caps decoded bytes and rows for a 900-row agent turn in both states: while the turn runs (the
 bounded snapshot and one older page) and after it finishes (the deferred cold open over HTTP and
 over the socket alone, and the first page of its deferred work). It caps the socket bytes of three

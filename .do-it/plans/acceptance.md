@@ -19,7 +19,18 @@ S01–S58 描述用户可观察的行为，不绑定实现。[执行内核替换
 
 S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核对，不把当前平台的结果外推到旧版本或其他平台。
 
-**补测边界。** `07dc75575` 执行 `node scripts/exodus/verify-isolated-coexistence.ts`，隔离宿主正常退出并释放所有权。假目录内容未变，哨兵未收到连接，有 18 次受保护根目录元数据探测。未连接真实 T3 服务。
+**编排协议 4 的本地验证。** 采用 Node 26.13.1、pnpm 12.14.0 和本地模型端点。下列分组有重叠，不能将通过数相加，也不能据此关闭 S01–S37 或 R7。
+
+- 在 `622b200bb` 上执行 `EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/conversation/ test/testkit/execution/`，15 文件 39 项通过，覆盖 Main 排队、Room 多成员用量与邀请、Fork、分段交接、写入接管和 Worker 执行。
+- Pi 文件与命令。执行 `pnpm --dir packages/providers/pi exec vp test run test/server/protocol/ --maxWorkers 2`，9 文件 85 项通过。命令归属收紧后执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 runtimeRequests.test.ts OrchestratorMcpService.test.ts RemoteDelegation.test.ts linkOrigin.test.ts`，4 文件 90 项通过。首次运行时原生应答用例的注册表替身未实现实例列表，已补入该用例使用的实例。
+- 会话替换、凭据释放与模型切换。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/engine/sessions/ ProviderSwitch.integration.test.ts --testTimeout 15000 --bail 4`，9 文件 211 项通过。不同线程不能共用 Pi 会话，已释放实例不能操作替代实例。
+- 工作位置。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/workspace/location/ test/composition/startup/migrations/ --bail 3`，17 文件 52 项通过。真实 SQLite 与本机许可入口覆盖锁状态恢复、锁内写入、锁外拒绝、路径别名与撤权。文件确认在真实 SQLite 验证一次消费、重放和撤权，并用 Pi 工具在临时目录验证并发写入与编辑。命令确认在策略层验证精确内容、单次消费和进程续租，尚未从正式界面发起确认并启动真实受限子进程。
+- 远端 Worker。两份独立数据库经本机回环连接，验证配对、丢失回执后对账、去重和撤权。接收端使用受控执行器。跨机 Pi 的主体映射、授权与工具上限仍为 `NOT_VERIFIED`。
+- 文档导出。配置 Chromium、Pandoc 和 pdftotext 后执行 `EXODUS_TEST_DOCUMENT_EXPORT=1 pnpm --dir apps/server exec vp test run test/content/conversion/documentTransfer.test.ts --maxWorkers 1 --testTimeout 90000`，3 项通过。读回 PDF 和 DOCX 的正文、表格与静态图表数值。未核对像素级排版或跨设备编辑。
+
+**隔离宿主。** `622b200bb` 执行 `node scripts/exodus/verify-isolated-coexistence.ts`，启动、SIGTERM 和 SQLite 独占锁释放通过。临时 HOME 中的假目录无变更，监听器收到 0 次连接，跟踪到 18 次受保护根目录的元数据探测。
+
+**早期补测。** `07dc75575` 执行 `node scripts/exodus/verify-isolated-coexistence.ts`，隔离宿主正常退出并释放所有权。假目录内容未变，哨兵未收到连接，有 18 次受保护根目录元数据探测。未连接真实 T3 服务。
 
 在 `f54b9136b` 用本地 Pi 测试端点复验了三个场景。
 
@@ -201,6 +212,10 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 | 跨层门禁             | 同一候选提交构建、类型、代码和路径守卫、CI 回归；不靠放宽门禁消红               | 待验     |
 
 #### 本地正式 Web 复跑
+
+`622b200bb` 执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。使用临时宿主、启用沙箱的 Chromium、Pi 1.10.0 和本地模型端点，串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。先跑受写入与文件确认影响的 8 项，再跑其余 17 项。下列 25 个入口在同一构建上全部退出 0。项目 Worker 覆盖读、人工批准写入、在途降级、撤权和重启防重放。此旅程没有从界面确认锁外写入。
+
+`a23f7caa6` 的应用构建 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。对同一构建串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`，首轮通过 24/25。`worker-project` 在撤权后的派发阶段超时，原脚本未区分持久化和卡片可见性。将两步分开，恢复滚动位置时允许通过「返回最新」定位，仍要求实际卡片可打开、回复各落库一次、撤权后内容不变。该项单独复跑通过。首次超时原因未能独立复现。
 
 `26f2819a3` 应用构建后执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <scenario>`。受排队与回执影响的 `worker-project`、`main-stop`、`main-reconnect`、`main-retry`、`room-handoff`、`worker` 六项全部通过。双 Worker 各回传一次，未发送的引用草稿保留。其余 19 项未在这个构建上重跑。
 
