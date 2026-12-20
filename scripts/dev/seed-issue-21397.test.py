@@ -55,8 +55,8 @@ class SeederTest(unittest.TestCase):
         db.execute('PRAGMA journal_mode=WAL')
         for table, rows in FIXTURE.items():
             db.execute(f'CREATE TABLE "{table}" ({",".join(sorted({k for r in rows for k in r}))})')
-            db.execute(f'INSERT INTO "{table}" (thread_id) VALUES (?)' if table != 'exodus_projects'
-                       else f'INSERT INTO "{table}" (project_id) VALUES (?)', ['sentinel'])
+            key = next(iter(rows[0]))
+            db.execute(f'INSERT INTO "{table}" ("{key}") VALUES (?)', ['sentinel'])
         db.execute('CREATE TABLE exodus_event_progress (key)')
         db.execute("INSERT INTO exodus_event_progress VALUES ('kept')")
         db.execute('CREATE TABLE projection_thread_messages (id)')

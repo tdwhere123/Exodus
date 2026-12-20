@@ -33,6 +33,11 @@
 
 ## 工作卡
 
+**K4、K7 执行记录（接续 `58cf532f4`）。** 删除执行尝试、运行时回合、原生线程、会话和会话绑定五张旧表及其索引。记录只写一次，SQLite 由 JSON 生成索引列，校验主键与记录身份相同。会话绑定独立于最后写入的线程，外键防止悬空绑定。损坏记录按所有当前绑定隔离，解除最后绑定后按恢复线程隔离。开发库裁剪同时识别生成的线程列。源码 +200/−333，服务端测试 +284/−300。不迁移用户数据库。
+
+- `node scripts/fixtures/desktop-launch/rebuild.js` 和 `python3 scripts/dev/seed-issue-21397.test.py`（4 项）通过。拒绝测试发现一个拟用名称与历史基线重名，改为 `1_ExodusV010RuntimeOwnership`，旧名称与检查点基线都拒绝。按 `pnpm --dir apps/server exec vp test run --maxWorkers 2` 运行 `ReleaseBaseline.test Migrations.test migrate-dev-db.test ProjectionRecovery.test ProjectionStore.test ProviderRuntimeRecoveryService.test --testTimeout 30000 UsageAttribution.test exodusQueryHandlers.test roomCollaboration.e2e.test localTimeline.test Orchestrator.control-reads.test usageBudget.test permanentDeletion.test lifecycleRecovery.integration FoundationPersistence.test`，249 项通过，1 项仍用旧前缀定位 SQL。修正并保留索引与禁止扫描断言，补裁剪样本后复跑 `ProjectionStore.test ProjectionRecovery.test migrate-dev-db.test --testTimeout 30000` 93 项通过。
+- 同前缀 `piProductionDriver.integration piSteerReturn.integration executionPermit.integration workerCompletionWake.integration --testTimeout 60000` 40 项通过。`pnpm check:structure`、`pnpm lint`（16 条警告）、`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37、`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 6/6 通过。
+
 **K6 原生回合归属（接续 `1ffe9cf77`）。** 删除两类旧适配事件、终态后追写入口及子回合快照缓存。Pi 派发前以 `turn.admitted` 登记可停止的回合，原生确认不重放运行中状态。桥接层不再构造回合投影。提交层从同一身份生成运行和终态记录，保留交互请求与被丢弃的交接信息，拒绝过期尝试、错误线程与重复结算。保留供重放使用的已提交领域事件。服务端源码 +236/−455，测试 +869/−1543。
 
 - Node 26.13.1、pnpm 12.14.0。以下各组前缀为 `pnpm --dir apps/server exec vp test run --maxWorkers 2`。首次切换用例中，自动发送抢在排队的新上下文之前进入旧会话。修复后 `ProviderSessionManager.test ProviderSwitch.integration OrchestratorMcpService.test agentRuntimeBridge.test piCompatibility.integration piModelEvidence.integration --testTimeout 30000` 210 项通过。`SelectionRestart.integration SteeringCompletion.integration DelegatedChildTerminalRetry.test BackgroundWorkStop.integration CommandPolicy.test --testTimeout 20000` 124 项通过。

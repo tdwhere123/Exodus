@@ -1,17 +1,7 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineIndex1Ddl = [
   `CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`,
-  `CREATE UNIQUE INDEX orchestration_v2_projection_run_attempts_run_ordinal_idx ON orchestration_v2_projection_run_attempts(run_id, attempt_ordinal)
-  `,
-  `CREATE INDEX orchestration_v2_projection_run_attempts_thread_idx ON orchestration_v2_projection_run_attempts(thread_id, run_id)`,
   `CREATE INDEX orchestration_v2_projection_nodes_thread_run_idx ON orchestration_v2_projection_nodes(thread_id, run_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_sessions_thread_idx ON orchestration_v2_projection_provider_sessions(thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_threads_thread_idx ON orchestration_v2_projection_provider_threads(thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_threads_session_idx ON orchestration_v2_projection_provider_threads(provider_session_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_threads_owner_idx ON orchestration_v2_projection_provider_threads(owner_node_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx ON orchestration_v2_projection_provider_turns(thread_id)`,
-  `CREATE UNIQUE INDEX orchestration_v2_projection_provider_turns_thread_ordinal_idx ON orchestration_v2_projection_provider_turns(provider_thread_id, ordinal)
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)
   `,
   `CREATE INDEX orchestration_v2_projection_turn_items_run_ordinal_idx ON orchestration_v2_projection_turn_items(run_id, ordinal)`,
@@ -19,11 +9,6 @@ export const engineIndex1Ddl = [
   `CREATE INDEX orchestration_v2_projection_subagents_thread_idx ON orchestration_v2_projection_subagents(thread_id, started_at, subagent_id)`,
   `CREATE INDEX orchestration_v2_projection_subagents_provider_thread_idx ON orchestration_v2_projection_subagents(provider_thread_id)`,
   `CREATE INDEX orchestration_v2_projection_subagents_child_thread_idx ON orchestration_v2_projection_subagents(child_thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_provider_threads_instance_status_idx ON orchestration_v2_projection_provider_threads(provider_instance_id, status)
-  `,
-  `CREATE INDEX orchestration_v2_projection_provider_session_bindings_thread_idx
-    ON orchestration_v2_projection_provider_session_bindings(thread_id)
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_recovery_idx
     ON orchestration_v2_projection_turn_items(thread_id)
     WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
@@ -109,5 +94,4 @@ export const engineIndex1Ddl = [
       AND json_valid(payload_json)
       AND json_extract(payload_json, '$.inputIntent') = 'queued_turn'
   `,
-  `CREATE INDEX orchestration_v2_projection_provider_turns_attempt_idx ON orchestration_v2_projection_provider_turns(run_attempt_id)`,
 ];

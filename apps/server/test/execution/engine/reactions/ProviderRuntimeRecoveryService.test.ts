@@ -2776,7 +2776,7 @@ it.effect.each(["startup", "shutdown"] as const)(
       assert.equal(summary.stoppedSessions, 1);
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ readonly status: string }>`
-      SELECT status FROM orchestration_v2_projection_provider_sessions
+      SELECT status FROM exodus_runtime_sessions
       WHERE provider_session_id = ${providerSessionId}
     `;
       assert.deepEqual(rows, [{ status: "stopped" }]);

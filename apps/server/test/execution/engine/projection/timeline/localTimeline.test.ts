@@ -4,7 +4,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -47,7 +46,6 @@ const nowIso = DateTime.formatIso(now);
 const projectA = ProjectId.make("project:a");
 const projectB = ProjectId.make("project:b");
 const providerInstanceId = ProviderInstanceId.make("codex");
-const driver = ProviderDriverKind.make("codex");
 const modelSelection: ModelSelection = {
   instanceId: providerInstanceId,
   model: "gpt-5.4",
@@ -108,15 +106,8 @@ const seedTables = Effect.fnUntraced(function* (
     for (const attempt of record.attempts) {
       const attemptJson = yield* encodeRunAttemptPayload(attempt);
       yield* sql`
-        INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-          provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
-        ) VALUES (
-          ${attempt.id}, ${t.id}, ${attempt.runId}, ${attempt.attemptOrdinal},
-          ${attempt.rootNodeId}, ${driver}, ${attempt.providerInstanceId},
-          ${attempt.providerThreadId}, ${attempt.providerTurnId}, ${attempt.status},
-          ${attemptJson}
-        )
+        INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+        VALUES (${attempt.id}, ${t.id}, ${attemptJson})
       `;
     }
   }

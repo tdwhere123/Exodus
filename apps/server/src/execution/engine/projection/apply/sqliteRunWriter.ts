@@ -50,43 +50,10 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
   ) {
     const payloadJson = yield* encodeRunAttemptPayload(event.payload);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_run_attempts (
-        attempt_id,
-        thread_id,
-        run_id,
-        attempt_ordinal,
-        root_node_id,
-        provider,
-        provider_instance_id,
-        provider_thread_id,
-        provider_turn_id,
-        status,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.threadId},
-        ${event.payload.runId},
-        ${event.payload.attemptOrdinal},
-        ${event.payload.rootNodeId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerThreadId},
-        ${event.payload.providerTurnId},
-        ${event.payload.status},
-        ${payloadJson}
-      )
-      ON CONFLICT(attempt_id)
-      DO UPDATE SET
+      INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+      ON CONFLICT(attempt_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        attempt_ordinal = excluded.attempt_ordinal,
-        root_node_id = excluded.root_node_id,
-        provider = excluded.provider,
-        provider_instance_id = excluded.provider_instance_id,
-        provider_thread_id = excluded.provider_thread_id,
-        provider_turn_id = excluded.provider_turn_id,
-        status = excluded.status,
         payload_json = excluded.payload_json
     `;
   });
@@ -227,45 +194,21 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     >,
   ) {
     const payloadJson = yield* encodeProviderSessionPayload(event.payload);
-    const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_provider_sessions (
-        provider_session_id,
-        thread_id,
-        provider,
-        driver,
-        provider_instance_id,
-        status,
-        updated_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.threadId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.driver},
-        ${event.payload.providerInstanceId},
-        ${event.payload.status},
-        ${stringField(payload, "updatedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(provider_session_id)
-      DO UPDATE SET
+      INSERT INTO exodus_runtime_sessions (provider_session_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+      ON CONFLICT(provider_session_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        provider = excluded.provider,
-        driver = excluded.driver,
-        provider_instance_id = excluded.provider_instance_id,
-        status = excluded.status,
-        updated_at = excluded.updated_at,
         payload_json = excluded.payload_json
     `;
     if (event.type === "provider-session.attached") {
       yield* sql`
-        INSERT OR IGNORE INTO orchestration_v2_projection_provider_session_bindings (
+        INSERT INTO exodus_runtime_session_bindings (
           provider_session_id,
           thread_id
         )
         VALUES (${event.payload.id}, ${event.threadId})
+        ON CONFLICT(provider_session_id, thread_id) DO NOTHING
       `;
     }
   });
@@ -310,7 +253,7 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     )
       ? yield* sql<PayloadRow>`
           SELECT payload_json
-          FROM orchestration_v2_projection_provider_threads
+          FROM exodus_runtime_threads
           WHERE provider_thread_id = ${event.payload.id}
           LIMIT 1
         `
@@ -325,48 +268,10 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
         event.runId,
       ),
     );
-    const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_provider_threads (
-        provider_thread_id,
-        thread_id,
-        owner_node_id,
-        provider,
-        driver,
-        provider_instance_id,
-        provider_session_id,
-        status,
-        first_run_ordinal,
-        last_run_ordinal,
-        updated_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.payload.appThreadId},
-        ${event.payload.ownerNodeId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.driver},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerSessionId},
-        ${event.payload.status},
-        ${event.payload.firstRunOrdinal},
-        ${event.payload.lastRunOrdinal},
-        ${stringField(payload, "updatedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(provider_thread_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        owner_node_id = excluded.owner_node_id,
-        provider = excluded.provider,
-        driver = excluded.driver,
-        provider_instance_id = excluded.provider_instance_id,
-        provider_session_id = excluded.provider_session_id,
-        status = excluded.status,
-        first_run_ordinal = excluded.first_run_ordinal,
-        last_run_ordinal = excluded.last_run_ordinal,
-        updated_at = excluded.updated_at,
+      INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+      VALUES (${event.payload.id}, ${payloadJson})
+      ON CONFLICT(provider_thread_id) DO UPDATE SET
         payload_json = excluded.payload_json
     `;
     if (event.payload.appThreadId !== null && !isQueuedProviderThreadPlaceholder(event.payload)) {
@@ -385,7 +290,7 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
       event.payload.tokenUsage === undefined
         ? yield* sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_provider_turns
+            FROM exodus_runtime_turns
             WHERE provider_turn_id = ${event.payload.id}
             LIMIT 1
           `
@@ -399,42 +304,11 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
             event.payload,
           )[0]!;
     const payloadJson = yield* encodeProviderTurnPayload(providerTurn);
-    const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_provider_turns (
-        provider_turn_id,
-        thread_id,
-        provider_thread_id,
-        node_id,
-        run_attempt_id,
-        ordinal,
-        status,
-        started_at,
-        completed_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.threadId},
-        ${providerTurn.providerThreadId},
-        ${providerTurn.nodeId},
-        ${providerTurn.runAttemptId},
-        ${providerTurn.ordinal},
-        ${providerTurn.status},
-        ${nullableStringField(payload, "startedAt")},
-        ${nullableStringField(payload, "completedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(provider_turn_id)
-      DO UPDATE SET
+      INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+      ON CONFLICT(provider_turn_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        provider_thread_id = excluded.provider_thread_id,
-        node_id = excluded.node_id,
-        run_attempt_id = excluded.run_attempt_id,
-        ordinal = excluded.ordinal,
-        status = excluded.status,
-        started_at = excluded.started_at,
-        completed_at = excluded.completed_at,
         payload_json = excluded.payload_json
     `;
   });
@@ -456,7 +330,7 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
         return yield* upsertProviderSession(event);
       case "provider-session.detached":
         return yield* sql`
-          DELETE FROM orchestration_v2_projection_provider_session_bindings
+          DELETE FROM exodus_runtime_session_bindings
           WHERE provider_session_id = ${event.payload.providerSessionId}
             AND thread_id = ${event.threadId}
         `;

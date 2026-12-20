@@ -231,14 +231,14 @@ const make = Effect.gen(function* () {
     const turnRows = yield* sql<TurnRow>`
       SELECT attempt.run_id AS runId, turn.provider_turn_id AS turnId,
              turn.payload_json AS payloadJson
-      FROM orchestration_v2_projection_provider_turns AS turn
-      JOIN orchestration_v2_projection_run_attempts AS attempt
+      FROM exodus_runtime_turns AS turn
+      JOIN exodus_run_attempts AS attempt
         ON attempt.attempt_id = turn.run_attempt_id
       WHERE attempt.run_id IN ${sql.in(runIds)}
       UNION
       SELECT node.run_id AS runId, turn.provider_turn_id AS turnId,
              turn.payload_json AS payloadJson
-      FROM orchestration_v2_projection_provider_turns AS turn
+      FROM exodus_runtime_turns AS turn
       JOIN orchestration_v2_projection_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
     `;

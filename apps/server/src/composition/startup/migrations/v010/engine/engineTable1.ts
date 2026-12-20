@@ -1,10 +1,5 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineTable1Ddl = [
-  `CREATE TABLE orchestration_v2_projection_provider_session_bindings (
-      provider_session_id TEXT NOT NULL,
-      thread_id TEXT NOT NULL,
-      PRIMARY KEY (provider_session_id, thread_id)
-    )`,
   `CREATE TABLE orchestration_v2_projection_threads (
       thread_id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,
@@ -20,19 +15,6 @@ export const engineTable1Ddl = [
       payload_json TEXT NOT NULL,
       provider_instance_id TEXT
     )`,
-  `CREATE TABLE orchestration_v2_projection_run_attempts (
-      attempt_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      run_id TEXT NOT NULL,
-      attempt_ordinal INTEGER NOT NULL,
-      root_node_id TEXT NOT NULL,
-      provider TEXT NOT NULL,
-      provider_thread_id TEXT NOT NULL,
-      provider_turn_id TEXT,
-      status TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      provider_instance_id TEXT
-    )`,
   `CREATE TABLE orchestration_v2_projection_nodes (
       node_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
@@ -45,43 +27,6 @@ export const engineTable1Ddl = [
       provider_turn_id TEXT,
       runtime_request_id TEXT,
       checkpoint_scope_id TEXT,
-      started_at TEXT,
-      completed_at TEXT,
-      payload_json TEXT NOT NULL
-    )`,
-  `CREATE TABLE orchestration_v2_projection_provider_sessions (
-      provider_session_id TEXT PRIMARY KEY,
-      thread_id TEXT,
-      provider TEXT NOT NULL,
-      status TEXT NOT NULL,
-      model TEXT,
-      updated_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      driver TEXT,
-      provider_instance_id TEXT
-    )`,
-  `CREATE TABLE orchestration_v2_projection_provider_threads (
-      provider_thread_id TEXT PRIMARY KEY,
-      thread_id TEXT,
-      owner_node_id TEXT,
-      provider TEXT NOT NULL,
-      provider_session_id TEXT,
-      status TEXT NOT NULL,
-      first_run_ordinal INTEGER,
-      last_run_ordinal INTEGER,
-      updated_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      driver TEXT,
-      provider_instance_id TEXT
-    )`,
-  `CREATE TABLE orchestration_v2_projection_provider_turns (
-      provider_turn_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      provider_thread_id TEXT NOT NULL,
-      node_id TEXT NOT NULL,
-      run_attempt_id TEXT,
-      ordinal INTEGER NOT NULL,
-      status TEXT NOT NULL,
       started_at TEXT,
       completed_at TEXT,
       payload_json TEXT NOT NULL

@@ -71,8 +71,8 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
   // Start from the few owned provider threads; a thread can have a large settled node history.
   const nodesOwningProviderThreads = (threadId: ThreadId) => sql`
     SELECT owner.node_id
-    FROM orchestration_v2_projection_provider_threads AS owned
-      INDEXED BY orchestration_v2_projection_provider_threads_owner_idx
+    FROM exodus_runtime_threads AS owned
+      INDEXED BY exodus_runtime_threads_owner_idx
     CROSS JOIN orchestration_v2_projection_nodes AS owner
       ON owner.node_id = owned.owner_node_id
     WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
@@ -362,7 +362,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_run_attempts
+            FROM exodus_run_attempts
             WHERE ${threadColumn(filter?.attemptIds)} = ${threadId}
               ${filter?.attemptIds === undefined ? sql`` : sql`AND attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.attemptIds)}))`}
               ${inRecentRuns("run_id")}
@@ -443,8 +443,8 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT sessions.payload_json
-            FROM orchestration_v2_projection_provider_sessions AS sessions
-            INNER JOIN orchestration_v2_projection_provider_session_bindings AS bindings
+            FROM exodus_runtime_sessions AS sessions
+            INNER JOIN exodus_runtime_session_bindings AS bindings
               ON bindings.provider_session_id = sessions.provider_session_id
             WHERE bindings.thread_id = ${threadId}
             ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
@@ -454,7 +454,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_provider_threads
+            FROM exodus_runtime_threads
             WHERE ${
               filter?.omitSettledSubagentRecords === true
                 ? // A dispatcher's settled tasks' provider threads belong to the child threads;
@@ -462,14 +462,14 @@ export function makeCanonicalRecordQueries(deps: {
                   // lack an owner or session, so ANALYZE rates those indexes as matching every
                   // row and SQLite scans for an OR of them; each union branch seeks instead.
                   sql`rowid IN (
-              SELECT rowid FROM orchestration_v2_projection_provider_threads
+              SELECT rowid FROM exodus_runtime_threads
               WHERE thread_id = ${threadId}
               UNION
-              SELECT rowid FROM orchestration_v2_projection_provider_threads
-                INDEXED BY orchestration_v2_projection_provider_threads_owner_idx
+              SELECT rowid FROM exodus_runtime_threads
+                INDEXED BY exodus_runtime_threads_owner_idx
               WHERE owner_node_id IN (${nodesOwningProviderThreads(threadId)})
               UNION
-              SELECT rowid FROM orchestration_v2_projection_provider_threads
+              SELECT rowid FROM exodus_runtime_threads
               WHERE provider_thread_id IN (
                 SELECT provider_thread_id
                 FROM orchestration_v2_projection_subagents
@@ -477,11 +477,11 @@ export function makeCanonicalRecordQueries(deps: {
                   AND provider_thread_id IS NOT NULL
               )
               UNION
-              SELECT rowid FROM orchestration_v2_projection_provider_threads AS shared
-                INDEXED BY orchestration_v2_projection_provider_threads_session_idx
+              SELECT rowid FROM exodus_runtime_threads AS shared
+                INDEXED BY exodus_runtime_threads_session_idx
               WHERE provider_session_id IN (
                   SELECT provider_session_id
-                  FROM orchestration_v2_projection_provider_session_bindings
+                  FROM exodus_runtime_session_bindings
                   WHERE thread_id = ${threadId}
                 )
                 AND EXISTS (
@@ -511,14 +511,14 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_provider_turns
+            FROM exodus_runtime_turns
             WHERE ${threadColumn(filter?.providerTurnIds ?? filter?.providerTurnAttemptIds)} = ${threadId}
               ${filter?.providerTurnIds === undefined ? sql`` : sql`AND provider_turn_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnIds)}))`}
               ${
                 recentRunIds === null
                   ? sql``
                   : sql`AND run_attempt_id IN (
-                      SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+                      SELECT attempt_id FROM exodus_run_attempts
                       WHERE thread_id = ${threadId} ${inRecentRuns("run_id")})`
               }
               ${filter?.providerTurnAttemptIds === undefined ? sql`` : sql`AND run_attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnAttemptIds)}))`}

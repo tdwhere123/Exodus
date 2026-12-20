@@ -240,8 +240,8 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
         ${
           includeAttempts
             ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
-        LEFT JOIN orchestration_v2_projection_run_attempts AS attempt ON attempt.attempt_id = (
-          SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+        LEFT JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = (
+          SELECT attempt_id FROM exodus_run_attempts
           WHERE run_id = item.run_id AND root_node_id = COALESCE(node.root_node_id, item.node_id)
           ORDER BY attempt_ordinal DESC LIMIT 1
         )`
@@ -373,8 +373,8 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
       ${
         includePersistentOutput
           ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
-      LEFT JOIN orchestration_v2_projection_run_attempts AS attempt ON attempt.attempt_id = (
-        SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+      LEFT JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = (
+        SELECT attempt_id FROM exodus_run_attempts
         WHERE run_id = item.run_id AND root_node_id = COALESCE(node.root_node_id, item.node_id)
         ORDER BY attempt_ordinal DESC LIMIT 1
       )`
@@ -540,7 +540,7 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
   `;
   const attemptRows = yield* sql<MultiThreadAttemptRow>`
     SELECT thread_id, run_id, root_node_id, status
-    FROM orchestration_v2_projection_run_attempts
+    FROM exodus_run_attempts
     WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
     ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
   `;

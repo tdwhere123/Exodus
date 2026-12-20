@@ -142,8 +142,8 @@ export function makeRecoveryQueries(
             (
               SELECT json_extract(session.payload_json, '$.lastError')
               -- Keep bindings outermost: one provider instance can hold every session.
-              FROM orchestration_v2_projection_provider_session_bindings binding
-              CROSS JOIN orchestration_v2_projection_provider_sessions session
+              FROM exodus_runtime_session_bindings binding
+              CROSS JOIN exodus_runtime_sessions session
                 ON session.provider_session_id = binding.provider_session_id
               WHERE binding.thread_id = t.thread_id
                 AND session.provider_instance_id = t.provider_instance_id
@@ -358,22 +358,22 @@ export function makeRecoveryQueries(
             return sql`
                 SELECT thread_id FROM (
                   SELECT bindings.thread_id
-                  FROM orchestration_v2_projection_provider_sessions AS sessions
-                  JOIN orchestration_v2_projection_provider_session_bindings AS bindings
+                  FROM exodus_runtime_sessions AS sessions
+                  JOIN exodus_runtime_session_bindings AS bindings
                     ON bindings.provider_session_id = sessions.provider_session_id
                   WHERE sessions.status NOT IN ('stopped', 'error')
                   UNION
-                  SELECT thread_id FROM orchestration_v2_projection_provider_sessions AS sessions
+                  SELECT thread_id FROM exodus_runtime_sessions AS sessions
                   WHERE status NOT IN ('stopped', 'error') AND thread_id IS NOT NULL
                     AND NOT EXISTS (
-                      SELECT 1 FROM orchestration_v2_projection_provider_session_bindings AS bindings
+                      SELECT 1 FROM exodus_runtime_session_bindings AS bindings
                       WHERE bindings.provider_session_id = sessions.provider_session_id
                     )
                 )
                 -- A live session alone continues nothing: restartContinuationRun
                 -- also needs an active provider thread or open background work.
                 WHERE thread_id IN (
-                  SELECT thread_id FROM orchestration_v2_projection_provider_threads
+                  SELECT thread_id FROM exodus_runtime_threads
                   WHERE status = 'active'
                     OR CASE WHEN json_valid(payload_json)
                       THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
@@ -394,7 +394,7 @@ export function makeRecoveryQueries(
             return sql`
                 WITH pending_provider_threads AS MATERIALIZED (
                   SELECT provider_thread_id, thread_id, owner_node_id
-                  FROM orchestration_v2_projection_provider_threads
+                  FROM exodus_runtime_threads
                   WHERE status = 'active'
                     OR CASE WHEN json_valid(payload_json)
                       THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
@@ -418,14 +418,14 @@ export function makeRecoveryQueries(
                 -- bound threads with work, so idle threads on a shared session stay out.
                 SELECT (
                   SELECT bindings.thread_id
-                  FROM orchestration_v2_projection_provider_session_bindings AS bindings
+                  FROM exodus_runtime_session_bindings AS bindings
                   JOIN orchestration_v2_projection_threads AS threads
                     ON threads.thread_id = bindings.thread_id
                   WHERE bindings.provider_session_id = sessions.provider_session_id
                     AND threads.deleted_at IS NULL
                   ORDER BY bindings.thread_id LIMIT 1
                 )
-                FROM orchestration_v2_projection_provider_sessions AS sessions
+                FROM exodus_runtime_sessions AS sessions
                 WHERE sessions.status NOT IN ('stopped', 'error')
                   OR (sessions.status = 'error' AND CASE WHEN json_valid(sessions.payload_json)
                     THEN json_array_length(sessions.payload_json, '$.extensionStatuses') > 0
@@ -433,11 +433,11 @@ export function makeRecoveryQueries(
                 UNION
                 -- A detach drops the binding but keeps the session's status.
                 SELECT sessions.thread_id
-                FROM orchestration_v2_projection_provider_sessions AS sessions
+                FROM exodus_runtime_sessions AS sessions
                 WHERE sessions.status NOT IN ('stopped', 'error')
                   AND sessions.thread_id IS NOT NULL
                   AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_provider_session_bindings AS bindings
+                    SELECT 1 FROM exodus_runtime_session_bindings AS bindings
                     WHERE bindings.provider_session_id = sessions.provider_session_id
                   )
                 UNION

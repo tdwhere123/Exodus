@@ -24,12 +24,6 @@ export const engineIndex2Ddl = [
     )
     WHERE deleted_at IS NULL AND archived_at IS NULL
   `,
-  `CREATE INDEX orchestration_v2_projection_provider_threads_pending_tasks_idx
-    ON orchestration_v2_projection_provider_threads(thread_id)
-    WHERE CASE WHEN json_valid(payload_json)
-      THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
-      ELSE 0 END
-  `,
   `CREATE INDEX orchestration_v2_projection_turn_items_usage_limit_idx
     ON orchestration_v2_projection_turn_items(thread_id)
     WHERE type = 'error' AND status = 'failed'

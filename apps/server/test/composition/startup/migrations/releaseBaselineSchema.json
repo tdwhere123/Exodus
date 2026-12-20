@@ -379,6 +379,18 @@
   },
   {
     "type": "index",
+    "name": "exodus_run_attempts_run_ordinal_idx",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE UNIQUE INDEX exodus_run_attempts_run_ordinal_idx ON exodus_run_attempts(run_id, attempt_ordinal)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_run_attempts_thread_idx",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE INDEX exodus_run_attempts_thread_idx ON exodus_run_attempts(thread_id, run_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_runs_delegated_delivery_idx",
     "tbl_name": "exodus_runs",
     "sql": "CREATE INDEX exodus_runs_delegated_delivery_idx\n    ON exodus_runs(thread_id)\n    WHERE CASE WHEN json_valid(payload_json)\n      THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'\n      ELSE 0 END\n  "
@@ -448,6 +460,66 @@
     "name": "exodus_runtime_interactions_thread_status_idx",
     "tbl_name": "exodus_runtime_interactions",
     "sql": "CREATE INDEX exodus_runtime_interactions_thread_status_idx ON exodus_runtime_interactions(thread_id, status)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_session_bindings_thread_idx",
+    "tbl_name": "exodus_runtime_session_bindings",
+    "sql": "CREATE INDEX exodus_runtime_session_bindings_thread_idx ON exodus_runtime_session_bindings(thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_sessions_thread_idx",
+    "tbl_name": "exodus_runtime_sessions",
+    "sql": "CREATE INDEX exodus_runtime_sessions_thread_idx ON exodus_runtime_sessions(thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_threads_instance_status_idx",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE INDEX exodus_runtime_threads_instance_status_idx ON exodus_runtime_threads(provider_instance_id, status)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_threads_owner_idx",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE INDEX exodus_runtime_threads_owner_idx ON exodus_runtime_threads(owner_node_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_threads_pending_tasks_idx",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE INDEX exodus_runtime_threads_pending_tasks_idx\n    ON exodus_runtime_threads(thread_id)\n    WHERE CASE WHEN json_valid(payload_json)\n      THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0\n      ELSE 0 END\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_threads_session_idx",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE INDEX exodus_runtime_threads_session_idx ON exodus_runtime_threads(provider_session_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_threads_thread_idx",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE INDEX exodus_runtime_threads_thread_idx ON exodus_runtime_threads(thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_turns_attempt_idx",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE INDEX exodus_runtime_turns_attempt_idx ON exodus_runtime_turns(run_attempt_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_turns_thread_idx",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE INDEX exodus_runtime_turns_thread_idx ON exodus_runtime_turns(thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_turns_thread_ordinal_idx",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE UNIQUE INDEX exodus_runtime_turns_thread_ordinal_idx ON exodus_runtime_turns(provider_thread_id, ordinal)"
   },
   {
     "type": "index",
@@ -694,78 +766,6 @@
     "name": "orchestration_v2_projection_nodes_thread_run_idx",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": "CREATE INDEX orchestration_v2_projection_nodes_thread_run_idx ON orchestration_v2_projection_nodes(thread_id, run_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_session_bindings_thread_idx",
-    "tbl_name": "orchestration_v2_projection_provider_session_bindings",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_session_bindings_thread_idx\n    ON orchestration_v2_projection_provider_session_bindings(thread_id)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_sessions_thread_idx",
-    "tbl_name": "orchestration_v2_projection_provider_sessions",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_sessions_thread_idx ON orchestration_v2_projection_provider_sessions(thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_threads_instance_status_idx",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_threads_instance_status_idx ON orchestration_v2_projection_provider_threads(provider_instance_id, status)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_threads_owner_idx",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_threads_owner_idx ON orchestration_v2_projection_provider_threads(owner_node_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_threads_pending_tasks_idx",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_threads_pending_tasks_idx\n    ON orchestration_v2_projection_provider_threads(thread_id)\n    WHERE CASE WHEN json_valid(payload_json)\n      THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0\n      ELSE 0 END\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_threads_session_idx",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_threads_session_idx ON orchestration_v2_projection_provider_threads(provider_session_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_threads_thread_idx",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_threads_thread_idx ON orchestration_v2_projection_provider_threads(thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_turns_attempt_idx",
-    "tbl_name": "orchestration_v2_projection_provider_turns",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_turns_attempt_idx ON orchestration_v2_projection_provider_turns(run_attempt_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_turns_thread_idx",
-    "tbl_name": "orchestration_v2_projection_provider_turns",
-    "sql": "CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx ON orchestration_v2_projection_provider_turns(thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_provider_turns_thread_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_provider_turns",
-    "sql": "CREATE UNIQUE INDEX orchestration_v2_projection_provider_turns_thread_ordinal_idx ON orchestration_v2_projection_provider_turns(provider_thread_id, ordinal)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_run_attempts_run_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_run_attempts",
-    "sql": "CREATE UNIQUE INDEX orchestration_v2_projection_run_attempts_run_ordinal_idx ON orchestration_v2_projection_run_attempts(run_id, attempt_ordinal)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_run_attempts_thread_idx",
-    "tbl_name": "orchestration_v2_projection_run_attempts",
-    "sql": "CREATE INDEX orchestration_v2_projection_run_attempts_thread_idx ON orchestration_v2_projection_run_attempts(thread_id, run_id)"
   },
   {
     "type": "index",
@@ -1567,6 +1567,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_run_attempts_1",
+    "tbl_name": "exodus_run_attempts",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_runs_1",
     "tbl_name": "exodus_runs",
     "sql": null
@@ -1575,6 +1581,24 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_runtime_interactions_1",
     "tbl_name": "exodus_runtime_interactions",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_runtime_sessions_1",
+    "tbl_name": "exodus_runtime_sessions",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_runtime_threads_1",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_runtime_turns_1",
+    "tbl_name": "exodus_runtime_turns",
     "sql": null
   },
   {
@@ -1725,36 +1749,6 @@
     "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_nodes_1",
     "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_provider_session_bindings_1",
-    "tbl_name": "orchestration_v2_projection_provider_session_bindings",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_provider_sessions_1",
-    "tbl_name": "orchestration_v2_projection_provider_sessions",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_provider_threads_1",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_provider_turns_1",
-    "tbl_name": "orchestration_v2_projection_provider_turns",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_run_attempts_1",
-    "tbl_name": "orchestration_v2_projection_run_attempts",
     "sql": null
   },
   {
@@ -2395,6 +2389,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_run_attempts",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE TABLE exodus_run_attempts (\n      attempt_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS attempt_id),\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED NOT NULL,\n      attempt_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.attemptOrdinal')) STORED NOT NULL,\n      root_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.rootNodeId')) STORED NOT NULL,\n      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED NOT NULL,\n      provider_turn_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerTurnId')) STORED,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_runs",
     "tbl_name": "exodus_runs",
     "sql": "CREATE TABLE exodus_runs (\n      run_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      ordinal INTEGER NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT,\n      status TEXT NOT NULL,\n      requested_at TEXT NOT NULL,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
@@ -2404,6 +2404,30 @@
     "name": "exodus_runtime_interactions",
     "tbl_name": "exodus_runtime_interactions",
     "sql": "CREATE TABLE exodus_runtime_interactions (\n      runtime_request_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      run_id TEXT,\n      provider_turn_id TEXT,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      resolved_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_runtime_session_bindings",
+    "tbl_name": "exodus_runtime_session_bindings",
+    "sql": "CREATE TABLE exodus_runtime_session_bindings (\n      provider_session_id TEXT NOT NULL REFERENCES exodus_runtime_sessions(provider_session_id) ON DELETE CASCADE,\n      thread_id TEXT NOT NULL,\n      PRIMARY KEY (provider_session_id, thread_id)\n    ) WITHOUT ROWID"
+  },
+  {
+    "type": "table",
+    "name": "exodus_runtime_sessions",
+    "tbl_name": "exodus_runtime_sessions",
+    "sql": "CREATE TABLE exodus_runtime_sessions (\n      provider_session_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_session_id),\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED NOT NULL,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_runtime_threads",
+    "tbl_name": "exodus_runtime_threads",
+    "sql": "CREATE TABLE exodus_runtime_threads (\n      provider_thread_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_thread_id),\n      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.appThreadId')) STORED,\n      owner_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.ownerNodeId')) STORED,\n      driver TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.driver')) STORED NOT NULL,\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED NOT NULL,\n      provider_session_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerSessionId')) STORED,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      first_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.firstRunOrdinal')) STORED,\n      last_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.lastRunOrdinal')) STORED,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_runtime_turns",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE TABLE exodus_runtime_turns (\n      provider_turn_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_turn_id),\n      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED NOT NULL,\n      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,\n      run_attempt_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runAttemptId')) STORED,\n      ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinal')) STORED NOT NULL,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      started_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.startedAt')) STORED,\n      completed_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.completedAt')) STORED\n    )"
   },
   {
     "type": "table",
@@ -2542,36 +2566,6 @@
     "name": "orchestration_v2_projection_nodes",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": "CREATE TABLE orchestration_v2_projection_nodes (\n      node_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      parent_node_id TEXT,\n      root_node_id TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      provider_thread_id TEXT,\n      provider_turn_id TEXT,\n      runtime_request_id TEXT,\n      checkpoint_scope_id TEXT,\n      started_at TEXT,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_provider_session_bindings",
-    "tbl_name": "orchestration_v2_projection_provider_session_bindings",
-    "sql": "CREATE TABLE orchestration_v2_projection_provider_session_bindings (\n      provider_session_id TEXT NOT NULL,\n      thread_id TEXT NOT NULL,\n      PRIMARY KEY (provider_session_id, thread_id)\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_provider_sessions",
-    "tbl_name": "orchestration_v2_projection_provider_sessions",
-    "sql": "CREATE TABLE orchestration_v2_projection_provider_sessions (\n      provider_session_id TEXT PRIMARY KEY,\n      thread_id TEXT,\n      provider TEXT NOT NULL,\n      status TEXT NOT NULL,\n      model TEXT,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      driver TEXT,\n      provider_instance_id TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_provider_threads",
-    "tbl_name": "orchestration_v2_projection_provider_threads",
-    "sql": "CREATE TABLE orchestration_v2_projection_provider_threads (\n      provider_thread_id TEXT PRIMARY KEY,\n      thread_id TEXT,\n      owner_node_id TEXT,\n      provider TEXT NOT NULL,\n      provider_session_id TEXT,\n      status TEXT NOT NULL,\n      first_run_ordinal INTEGER,\n      last_run_ordinal INTEGER,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      driver TEXT,\n      provider_instance_id TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_provider_turns",
-    "tbl_name": "orchestration_v2_projection_provider_turns",
-    "sql": "CREATE TABLE orchestration_v2_projection_provider_turns (\n      provider_turn_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      provider_thread_id TEXT NOT NULL,\n      node_id TEXT NOT NULL,\n      run_attempt_id TEXT,\n      ordinal INTEGER NOT NULL,\n      status TEXT NOT NULL,\n      started_at TEXT,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_run_attempts",
-    "tbl_name": "orchestration_v2_projection_run_attempts",
-    "sql": "CREATE TABLE orchestration_v2_projection_run_attempts (\n      attempt_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT NOT NULL,\n      attempt_ordinal INTEGER NOT NULL,\n      root_node_id TEXT NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT NOT NULL,\n      provider_turn_id TEXT,\n      status TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
   },
   {
     "type": "table",

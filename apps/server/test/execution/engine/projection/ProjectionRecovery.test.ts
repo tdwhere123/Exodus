@@ -657,12 +657,26 @@ it.effect("includes shared sessions and provider-owned background rosters in rec
     assert.deepEqual(yield* projections.getUnreadableThreadIds(), []);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
-      UPDATE orchestration_v2_projection_provider_sessions SET payload_json = '{}'
+      UPDATE exodus_runtime_sessions SET payload_json = json_remove(payload_json, '$.cwd')
       WHERE provider_session_id = ${providerSessionId}
     `;
     assert.deepEqual(
       new Set(yield* projections.getUnreadableThreadIds()),
       new Set([...idleShared, sharedWork]),
+    );
+    yield* projections.apply({
+      id: EventId.make("event:recovery:detach-prepared"),
+      type: "provider-session.detached",
+      threadId: prepared,
+      driver,
+      providerInstanceId,
+      occurredAt: now,
+      payload: { providerSessionId: preparedSessionId, detachedAt: now },
+    });
+    yield* sql`UPDATE exodus_runtime_sessions SET payload_json = json_remove(payload_json, '$.cwd') WHERE provider_session_id = ${preparedSessionId}`;
+    assert.deepEqual(
+      new Set(yield* projections.getUnreadableThreadIds()),
+      new Set([...idleShared, sharedWork, prepared]),
     );
   }).pipe(Effect.provide(layerTest)),
 );
@@ -920,7 +934,7 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
       JSON.stringify(plan),
     );
     assert.isTrue(
-      plan.some((row) => row.detail.includes("provider_threads_owner_idx")),
+      plan.some((row) => row.detail.includes("exodus_runtime_threads_owner_idx")),
       JSON.stringify(plan),
     );
     assert.isFalse(

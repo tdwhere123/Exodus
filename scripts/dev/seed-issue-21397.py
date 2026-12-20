@@ -86,6 +86,7 @@ try:
                 db.execute('DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL')
             elif table.startswith('projection_thread') or table in (
                 'exodus_timeline_positions',
+                'exodus_runtime_sessions', 'exodus_runtime_session_bindings', 'exodus_run_attempts', 'exodus_runtime_turns', 'exodus_runtime_threads',
                 'exodus_projects', 'exodus_runs', 'exodus_messages', 'exodus_runtime_interactions',
             ):
                 db.execute(f'DELETE FROM "{table}"')

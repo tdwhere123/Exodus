@@ -107,9 +107,9 @@ const insertTurn = Effect.fn("UsageAttributionFixture.insertTurn")(function* (in
 }) {
   const sql = yield* SqlClient.SqlClient;
   const via = input.via ?? "attempt";
-  const payload = JSON.stringify(input.usage === undefined ? {} : { turnTokenUsage: input.usage });
+  const attemptId = via === "node" ? null : `run-attempt:${input.runId}`;
   const [count] = yield* sql<{ readonly n: number }>`
-    SELECT COUNT(*) AS n FROM orchestration_v2_projection_provider_turns
+    SELECT COUNT(*) AS n FROM exodus_runtime_turns
     WHERE provider_thread_id = ${input.threadId}
   `;
   const ordinal = Number(count?.n ?? 0) + 1;
@@ -122,35 +122,16 @@ const insertTurn = Effect.fn("UsageAttributionFixture.insertTurn")(function* (in
         'agent', 'completed', '{}'
       )
     `;
+  } else {
     yield* sql`
-      INSERT INTO orchestration_v2_projection_provider_turns (
-        provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
-        ordinal, status, payload_json
-      ) VALUES (
-        ${input.turnId}, ${input.threadId}, ${input.threadId}, ${input.turnId}, NULL,
-        ${ordinal}, 'completed', ${payload}
-      )
+      INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+      VALUES (${attemptId}, ${input.threadId}, ${JSON.stringify({ id: attemptId, runId: input.runId, attemptOrdinal: 1, rootNodeId: attemptId, providerThreadId: input.threadId, status: "completed", providerInstanceId: pi })})
+      ON CONFLICT(attempt_id) DO NOTHING
     `;
-    return;
   }
-  const attemptId = `run-attempt:${input.runId}`;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_run_attempts (
-      attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-      provider_thread_id, status, payload_json, provider_instance_id
-    ) VALUES (
-      ${attemptId}, ${input.threadId}, ${input.runId}, 1, ${attemptId}, 'pi',
-      ${input.threadId}, 'completed', '{}', ${pi}
-    )
-  `;
-  yield* sql`
-    INSERT INTO orchestration_v2_projection_provider_turns (
-      provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
-      ordinal, status, payload_json
-    ) VALUES (
-      ${input.turnId}, ${input.threadId}, ${input.threadId}, ${attemptId}, ${attemptId},
-      ${ordinal}, 'completed', ${payload}
-    )
+    INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
+    VALUES (${input.turnId}, ${input.threadId}, ${JSON.stringify({ id: input.turnId, providerThreadId: input.threadId, nodeId: attemptId ?? input.turnId, runAttemptId: attemptId, ordinal, status: "completed", turnTokenUsage: input.usage })})
   `;
 });
 

@@ -552,7 +552,7 @@ it.effect("record reads restrict provider histories to delivery identities", () 
       ["provider-thread:history", "provider-thread:selected", "provider-thread:owned"],
     );
     // Unselected history must not be decoded, even if its payload is unreadable.
-    yield* sql`UPDATE orchestration_v2_projection_provider_threads SET payload_json = '{}'
+    yield* sql`UPDATE exodus_runtime_threads SET payload_json = json_remove(payload_json, '$.handoffIds')
       WHERE provider_thread_id = 'provider-thread:history'`;
     assert.lengthOf(
       (yield* store.getThreadRecords(threadId, ["providerThreads"], {
@@ -798,8 +798,8 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         "orchestration_v2_projection_nodes",
         "orchestration_v2_projection_subagents",
         "exodus_messages",
-        "orchestration_v2_projection_run_attempts",
-        "orchestration_v2_projection_provider_turns",
+        "exodus_run_attempts",
+        "exodus_runtime_turns",
       ].map((name) => [name, `sqlite_autoindex_${name}_1`] as const),
       [
         "orchestration_v2_projection_subagents",
@@ -2486,8 +2486,26 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
       },
     });
   }
-  yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
-    (provider_session_id, thread_id) VALUES (${sharedSessionId}, ${threadId})`;
+  yield* store.apply({
+    id: EventId.make("event:settled-subagents:attach"),
+    type: "provider-session.attached",
+    threadId,
+    driver,
+    providerInstanceId,
+    occurredAt: now,
+    payload: {
+      id: sharedSessionId,
+      driver,
+      providerInstanceId,
+      status: "ready",
+      cwd: "/workspace",
+      model: null,
+      capabilities: CodexProviderCapabilitiesV2,
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    },
+  });
   // A command drops the node and the provider thread of each task it drops. The provider thread
   // in the shared session stays: detaching that session probes it for background work.
   const kept = ["active-run-delivered", "claimed", "no-delivery", "pending-delivery", "running"];
@@ -2515,20 +2533,20 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
   );
   // Both reads stay inside their indexes: no scan of the thread's nodes or provider threads.
   // A dispatcher's statistics: the mostly NULL owner and session indexes match every row.
-  yield* sql`ANALYZE orchestration_v2_projection_provider_threads`;
-  yield* sql`DELETE FROM sqlite_stat1 WHERE tbl = 'orchestration_v2_projection_provider_threads'`;
+  yield* sql`ANALYZE exodus_runtime_threads`;
+  yield* sql`DELETE FROM sqlite_stat1 WHERE tbl = 'exodus_runtime_threads'`;
   for (const [index, stat] of [
-    ["sqlite_autoindex_orchestration_v2_projection_provider_threads_1", "5531 1"],
-    ["orchestration_v2_projection_provider_threads_thread_idx", "5531 1"],
-    ["orchestration_v2_projection_provider_threads_owner_idx", "5531 5531"],
-    ["orchestration_v2_projection_provider_threads_session_idx", "5531 2766"],
+    ["sqlite_autoindex_exodus_runtime_threads_1", "5531 1"],
+    ["exodus_runtime_threads_thread_idx", "5531 1"],
+    ["exodus_runtime_threads_owner_idx", "5531 5531"],
+    ["exodus_runtime_threads_session_idx", "5531 2766"],
   ] as const) {
-    yield* sql`INSERT INTO sqlite_stat1 VALUES ('orchestration_v2_projection_provider_threads', ${index}, ${stat})`;
+    yield* sql`INSERT INTO sqlite_stat1 VALUES ('exodus_runtime_threads', ${index}, ${stat})`;
   }
   yield* sql`ANALYZE sqlite_schema`;
   for (const [table, seeks] of [
     [
-      "nodes",
+      "orchestration_v2_projection_nodes",
       [
         "SEARCH node USING INTEGER PRIMARY KEY",
         "SEARCH settled USING COVERING INDEX",
@@ -2538,23 +2556,21 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
       ],
     ],
     [
-      "provider_threads",
+      "exodus_runtime_threads",
       [
-        "SEARCH orchestration_v2_projection_provider_threads USING INTEGER PRIMARY KEY",
-        "provider_threads_session_idx (provider_session_id=?)",
+        "SEARCH exodus_runtime_threads USING INTEGER PRIMARY KEY",
+        "exodus_runtime_threads_session_idx (provider_session_id=?)",
         "SEARCH run USING COVERING INDEX exodus_runs_run_status_idx",
       ],
     ],
   ] as const) {
-    const query = commandTrace.statements.find((statement) =>
-      statement.includes(`FROM orchestration_v2_projection_${table}`),
-    );
+    const query = commandTrace.statements.find((statement) => statement.includes(`FROM ${table}`));
     assert.isDefined(query);
     const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
       .map((row) => row.detail)
       .join("\n");
     for (const seek of seeks) assert.include(plan, seek);
-    assert.notInclude(plan, `SCAN orchestration_v2_projection_${table}`);
+    assert.notInclude(plan, `SCAN ${table}`);
   }
   const subagentNames = (records: {
     readonly subagents: ReadonlyArray<{ readonly title: string | null }>;
@@ -5046,9 +5062,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           startedAt: nowIso,
           completedAt: status === "superseded" ? nowIso : null,
         };
-        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
-          (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json)
-          VALUES (${attempt.id}, ${threadId}, ${sharedRunId}, ${attempt.attemptOrdinal}, ${attempt.rootNodeId}, ${providerInstanceId}, ${providerInstanceId}, ${attempt.providerThreadId}, NULL, ${status}, ${encodeUnknownJsonString(attempt)})`;
+        yield* sql`INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+          VALUES (${attempt.id}, ${threadId}, ${encodeUnknownJsonString(attempt)})`;
       }
       yield* sql`UPDATE orchestration_v2_projection_turn_items
         SET node_id = CASE WHEN ordinal < 990 AND ordinal <> 10 THEN 'node:bounded-sql-history:attempt-1' ELSE 'node:bounded-sql-history:attempt-2' END,
@@ -5098,7 +5113,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.strictEqual(loaded.size, 987);
         assert.isFalse(loaded.has(TurnItemId.make("turn-item:bounded-sql-history:10")));
       }
-      yield* sql`DELETE FROM orchestration_v2_projection_run_attempts WHERE thread_id = ${threadId}`;
+      yield* sql`DELETE FROM exodus_run_attempts WHERE thread_id = ${threadId}`;
       yield* sql`UPDATE exodus_runs SET status = 'completed',
         payload_json = json_set(payload_json, '$.status', 'completed') WHERE run_id = ${sharedRunId}`;
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET node_id = NULL,
@@ -5731,26 +5746,20 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-          provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
-        ) VALUES (
-          'attempt:bounded-sql-history:interrupt', ${threadId}, ${interruptRunId}, 1,
-          ${interruptNodeId}, 'codex', ${providerInstanceId}, 'provider-thread:interrupt', NULL,
-          'superseded',
-          ${encodeUnknownJsonString({
-            id: "attempt:bounded-sql-history:interrupt",
-            runId: interruptRunId,
-            attemptOrdinal: 1,
-            rootNodeId: interruptNodeId,
-            providerInstanceId,
-            providerThreadId: "provider-thread:interrupt",
-            providerTurnId: null,
-            reason: "initial",
-            status: "superseded",
-            startedAt: nowIso,
-            completedAt: nowIso,
-          })}
+        INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+        VALUES ('attempt:bounded-sql-history:interrupt', ${threadId}, ${encodeUnknownJsonString({
+          id: "attempt:bounded-sql-history:interrupt",
+          runId: interruptRunId,
+          attemptOrdinal: 1,
+          rootNodeId: interruptNodeId,
+          providerInstanceId,
+          providerThreadId: "provider-thread:interrupt",
+          providerTurnId: null,
+          reason: "initial",
+          status: "superseded",
+          startedAt: nowIso,
+          completedAt: nowIso,
+        })}
         )
       `;
       const insertInterruptItem = (input: {
@@ -6641,13 +6650,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             NULL, json_extract(value, '$.status'), ${nowIso}, ${nowIso}, value
           FROM json_each(${encodeUnknownJsonString(runs)})`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_run_attempts (
-            attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-            provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
-          )
-          SELECT json_extract(value, '$.id'), ${threadId}, json_extract(value, '$.runId'), 1,
-            json_extract(value, '$.rootNodeId'), ${providerInstanceId}, ${providerInstanceId},
-            json_extract(value, '$.providerThreadId'), NULL, json_extract(value, '$.status'), value
+          INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+          SELECT json_extract(value, '$.id'), ${threadId}, value
           FROM json_each(${encodeUnknownJsonString(attempts)})`;
         yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
@@ -9732,7 +9736,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isAtLeast(bindingLookup, 0, marker);
         assert.include(
           plan[bindingLookup],
-          "orchestration_v2_projection_provider_session_bindings_thread_idx (thread_id=?)",
+          "exodus_runtime_session_bindings_thread_idx (thread_id=?)",
         );
         assert.isAbove(sessionLookup, bindingLookup, marker);
         assert.include(plan[sessionLookup], "(provider_session_id=?)");
@@ -11053,14 +11057,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         "node:projection-fork-source-rollback:inherited-superseded",
       );
       yield* sql`
-        INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-          provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
-        ) VALUES (
-          'attempt:projection-fork-source-rollback:inherited-superseded',
-          ${sourceThreadId}, ${sourceRun2Id}, 2, ${inheritedSupersededNodeId}, 'codex',
-          ${providerInstanceId}, ${sourceProviderThreadId}, NULL, 'superseded',
-          ${encodeUnknownJsonString({
+        INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+        VALUES ('attempt:projection-fork-source-rollback:inherited-superseded', ${sourceThreadId}, ${encodeUnknownJsonString(
+          {
             id: "attempt:projection-fork-source-rollback:inherited-superseded",
             runId: sourceRun2Id,
             attemptOrdinal: 2,
@@ -11072,7 +11071,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             status: "superseded",
             startedAt: nowIso,
             completedAt: nowIso,
-          })}
+          },
+        )}
         )
       `;
       for (let ordinal = 201; ordinal <= 300; ordinal += 1) {

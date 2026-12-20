@@ -211,7 +211,7 @@ const writeEvents = <CE, PE>(
         if (imported?.nativeThreadRef != null) {
           const owners = yield* input.sql`
             SELECT provider_thread_id
-            FROM orchestration_v2_projection_provider_threads
+            FROM exodus_runtime_threads
             WHERE driver = ${imported.driver}
               AND provider_instance_id = ${imported.providerInstanceId}
               AND thread_id IS NOT ${imported.appThreadId}

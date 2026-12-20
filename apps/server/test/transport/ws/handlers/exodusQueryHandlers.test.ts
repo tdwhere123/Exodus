@@ -727,22 +727,19 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         )
       `;
     yield* sql`
-        INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-          provider_thread_id, status, payload_json, provider_instance_id
-        ) VALUES (
-          'attempt-rpc-1', ${threadId}, ${runId}, 1, 'attempt-rpc-1', 'pi',
-          ${threadId}, 'completed', '{}', ${piMain}
-        )
+        INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+        VALUES ('attempt-rpc-1', ${threadId}, ${JSON.stringify({ id: "attempt-rpc-1", runId, attemptOrdinal: 1, rootNodeId: "attempt-rpc-1", providerThreadId: threadId, providerInstanceId: piMain, status: "completed" })})
       `;
     yield* sql`
-        INSERT INTO orchestration_v2_projection_provider_turns (
-          provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
-          ordinal, status, payload_json
-        ) VALUES (
-          'pt-rpc-1', ${threadId}, ${threadId}, 'attempt-rpc-1', 'attempt-rpc-1',
-          1, 'completed',
+        INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
+        VALUES ('pt-rpc-1', ${threadId},
           ${JSON.stringify({
+            id: "pt-rpc-1",
+            providerThreadId: threadId,
+            nodeId: "attempt-rpc-1",
+            runAttemptId: "attempt-rpc-1",
+            ordinal: 1,
+            status: "completed",
             turnTokenUsage: {
               usageScope: "main_agent",
               hasSubagents: false,

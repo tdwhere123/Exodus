@@ -462,7 +462,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
           }
           // Sessions can outlive their run and can be shared across app threads.
           const sessionRows = yield* sql<{ payload_json: string }>`
-            SELECT payload_json FROM orchestration_v2_projection_provider_sessions
+            SELECT payload_json FROM exodus_runtime_sessions
             WHERE status != 'stopped'
           `.pipe(NodeSqliteClient.readOnly);
           const sessions = yield* Effect.forEach(sessionRows, (row) =>

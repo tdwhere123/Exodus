@@ -162,7 +162,7 @@ export function makeThreadListings(deps: {
             )
             OR t.thread_id IN (
               SELECT provider_thread.thread_id
-              FROM orchestration_v2_projection_provider_threads provider_thread
+              FROM exodus_runtime_threads provider_thread
               WHERE CASE WHEN json_valid(provider_thread.payload_json)
                 THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
                 ELSE 0 END

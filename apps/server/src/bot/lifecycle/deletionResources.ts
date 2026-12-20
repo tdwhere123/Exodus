@@ -265,11 +265,11 @@ export const stopActiveRuns = Effect.fn("ExodusLifecycle.stopActiveRuns")(functi
   if (manager !== undefined) {
     const sessions = yield* sql<{ threadId: ThreadId; sessionId: ProviderSessionId }>`
         SELECT thread_id AS threadId, provider_session_id AS sessionId
-        FROM orchestration_v2_projection_provider_session_bindings
+        FROM exodus_runtime_session_bindings
         WHERE thread_id IN (${ownedThreads})
         UNION
         SELECT thread_id AS threadId, provider_session_id AS sessionId
-        FROM orchestration_v2_projection_provider_threads
+        FROM exodus_runtime_threads
         WHERE thread_id IN (${ownedThreads}) AND provider_session_id IS NOT NULL
       `;
     for (const { threadId, sessionId } of sessions) {
@@ -299,7 +299,7 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
   const files = yield* sql<{ sessionFile: string }>`
       WITH pi_files AS (
         SELECT thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS session_file
-        FROM orchestration_v2_projection_provider_threads WHERE driver = 'pi'
+        FROM exodus_runtime_threads WHERE driver = 'pi'
         UNION
         SELECT thread_id, session_file FROM exodus_compaction_records WHERE session_file IS NOT NULL
       )

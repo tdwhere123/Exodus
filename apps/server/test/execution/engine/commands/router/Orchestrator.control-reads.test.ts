@@ -886,10 +886,8 @@ it.effect(
         (node_id, thread_id, run_id, root_node_id, kind, status, payload_json)
         VALUES ('obsolete-task', ${threadId}, 'old-run', 'old-node', 'subagent', 'completed',
           '{"obsolete":true}')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
-        (provider_thread_id, thread_id, provider, status, updated_at, payload_json)
-        VALUES ('obsolete-task-thread', 'old-child', 'codex', 'idle', ${DateTime.formatIso(now)},
-          '{"obsolete":true}')`;
+      yield* sql`INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+        VALUES ('obsolete-task-thread', ${JSON.stringify({ id: "obsolete-task-thread", appThreadId: "old-child", driver: "codex", providerInstanceId: "codex", status: "idle", updatedAt: DateTime.formatIso(now), obsolete: true })})`;
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("dispatch-with-old-history"),
@@ -912,7 +910,7 @@ it.effect(
       yield* sql`DELETE FROM orchestration_v2_projection_subagents
         WHERE subagent_id = 'obsolete-task'`;
       yield* sql`DELETE FROM orchestration_v2_projection_nodes WHERE node_id = 'obsolete-task'`;
-      yield* sql`DELETE FROM orchestration_v2_projection_provider_threads
+      yield* sql`DELETE FROM exodus_runtime_threads
         WHERE provider_thread_id = 'obsolete-task-thread'`;
       yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
@@ -1910,6 +1908,14 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
   }).pipe(Effect.provide(layerTest)),
 );
 
+function historyPayload(table: string) {
+  if (table === "exodus_run_attempts")
+    return "json_set(payload_json, '$.id', attempt_id || ':history:' || history.n, '$.runId', run_id || ':history:' || history.n)";
+  if (table === "exodus_runtime_turns")
+    return "json_set(payload_json, '$.id', provider_turn_id || ':history:' || history.n, '$.runAttemptId', run_attempt_id || ':history:' || history.n, '$.ordinal', ordinal + history.n)";
+  return "payload_json";
+}
+
 it.effect("starts, finishes and follows up a task without reading the parent's history", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -2124,11 +2130,13 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
         .all()
         .map((column) => String(column.name));
       const values = columns.map((column) =>
-        column === key || renamed.includes(column)
-          ? `CASE WHEN ${column} = '${parentThreadId}' THEN ${column} ELSE ${column} || ':history:' || history.n END`
-          : column === "ordinal"
-            ? "ordinal + history.n"
-            : column,
+        column === "payload_json"
+          ? historyPayload(name)
+          : column === key || renamed.includes(column)
+            ? `CASE WHEN ${column} = '${parentThreadId}' THEN ${column} ELSE ${column} || ':history:' || history.n END`
+            : column === "ordinal"
+              ? "ordinal + history.n"
+              : column,
       );
       copy.exec(`WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 300)
         INSERT INTO ${name} (${columns.join(", ")})
@@ -2146,11 +2154,9 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
     // The history's runs have ended; only the parent's own run is still going.
     copy.exec(`UPDATE exodus_runs
       SET status = 'completed', completed_at = requested_at WHERE run_id LIKE '%:history:%'`);
-    addHistory("orchestration_v2_projection_run_attempts", "attempt_id", ["run_id"]);
+    addHistory("exodus_run_attempts", "attempt_id", []);
     addHistory("exodus_messages", "message_id");
-    addHistory("orchestration_v2_projection_provider_turns", "provider_turn_id", [
-      "run_attempt_id",
-    ]);
+    addHistory("exodus_runtime_turns", "provider_turn_id");
     if (hasStat) assert.isAtMost(readSteps(), shortSteps * 1.1);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -2289,9 +2295,9 @@ it.effect("records a secret and a link card without reading the thread's history
     const short = replay();
     const history: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
       ["exodus_runs", "run_id", []],
-      ["orchestration_v2_projection_run_attempts", "attempt_id", ["run_id"]],
+      ["exodus_run_attempts", "attempt_id", []],
       ["orchestration_v2_projection_nodes", "node_id", ["run_id"]],
-      ["orchestration_v2_projection_provider_turns", "provider_turn_id", ["run_attempt_id"]],
+      ["exodus_runtime_turns", "provider_turn_id", []],
     ];
     for (const [name, key, renamed] of history) {
       const columns = copy
@@ -2299,11 +2305,13 @@ it.effect("records a secret and a link card without reading the thread's history
         .all()
         .map((column) => String(column.name));
       const values = columns.map((column) =>
-        column === key || renamed.includes(column)
-          ? `${column} || ':history:' || history.n`
-          : column === "ordinal"
-            ? "ordinal + history.n"
-            : column,
+        column === "payload_json"
+          ? historyPayload(name)
+          : column === key || renamed.includes(column)
+            ? `${column} || ':history:' || history.n`
+            : column === "ordinal"
+              ? "ordinal + history.n"
+              : column,
       );
       copy.exec(`WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 2000)
         INSERT INTO ${name} (${columns.join(", ")})

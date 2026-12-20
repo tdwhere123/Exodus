@@ -193,7 +193,7 @@ const writeIfProviderThreadUnchangedEffect = <NE, GE, AE, CE>(
       input,
       input.sql<{ readonly payload_json: string }>`
           SELECT payload_json
-          FROM orchestration_v2_projection_provider_threads
+          FROM exodus_runtime_threads
           WHERE provider_thread_id = ${writeInput.expected.id}
           LIMIT 1
         `,

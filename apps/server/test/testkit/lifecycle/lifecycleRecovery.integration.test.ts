@@ -456,18 +456,16 @@ it.live(
           const managedSession = path.join(sessionsDir, path.basename(sessionFile));
           yield* fs.copyFile(sessionFile, managedSession);
           yield* sql`
-            UPDATE orchestration_v2_projection_provider_threads
+            UPDATE exodus_runtime_threads
             SET payload_json = json_set(payload_json, '$.nativeThreadRef.nativeId', ${managedSession})
             WHERE provider_thread_id = ${turn.providerThreadId}
           `;
           yield* sql`
-            INSERT INTO orchestration_v2_projection_provider_threads (
-              provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
-            )
-            SELECT 'escaped-session', thread_id, provider, driver, 'unloaded', updated_at,
-              json_set(payload_json, '$.id', 'escaped-session', '$.status', 'unloaded',
+            INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+            SELECT 'escaped-session',
+              json_set(payload_json, '$.id', 'escaped-session', '$.status', 'not_loaded',
                 '$.nativeThreadRef.nativeId', ${escapedSession})
-            FROM orchestration_v2_projection_provider_threads
+            FROM exodus_runtime_threads
             WHERE provider_thread_id = ${turn.providerThreadId}
           `;
           const escapedBindingId = caller.bindingId.replaceAll("'", "''");

@@ -1,5 +1,23 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusIndex1Ddl = [
+  `CREATE INDEX exodus_runtime_threads_thread_idx ON exodus_runtime_threads(thread_id)`,
+  `CREATE INDEX exodus_runtime_threads_session_idx ON exodus_runtime_threads(provider_session_id)`,
+  `CREATE INDEX exodus_runtime_threads_owner_idx ON exodus_runtime_threads(owner_node_id)`,
+  `CREATE INDEX exodus_runtime_threads_instance_status_idx ON exodus_runtime_threads(provider_instance_id, status)
+  `,
+  `CREATE INDEX exodus_runtime_threads_pending_tasks_idx
+    ON exodus_runtime_threads(thread_id)
+    WHERE CASE WHEN json_valid(payload_json)
+      THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
+      ELSE 0 END
+  `,
+  `CREATE UNIQUE INDEX exodus_run_attempts_run_ordinal_idx ON exodus_run_attempts(run_id, attempt_ordinal)`,
+  `CREATE INDEX exodus_run_attempts_thread_idx ON exodus_run_attempts(thread_id, run_id)`,
+  `CREATE INDEX exodus_runtime_turns_thread_idx ON exodus_runtime_turns(thread_id)`,
+  `CREATE UNIQUE INDEX exodus_runtime_turns_thread_ordinal_idx ON exodus_runtime_turns(provider_thread_id, ordinal)`,
+  `CREATE INDEX exodus_runtime_turns_attempt_idx ON exodus_runtime_turns(run_attempt_id)`,
+  `CREATE INDEX exodus_runtime_sessions_thread_idx ON exodus_runtime_sessions(thread_id)`,
+  `CREATE INDEX exodus_runtime_session_bindings_thread_idx ON exodus_runtime_session_bindings(thread_id)`,
   `CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)`,
   `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
   `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,

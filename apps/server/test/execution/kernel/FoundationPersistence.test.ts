@@ -1452,7 +1452,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       yield* assertCrossThreadProjection;
       assert.isTrue((yield* maintenance.verify).valid);
       yield* sql`
-        UPDATE orchestration_v2_projection_provider_threads SET payload_json = '{}'
+        UPDATE exodus_runtime_threads SET payload_json = json_remove(payload_json, '$.handoffIds')
         WHERE provider_thread_id = ${childProviderThreadId}
       `;
       assert.deepEqual(

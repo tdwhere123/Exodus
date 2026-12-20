@@ -456,6 +456,16 @@ it.effect(
 
       const removeFiles: Array<string> = [avatar, compactionSession];
       const keepFiles: Array<string> = [userFile];
+      const sessionRecord = (id: string, appThreadId: string, nativeId: string) =>
+        JSON.stringify({
+          id,
+          appThreadId,
+          driver: "pi",
+          providerInstanceId: "pi",
+          status: "not_loaded",
+          updatedAt: timestamp,
+          nativeThreadRef: { nativeId },
+        });
       for (const binding of [main, fork, worker, roomActor, sibling]) {
         const isPrivate = [main, fork, worker].includes(binding);
         const ownedFiles = isPrivate ? removeFiles : keepFiles;
@@ -466,22 +476,16 @@ it.effect(
         yield* fs.writeFileString(htmlFile, "<p>render</p>");
         ownedFiles.push(sessionFile, htmlFile);
         yield* sql`
-        INSERT INTO orchestration_v2_projection_provider_threads (
-          provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
-        ) VALUES (
-          ${`provider-${binding.threadId}`}, ${binding.threadId}, 'pi', 'pi', 'unloaded', ${timestamp},
-          ${JSON.stringify({ nativeThreadRef: { nativeId: sessionFile } })}
-        )
+        INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+        VALUES (${`provider-${binding.threadId}`}, ${sessionRecord(`provider-${binding.threadId}`, binding.threadId, sessionFile)})
       `;
       }
       const redirect = path.join(sessionsDir, "linked.jsonl");
       yield* fs.symlink(userFile, redirect);
       yield* sql`
-      INSERT INTO orchestration_v2_projection_provider_threads (
-        provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json
-      ) VALUES
-        ('external', ${main.threadId}, 'pi', 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: userFile } })}),
-        ('symlink', ${main.threadId}, 'pi', 'pi', 'unloaded', ${timestamp}, ${JSON.stringify({ nativeThreadRef: { nativeId: redirect } })})
+      INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+      VALUES ('external', ${sessionRecord("external", main.threadId, userFile)}),
+             ('symlink', ${sessionRecord("symlink", main.threadId, redirect)})
     `;
       const fileId = createAttachmentId(main.threadId, "png")!;
       const privateAttachment = path.join(config.attachmentsDir, `${fileId}.png`);

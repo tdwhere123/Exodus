@@ -30,19 +30,11 @@
       "provider_instance_id": "claudeAgent"
     }
   ],
-  "orchestration_v2_projection_run_attempts": [
+  "exodus_run_attempts": [
     {
       "attempt_id": "issue-21397-run_attempts-1",
       "thread_id": "issue-21397-thread",
-      "run_id": "issue-21397-runs-1",
-      "attempt_ordinal": 1,
-      "root_node_id": "issue-21397-nodes-1",
-      "provider": "claudeAgent",
-      "provider_thread_id": "issue-21397-provider_threads-1",
-      "provider_turn_id": null,
-      "status": "completed",
-      "payload_json": "{\"id\":\"issue-21397-run_attempts-1\",\"nativeThreadId\":\"issue-21397-native\",\"runId\":\"issue-21397-runs-1\",\"attemptOrdinal\":1,\"rootNodeId\":\"issue-21397-nodes-1\",\"providerInstanceId\":\"claudeAgent\",\"providerThreadId\":\"issue-21397-provider_threads-1\",\"providerTurnId\":null,\"reason\":\"initial\",\"status\":\"completed\",\"startedAt\":\"2026-10-22T13:06:24.761Z\",\"completedAt\":\"2026-10-22T13:09:08.234Z\"}",
-      "provider_instance_id": "claudeAgent"
+      "payload_json": "{\"id\":\"issue-21397-run_attempts-1\",\"nativeThreadId\":\"issue-21397-native\",\"runId\":\"issue-21397-runs-1\",\"attemptOrdinal\":1,\"rootNodeId\":\"issue-21397-nodes-1\",\"providerInstanceId\":\"claudeAgent\",\"providerThreadId\":\"issue-21397-provider_threads-1\",\"providerTurnId\":null,\"reason\":\"initial\",\"status\":\"completed\",\"startedAt\":\"2026-10-22T13:06:24.761Z\",\"completedAt\":\"2026-10-22T13:09:08.234Z\"}"
     }
   ],
   "orchestration_v2_projection_nodes": [
@@ -63,33 +55,16 @@
       "payload_json": "{\"id\":\"issue-21397-nodes-1\",\"threadId\":\"issue-21397-thread\",\"runId\":\"issue-21397-runs-1\",\"parentNodeId\":null,\"rootNodeId\":\"issue-21397-nodes-1\",\"kind\":\"root_turn\",\"status\":\"completed\",\"countsForRun\":true,\"providerThreadId\":\"issue-21397-provider_threads-1\",\"providerTurnId\":null,\"nativeItemRef\":null,\"runtimeRequestId\":null,\"checkpointScopeId\":null,\"startedAt\":\"2026-10-22T13:06:24.761Z\",\"completedAt\":\"2026-10-22T13:09:08.253Z\"}"
     }
   ],
-  "orchestration_v2_projection_provider_threads": [
+  "exodus_runtime_threads": [
     {
       "provider_thread_id": "issue-21397-provider_threads-1",
-      "thread_id": "issue-21397-thread",
-      "owner_node_id": null,
-      "provider": "claudeAgent",
-      "provider_session_id": null,
-      "status": "idle",
-      "first_run_ordinal": 1,
-      "last_run_ordinal": 1,
-      "updated_at": "2026-10-22T13:09:08.234Z",
-      "payload_json": "{\"id\": \"issue-21397-provider_threads-1\", \"driver\": \"claudeAgent\", \"providerInstanceId\": \"claudeAgent\", \"providerSessionId\": null, \"appThreadId\": \"issue-21397-thread\", \"ownerNodeId\": null, \"nativeConversationHeadRef\": null, \"status\": \"idle\", \"firstRunOrdinal\": 1, \"lastRunOrdinal\": 1, \"handoffIds\": [], \"forkedFrom\": null, \"pendingBackgroundTasks\": [], \"contextUsage\": null, \"nativeMetadata\": null, \"goal\": null, \"createdAt\": \"2026-10-22T13:06:24.676Z\", \"updatedAt\": \"2026-10-22T13:09:08.234Z\", \"nativeThreadRef\": {\"driver\": \"claudeAgent\", \"nativeId\": \"issue-21397-native\", \"strength\": \"strong\"}}",
-      "driver": "claudeAgent",
-      "provider_instance_id": "claudeAgent"
+      "payload_json": "{\"id\": \"issue-21397-provider_threads-1\", \"driver\": \"claudeAgent\", \"providerInstanceId\": \"claudeAgent\", \"providerSessionId\": null, \"appThreadId\": \"issue-21397-thread\", \"ownerNodeId\": null, \"nativeConversationHeadRef\": null, \"status\": \"idle\", \"firstRunOrdinal\": 1, \"lastRunOrdinal\": 1, \"handoffIds\": [], \"forkedFrom\": null, \"pendingBackgroundTasks\": [], \"contextUsage\": null, \"nativeMetadata\": null, \"goal\": null, \"createdAt\": \"2026-10-22T13:06:24.676Z\", \"updatedAt\": \"2026-10-22T13:09:08.234Z\", \"nativeThreadRef\": {\"driver\": \"claudeAgent\", \"nativeId\": \"issue-21397-native\", \"strength\": \"strong\"}}"
     }
   ],
-  "orchestration_v2_projection_provider_turns": [
+  "exodus_runtime_turns": [
     {
       "provider_turn_id": "issue-21397-provider_turns-1",
       "thread_id": "issue-21397-thread",
-      "provider_thread_id": "issue-21397-provider_threads-1",
-      "node_id": "issue-21397-nodes-1",
-      "run_attempt_id": "issue-21397-run_attempts-1",
-      "ordinal": 1,
-      "status": "completed",
-      "started_at": "2026-10-22T13:06:25.539Z",
-      "completed_at": "2026-10-22T13:09:08.225Z",
       "payload_json": "{\"id\": \"issue-21397-provider_turns-1\", \"providerThreadId\": \"issue-21397-provider_threads-1\", \"nodeId\": \"issue-21397-nodes-1\", \"runAttemptId\": \"issue-21397-run_attempts-1\", \"nativeTurnRef\": null, \"ordinal\": 1, \"status\": \"completed\", \"startedAt\": \"2026-10-22T13:06:25.539Z\", \"completedAt\": \"2026-10-22T13:09:08.225Z\"}"
     }
   ],

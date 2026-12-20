@@ -141,7 +141,7 @@ export function makeCanonicalProjection(deps: {
                 WHERE thread_id = ${threadId} AND status IN ('pending','starting','running','waiting')
                   AND NOT ${todoListOfSettledRun(sql`live`)}
                 UNION
-                SELECT root_node_id FROM orchestration_v2_projection_run_attempts
+                SELECT root_node_id FROM exodus_run_attempts
                 WHERE thread_id = ${threadId} AND (
                   status IN ('pending','starting','running','waiting')
                   OR run_id IN (SELECT value FROM json_each(${cohortRunIds}))
@@ -159,7 +159,7 @@ export function makeCanonicalProjection(deps: {
                 SELECT parent_node_id FROM orchestration_v2_projection_subagents
                 WHERE thread_id = ${threadId} AND status IN ('pending','starting','running','waiting')
                 UNION
-                SELECT node_id FROM orchestration_v2_projection_provider_turns
+                SELECT node_id FROM exodus_runtime_turns
                 WHERE thread_id = ${threadId} AND status IN ('starting','running','waiting')
                 UNION
                 SELECT parent.parent_node_id FROM orchestration_v2_projection_nodes AS parent
@@ -218,7 +218,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("attempts")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_run_attempts
+            SELECT payload_json FROM exodus_run_attempts
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','starting','running','waiting')
                 OR run_id IN (SELECT value FROM json_each(${cohorts.runIds})))
@@ -251,10 +251,10 @@ export function makeCanonicalProjection(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT DISTINCT sessions.payload_json
-            FROM orchestration_v2_projection_provider_sessions AS sessions
-            INNER JOIN orchestration_v2_projection_provider_session_bindings AS bindings
+            FROM exodus_runtime_sessions AS sessions
+            INNER JOIN exodus_runtime_session_bindings AS bindings
               ON bindings.provider_session_id = sessions.provider_session_id
-            LEFT JOIN orchestration_v2_projection_provider_threads AS threads
+            LEFT JOIN exodus_runtime_threads AS threads
               ON threads.provider_session_id = sessions.provider_session_id
             WHERE bindings.thread_id = ${threadId}
               AND (sessions.status IN ('starting','running','waiting')
@@ -264,7 +264,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("providerThreads")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_provider_threads
+            SELECT payload_json FROM exodus_runtime_threads
             WHERE (thread_id = ${threadId} AND status = 'active')
               OR provider_thread_id IN (SELECT value FROM json_each(${cohorts.providerThreadIds}))
               OR owner_node_id IN (SELECT value FROM json_each(${cohorts.nodeIds}))
@@ -273,7 +273,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("providerTurns")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_provider_turns
+            SELECT payload_json FROM exodus_runtime_turns
             WHERE thread_id = ${threadId}
               AND (status IN ('starting','running','waiting')
                 OR provider_turn_id IN (SELECT value FROM json_each(${cohorts.providerTurnIds}))

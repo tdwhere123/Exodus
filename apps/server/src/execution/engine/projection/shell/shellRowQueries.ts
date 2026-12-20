@@ -87,7 +87,7 @@ const queryShellRunItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyAr
                     run.status = 'rolled_back'
                     AND EXISTS (
                       SELECT 1
-                      FROM orchestration_v2_projection_run_attempts AS attempt
+                      FROM exodus_run_attempts AS attempt
                       WHERE attempt.run_id = run.run_id
                         AND attempt.status = 'cancelled'
                     )
@@ -312,8 +312,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               (
                 SELECT json_extract(session.payload_json, '$.lastError')
                 -- Keep bindings outermost: one provider instance can hold every session.
-                FROM orchestration_v2_projection_provider_session_bindings binding
-                CROSS JOIN orchestration_v2_projection_provider_sessions session
+                FROM exodus_runtime_session_bindings binding
+                CROSS JOIN exodus_runtime_sessions session
                   ON session.provider_session_id = binding.provider_session_id
                 WHERE binding.thread_id = t.thread_id
                   AND session.provider_instance_id = t.provider_instance_id
@@ -494,12 +494,12 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
     threadIds === undefined
       ? sql<PayloadRow & { readonly thread_id: string }>`
             SELECT thread_id, payload_json
-            FROM orchestration_v2_projection_provider_threads
+            FROM exodus_runtime_threads
             WHERE thread_id IS NOT NULL
           `
       : sql<PayloadRow & { readonly thread_id: string }>`
             SELECT thread_id, payload_json
-            FROM orchestration_v2_projection_provider_threads
+            FROM exodus_runtime_threads
             WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
           `;
 
@@ -510,7 +510,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
       SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id
       FROM orchestration_v2_projection_turn_items i
         INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
-      LEFT JOIN orchestration_v2_projection_provider_threads p
+      LEFT JOIN exodus_runtime_threads p
         ON p.provider_thread_id = i.provider_thread_id
       LEFT JOIN exodus_runs r
         ON r.run_id = i.run_id

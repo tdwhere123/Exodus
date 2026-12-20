@@ -123,6 +123,8 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         yield* sql`INSERT INTO orchestration_v2_projection_threads
           (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
           VALUES (${threadId}, ${projectId}, ${threadId}, 'codex', 'full-access', 'default', '2026-08-01', ${updatedAt}, ${payload})`;
+        yield* sql`INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+          VALUES (${`runtime-${threadId}`}, ${JSON.stringify({ id: `runtime-${threadId}`, appThreadId: threadId, driver: "codex", providerInstanceId: "codex", status: "idle", updatedAt })})`;
         yield* sql`INSERT INTO exodus_runs
           (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
           VALUES (${`run-${threadId}`}, ${threadId}, 1, 'codex', ${runStatus}, '2026-08-01', '{}')`;
@@ -130,10 +132,10 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
           (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
           VALUES (${`event-${threadId}`}, 'thread', ${threadId}, 0, 'thread.created', '2026-08-01', 'user', '{}', '{}', 2)`;
       }
-      yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions
-        (provider_session_id, thread_id, provider, status, updated_at, payload_json)
-        VALUES ('session-shared', 'running-thread', 'codex', 'stopped', '2026-08-01', '{}')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
+      yield* sql`INSERT INTO exodus_runtime_sessions
+        (provider_session_id, thread_id, payload_json)
+        VALUES ('session-shared', 'running-thread', '{"id":"session-shared","providerInstanceId":"codex","status":"stopped","updatedAt":"2026-08-01"}')`;
+      yield* sql`INSERT INTO exodus_runtime_session_bindings
         (provider_session_id, thread_id)
         VALUES ('session-shared', 'running-thread'), ('session-shared', 'stopped-thread')`;
       yield* sql`INSERT INTO exodus_handoff_evidence
@@ -262,8 +264,11 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
             SELECT thread_id FROM orchestration_v2_projection_threads ORDER BY thread_id`;
           const events = yield* sql<{ stream_id: string }>`
             SELECT stream_id FROM exodus_domain_events ORDER BY stream_id`;
+          const runtimeThreads = yield* sql<{
+            thread_id: string;
+          }>`SELECT thread_id FROM exodus_runtime_threads ORDER BY thread_id`;
           const sessions = yield* sql<{ provider_session_id: string }>`
-            SELECT provider_session_id FROM orchestration_v2_projection_provider_sessions`;
+            SELECT provider_session_id FROM exodus_runtime_sessions`;
           const [pullRequest] = yield* sql<{ url: string | null; watch: string | null }>`
             SELECT
               json_extract(payload_json, '$.pullRequests[0].url') AS url,
@@ -280,13 +285,14 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
               (SELECT COUNT(*) FROM auth_sessions) AS auth,
               (SELECT COUNT(*) FROM exodus_handoff_evidence) AS transfers,
               (SELECT COUNT(*) FROM peer_environment_links) AS links`;
-          return { threads, events, sessions, pullRequest, project, leftovers };
+          return { threads, runtimeThreads, events, sessions, pullRequest, project, leftovers };
         }),
       );
       assert.deepStrictEqual(
         kept.threads.map((row) => row.thread_id),
         ["fork-thread", "settled-thread", "stopped-thread"],
       );
+      assert.deepStrictEqual(kept.runtimeThreads, kept.threads);
       assert.deepStrictEqual(
         kept.events.map((row) => row.stream_id),
         ["fork-thread", "settled-thread", "stopped-thread"],

@@ -317,8 +317,8 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
     WHERE run.provider_instance_id IS NOT NULL AND binding.bot_id IS NOT NULL
   `;
   const turnsReady =
-    (yield* tableExists("orchestration_v2_projection_provider_turns")) &&
-    (yield* tableExists("orchestration_v2_projection_run_attempts")) &&
+    (yield* tableExists("exodus_runtime_turns")) &&
+    (yield* tableExists("exodus_run_attempts")) &&
     (yield* tableExists("orchestration_v2_projection_nodes"));
   const payloads = new Map<string, unknown[]>();
   if (turnsReady && runs.length > 0) {
@@ -329,12 +329,12 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
       readonly payloadJson: unknown;
     }>`
       SELECT attempt.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
-      FROM orchestration_v2_projection_provider_turns AS turn
-      JOIN orchestration_v2_projection_run_attempts AS attempt ON attempt.attempt_id = turn.run_attempt_id
+      FROM exodus_runtime_turns AS turn
+      JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = turn.run_attempt_id
       WHERE attempt.run_id IN ${sql.in(runIds)}
       UNION
       SELECT node.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
-      FROM orchestration_v2_projection_provider_turns AS turn
+      FROM exodus_runtime_turns AS turn
       JOIN orchestration_v2_projection_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
     `;

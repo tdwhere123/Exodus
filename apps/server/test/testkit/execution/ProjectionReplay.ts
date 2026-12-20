@@ -106,13 +106,13 @@ export const layer: Layer.Layer<
           yield* sql`DELETE FROM orchestration_v2_projection_turn_items`;
           yield* sql`DELETE FROM exodus_messages`;
           yield* sql`DELETE FROM exodus_runtime_interactions`;
-          yield* sql`DELETE FROM orchestration_v2_projection_provider_turns`;
-          yield* sql`DELETE FROM orchestration_v2_projection_provider_threads`;
-          yield* sql`DELETE FROM orchestration_v2_projection_provider_session_bindings`;
-          yield* sql`DELETE FROM orchestration_v2_projection_provider_sessions`;
+          yield* sql`DELETE FROM exodus_runtime_turns`;
+          yield* sql`DELETE FROM exodus_runtime_threads`;
+          yield* sql`DELETE FROM exodus_runtime_session_bindings`;
+          yield* sql`DELETE FROM exodus_runtime_sessions`;
           yield* sql`DELETE FROM orchestration_v2_projection_subagents`;
           yield* sql`DELETE FROM orchestration_v2_projection_nodes`;
-          yield* sql`DELETE FROM orchestration_v2_projection_run_attempts`;
+          yield* sql`DELETE FROM exodus_run_attempts`;
           yield* sql`DELETE FROM exodus_runs`;
           yield* sql`DELETE FROM orchestration_v2_projection_threads`;
           yield* sql`DELETE FROM exodus_timeline_positions`;

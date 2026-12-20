@@ -190,7 +190,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
         WHERE thread_id = ${threadId} AND status IN ('rolled_back', 'queued', 'cancelled')`,
       sql<{ runId: RunId; rootNodeId: NodeId; status: "superseded" }>`
         SELECT run_id AS runId, root_node_id AS rootNodeId, status
-        FROM orchestration_v2_projection_run_attempts
+        FROM exodus_run_attempts
         WHERE thread_id = ${threadId} AND status = 'superseded'`,
     ]);
     const stopRequests =

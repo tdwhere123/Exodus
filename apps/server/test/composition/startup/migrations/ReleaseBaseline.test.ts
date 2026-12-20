@@ -219,6 +219,8 @@ it.effect(
           "ExodusV010HandoffEvidence",
           "ExodusV010EventProgress",
           "ExodusV010ExecutionRecords",
+          "ExodusV010WorkspaceCheckpoints",
+          "ExodusV010RuntimeSessions",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");

@@ -133,7 +133,7 @@ export function makeControlQueries(deps: {
                         ended.ordinal DESC
                       LIMIT 1
                     )
-                    FROM orchestration_v2_projection_provider_threads AS roster
+                    FROM exodus_runtime_threads AS roster
                     WHERE roster.thread_id = ${threadId}
                       AND CASE WHEN json_valid(roster.payload_json)
                         THEN json_array_length(roster.payload_json, '$.pendingBackgroundTasks') > 0
@@ -151,7 +151,7 @@ export function makeControlQueries(deps: {
             `,
         attempts: sql<PayloadRow>`
               SELECT attempt.payload_json
-              FROM orchestration_v2_projection_run_attempts AS attempt
+              FROM exodus_run_attempts AS attempt
               WHERE attempt.thread_id = ${threadId}
                 AND attempt.run_id IN (
                   SELECT run_id FROM exodus_runs
@@ -218,11 +218,11 @@ export function makeControlQueries(deps: {
             `,
         providerSessions: sql<PayloadRow>`
               SELECT session.payload_json
-              FROM orchestration_v2_projection_provider_sessions AS session
+              FROM exodus_runtime_sessions AS session
               WHERE (
                   session.provider_session_id IN (
                     SELECT binding.provider_session_id
-                    FROM orchestration_v2_projection_provider_session_bindings AS binding
+                    FROM exodus_runtime_session_bindings AS binding
                     WHERE binding.thread_id = ${threadId}
                   )
                   AND (
@@ -232,7 +232,7 @@ export function makeControlQueries(deps: {
                       ELSE 0 END)
                     OR session.provider_session_id IN (
                       SELECT provider_thread.provider_session_id
-                      FROM orchestration_v2_projection_provider_threads AS provider_thread
+                      FROM exodus_runtime_threads AS provider_thread
                       WHERE provider_thread.provider_thread_id IN (
                         SELECT run.provider_thread_id
                         FROM exodus_runs AS run
@@ -248,7 +248,7 @@ export function makeControlQueries(deps: {
                   session.thread_id = ${threadId}
                   AND session.status NOT IN ('stopped', 'error')
                   AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_provider_session_bindings AS binding
+                    SELECT 1 FROM exodus_runtime_session_bindings AS binding
                     WHERE binding.provider_session_id = session.provider_session_id
                   )
                 )
@@ -256,15 +256,15 @@ export function makeControlQueries(deps: {
             `,
         providerThreads: sql<PayloadRow>`
               SELECT provider_thread.payload_json
-              FROM orchestration_v2_projection_provider_threads AS provider_thread
+              FROM exodus_runtime_threads AS provider_thread
               WHERE provider_thread.provider_thread_id IN (
-                  SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
+                  SELECT provider_thread_id FROM exodus_runtime_threads
                   WHERE thread_id = ${threadId}
                   UNION
                   -- Start with non-null owners; a thread can have a large settled node history.
                   SELECT owned.provider_thread_id
-                  FROM orchestration_v2_projection_provider_threads AS owned
-                    INDEXED BY orchestration_v2_projection_provider_threads_owner_idx
+                  FROM exodus_runtime_threads AS owned
+                    INDEXED BY exodus_runtime_threads_owner_idx
                   CROSS JOIN orchestration_v2_projection_nodes AS owner
                     ON owner.node_id = owned.owner_node_id
                   WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
@@ -303,12 +303,12 @@ export function makeControlQueries(deps: {
             `,
         providerTurns: sql<PayloadRow>`
               SELECT provider_turn.payload_json
-              FROM orchestration_v2_projection_provider_turns AS provider_turn
+              FROM exodus_runtime_turns AS provider_turn
               WHERE provider_turn.thread_id = ${threadId}
                 AND provider_turn.status IN ('pending', 'starting', 'running', 'waiting')
                 AND (
                   provider_turn.run_attempt_id IN (
-                    SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+                    SELECT attempt_id FROM exodus_run_attempts
                     WHERE thread_id = ${threadId}
                       AND run_id IN (
                         SELECT run_id FROM exodus_runs
@@ -522,17 +522,17 @@ export function makeControlQueries(deps: {
         Effect.gen(function* () {
           yield* requireThread(threadId);
           const [threadRows, turnRows, attemptRows, messageRows] = yield* Effect.all([
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_threads
+            sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_threads
             WHERE provider_thread_id = ${target.providerThreadId} AND (
               thread_id = ${threadId}
               OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
               OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId})
             )`,
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_turns
+            sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_turns
             WHERE thread_id = ${threadId} AND provider_turn_id = ${target.providerTurnId}`,
             target.attemptId === undefined
               ? Effect.succeed([] as ReadonlyArray<PayloadRow>)
-              : sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_run_attempts
+              : sql<PayloadRow>`SELECT payload_json FROM exodus_run_attempts
               WHERE thread_id = ${threadId} AND attempt_id = ${target.attemptId}`,
             target.messageId === undefined
               ? Effect.succeed([] as ReadonlyArray<PayloadRow>)
@@ -578,9 +578,8 @@ export function makeControlQueries(deps: {
             rows[0] === undefined ? undefined : yield* decodeRunPayload(rows[0].payload_json);
           if (run === undefined) return { run, providerThread: undefined, providerTurn: undefined };
           const threadRows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = ${run.providerThreadId}`;
-          const turnRows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_turns
+            yield* sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_threads WHERE provider_thread_id = ${run.providerThreadId}`;
+          const turnRows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_turns
           WHERE provider_thread_id = ${run.providerThreadId}
             AND run_attempt_id = ${run.activeAttemptId}
             AND node_id = ${run.rootNodeId}
@@ -606,8 +605,8 @@ export function makeControlQueries(deps: {
         Effect.gen(function* () {
           const thread = yield* getThread(threadId);
           const sessionRows = yield* sql<PayloadRow>`
-          SELECT session.payload_json FROM orchestration_v2_projection_provider_sessions AS session
-          JOIN orchestration_v2_projection_provider_session_bindings AS binding
+          SELECT session.payload_json FROM exodus_runtime_sessions AS session
+          JOIN exodus_runtime_session_bindings AS binding
             ON binding.provider_session_id = session.provider_session_id
           WHERE binding.thread_id = ${threadId}
           ORDER BY session.updated_at ASC, session.provider_session_id ASC
@@ -616,10 +615,10 @@ export function makeControlQueries(deps: {
             targetInstanceId === undefined
               ? []
               : yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_provider_threads
+          SELECT payload_json FROM exodus_runtime_threads
           WHERE provider_thread_id = ${thread.activeProviderThreadId}
              OR provider_thread_id = (
-               SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
+               SELECT provider_thread_id FROM exodus_runtime_threads
                WHERE thread_id = ${threadId} AND owner_node_id IS NULL
                  AND provider_instance_id = ${targetInstanceId}
                ORDER BY updated_at DESC, provider_thread_id ASC LIMIT 1

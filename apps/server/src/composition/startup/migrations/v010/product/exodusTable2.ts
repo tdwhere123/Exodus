@@ -44,6 +44,57 @@ export const exodusTable2Ddl = [
       payload_json TEXT NOT NULL,
       provider_instance_id TEXT
     )`,
+  `CREATE TABLE exodus_run_attempts (
+      attempt_id TEXT PRIMARY KEY NOT NULL,
+      thread_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS attempt_id),
+      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED NOT NULL,
+      attempt_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.attemptOrdinal')) STORED NOT NULL,
+      root_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.rootNodeId')) STORED NOT NULL,
+      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED NOT NULL,
+      provider_turn_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerTurnId')) STORED,
+      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL
+    )`,
+  `CREATE TABLE exodus_runtime_threads (
+      provider_thread_id TEXT PRIMARY KEY NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_thread_id),
+      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.appThreadId')) STORED,
+      owner_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.ownerNodeId')) STORED,
+      driver TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.driver')) STORED NOT NULL,
+      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED NOT NULL,
+      provider_session_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerSessionId')) STORED,
+      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,
+      first_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.firstRunOrdinal')) STORED,
+      last_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.lastRunOrdinal')) STORED,
+      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL
+    )`,
+  `CREATE TABLE exodus_runtime_turns (
+      provider_turn_id TEXT PRIMARY KEY NOT NULL,
+      thread_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_turn_id),
+      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED NOT NULL,
+      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,
+      run_attempt_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runAttemptId')) STORED,
+      ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinal')) STORED NOT NULL,
+      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,
+      started_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.startedAt')) STORED,
+      completed_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.completedAt')) STORED
+    )`,
+  // The last event thread identifies detached sessions during recovery. Active
+  // membership is many-to-many and only changes on explicit attach or detach.
+  `CREATE TABLE exodus_runtime_sessions (
+      provider_session_id TEXT PRIMARY KEY NOT NULL,
+      thread_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_session_id),
+      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED NOT NULL,
+      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,
+      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL
+    )`,
+  `CREATE TABLE exodus_runtime_session_bindings (
+      provider_session_id TEXT NOT NULL REFERENCES exodus_runtime_sessions(provider_session_id) ON DELETE CASCADE,
+      thread_id TEXT NOT NULL,
+      PRIMARY KEY (provider_session_id, thread_id)
+    ) WITHOUT ROWID`,
   `CREATE TABLE exodus_runtime_interactions (
       runtime_request_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,

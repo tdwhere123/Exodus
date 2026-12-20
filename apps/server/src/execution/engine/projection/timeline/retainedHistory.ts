@@ -42,9 +42,9 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   ON run.run_id = item.run_id
                 LEFT JOIN orchestration_v2_projection_nodes AS node
                   ON ${window.deferWork ? 1 : 0} = 1 AND node.node_id = item.node_id
-                LEFT JOIN orchestration_v2_projection_run_attempts AS attempt
+                LEFT JOIN exodus_run_attempts AS attempt
                   ON ${window.deferWork ? 1 : 0} = 1 AND attempt.attempt_id = (
-                    SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+                    SELECT attempt_id FROM exodus_run_attempts
                     WHERE run_id = item.run_id AND root_node_id = COALESCE(node.root_node_id, item.node_id)
                     ORDER BY attempt_ordinal DESC LIMIT 1
                   )
@@ -73,7 +73,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                         run.status = 'rolled_back'
                         AND EXISTS (
                           SELECT 1
-                          FROM orchestration_v2_projection_run_attempts AS attempt
+                          FROM exodus_run_attempts AS attempt
                           WHERE attempt.run_id = run.run_id
                             AND attempt.status = 'cancelled'
                         )
@@ -106,7 +106,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     item.type = 'run_interrupt_result'
                     AND EXISTS (
                       SELECT 1
-                      FROM orchestration_v2_projection_run_attempts AS attempt
+                      FROM exodus_run_attempts AS attempt
                       WHERE attempt.run_id = item.run_id
                         AND attempt.root_node_id = item.node_id
                         AND attempt.status = 'superseded'
@@ -210,7 +210,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   AND live.status IN ('queued','preparing','starting','running','waiting')
                   AND ${window.requiredRunId ?? null} IS NULL
                   AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_run_attempts
+                    SELECT 1 FROM exodus_run_attempts
                     WHERE run_id = live.run_id AND status = 'superseded'
                   )
                 ORDER BY +live.ordinal ASC LIMIT 1
@@ -268,7 +268,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   SELECT status FROM exodus_runs
                   WHERE run_id = tail_runs.run_id
                 ) IS NOT 'completed' AND NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_run_attempts
+                  SELECT 1 FROM exodus_run_attempts
                   WHERE run_id = tail_runs.run_id AND status = 'superseded'
                 ) THEN tail.ordinal
                 ELSE COALESCE(

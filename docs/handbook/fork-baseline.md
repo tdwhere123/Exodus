@@ -35,6 +35,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Run attempts, runtime threads, turns and sessions now derive indexed fields
+from the stored record. Explicit attachments link a shared session to each
+thread. Recovery uses the last event thread only after the last detach.
+The development database copier filters generated thread keys while writing
+only ordinary columns.
+
 Pi turn admission now establishes Stop ownership before dispatch. A native
 acknowledgement cannot reopen a settled turn. The commit path builds the
 turn record from the admitted identity and records the native result once.

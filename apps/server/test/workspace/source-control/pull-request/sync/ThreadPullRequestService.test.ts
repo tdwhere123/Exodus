@@ -1014,7 +1014,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                 for (const table of [
                   "orchestration_v2_projection_turn_items",
                   "exodus_messages",
-                  "orchestration_v2_projection_provider_threads",
+                  "exodus_runtime_threads",
                   "exodus_runs",
                 ])
                   yield* sql.unsafe(`DROP TABLE ${table}`);

@@ -242,13 +242,8 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_run_attempts (
-          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
-          provider_thread_id, status, payload_json
-        ) VALUES (
-          ${cedarAttempt2}, ${cedarDelivery.threadId}, ${cedarRun2}, 1, 'node-1', 'pi',
-          'pi-cedar-2', 'running', '{}'
-        )
+        INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+        VALUES (${cedarAttempt2}, ${cedarDelivery.threadId}, ${JSON.stringify({ id: cedarAttempt2, runId: cedarRun2, attemptOrdinal: 1, rootNodeId: "node-1", providerThreadId: "pi-cedar-2", status: "running" })})
       `;
       const inflight = yield* beginRoomReply({
         roomId: created.room.roomId,

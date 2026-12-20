@@ -249,7 +249,7 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
   "peer_environment_links",
 ];
 
-const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";
+const PROVIDER_SESSIONS_TABLE = "exodus_runtime_sessions";
 const FTS5_SHADOW_SUFFIXES = ["_data", "_idx", "_content", "_docsize", "_config"];
 
 const quoteSqliteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -294,7 +294,7 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
         });
       }
       const threadColumns = yield* sql<{ name: string; notnull: number }>`
-        SELECT m.name, c."notnull" FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
+        SELECT m.name, c."notnull" FROM src.sqlite_master m, pragma_table_xinfo(m.name, 'src') c
         WHERE m.type = 'table' AND c.name = 'thread_id'`;
       const threadIdNullable = new Map(threadColumns.map((row) => [row.name, row.notnull === 0]));
       // Generated columns are in SELECT * but cannot be inserted, so copy only stored columns.
@@ -450,7 +450,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
     )`;
 
   const threadTables = yield* sql<{ name: string }>`
-    SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c
+    SELECT m.name FROM sqlite_master m, pragma_table_xinfo(m.name) c
     WHERE m.type = 'table' AND c.name = 'thread_id'
       AND m.name <> ${PROVIDER_SESSIONS_TABLE}`;
 
@@ -461,7 +461,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
       yield* sql`DELETE FROM ${sql(PROVIDER_SESSIONS_TABLE)}
         WHERE COALESCE(thread_id, '') NOT IN (SELECT thread_id FROM kept_threads)
           AND provider_session_id NOT IN (
-            SELECT provider_session_id FROM orchestration_v2_projection_provider_session_bindings
+            SELECT provider_session_id FROM exodus_runtime_session_bindings
             WHERE thread_id IN (SELECT thread_id FROM kept_threads)
           )`;
       for (const { name } of threadTables) {
