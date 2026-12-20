@@ -485,7 +485,6 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
                 providerThreadId: null,
                 childThreadId: null,
                 remoteChild: { environmentId, threadId: remoteThreadId, label: "Box" },
-                nativeTaskRef: null,
                 prompt: "Original",
                 title: "Worker",
                 model: modelSelection.model,

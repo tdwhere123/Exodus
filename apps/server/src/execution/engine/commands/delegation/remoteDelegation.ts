@@ -24,7 +24,7 @@ import {
   OrchestratorDispatchError,
 } from "../router/errors.ts";
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
-import { emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
+import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
 
 export type RemoteTaskMutationCommand = Extract<
   OrchestrationV2ServerCommand,
@@ -191,30 +191,7 @@ export function makeRemoteDelegationCommands({
       title: command.title ?? taskTitle,
       prompt: command.task,
       now,
-      task: {
-        id: taskNodeId,
-        threadId: command.parentThreadId,
-        runId: parentRun.id,
-        parentNodeId: command.parentNodeId,
-        origin: "app_owned",
-        createdBy: "agent",
-        driver: command.driver,
-        providerInstanceId: command.modelSelection.instanceId,
-        providerThreadId: null,
-        childThreadId: null,
-        remoteChild: command.remoteChild,
-        nativeTaskRef: null,
-        prompt: command.task,
-        title: command.title ?? null,
-        model: command.modelSelection.model,
-        modelSelection: command.modelSelection,
-        ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
-        status: "running",
-        result: null,
-        startedAt: now,
-        completedAt: null,
-        updatedAt: now,
-      },
+      task: createProjectedTask(command, taskNodeId, now),
       scopeDriver: true,
     });
   });

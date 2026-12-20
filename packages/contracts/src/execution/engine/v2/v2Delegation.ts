@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { strictStruct } from "../../../protocol/strictStruct.ts";
 
 import {
   CommandId,
@@ -26,7 +27,6 @@ import {
   kindUnionWithFallback,
   OrchestrationV2Actor,
   OrchestrationV2CreationFields,
-  OrchestrationV2ProviderRef,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./v2Primitives.ts";
 
@@ -89,55 +89,6 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
-/** Append-only: phases discovered at runtime join when they start. */
-export const OrchestrationV2WorkflowPhase = Schema.Struct({
-  index: NonNegativeInt,
-  title: TrimmedNonEmptyString,
-});
-export type OrchestrationV2WorkflowPhase = typeof OrchestrationV2WorkflowPhase.Type;
-
-/** Nested timestamps use epoch milliseconds; only top-level DateTimeUtc fields are remapped for JSON. */
-export const OrchestrationV2WorkflowAgent = Schema.Struct({
-  index: NonNegativeInt,
-  label: TrimmedNonEmptyString,
-  agentId: Schema.optional(TrimmedNonEmptyString),
-  childThreadId: Schema.optional(ThreadId),
-  state: Schema.Literals(["queued", "running", "completed", "failed"]),
-  phaseIndex: Schema.optional(NonNegativeInt),
-  phaseTitle: Schema.optional(TrimmedNonEmptyString),
-  model: Schema.optional(TrimmedNonEmptyString),
-  effort: Schema.optional(TrimmedNonEmptyString),
-  speed: Schema.optional(TrimmedNonEmptyString),
-  attempt: Schema.optional(NonNegativeInt),
-  totalTokens: Schema.optional(NonNegativeInt),
-  toolCalls: Schema.optional(NonNegativeInt),
-  durationMs: Schema.optional(NonNegativeInt),
-  queuedAt: Schema.optional(NonNegativeInt),
-  startedAt: Schema.optional(NonNegativeInt),
-  completedAt: Schema.optional(NonNegativeInt),
-  prompt: Schema.optional(Schema.NonEmptyString),
-  result: Schema.optional(Schema.NonEmptyString),
-});
-export type OrchestrationV2WorkflowAgent = typeof OrchestrationV2WorkflowAgent.Type;
-
-export const OrchestrationV2WorkflowRunHandles = Schema.Struct({
-  runId: Schema.optional(TrimmedNonEmptyString),
-  transcriptDir: Schema.optional(TrimmedNonEmptyString),
-  scriptPath: Schema.optional(TrimmedNonEmptyString),
-});
-export type OrchestrationV2WorkflowRunHandles = typeof OrchestrationV2WorkflowRunHandles.Type;
-
-export const OrchestrationV2SubagentWorkflow = Schema.Struct({
-  name: Schema.optional(TrimmedNonEmptyString),
-  runHandles: Schema.optional(OrchestrationV2WorkflowRunHandles),
-  phases: Schema.Array(OrchestrationV2WorkflowPhase),
-  agents: Schema.Array(OrchestrationV2WorkflowAgent),
-  totalTokens: Schema.optional(NonNegativeInt),
-  toolCalls: Schema.optional(NonNegativeInt),
-  durationMs: Schema.optional(NonNegativeInt),
-});
-export type OrchestrationV2SubagentWorkflow = typeof OrchestrationV2SubagentWorkflow.Type;
-
 /**
  * Where an app-owned task runs when it runs in a linked environment instead
  * of in a child thread here: that environment and the ordinary thread it runs
@@ -166,7 +117,7 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
-export const OrchestrationV2Subagent = Schema.Struct({
+export const OrchestrationV2Subagent = strictStruct({
   id: NodeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -178,7 +129,6 @@ export const OrchestrationV2Subagent = Schema.Struct({
   providerThreadId: Schema.NullOr(ProviderThreadId),
   childThreadId: Schema.NullOr(ThreadId),
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
-  nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
@@ -199,7 +149,6 @@ export const OrchestrationV2Subagent = Schema.Struct({
     "interrupted",
   ]),
   progress: Schema.optional(Schema.String),
-  workflow: Schema.optional(OrchestrationV2SubagentWorkflow),
   result: Schema.NullOr(Schema.String),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),

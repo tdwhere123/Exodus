@@ -3075,7 +3075,6 @@ it.effect(
                   label: "box worker",
                   runId: RunId.make("run:remote-never-worker"),
                 },
-                nativeTaskRef: null,
                 prompt: "Original worker task",
                 title: "Worker",
                 model: "gpt-5.4",

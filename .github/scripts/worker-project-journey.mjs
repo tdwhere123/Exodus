@@ -338,9 +338,12 @@ export async function exerciseWorkerProject({
       await button(request, "Approve").click();
       await request.waitFor({ state: "hidden" });
     }
+    markStage(`worker-project-${job.phase}-result`);
     await result.waitFor();
     NodeAssert.equal(await pending.count(), 0);
+    markStage(`worker-project-${job.phase}-back-to-origin`);
     await button(view.locator('[data-slot="worker-view-header"]'), "Back to origin").click();
+    markStage(`worker-project-${job.phase}-main-reply`);
     await page
       .locator('[data-slot="conversation-timeline-message"]')
       .getByText(job.returned, { exact: true })

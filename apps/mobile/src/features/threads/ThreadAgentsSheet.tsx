@@ -1,9 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  deriveWorkflowGroups,
-  projectedSubagentsToRuntime,
-  type ThreadTurnSubagents,
-} from "@exodus/client-runtime/execution";
+import type { ThreadTurnSubagents } from "@exodus/client-runtime/execution";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,
@@ -16,7 +12,6 @@ import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useMemo } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -26,7 +21,6 @@ import { environmentThreadDetails } from "../../state/threads";
 import { SubagentRow } from "./SubagentRow";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { SubagentStopButton } from "./SubagentStopButton";
-import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
@@ -55,20 +49,9 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
   const openLinkedRead = useOpenLinkedThreadRead();
   const insets = useSafeAreaInsets();
   const gt = useGT();
-  const messages = useMessages();
   const turn = useThreadTurnSubagents(target);
   const subagents = turn?.subagents ?? [];
   const hasLiveAgent = (turn?.liveCount ?? 0) > 0;
-  const workflowGroups = useMemo(
-    () =>
-      new Map(
-        deriveWorkflowGroups(projectedSubagentsToRuntime(subagents), messages).map((group) => [
-          group.workflow.id,
-          group,
-        ]),
-      ),
-    [messages, subagents],
-  );
 
   const openChildThread = (child: SubagentThreadTarget, title: string | null = null) => {
     void Haptics.selectionAsync();
@@ -107,29 +90,16 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
           <T>No agents in this turn.</T>
         </Text>
       ) : (
-        subagents.map((subagent) => {
-          const group = workflowGroups.get(subagent.id);
-          return group === undefined ? (
-            <View key={subagent.id} className="border-b border-border">
-              <AgentRow
-                subagent={subagent}
-                environmentId={target.environmentId}
-                tickSeconds={hasLiveAgent}
-                onOpen={openChildThread}
-              />
-            </View>
-          ) : (
-            <ThreadWorkflowGroup
-              key={subagent.id}
-              environmentId={target.environmentId}
+        subagents.map((subagent) => (
+          <View key={subagent.id} className="border-b border-border">
+            <AgentRow
               subagent={subagent}
-              group={group}
-              onOpen={(threadId) =>
-                openChildThread({ environmentId: target.environmentId, threadId })
-              }
+              environmentId={target.environmentId}
+              tickSeconds={hasLiveAgent}
+              onOpen={openChildThread}
             />
-          );
-        })
+          </View>
+        ))
       )}
     </ScrollView>
   );

@@ -483,7 +483,6 @@ it.effect("recovers only recorded follow-up results with SQLite projections", ()
       providerInstanceId,
       providerThreadId: null,
       childThreadId: child,
-      nativeTaskRef: null,
       prompt: "Check the follow-up.",
       title: null,
       model: null,

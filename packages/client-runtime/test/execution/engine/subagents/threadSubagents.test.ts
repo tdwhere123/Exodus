@@ -31,7 +31,6 @@ function subagent(
     providerInstanceId: ProviderInstanceId.make("codex"),
     providerThreadId: null,
     childThreadId: ThreadId.make("thread-child"),
-    nativeTaskRef: null,
     prompt: "Do the thing",
     title: "Worker",
     model: "gpt-5.4",
@@ -60,17 +59,11 @@ const finishedRun = run("run-1", "completed");
 
 describe("deriveThreadTurnSubagents", () => {
   it.each(["running", "completed"] as const)(
-    "keeps finished workflows after a later %s turn",
+    "omits finished delegations after a later %s turn",
     (status) => {
-      const workflow = subagent({
-        id: "workflow",
-        status: "completed",
-        workflow: { phases: [], agents: [] },
-      });
       const turn = deriveThreadTurnSubagents({
         runs: [finishedRun, run("run-2", status)],
         subagents: [
-          workflow,
           subagent({ id: "old", status: "completed" }),
           subagent({
             id: "recent",
@@ -81,7 +74,7 @@ describe("deriveThreadTurnSubagents", () => {
         ],
       });
 
-      expect(turn?.subagents.map((entry) => entry.id)).toEqual(["recent", "workflow"]);
+      expect(turn?.subagents.map((entry) => entry.id)).toEqual(["recent"]);
       expect(resolveSubagentPillSegment(turn)).not.toBeNull();
     },
   );
@@ -304,26 +297,5 @@ describe("deriveThreadTurnSubagents", () => {
     expect(turn?.settledCount).toBe(2);
     expect(turn?.subagents).toHaveLength(3);
     expect(resolveSubagentPillSegment(turn)?.label).toBe("2 done");
-  });
-
-  it("keeps settled workflows reachable without counting idle agents as done", () => {
-    const turn = deriveThreadTurnSubagents({
-      runs: [finishedRun, run("run-2", "completed")],
-      subagents: [
-        subagent({ id: "workflow", status: "completed", workflow: { phases: [], agents: [] } }),
-        subagent({
-          id: "idle",
-          runId: RunId.make("run-2"),
-          status: "idle",
-          updatedAt: at("2026-06-20T00:00:09.000Z"),
-        }),
-      ],
-    });
-
-    expect(turn?.subagents.map((entry) => entry.id)).toEqual(["idle", "workflow"]);
-    expect(resolveSubagentPillSegment(turn)).toEqual({
-      label: "1 done",
-      accessibilityLabel: "1 agent done",
-    });
   });
 });

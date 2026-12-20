@@ -171,7 +171,6 @@ it.effect("cancels active work without reviving a run while disposing delegated 
           providerInstanceId,
           providerThreadId: null,
           childThreadId: null,
-          nativeTaskRef: null,
           prompt: "Inspect the project",
           title: null,
           model: null,

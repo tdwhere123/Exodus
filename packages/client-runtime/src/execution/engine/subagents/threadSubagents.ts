@@ -1,11 +1,12 @@
 import * as DateTime from "effect/DateTime";
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { copySorted } from "@exodus/shared/Array";
 
-import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";
+import { isTerminalSubagentStatus } from "./subagentDisplay.ts";
 import { resolveActiveThreadRun } from "../runtime/threadWorkflows.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -70,10 +71,7 @@ export function deriveThreadTurnSubagents(
     activeRun?.id ?? (latestStartedRunHasAgents ? latestStartedRun.id : latestUpdated.runId);
   const subagents = copySorted(
     eligible.filter(
-      (subagent) =>
-        subagent.runId === runId ||
-        isActiveSubagentStatus(subagent.status) ||
-        subagent.workflow !== undefined,
+      (subagent) => subagent.runId === runId || isOrchestrationV2WorkActive(subagent.status),
     ),
     (left, right) => orderKey(left) - orderKey(right) || left.id.localeCompare(right.id),
   );
@@ -82,7 +80,7 @@ export function deriveThreadTurnSubagents(
   let liveCount = 0;
   let settledCount = 0;
   for (const subagent of subagents) {
-    if (isActiveSubagentStatus(subagent.status)) liveCount += 1;
+    if (isOrchestrationV2WorkActive(subagent.status)) liveCount += 1;
     else if (isTerminalSubagentStatus(subagent.status)) settledCount += 1;
   }
   return {
@@ -100,13 +98,8 @@ export function resolveSubagentPillSegment(
   resolve: MFunctionType = mFallback,
 ): SubagentPillSegment | null {
   if (turn === null) return null;
-  // Finished agents stay reachable until a later turn replaces them; workflows always stay reachable.
-  if (
-    !turn.turnActive &&
-    !turn.latestTurn &&
-    turn.liveCount === 0 &&
-    !turn.subagents.some((subagent) => subagent.workflow !== undefined)
-  ) {
+  // Finished agents stay reachable until a later turn replaces them.
+  if (!turn.turnActive && !turn.latestTurn && turn.liveCount === 0) {
     return null;
   }
   const total = turn.subagents.length;

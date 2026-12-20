@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import * as SchemaAST from "effect/SchemaAST";
+import { strictStruct } from "../strictStruct.ts";
 
 import { DeviceHostId, DeviceId } from "../../workspace/device/device.ts";
 import {
@@ -30,60 +30,6 @@ import {
 import { RichViewId } from "../../content/rich/identifiers.ts";
 import { WorkItemStatus } from "../../work/item/work.ts";
 import { ObservationInstant } from "../../observation/truth/sourceKind.ts";
-
-const buildStrictObjectsAst = (
-  baseAst: SchemaAST.Objects,
-  checks: SchemaAST.Checks | undefined,
-  noExcessProperties: SchemaAST.Check<Record<string, unknown>>,
-) =>
-  new SchemaAST.Objects(
-    baseAst.propertySignatures,
-    baseAst.indexSignatures,
-    { ...baseAst.annotations, parseOptions: { onExcessProperty: "error" } },
-    checks,
-    baseAst.encoding,
-    baseAst.context,
-    [noExcessProperties],
-  );
-
-const strictNotificationStruct = <Fields extends Schema.Struct.Fields>(
-  fields: Fields,
-): Schema.Struct<Fields> => {
-  const base = Schema.Struct(fields);
-  const allowedKeys = new Set(Object.keys(fields));
-  const noExcessProperties = Schema.makeFilter<Record<string, unknown>>(
-    (input) => {
-      if (typeof input !== "object" || input === null || Array.isArray(input)) {
-        return true;
-      }
-      const unexpected = Object.keys(input).filter((key) => !allowedKeys.has(key));
-      if (unexpected.length === 0) return true;
-      return unexpected.map((key) => ({
-        path: [key],
-        issue: `Unexpected excess property "${key}"`,
-      }));
-    },
-    { expected: "object without excess properties" },
-  );
-  const ast = buildStrictObjectsAst(
-    base.ast,
-    base.ast.checks === undefined ? [noExcessProperties] : [...base.ast.checks, noExcessProperties],
-    noExcessProperties,
-  );
-  const mapFields: Schema.Struct<Fields>["mapFields"] = ((f, options) => {
-    const mapped = f(fields);
-    const next = strictNotificationStruct(mapped);
-    if (!options?.unsafePreserveChecks || base.ast.checks === undefined) {
-      return next;
-    }
-    const nextNoExcess = next.ast.encodingChecks?.[0] ?? noExcessProperties;
-    return Schema.make(
-      buildStrictObjectsAst(next.ast, [...base.ast.checks, nextNoExcess], nextNoExcess),
-      { fields: mapped, mapFields: next.mapFields },
-    );
-  }) as Schema.Struct<Fields>["mapFields"];
-  return Schema.make<Schema.Struct<Fields>>(ast, { fields, mapFields });
-};
 
 const SafeProjectFilePath = TrimmedNonEmptyString.check(
   Schema.isMaxLength(1024),
@@ -125,30 +71,30 @@ export type ResourceRefKind = typeof ResourceRefKind.Type;
 export const ConversationPresentation = Schema.Literals(["timeline", "composer"]);
 export type ConversationPresentation = typeof ConversationPresentation.Type;
 
-export const ConversationResourceRef = strictNotificationStruct({
+export const ConversationResourceRef = strictStruct({
   kind: Schema.Literal("conversation"),
   conversationId: ConversationId,
   presentation: Schema.optionalKey(ConversationPresentation),
 });
 export type ConversationResourceRef = typeof ConversationResourceRef.Type;
 
-export const ContactsResourceRef = strictNotificationStruct({
+export const ContactsResourceRef = strictStruct({
   kind: Schema.Literal("contacts"),
 });
 export type ContactsResourceRef = typeof ContactsResourceRef.Type;
 
-export const BotProfileResourceRef = strictNotificationStruct({
+export const BotProfileResourceRef = strictStruct({
   kind: Schema.Literal("bot-profile"),
   botId: BotId,
 });
 export type BotProfileResourceRef = typeof BotProfileResourceRef.Type;
 
-export const AttentionResourceRef = strictNotificationStruct({
+export const AttentionResourceRef = strictStruct({
   kind: Schema.Literal("attention"),
 });
 export type AttentionResourceRef = typeof AttentionResourceRef.Type;
 
-export const ActivityFeedFilter = strictNotificationStruct({
+export const ActivityFeedFilter = strictStruct({
   botId: Schema.optionalKey(BotId),
   projectId: Schema.optionalKey(ProjectId),
   subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
@@ -157,13 +103,13 @@ export const ActivityFeedFilter = strictNotificationStruct({
 });
 export type ActivityFeedFilter = typeof ActivityFeedFilter.Type;
 
-export const ActivityFeedResourceRef = strictNotificationStruct({
+export const ActivityFeedResourceRef = strictStruct({
   kind: Schema.Literal("activity-feed"),
   filter: ActivityFeedFilter,
 });
 export type ActivityFeedResourceRef = typeof ActivityFeedResourceRef.Type;
 
-export const BackgroundWorkFilter = strictNotificationStruct({
+export const BackgroundWorkFilter = strictStruct({
   workItemId: Schema.optionalKey(WorkItemId),
   responsibleBotId: Schema.optionalKey(BotId),
   originConversationId: Schema.optionalKey(ConversationId),
@@ -172,19 +118,19 @@ export const BackgroundWorkFilter = strictNotificationStruct({
 });
 export type BackgroundWorkFilter = typeof BackgroundWorkFilter.Type;
 
-export const BackgroundWorkResourceRef = strictNotificationStruct({
+export const BackgroundWorkResourceRef = strictStruct({
   kind: Schema.Literal("background-work"),
   filter: BackgroundWorkFilter,
 });
 export type BackgroundWorkResourceRef = typeof BackgroundWorkResourceRef.Type;
 
-export const AutomationResourceRef = strictNotificationStruct({
+export const AutomationResourceRef = strictStruct({
   kind: Schema.Literal("automation"),
   ruleId: Schema.optionalKey(ObservationRuleId),
 });
 export type AutomationResourceRef = typeof AutomationResourceRef.Type;
 
-export const FileResourceRef = strictNotificationStruct({
+export const FileResourceRef = strictStruct({
   kind: Schema.Literal("file"),
   projectId: ProjectId,
   path: SafeProjectFilePath,
@@ -193,19 +139,19 @@ export const FileResourceRef = strictNotificationStruct({
 export type FileResourceRef = typeof FileResourceRef.Type;
 
 export const DiffScope = Schema.Union([
-  strictNotificationStruct({ kind: Schema.Literal("working_tree") }),
-  strictNotificationStruct({
+  strictStruct({ kind: Schema.Literal("working_tree") }),
+  strictStruct({
     kind: Schema.Literal("branch_range"),
     baseRef: Schema.optionalKey(TrimmedNonEmptyString),
   }),
-  strictNotificationStruct({
+  strictStruct({
     kind: Schema.Literal("commit"),
     commitSha: TrimmedNonEmptyString,
     path: Schema.optionalKey(SafeProjectFilePath),
   }),
   // A timeline item's position is not a turn ordinal. Keep the original binding and let
   // the Host locate this run and its immediate baseline in one checkpoint projection.
-  strictNotificationStruct({
+  strictStruct({
     kind: Schema.Literal("turn"),
     environmentId: EnvironmentId,
     conversationId: ConversationId,
@@ -213,12 +159,10 @@ export const DiffScope = Schema.Union([
     bindingGeneration: PositiveInt,
     threadId: ThreadId,
     runId: RunId,
-    checkpoint: Schema.NullOr(
-      strictNotificationStruct({ id: CheckpointId, scopeId: CheckpointScopeId }),
-    ),
+    checkpoint: Schema.NullOr(strictStruct({ id: CheckpointId, scopeId: CheckpointScopeId })),
     path: Schema.optionalKey(SafeProjectFilePath),
   }),
-  strictNotificationStruct({
+  strictStruct({
     kind: Schema.Literal("turn_range"),
     conversationId: ConversationId,
     fromTurnCount: NonNegativeInt,
@@ -231,32 +175,32 @@ export const DiffScope = Schema.Union([
 ]);
 export type DiffScope = typeof DiffScope.Type;
 
-export const DiffResourceRef = strictNotificationStruct({
+export const DiffResourceRef = strictStruct({
   kind: Schema.Literal("diff"),
   projectId: ProjectId,
   scope: DiffScope,
 });
 export type DiffResourceRef = typeof DiffResourceRef.Type;
 
-export const GitResourceRef = strictNotificationStruct({
+export const GitResourceRef = strictStruct({
   kind: Schema.Literal("git"),
   projectId: ProjectId,
 });
 export type GitResourceRef = typeof GitResourceRef.Type;
 
-export const TerminalResourceRef = strictNotificationStruct({
+export const TerminalResourceRef = strictStruct({
   kind: Schema.Literal("terminal"),
   terminalId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
 });
 export type TerminalResourceRef = typeof TerminalResourceRef.Type;
 
-export const PreviewResourceRef = strictNotificationStruct({
+export const PreviewResourceRef = strictStruct({
   kind: Schema.Literal("preview"),
   sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
 });
 export type PreviewResourceRef = typeof PreviewResourceRef.Type;
 
-export const ArtifactResourceRef = strictNotificationStruct({
+export const ArtifactResourceRef = strictStruct({
   kind: Schema.Literal("artifact"),
   artifactId: TrimmedNonEmptyString,
   sourceId: Schema.optionalKey(SourceId),
@@ -266,7 +210,7 @@ export const ArtifactResourceRef = strictNotificationStruct({
 });
 export type ArtifactResourceRef = typeof ArtifactResourceRef.Type;
 
-export const PrResourceRef = strictNotificationStruct({
+export const PrResourceRef = strictStruct({
   kind: Schema.Literal("pr"),
   projectId: ProjectId,
   repository: TrimmedNonEmptyString,
@@ -275,7 +219,7 @@ export const PrResourceRef = strictNotificationStruct({
 });
 export type PrResourceRef = typeof PrResourceRef.Type;
 
-export const IssueResourceRef = strictNotificationStruct({
+export const IssueResourceRef = strictStruct({
   kind: Schema.Literal("issue"),
   projectId: ProjectId,
   tracker: IssueTrackerKind,
@@ -285,21 +229,21 @@ export const IssueResourceRef = strictNotificationStruct({
 });
 export type IssueResourceRef = typeof IssueResourceRef.Type;
 
-export const WorkflowResourceRef = strictNotificationStruct({
+export const WorkflowResourceRef = strictStruct({
   kind: Schema.Literal("workflow"),
   runId: TrimmedNonEmptyString,
   workflow: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type WorkflowResourceRef = typeof WorkflowResourceRef.Type;
 
-export const DeviceResourceRef = strictNotificationStruct({
+export const DeviceResourceRef = strictStruct({
   kind: Schema.Literal("device"),
   hostId: DeviceHostId,
   deviceId: DeviceId,
 });
 export type DeviceResourceRef = typeof DeviceResourceRef.Type;
 
-export const ObservationResourceRef = strictNotificationStruct({
+export const ObservationResourceRef = strictStruct({
   kind: Schema.Literal("observation"),
   subscriptionId: ObservationSubscriptionId,
   eventId: Schema.optionalKey(ObservationEventId),
@@ -316,11 +260,11 @@ export const ResourceRef = Schema.Union([
   ActivityFeedResourceRef,
   BackgroundWorkResourceRef,
   AutomationResourceRef,
-  strictNotificationStruct({
+  strictStruct({
     kind: Schema.Literal("matter"),
     matterId: Schema.optionalKey(TrimmedNonEmptyString),
   }),
-  strictNotificationStruct({
+  strictStruct({
     kind: Schema.Literal("daily-files"),
     botId: Schema.optionalKey(BotId),
   }),
@@ -346,7 +290,7 @@ export const ResourceRefDenyReason = Schema.Union([
 ]);
 export type ResourceRefDenyReason = typeof ResourceRefDenyReason.Type;
 
-export const ResourceRefRoute = strictNotificationStruct({
+export const ResourceRefRoute = strictStruct({
   resource: ResourceRef,
   conversationId: Schema.optionalKey(ConversationId),
   roomId: Schema.optionalKey(RoomId),
@@ -354,7 +298,7 @@ export const ResourceRefRoute = strictNotificationStruct({
   sourceId: Schema.optionalKey(SourceId),
   revision: Schema.optionalKey(Revision),
   observationEvent: Schema.optionalKey(
-    strictNotificationStruct({
+    strictStruct({
       eventId: ObservationEventId,
       occurredAt: ObservationInstant,
       summaryTitle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -373,11 +317,11 @@ export const DeepLinkRoute = ResourceRefRoute;
 export type DeepLinkRoute = ResourceRefRoute;
 
 export const ResourceRefResolution = Schema.Union([
-  strictNotificationStruct({
+  strictStruct({
     status: Schema.Literal("allowed"),
     route: ResourceRefRoute,
   }),
-  strictNotificationStruct({
+  strictStruct({
     status: Schema.Literal("denied"),
     reason: ResourceRefDenyReason,
   }),
@@ -387,7 +331,7 @@ export type ResourceRefResolution = typeof ResourceRefResolution.Type;
 export const DeepLinkResolution = ResourceRefResolution;
 export type DeepLinkResolution = ResourceRefResolution;
 
-export const MilestoneDeepLinkOpenRequest = strictNotificationStruct({
+export const MilestoneDeepLinkOpenRequest = strictStruct({
   target: ResourceRef,
   includeObservationEvent: Schema.optionalKey(Schema.Literal(true)),
 });

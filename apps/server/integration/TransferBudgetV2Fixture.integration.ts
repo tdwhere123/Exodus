@@ -698,7 +698,6 @@ export function staleTodoListThreadBatches(
           providerInstanceId,
           providerThreadId: null,
           childThreadId: null,
-          nativeTaskRef: null,
           prompt: text(index, subagent * 2, 2_048),
           title: `Review module group ${index}.${subagent + 1}`,
           model: modelSelection.model,

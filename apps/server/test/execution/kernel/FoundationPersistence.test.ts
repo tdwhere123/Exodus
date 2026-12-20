@@ -1052,7 +1052,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
               providerInstanceId,
               providerThreadId: childProviderThreadId,
               childThreadId,
-              nativeTaskRef: null,
               prompt: "Inspect the child flow",
               title: "Cross-thread child",
               model: modelSelection.model,

@@ -23,24 +23,29 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 
 // Only ordinary and remote delegated threads have a projected task. WorkAttempt owns local Workers.
 export function createProjectedTask(
-  command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+  command:
+    | (Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }> & {
+        readonly childThreadId: ThreadId;
+        readonly driver: OrchestrationV2Subagent["driver"];
+      })
+    | Extract<OrchestrationV2ServerCommand, { type: "delegated_task.remote.request" }>,
   taskNodeId: NodeId,
-  childThreadId: ThreadId,
-  driver: OrchestrationV2Subagent["driver"],
   now: DateTime.Utc,
 ): OrchestrationV2Subagent {
+  const remote = command.type === "delegated_task.remote.request";
   return {
     id: taskNodeId,
     threadId: command.parentThreadId,
     runId: command.parentRunId,
     parentNodeId: command.parentNodeId,
     origin: "app_owned",
-    createdBy: command.createdBy,
-    driver,
+    createdBy: remote ? "agent" : command.createdBy,
+    driver: command.driver,
     providerInstanceId: command.modelSelection.instanceId,
     providerThreadId: null,
-    childThreadId,
-    nativeTaskRef: null,
+    ...(remote
+      ? { childThreadId: null, remoteChild: command.remoteChild }
+      : { childThreadId: command.childThreadId }),
     prompt: command.task,
     title: command.title ?? null,
     model: command.modelSelection.model,

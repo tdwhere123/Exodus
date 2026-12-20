@@ -1339,7 +1339,6 @@ it.effect(
               providerInstanceId: instanceId,
               providerThreadId: null,
               childThreadId: ThreadId.make("side-chat-archive-delegated-child"),
-              nativeTaskRef: null,
               prompt: "Review the changes",
               title: null,
               model: null,

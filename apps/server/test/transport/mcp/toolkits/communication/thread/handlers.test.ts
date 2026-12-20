@@ -81,7 +81,6 @@ const makeSubagent = (
   providerInstanceId: ProviderInstanceId.make("pi_test"),
   providerThreadId: null,
   childThreadId,
-  nativeTaskRef: null,
   prompt: "Work",
   title: "Work",
   model: "gpt-5",

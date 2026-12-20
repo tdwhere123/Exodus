@@ -160,7 +160,6 @@ describe("inMemoryApplier", () => {
       providerInstanceId,
       providerThreadId: null,
       childThreadId: null,
-      nativeTaskRef: null,
       prompt: "work",
       title: "worker",
       model: null,

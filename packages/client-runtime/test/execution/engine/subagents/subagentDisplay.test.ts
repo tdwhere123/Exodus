@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  resolveSubagentMetadata,
   subagentCardDetail,
   subagentDetailPreview,
 } from "../../../../src/execution/engine/subagents/subagentDisplay.ts";
@@ -52,4 +53,12 @@ describe("subagentCardDetail", () => {
   ])("strips image and link markup from %s", (detail, expected) => {
     expect(subagentCardDetail(detail)).toBe(expected);
   });
+});
+
+it("reports a selected model without inventing one when the provider is silent", () => {
+  expect(
+    resolveSubagentMetadata({ model: null, modelSelection: { model: "claude-opus-5-5" } })
+      .modelLabel,
+  ).toBe("Claude Opus 5.5");
+  expect(resolveSubagentMetadata({ model: null }).modelLabel).toBe("Not reported");
 });

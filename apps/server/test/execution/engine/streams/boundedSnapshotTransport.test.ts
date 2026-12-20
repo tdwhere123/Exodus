@@ -329,7 +329,6 @@ function bodiesSubagent(at: DateTime.Utc): OrchestrationV2Subagent {
     providerInstanceId: provider,
     providerThreadId: null,
     childThreadId: null,
-    nativeTaskRef: null,
     prompt: "Find the failing import.",
     title: null,
     model: null,

@@ -276,7 +276,7 @@ export function makeDelegationRequestCommands({
       );
     }
 
-    const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+    const { driver } = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
       Effect.mapError(
         (cause) =>
           new OrchestratorProviderAdapterError({
@@ -312,19 +312,17 @@ export function makeDelegationRequestCommands({
       createdBy: command.createdBy,
       creationSource: command.creationSource,
     });
-    const task: OrchestrationV2Subagent | undefined =
-      workerSnapshot === undefined
-        ? createProjectedTask(command, taskNodeId, childThreadId, targetAdapter.driver, now)
-        : undefined;
-    const { rootNodeId } = parentRun;
     return {
       parentProjection,
       parentRun,
-      rootNodeId,
+      rootNodeId: parentRun.rootNodeId,
       childThread,
-      task,
+      task:
+        workerSnapshot === undefined
+          ? createProjectedTask({ ...command, childThreadId, driver }, taskNodeId, now)
+          : undefined,
       now,
-      driver: targetAdapter.driver,
+      driver,
     };
   });
 

@@ -70,7 +70,6 @@ function makeSubagent(overrides: Partial<OrchestrationV2Subagent> = {}): Orchest
     driver: ProviderDriverKind.make("codex"),
     providerInstanceId: ProviderInstanceId.make("codex"),
     runId: RunId.make("run-1"),
-    nativeTaskRef: null,
     title: "Inspect auth",
     prompt: "Inspect auth permissions",
     result: null,
@@ -143,7 +142,7 @@ describe("SubagentStopButton", () => {
     expect(harness.interruptTurn).not.toHaveBeenCalled();
   });
 
-  it("hides the stop button for workflow subagents even when authorized", () => {
+  it("hides the stop button for delegations without a local child even when authorized", () => {
     harness.grantedScopes.add(AuthOrchestrationOperateScope);
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -154,7 +153,7 @@ describe("SubagentStopButton", () => {
         <SubagentStopButton
           environmentId={environmentId}
           subagent={makeSubagent({
-            workflow: { name: "Review", phases: [], agents: [] },
+            childThreadId: null,
           })}
         />,
       );

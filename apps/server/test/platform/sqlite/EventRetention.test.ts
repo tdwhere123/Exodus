@@ -172,11 +172,6 @@ function subagentEvents(
         providerInstanceId,
         providerThreadId: null,
         childThreadId: null,
-        nativeTaskRef: {
-          driver: providerDriver,
-          nativeId: "compaction-review",
-          strength: "strong",
-        },
         prompt,
         progress,
         title: "Review",

@@ -140,7 +140,8 @@ it.effect(
     Effect.gen(function* () {
       const { activeSession, supervisor } = yield* makeHarness();
       const requests = yield* Queue.unbounded<DomainProjectionSubscribeRequest>();
-      const states = yield* Queue.unbounded<[ProjectionCursor | null, string | undefined]>();
+      const states =
+        yield* Queue.unbounded<[ProjectionCursor | null, boolean, string | undefined]>();
       const cursor = ProjectionCursor.make({ streamId: "stream:exodus", sequence: 4 });
       const recovered = ProjectionCursor.make({ streamId: "stream:exodus:restarted", sequence: 9 });
       const client = (
@@ -157,13 +158,15 @@ it.effect(
         Option.some(session(client(() => projectionSnapshot(cursor)))),
       );
       const subscription = yield* subscribeDomainProjection().pipe(
-        Stream.tap((state) => Queue.offer(states, [state.cursor, state.resync?.reason])),
+        Stream.tap((state) =>
+          Queue.offer(states, [state.cursor, state.replaying, state.resync?.reason]),
+        ),
         Stream.runDrain,
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         Effect.forkScoped,
       );
       expect(yield* Queue.take(requests)).toEqual({ after: null });
-      expect(yield* Queue.take(states)).toEqual([cursor, undefined]);
+      expect(yield* Queue.take(states)).toEqual([cursor, false, undefined]);
 
       yield* SubscriptionRef.set(
         activeSession,
@@ -178,12 +181,13 @@ it.effect(
         ),
       );
       expect(yield* Queue.take(requests)).toEqual({ after: cursor });
-      expect(yield* Queue.take(states)).toEqual([cursor, "stream_changed"]);
+      expect(yield* Queue.take(states)).toEqual([cursor, true, undefined]);
+      expect(yield* Queue.take(states)).toEqual([cursor, true, "stream_changed"]);
       yield* TestClock.adjust(249);
       expect(yield* Queue.size(requests)).toBe(0);
       yield* TestClock.adjust(1);
       expect(yield* Queue.take(requests)).toEqual({ after: null });
-      expect(yield* Queue.take(states)).toEqual([recovered, undefined]);
+      expect(yield* Queue.take(states)).toEqual([recovered, false, undefined]);
 
       const denied = scopeRequiredError(AuthOrchestrationReadScope);
       const deniedClient = {
@@ -195,6 +199,7 @@ it.effect(
       yield* SubscriptionRef.set(activeSession, Option.some(session(deniedClient)));
       expect(yield* Queue.take(requests)).toEqual({ after: recovered });
       expect(yield* Fiber.join(subscription).pipe(Effect.flip)).toEqual(denied);
+      expect(yield* Queue.take(states)).toEqual([recovered, true, undefined]);
       yield* TestClock.adjust("1 minute");
       expect(yield* Queue.size(requests)).toBe(0);
     }),
@@ -204,7 +209,7 @@ it.effect("retries empty Exodus projection streams and resumes from the last app
   Effect.gen(function* () {
     const { activeSession, retryCount, supervisor } = yield* makeHarness();
     const requests = yield* Queue.unbounded<DomainProjectionSubscribeRequest>();
-    const states = yield* Queue.unbounded<ProjectionCursor | null>();
+    const states = yield* Queue.unbounded<[ProjectionCursor | null, boolean]>();
     const cursor = ProjectionCursor.make({ streamId: "stream:exodus", sequence: 4 });
     const applied = ProjectionCursor.make({ ...cursor, sequence: 5 });
     const recovered = ProjectionCursor.make({ ...cursor, sequence: 6 });
@@ -251,7 +256,7 @@ it.effect("retries empty Exodus projection streams and resumes from the last app
     } as unknown as WsRpcProtocolClient;
     yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
     yield* subscribeDomainProjection().pipe(
-      Stream.tap((state) => Queue.offer(states, state.cursor)),
+      Stream.tap((state) => Queue.offer(states, [state.cursor, state.replaying])),
       Stream.runDrain,
       Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       Effect.forkScoped,
@@ -266,15 +271,16 @@ it.effect("retries empty Exodus projection streams and resumes from the last app
     expect(yield* Queue.size(requests)).toBe(0);
     yield* TestClock.adjust(1);
     expect(yield* Queue.take(requests)).toEqual({ after: null });
-    expect(yield* Queue.take(states)).toEqual(cursor);
-    expect(yield* Queue.take(states)).toEqual(applied);
+    expect(yield* Queue.take(states)).toEqual([cursor, false]);
+    expect(yield* Queue.take(states)).toEqual([applied, false]);
 
     yield* Deferred.succeed(failTransport, undefined);
     yield* TestClock.adjust(999);
+    expect(yield* Queue.take(states)).toEqual([applied, true]);
     expect(yield* Queue.size(requests)).toBe(0);
     yield* TestClock.adjust(1);
     expect(yield* Queue.take(requests)).toEqual({ after: applied });
-    expect(yield* Queue.take(states)).toEqual(recovered);
+    expect(yield* Queue.take(states)).toEqual([recovered, false]);
     expect(yield* Ref.get(retryCount)).toBe(0);
   }),
 );

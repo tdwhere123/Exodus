@@ -1,16 +1,41 @@
-import type {
-  ModelSelection,
-  OrchestrationV2TurnItemStatus,
-  OrchestrationV2ThreadShell,
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+  type ModelSelection,
+  type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import { fileDisplayName } from "@exodus/shared/path";
 import { resolveModelShortName } from "../../provider/providerClients.ts";
-import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+
+const TERMINAL_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
+
+export function isTerminalSubagentStatus(status: OrchestrationV2Subagent["status"]): boolean {
+  return TERMINAL_STATUSES.has(status);
+}
+
+export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
+  return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
+}
+
+export function waitingOnSubagentsLabel(count: number, resolve: MFunctionType = mFallback): string {
+  return resolve(
+    msg("{count, plural, =1 {Waiting on a subagent} other {Waiting on {count} subagents}}", {
+      count,
+    }),
+  );
+}
 
 const SUBAGENT_STATUS_COUNTS = {
   working: msg("{count} working"),

@@ -303,7 +303,6 @@ it.effect.each(
                 providerInstanceId: instanceId,
                 providerThreadId: null,
                 childThreadId: null,
-                nativeTaskRef: null,
                 prompt: "Do background work",
                 title: "Background test",
                 model: null,

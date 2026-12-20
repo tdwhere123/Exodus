@@ -1,5 +1,7 @@
-import { isActiveSubagentStatus } from "@exodus/client-runtime/execution";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
+} from "@exodus/contracts/execution";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
@@ -14,7 +16,7 @@ export function subagentCardElapsed(
     agent.startedAt ? [DateTime.toEpochMillis(agent.startedAt)] : [],
   );
   if (starts.length === 0) return null;
-  const live = agents.some((agent) => isActiveSubagentStatus(agent.status));
+  const live = agents.some((agent) => isOrchestrationV2WorkActive(agent.status));
   if (!live && agents.some((agent) => agent.completedAt === null)) return null;
   const ends = agents.flatMap((agent) =>
     agent.completedAt ? [DateTime.toEpochMillis(agent.completedAt)] : [],

@@ -1,18 +1,13 @@
 import { resolveLinkedThreadOpen } from "@exodus/client-runtime/host/connection";
 import {
   formatSubagentDisplayTitle,
-  resolveSubagentMetadata,
-  subagentCardDetail,
   subagentDetailPreview,
-  isActiveSubagentStatus,
-  type RuntimeSubagent,
-  type SubagentWorkflowGroup,
-  REASONING_EFFORT_OPTION_IDS,
 } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
-import type { ServerProvider } from "@exodus/contracts/host";
-import { resolveSelectableModel } from "@exodus/shared/model";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
+} from "@exodus/contracts/execution";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -77,13 +72,14 @@ function rowTitle(
   if (title) return formatSubagentDisplayTitle(title);
   const prompt = subagent.prompt.trim();
   if (prompt.length === 0) return resolve(msg("Subagent"));
-  return prompt.length > PROMPT_TITLE_LIMIT
-    ? `${prompt.slice(0, PROMPT_TITLE_LIMIT - 3)}...`
-    : prompt;
+  if (prompt.length <= PROMPT_TITLE_LIMIT) return prompt;
+  let end = PROMPT_TITLE_LIMIT - 3;
+  if ((prompt.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+  return prompt.slice(0, end) + "...";
 }
 
 function rowTone(status: OrchestrationV2Subagent["status"]): SubagentRowTone {
-  if (isActiveSubagentStatus(status)) return "working";
+  if (isOrchestrationV2WorkActive(status)) return "working";
   if (status === "completed") return "completed";
   if (status === "failed") return "failed";
   return "stopped";
@@ -120,7 +116,7 @@ export function resolveSubagentRowPresentation(
   canOpenRemote = false,
   resolve: MessageResolver = m,
 ): SubagentRowPresentation {
-  const live = isActiveSubagentStatus(subagent.status);
+  const live = isOrchestrationV2WorkActive(subagent.status);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentDetailPreview(subagent),
@@ -133,118 +129,13 @@ export function resolveSubagentRowPresentation(
   };
 }
 
-export type WorkflowRailTone = SubagentRowTone | "queued";
-
-export interface WorkflowRailItem {
-  readonly key: string;
-  readonly title: string;
-  readonly members: ReadonlyArray<RuntimeSubagent>;
-  readonly completedCount: number;
-  readonly tone: WorkflowRailTone;
-}
-
-function railTone(members: ReadonlyArray<RuntimeSubagent>): WorkflowRailTone {
-  if (members.every((member) => member.status === "pending")) return "queued";
-  if (members.some((member) => isActiveSubagentStatus(member.status) || member.status === "idle")) {
-    return "working";
-  }
-  if (members.some((member) => member.status === "failed")) return "failed";
-  return members.every((member) => member.status === "completed") ? "completed" : "stopped";
-}
-
-export function workflowRail(
-  group: SubagentWorkflowGroup,
-  resolve: MessageResolver = m,
-): ReadonlyArray<WorkflowRailItem> {
-  const items = group.phases.map((phase) => ({
-    key: String(phase.index),
-    title: phase.title,
-    members: phase.members,
-  }));
-  if (group.unphasedMembers.length > 0) {
-    items.push({
-      key: "unphased",
-      title:
-        items.length === 0
-          ? resolve(msg("Agents"))
-          : resolve(msg("Other", { $context: "group of agents outside any workflow phase" })),
-      members: group.unphasedMembers,
-    });
-  }
-  return items.map((item) => ({
-    ...item,
-    completedCount: item.members.filter((member) => member.status === "completed").length,
-    tone: railTone(item.members),
-  }));
-}
-
-export function nextWorkflowSelection(
-  rail: ReadonlyArray<WorkflowRailItem>,
-  selected: string | null,
-  tapped?: string,
-): string | null {
-  const open = rail.some((item) => item.key === selected) ? selected : null;
-  if (tapped !== undefined) return tapped === open ? null : tapped;
-  if (open !== null) return null;
-  const filled = rail.filter((item) => item.members.length > 0);
-  return (
-    (
-      filled.find((item) => item.tone === "working") ??
-      filled.find((item) => item.tone === "failed") ??
-      filled.at(-1)
-    )?.key ?? null
-  );
-}
-
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-export function workflowMemberMetadata(
-  member: Pick<RuntimeSubagent, "model" | "effort" | "speed">,
-  provider: Pick<ServerProvider, "driver" | "models"> | undefined,
-  resolve: MessageResolver = m,
-) {
-  const model = member.model?.trim()
-    ? resolveSubagentMetadata({ model: member.model, provider }, resolve).modelLabel
-    : null;
-  const slug = provider
-    ? resolveSelectableModel(provider.driver, member.model, provider.models)
-    : null;
-  const effortChoice = provider?.models
-    .find((candidate) => candidate.slug === slug)
-    ?.capabilities?.optionDescriptors?.flatMap((descriptor) =>
-      descriptor.type === "select" &&
-      (descriptor.role === "reasoning" || REASONING_EFFORT_OPTION_IDS.includes(descriptor.id))
-        ? descriptor.options
-        : [],
-    )
-    .find((option) => option.id === member.effort);
-  return {
-    model,
-    effort: member.effort ? (effortChoice?.label ?? capitalize(member.effort)) : null,
-    speed: member.speed ? capitalize(member.speed) : null,
-    fast: member.speed === "fast",
-  };
-}
-
-export function workflowMemberDetail(
-  member: Pick<RuntimeSubagent, "status" | "progress" | "result" | "error">,
-) {
-  return {
-    detail: subagentCardDetail(subagentDetailPreview(member)),
-    error: member.status === "failed" ? subagentCardDetail(member.error) : null,
-  };
-}
-
 export function resolveSubagentStopTarget(
   subagent: Pick<
     OrchestrationV2Subagent,
-    "id" | "threadId" | "childThreadId" | "status" | "origin" | "workflow"
+    "id" | "threadId" | "childThreadId" | "status" | "origin"
   >,
 ) {
-  if (!isActiveSubagentStatus(subagent.status)) return null;
-  if (subagent.workflow !== undefined) return null;
+  if (!isOrchestrationV2WorkActive(subagent.status)) return null;
   if (subagent.origin === "app_owned" && subagent.childThreadId !== null) {
     return {
       kind: "subagent" as const,

@@ -37,7 +37,6 @@ export * from "./engine/runtime/itemSupport.ts";
 export * from "./engine/runtime/pendingUserInput.ts";
 export * from "./engine/runtime/turnItemPresentation.ts";
 export * from "./engine/runtime/threadWorkflows.ts";
-export * from "./engine/subagents/subagentRuntime.ts";
 export * from "./engine/subagents/subagentDisplay.ts";
 export * from "./engine/subagents/threadSubagents.ts";
 export { createOrchestrationDispatch } from "./orchestrationCommands.ts";

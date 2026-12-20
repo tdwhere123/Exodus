@@ -54,7 +54,6 @@ const decodeOrchestrationV2TurnItemJson = Schema.decodeUnknownSync(Orchestration
 const encodeOrchestrationV2TurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
 const decodeOrchestrationV2Subagent = Schema.decodeUnknownSync(OrchestrationV2Subagent);
 const decodeCheckpointFileSummary = Schema.decodeSync(OrchestrationV2CheckpointFileSummary);
-const encodeOrchestrationV2SubagentJson = Schema.encodeSync(OrchestrationV2SubagentJson);
 const decodeOrchestrationV2ProviderThreadJson = Schema.decodeUnknownSync(
   OrchestrationV2ProviderThreadJson,
 );
@@ -312,48 +311,28 @@ describe("orchestration V2 contracts", () => {
   });
 
   it.each(["  indented prompt\n", "\n \t\n"])(
-    "preserves workflow prompt and result %j in stored and wire JSON",
+    "preserves delegation prompt and result %j in stored and wire JSON",
     (preview) => {
-      const subagent = {
-        ...decodeOrchestrationV2Subagent({
-          id: "workflow-coordinator",
-          threadId: "thread-1",
-          runId: "run-1",
-          parentNodeId: "node-root-1",
-          origin: "app_owned",
-          createdBy: "agent",
-          driver: "claudeAgent",
-          providerInstanceId: "claudeAgent",
-          providerThreadId: null,
-          childThreadId: null,
-          nativeTaskRef: null,
-          prompt: "Run workflow",
-          title: null,
-          model: null,
-          status: "running",
-          result: null,
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-        }),
-        workflow: {
-          phases: [],
-          agents: [
-            {
-              index: 1,
-              label: "Member",
-              state: "completed" as const,
-              model: "claude-opus-5[1m]",
-              effort: "xhigh",
-              speed: "standard",
-              prompt: preview,
-              result: preview,
-            },
-          ],
-        },
-      };
-      const { workflow, ...coordinator } = subagent;
-      const incoming = { ...encodeOrchestrationV2SubagentJson(coordinator), workflow };
+      const subagent = decodeOrchestrationV2Subagent({
+        id: "delegated-task",
+        threadId: "thread-1",
+        runId: "run-1",
+        parentNodeId: "node-root-1",
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "claudeAgent",
+        providerInstanceId: "claudeAgent",
+        providerThreadId: null,
+        childThreadId: null,
+        prompt: preview,
+        title: null,
+        model: null,
+        status: "running",
+        result: preview,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      });
       expect(() =>
         decodeOrchestrationV2Subagent({ ...subagent, origin: "provider_native" }),
       ).toThrow();
@@ -364,23 +343,15 @@ describe("orchestration V2 contracts", () => {
         const encode = Schema.encodeSync(codec);
         const decode = Schema.decodeUnknownSync(codec);
         const json: unknown = JSON.parse(JSON.stringify(encode(subagent)));
-        expect(json).toMatchObject({
-          workflow: { agents: [{ prompt: preview, result: preview }] },
-        });
-        expect(decode(json).workflow?.agents[0]).toMatchObject({
-          prompt: preview,
-          result: preview,
-          model: "claude-opus-5[1m]",
-          effort: "xhigh",
-          speed: "standard",
-        });
-        expect(decode(incoming).workflow?.agents[0]).toMatchObject({
-          prompt: preview,
-          result: preview,
-          model: "claude-opus-5[1m]",
-          effort: "xhigh",
-          speed: "standard",
-        });
+        if (typeof json !== "object" || json === null)
+          throw new Error("Expected a delegation record");
+        expect(decode(json)).toMatchObject({ prompt: preview, result: preview });
+        for (const stale of [
+          { workflow: { phases: [], agents: [] } },
+          { nativeTaskRef: { driver: "pi", nativeId: "retired", strength: "strong" } },
+        ]) {
+          expect(() => decode({ ...json, ...stale })).toThrow();
+        }
       }
     },
   );
@@ -771,7 +742,6 @@ describe("command and event union assembly", () => {
           providerInstanceId: "pi",
           providerThreadId: null,
           childThreadId: "child",
-          nativeTaskRef: null,
           prompt: "Compile the report",
           title: null,
           model: null,

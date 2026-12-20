@@ -101,10 +101,6 @@ export {
   OrchestrationV2RestartCancelledBackgroundWork,
   OrchestrationV2RunBackgroundWorkCancelled,
   OrchestrationV2Subagent,
-  OrchestrationV2SubagentWorkflow,
-  OrchestrationV2WorkflowAgent,
-  OrchestrationV2WorkflowPhase,
-  OrchestrationV2WorkflowRunHandles,
 } from "./v2/v2Delegation.ts";
 
 export * from "./v2/v2ThreadRecords.ts";

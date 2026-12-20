@@ -763,7 +763,6 @@ it("restores deduped bodies from the records it already holds, also in a partial
     providerInstanceId: ProviderInstanceId.make("codex"),
     providerThreadId: null,
     childThreadId: null,
-    nativeTaskRef: null,
     prompt: "the task brief",
     title: null,
     model: null,

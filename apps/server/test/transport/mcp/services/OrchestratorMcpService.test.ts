@@ -1688,7 +1688,6 @@ describe("OrchestratorMcpService thread stop", () => {
           providerInstanceId: instId,
           providerThreadId: null,
           childThreadId: cThreadId,
-          nativeTaskRef: null,
           prompt: "Inspect repo",
           title: "Worker",
           model: "gpt-5.4",

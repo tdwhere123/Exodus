@@ -1450,7 +1450,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
                   providerInstanceId: original.providerInstanceId,
                   providerThreadId: null,
                   childThreadId: ThreadId.make("sending-agent"),
-                  nativeTaskRef: null,
                   prompt: "Delegated work",
                   title: null,
                   model: null,

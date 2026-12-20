@@ -35,6 +35,11 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Local and remote delegations use host task identities. Their wire and
+stored records reject obsolete provider task references and nested script
+workflows. The client reads the task roster directly. Product workflows
+continue to use the separate workflow service.
+
 The run accepts text only for its active provider thread, turn and root.
 Paragraph delivery strips the raw delta and full input before handing
 the visible text to storage. Idle flushes recheck ownership. The adapter

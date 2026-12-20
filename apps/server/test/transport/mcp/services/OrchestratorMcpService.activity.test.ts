@@ -842,7 +842,6 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
         providerInstanceId: customCodexInstanceId,
         providerThreadId: null,
         childThreadId,
-        nativeTaskRef: null,
         prompt: "Inspect the custom instance.",
         title: null,
         model: "gpt-5.4",

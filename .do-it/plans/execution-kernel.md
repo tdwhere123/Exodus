@@ -33,6 +33,13 @@
 
 ## 工作卡
 
+**K5 宿主委派（接续 `318a65ea4`）。** 本地与远端共用宿主委派构造函数。两者都不产生原生任务引用或 T3 工作流成员。删除 `nativeTaskRef`、嵌套工作流及脚本句柄契约、客户端成员树、移动端分组和仅覆盖旧行为的测试。普通委派按活动回合展示，保留远端只读、模型名称回退与 Unicode 标题。独立 Workflow 服务及其运行记录不变。两个解码器复用通知的严格对象规则，拒绝将旧记录当作可操作委派。带旧字段的开发数据需重建。源码 +185/−1013，测试与验证脚本 +54/−512。
+
+- `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37。`VITEST_MAX_WORKERS=2 pnpm check:changed 318a65ea4 --concurrency 1` 八项通过，29 文件 667 项测试。运行中输入键变化，未缓存通过结果。收紧远端委派函数限制 326 → 303。
+- `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 完成 6/6。按[正式 Web 复跑](acceptance.md#本地正式-web-复跑)逐一执行 25 个入口，全部通过。上一构建 `318a65ea4` 有 1 次 `worker-project` 在撤权后失败，当时同一阶段同时涵盖审批、查看结果与返回 Main。拆分阶段标记后同构建单跑通过，本次整组也通过，首轮失败原因未确定。
+- 同一候选按下方 K6 命令复跑真实 Pi 4 文件 40 项通过。`pnpm bench:sqlite` 两种模式均单请求三块、终态完成且回复一致。`pnpm bench:projection` 服务端快照与增量 p95 分别为 5.51 和 2.61 ms，不含网络。桌面整包、原生移动和双机均为 NOT_VERIFIED。
+- `VITEST_MAX_WORKERS=2 pnpm check:changed c7f6affd5 --concurrency 1` 九项通过。279 文件共 3979 项通过、4 项跳过，React Compiler 另选 25 项通过。初跑失败的四项已更新，重连测试覆盖回放期间暂停和同步后恢复，历史差异测试从工作区查询入口取数。
+
 **K6 内容与会话归属（接续 `16a4c78a0`）。** 删除 `content.snapshot` 和 `provider_session.updated` 适配器入口。正文和压缩事件必须属于已接纳且未结束的提供方线程、回合和根节点。段落缓冲在提交前移除未显示的尾段，空闲刷新复核归属。会话管理器只持久化状态、扩展提示、错误和更新时间，既有会话提供身份、目录与能力。删去第二份会话引用和 Run 对会话快照的写入分支。收紧事件路由函数长度豁免。源码 +143/−140，测试 +165/−153。
 
 - 本地 Node 26.13.1 与 pnpm 12.14.0。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 通过。`pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 30000 ProviderSessionManager.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test assistantStreaming.test ProviderEventIngestor.test` 通过 191 项。`VITEST_MAX_WORKERS=2 pnpm check:changed accb1671f --concurrency 1` 通过全部八项检查，54 文件 1,276 项测试通过。

@@ -1491,7 +1491,7 @@
       "apps/server/src/execution/engine/commands/delegation/delegationRecovery.ts#makeDelegationRecovery": 235,
       "apps/server/src/execution/engine/commands/delegation/delegationRequests.ts#makeDelegationRequestCommands": 429,
       "apps/server/src/execution/engine/commands/delegation/delegationRequests.ts#recordSubagentFollowup": 149,
-      "apps/server/src/execution/engine/commands/delegation/remoteDelegation.ts#makeRemoteDelegationCommands": 326,
+      "apps/server/src/execution/engine/commands/delegation/remoteDelegation.ts#makeRemoteDelegationCommands": 303,
       "apps/server/src/execution/engine/commands/delegation/remoteDelegation.ts#orchestrationV2.dispatch.remoteDelegatedTaskComplete": 148,
       "apps/server/src/execution/engine/commands/delegation/subagentFinalization.ts#Orchestrator.finalizeAppOwnedSubagentTask": 241,
       "apps/server/src/execution/engine/commands/delegation/subagentFinalization.ts#makeSubagentFinalization": 552,

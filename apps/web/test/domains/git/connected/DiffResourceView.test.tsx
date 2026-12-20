@@ -14,6 +14,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
+  OrchestrationGetTurnDiffInput,
   ReviewDiffPreviewResult,
   ThreadTurnDiff,
   VcsStatusResult,
@@ -140,32 +141,15 @@ vi.mock("~/connection/runtime", () => ({
   connectionAtomRuntime: {},
 }));
 
-vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>();
-  const { ORCHESTRATION_V2_WS_METHODS } = await import("@exodus/contracts/execution");
-  return {
-    ...actual,
-    createEnvironmentRpcQueryAtomFamily: ((runtime: unknown, options: { readonly tag: string }) => {
-      if (options.tag === ORCHESTRATION_V2_WS_METHODS.getTurnDiff) {
-        return ({
-          input,
-        }: {
-          input: {
-            ignoreWhitespace: boolean;
-            threadId: string;
-            fromTurnCount: number;
-            toTurnCount: number;
-            runId?: string;
-          };
-        }) =>
-          input.runId
-            ? `run:${input.ignoreWhitespace}:${input.threadId}:${input.runId}`
-            : `turnDiff:${input.ignoreWhitespace}:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
-      }
-      return actual.createEnvironmentRpcQueryAtomFamily(runtime as never, options as never);
-    }) as typeof actual.createEnvironmentRpcQueryAtomFamily,
-  };
-});
+vi.mock("@exodus/client-runtime/workspace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@exodus/client-runtime/workspace")>()),
+  createTurnDiffQuery:
+    () =>
+    ({ input }: { input: OrchestrationGetTurnDiffInput }) =>
+      "runId" in input
+        ? `run:${input.ignoreWhitespace}:${input.threadId}:${input.runId}`
+        : `turnDiff:${input.ignoreWhitespace}:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`,
+}));
 
 vi.mock("~/rpc/environmentQuery", () => ({
   useEnvironmentQuery: (atomKey: string | null) => {
