@@ -2596,10 +2596,6 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     ["delivered"],
   );
   assert.strictEqual(yield* store.getSubagentCount(threadId), subagents.length);
-  assert.deepEqual(
-    [...(yield* store.listAppOwnedChildThreadIds(threadId))],
-    [childThreadIds.delivered, childThreadIds["no-delivery"]],
-  );
 });
 
 const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {

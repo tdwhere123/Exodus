@@ -84,9 +84,6 @@ const make = Effect.gen(function* () {
   const writeThreadRetention = yield* ThreadRetentionWrites;
   const getRunCount: ThreadManagementServiceShape["getRunCount"] = (threadId) =>
     projections.getRunCount(threadId).pipe(mapProjectionError(threadId));
-  const listAppOwnedChildThreadIds: ThreadManagementServiceShape["listAppOwnedChildThreadIds"] = (
-    threadId,
-  ) => projections.listAppOwnedChildThreadIds(threadId).pipe(mapProjectionError(threadId));
   const layerScope = yield* Effect.scope;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceipts;
@@ -166,7 +163,6 @@ const make = Effect.gen(function* () {
     getShellSnapshot,
     listActiveShellIndex,
     getThreadShell,
-    listAppOwnedChildThreadIds,
     listProjectThreads,
     listProjectThreadPage,
     getReadableThread,

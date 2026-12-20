@@ -92,9 +92,13 @@ const openBridge = Effect.fn("test.openBridge")(function* (
   const steered: Array<unknown> = [];
   const startedTurns: Array<{ readonly turnId: string; readonly prompt: string }> = [];
 
+  let nativeReads = 0;
   const fakeSession: AgentRuntimeSession = {
     sessionId: firstFailure === "wrong-session" ? "elsewhere" : providerSessionId,
-    nativeSessionId: Effect.succeed("/tmp/bridge-sess.jsonl"),
+    nativeSessionId: Effect.sync(() => {
+      nativeReads++;
+      return "/tmp/bridge-sess.jsonl";
+    }),
     events: Stream.fromQueue(eventQueue).pipe(Stream.ensuring(onStreamClose)),
     startTurn: (input) =>
       Effect.suspend(() => {
@@ -201,7 +205,15 @@ const openBridge = Effect.fn("test.openBridge")(function* (
     },
   });
 
-  return { runtime, eventQueue, startedTurns, responded, steered, aborted };
+  return {
+    runtime,
+    eventQueue,
+    startedTurns,
+    responded,
+    steered,
+    aborted,
+    reads: () => nativeReads,
+  };
 });
 
 const threadInput = {
@@ -243,6 +255,19 @@ describe("AgentRuntimeBridge", () => {
   it.layer(IdAllocator.layer)(
     "bridges AgentRuntimeDriver directly into execution engine runtime",
     (it) => {
+      it.effect("reads the selected native session once per thread attachment", () =>
+        Effect.gen(function* () {
+          const { runtime, reads } = yield* openBridge();
+          const providerThread = yield* runtime.ensureThread(threadInput);
+          assert.strictEqual(reads(), 1);
+          yield* runtime.ensureThread({ ...threadInput, existingProviderThread: providerThread });
+          assert.strictEqual(reads(), 2);
+          yield* runtime.resumeThread({ providerThread });
+          assert.strictEqual(reads(), 3);
+          yield* runtime.ensureThread({ ...threadInput, forceNewNativeThread: true });
+          assert.strictEqual(reads(), 4);
+        }),
+      );
       it.effect("drains admission and native tail when the native event stream ends", () =>
         Effect.gen(function* () {
           const { runtime, eventQueue, startedTurns } = yield* openBridge();

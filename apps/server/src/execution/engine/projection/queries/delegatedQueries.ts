@@ -1,14 +1,14 @@
-import {
+import type {
   ThreadId,
-  type ContextHandoffId,
-  type MessageId,
-  type NodeId,
-  type ProviderThreadId,
-  type ProviderTurnId,
-  type RunAttemptId,
-  type RunId,
-  type RuntimeRequestId,
-  type TurnItemId,
+  ContextHandoffId,
+  MessageId,
+  NodeId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  RunId,
+  RuntimeRequestId,
+  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ContextTransfer,
@@ -539,14 +539,6 @@ export function makeDelegatedQueries(deps: {
       Effect.map((rows) => rows[0]?.count ?? 0),
       Effect.mapError(controlReadError(threadId)),
     );
-  const listAppOwnedChildThreadIds = (threadId: ThreadId) =>
-    sql<{ readonly child_thread_id: string }>`SELECT child_thread_id
-        FROM exodus_runtime_subagents
-        WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
-        ORDER BY COALESCE(started_at, ''), subagent_id ASC`.pipe(
-      Effect.map((rows) => [...new Set(rows.map((row) => ThreadId.make(row.child_thread_id)))]),
-      Effect.mapError(controlReadError(threadId)),
-    );
   const hasPendingDelegatedCompletion = Effect.fn("ProjectionStore.hasPendingDelegatedCompletion")(
     (childThreadId: ThreadId) =>
       sql`SELECT 1 FROM exodus_runtime_subagents AS task
@@ -645,7 +637,6 @@ export function makeDelegatedQueries(deps: {
     getTranscriptByteFloor,
     getRunCount,
     getSubagentCount,
-    listAppOwnedChildThreadIds,
     hasPendingDelegatedCompletion,
     getNextTurnItemOrdinal,
     getTurnItem,

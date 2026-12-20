@@ -506,9 +506,6 @@ export interface ThreadManagementServiceShape {
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, CommandErrors.OrchestratorV2Error>;
-  readonly listAppOwnedChildThreadIds: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ThreadId>, CommandErrors.OrchestratorV2Error>;
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;

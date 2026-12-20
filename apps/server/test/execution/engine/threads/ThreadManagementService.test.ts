@@ -122,7 +122,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("projection-reader-thread");
-      const childThreadId = ThreadId.make("projection-reader-child");
       const projectId = ProjectId.make("projection-reader-project");
       const reads: Array<unknown> = [];
       const unreadable = ThreadId.make("projection-reader-unknown-thread");
@@ -155,11 +154,6 @@ it.effect(
           Effect.sync(() => {
             reads.push(["run count", id]);
             return 37;
-          }),
-        listAppOwnedChildThreadIds: (id) =>
-          Effect.sync(() => {
-            reads.push(["children", id]);
-            return [childThreadId];
           }),
         listActiveThreads: (id) =>
           Effect.sync(() => {
@@ -201,7 +195,6 @@ it.effect(
         },
       );
       expect(yield* threads.getRunCount(threadId)).toBe(37);
-      expect(yield* threads.listAppOwnedChildThreadIds(threadId)).toEqual([childThreadId]);
       expect(yield* threads.listProjectThreads({ projectId, includeSubagents: false })).toEqual([]);
       expect(
         yield* threads.getProjectThreadRecords({ projectId, threadId }, ["runs"], {
@@ -223,7 +216,6 @@ it.effect(
       expect(reads).toEqual([
         ["records", unreadable, ["runs"], undefined],
         ["run count", threadId],
-        ["children", threadId],
         ["project list", projectId],
         ["records", threadId, ["runs"], { latestRunLimit: 1 }],
         ["records", threadId, ["runs"], undefined],

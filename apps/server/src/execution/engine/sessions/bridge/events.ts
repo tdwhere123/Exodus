@@ -211,9 +211,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
     runOrdinal: PositiveInt.make(Math.max(1, turn.runOrdinal)),
     failureItemOrdinal: PositiveInt.make(Math.max(1, turn.nextItemOrdinal)),
   });
-  if (state.stopRequested && state.endEvents) {
-    yield* state.endEvents();
-  }
+  if (state.stopRequested) yield* state.endEvents;
 });
 
 const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInteractionResolved")(

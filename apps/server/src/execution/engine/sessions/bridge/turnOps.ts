@@ -62,7 +62,7 @@ const finishStoppedRuntime = Effect.fn("AgentRuntimeBridge.finishStoppedRuntime"
     status: "stopped",
     updatedAt: ts,
   }));
-  if (state.endEvents) yield* state.endEvents();
+  yield* state.endEvents;
 });
 
 const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx) =>
@@ -89,7 +89,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
     if (
       !runtime ||
       state.stopRequested ||
-      (state.activeThread !== null && state.activeThread.id !== turn.providerThread.id) ||
+      (state.activeThreadId !== null && state.activeThreadId !== turn.providerThread.id) ||
       !runtime.owner.claim(turn)
     ) {
       return yield* new ProviderAdapterTurnStartError({
@@ -100,7 +100,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
         cause: "The runtime cannot accept this turn.",
       });
     }
-    state.activeThread = turn.providerThread;
+    state.activeThreadId = turn.providerThread.id;
     // Stop discovers the provider turn from this event; never wait for Pi's ACK
     // to publish ownership. The run service owns durable startup failure.
     yield* emit({

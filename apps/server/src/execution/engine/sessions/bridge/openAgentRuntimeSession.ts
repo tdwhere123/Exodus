@@ -41,7 +41,7 @@ import type {
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import { translateRuntimeEvent } from "./events.ts";
-import { makeBridgeThreadOps } from "./ops.ts";
+import { forkBoundaryEntryId, makeBridgeThreadOps } from "./ops.ts";
 import { makeBridgeTurnOps } from "./turnOps.ts";
 import {
   type BridgeMutableState,
@@ -81,7 +81,7 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
     }
     if (previous !== null) {
       state.currentRuntime = null;
-      state.activeThread = null;
+      state.activeThreadId = null;
       yield* Scope.close(previous.scope, Exit.void);
       const ts = yield* DateTime.now;
       yield* publishSessionStatus(state, emit, (cur) => ({
@@ -98,7 +98,7 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
         threadId,
         instanceId,
         environmentId: EnvironmentId.make("local"),
-        cwd: openInput.runtimePolicy.cwd?.trim() || ".",
+        cwd: state.sessionEntity.cwd,
         modelSelection: openInput.modelSelection,
         runtimeMode: openInput.runtimePolicy.runtimeMode,
         interactionMode: openInput.runtimePolicy.interactionMode,
@@ -182,19 +182,7 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
     r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0],
   ) {
     const targetOrdinal = r.target.type === "provider_turn" ? r.target.providerTurn.ordinal : 0;
-    const sessionFile = r.providerThread.nativeThreadRef?.nativeId;
-    const boundary = [...r.providerThreadTurns]
-      .filter(
-        (turn) =>
-          turn.ordinal > targetOrdinal &&
-          turn.nativeTurnRef !== null &&
-          (sessionFile == null || turn.nativeThreadRef?.nativeId === sessionFile),
-      )
-      .toSorted((a, b) => a.ordinal - b.ordinal)[0];
-    const entryId =
-      boundary?.nativeTurnRef?.strength === "strong"
-        ? (boundary.nativeTurnRef.nativeId ?? undefined)
-        : undefined;
+    const entryId = forkBoundaryEntryId(r.providerThread, r.providerThreadTurns, targetOrdinal);
     if (r.target.type === "provider_turn" && entryId === undefined) {
       return {
         providerThread: r.providerThread,
@@ -239,33 +227,51 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
     ),
 });
 
-const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRuntime")(
+export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession")(
   function* (input: {
     readonly driver: ProviderDriverKind;
     readonly instanceId: ProviderInstanceId;
     readonly runtimeDriver: AgentRuntimeDriver;
     readonly openInput: ProviderAdapterV2OpenSessionInput;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly events: Queue.Queue<RuntimeSessionEvent, ProviderAdapterV2Error | Cause.Done>;
-    readonly emit: EmitEvent;
-    readonly initialSessionEntity: OrchestrationV2ProviderSession;
-    readonly outerScope: Scope.Scope;
-    readonly getModelContextWindow?:
-      | ProviderAdapterV2SessionRuntime["getModelContextWindow"]
-      | undefined;
-    readonly normalizeThreadLoadModelSelection?:
-      | ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"]
-      | undefined;
-  }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error> {
-    const { driver, instanceId, openInput, idAllocator, events, emit, outerScope } = input;
+    readonly capabilities?: OrchestrationV2ProviderCapabilities;
+  }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope> {
+    const { driver, instanceId, idAllocator, openInput } = input;
+    const outerScope = yield* Effect.scope;
+    // Native fork and resume replace the Pi process while reusing this session’s package paths.
+    for (const skill of openInput.execution?.skills ?? []) {
+      if (skill.piPackage) yield* skill.piPackage.adopt;
+    }
+    // Host admission precedes native dispatch, while open-time interactions can
+    // precede the manager's subscription. Both producers must share one FIFO.
+    const events = yield* Queue.unbounded<
+      RuntimeSessionEvent,
+      ProviderAdapterV2Error | Cause.Done
+    >();
+    const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
+    const now = yield* DateTime.now;
+    const initial: OrchestrationV2ProviderSession = {
+      id: openInput.providerSessionId,
+      driver,
+      providerInstanceId: instanceId,
+      status: "ready",
+      cwd: openInput.runtimePolicy.cwd?.trim() || ".",
+      model: openInput.modelSelection.model,
+      capabilities: input.capabilities ?? PI_PROVIDER_CAPABILITIES,
+      extensionStatuses: [],
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    };
+    yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
     const state: BridgeMutableState = {
-      activeThread: null,
+      activeThreadId: null,
       stopRequested: false,
-      endEvents: () => Queue.end(events).pipe(Effect.asVoid, Effect.ignore),
-      sessionEntity: input.initialSessionEntity,
+      endEvents: Queue.end(events).pipe(Effect.asVoid),
+      sessionEntity: initial,
       currentRuntime: null,
     };
-    const openUnderlying = makeOpenUnderlyingSession({ ...input, state });
+    const openUnderlying = makeOpenUnderlyingSession({ ...input, events, emit, outerScope, state });
     yield* openUnderlying(openInput.threadId, openInput.initialNativeThreadId);
     yield* Scope.addFinalizer(
       outerScope,
@@ -291,11 +297,7 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       backgroundTasksEndWithProcess: true,
       events: Stream.fromQueue(events),
       getModelContextWindow: (selection) =>
-        state.currentRuntime?.session.getModelContextWindow?.(selection) ??
-        input.getModelContextWindow?.(selection),
-      ...(input.normalizeThreadLoadModelSelection
-        ? { normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection }
-        : {}),
+        state.currentRuntime?.session.getModelContextWindow?.(selection),
       ...makeBridgeThreadOps({
         driver,
         instanceId,
@@ -307,62 +309,5 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       ...makeBridgeTurnOps({ driver, openInput, idAllocator, emit, state }),
       ...makeBridgeTranscriptOps(driver, state),
     };
-  },
-);
-
-export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession")(
-  function* (input: {
-    readonly driver: ProviderDriverKind;
-    readonly instanceId: ProviderInstanceId;
-    readonly runtimeDriver: AgentRuntimeDriver;
-    readonly openInput: ProviderAdapterV2OpenSessionInput;
-    readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly capabilities?: OrchestrationV2ProviderCapabilities;
-    readonly getModelContextWindow?: ProviderAdapterV2SessionRuntime["getModelContextWindow"];
-    readonly normalizeThreadLoadModelSelection?: ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"];
-  }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope> {
-    const capabilities: OrchestrationV2ProviderCapabilities =
-      input.capabilities ?? PI_PROVIDER_CAPABILITIES;
-    const { openInput } = input;
-    const outerScope = yield* Effect.scope;
-    // Native fork and resume replace the Pi process while reusing this session’s package paths.
-    for (const skill of openInput.execution?.skills ?? []) {
-      if (skill.piPackage) yield* skill.piPackage.adopt;
-    }
-    // Host admission precedes native dispatch, while open-time interactions can
-    // precede the manager's subscription. Both producers must share one FIFO.
-    const events = yield* Queue.unbounded<
-      RuntimeSessionEvent,
-      ProviderAdapterV2Error | Cause.Done
-    >();
-    const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
-    const now = yield* DateTime.now;
-    const initial: OrchestrationV2ProviderSession = {
-      id: openInput.providerSessionId,
-      driver: input.driver,
-      providerInstanceId: input.instanceId,
-      status: "ready",
-      cwd: openInput.runtimePolicy.cwd?.trim() || ".",
-      model: openInput.modelSelection.model,
-      capabilities,
-      extensionStatuses: [],
-      createdAt: now,
-      updatedAt: now,
-      lastError: null,
-    };
-    yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
-    return yield* createBridgeSessionRuntime({
-      driver: input.driver,
-      instanceId: input.instanceId,
-      runtimeDriver: input.runtimeDriver,
-      openInput,
-      idAllocator: input.idAllocator,
-      events,
-      emit,
-      initialSessionEntity: initial,
-      outerScope,
-      getModelContextWindow: input.getModelContextWindow,
-      normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection,
-    });
   },
 );

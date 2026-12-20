@@ -187,10 +187,6 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getSubagentCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
-  /** Child threads of the thread's app-owned tasks, in task order, without decoding the tasks. */
-  readonly listAppOwnedChildThreadIds: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   readonly hasPendingDelegatedCompletion: (
     childThreadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
@@ -616,7 +612,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getTranscriptByteFloor: readOnReader(delegatedQueries.getTranscriptByteFloor),
       getSubagentCount: readOnReader(delegatedQueries.getSubagentCount),
       getRunCount: readOnReader(delegatedQueries.getRunCount),
-      listAppOwnedChildThreadIds: readOnReader(delegatedQueries.listAppOwnedChildThreadIds),
       hasPendingDelegatedCompletion: readOnReader(delegatedQueries.hasPendingDelegatedCompletion),
       getNextTurnItemOrdinal: readOnReader(delegatedQueries.getNextTurnItemOrdinal),
       getTurnItem: readOnReader(delegatedQueries.getTurnItem),

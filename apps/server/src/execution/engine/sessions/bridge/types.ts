@@ -22,7 +22,6 @@ import type * as Scope from "effect/Scope";
 import type {
   AgentRuntimeEvent,
   AgentRuntimeSession,
-  AgentRuntimeSessionError,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import {
@@ -76,9 +75,9 @@ export interface BridgeTurnContext {
 }
 
 export interface BridgeMutableState {
-  activeThread: OrchestrationV2ProviderThread | null;
+  activeThreadId: OrchestrationV2ProviderThread["id"] | null;
   stopRequested: boolean;
-  readonly endEvents?: (() => Effect.Effect<void>) | undefined;
+  readonly endEvents: Effect.Effect<void>;
   sessionEntity: OrchestrationV2ProviderSession;
   currentRuntime: {
     readonly owner: TurnOwner;
@@ -115,5 +114,3 @@ export const applyBridgeExtensionStatus = (
     ? [...statuses.slice(0, index), ...statuses.slice(index + 1)]
     : statuses.map((s, i) => (i === index ? { key, text } : s));
 };
-
-export type { AgentRuntimeSessionError };

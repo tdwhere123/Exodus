@@ -2,7 +2,10 @@
  * Thread operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+} from "@exodus/contracts/execution";
 import {
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -47,15 +50,13 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
   ) {
     const { driver, instanceId, openInput, idAllocator, state, openUnderlying } = ctx;
     const existingNativeId = ensureInput.existingProviderThread?.nativeThreadRef?.nativeId;
-    let session = state.currentRuntime?.session;
-    const currentNative = session ? yield* session.nativeSessionId : null;
-    if (
-      !session ||
-      (existingNativeId && currentNative !== existingNativeId) ||
+    const needsFreshSession =
       ensureInput.forceNewNativeThread === true ||
-      (state.activeThread !== null && ensureInput.existingProviderThread === undefined)
-    ) {
-      session = yield* openUnderlying(
+      (state.activeThreadId !== null && ensureInput.existingProviderThread === undefined);
+    const session = needsFreshSession ? undefined : state.currentRuntime?.session;
+    let currentNative = session ? yield* session.nativeSessionId : null;
+    if (!session || (existingNativeId && currentNative !== existingNativeId)) {
+      const opened = yield* openUnderlying(
         ensureInput.threadId,
         ensureInput.forceNewNativeThread ? undefined : (existingNativeId ?? undefined),
       ).pipe(
@@ -68,10 +69,11 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
             }),
         ),
       );
+      currentNative = yield* opened.nativeSessionId;
     }
-    const nativeId = (yield* session.nativeSessionId) ?? openInput.providerSessionId;
+    const nativeId = currentNative ?? openInput.providerSessionId;
     const t = yield* DateTime.now;
-    state.activeThread = ensureInput.existingProviderThread
+    const thread: OrchestrationV2ProviderThread = ensureInput.existingProviderThread
       ? {
           ...ensureInput.existingProviderThread,
           providerSessionId: openInput.providerSessionId,
@@ -101,7 +103,8 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
           createdAt: t,
           updatedAt: t,
         };
-    return state.activeThread;
+    state.activeThreadId = thread.id;
+    return thread;
   });
 
 const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
@@ -111,34 +114,57 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
   }) {
     const { driver, openInput, state, openUnderlying } = ctx;
     const nativeId = resumeInput.providerThread.nativeThreadRef?.nativeId;
-    const session =
-      nativeId && (yield* state.currentRuntime!.session.nativeSessionId) !== nativeId
-        ? yield* openUnderlying(
-            resumeInput.threadId ?? openInput.threadId,
-            nativeId ?? undefined,
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderAdapterResumeThreadError({
-                  driver,
-                  providerSessionId: openInput.providerSessionId,
-                  providerThreadId: resumeInput.providerThread.id,
-                  cause,
-                }),
-            ),
-          )
-        : state.currentRuntime!.session;
-    const resolvedNative =
-      (yield* session.nativeSessionId) ?? nativeId ?? openInput.providerSessionId;
-    state.activeThread = {
+    let currentNative = yield* state.currentRuntime!.session.nativeSessionId;
+    if (nativeId && currentNative !== nativeId) {
+      const opened = yield* openUnderlying(
+        resumeInput.threadId ?? openInput.threadId,
+        nativeId,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapterResumeThreadError({
+              driver,
+              providerSessionId: openInput.providerSessionId,
+              providerThreadId: resumeInput.providerThread.id,
+              cause,
+            }),
+        ),
+      );
+      currentNative = yield* opened.nativeSessionId;
+    }
+    const resolvedNative = currentNative ?? nativeId ?? openInput.providerSessionId;
+    const thread: OrchestrationV2ProviderThread = {
       ...resumeInput.providerThread,
       providerSessionId: openInput.providerSessionId,
       nativeThreadRef: { driver, nativeId: resolvedNative, strength: "strong" },
       status: "idle",
       updatedAt: yield* DateTime.now,
     };
-    return state.activeThread;
+    state.activeThreadId = thread.id;
+    return thread;
   });
+
+// A weak first successor cannot be skipped in favor of a later strong entry.
+export function forkBoundaryEntryId(
+  thread: OrchestrationV2ProviderThread,
+  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  targetOrdinal: number,
+) {
+  const source = thread.nativeThreadRef?.nativeId;
+  let boundary: OrchestrationV2ProviderTurn | undefined;
+  for (const turn of turns) {
+    if (
+      turn.ordinal > targetOrdinal &&
+      turn.nativeTurnRef !== null &&
+      (source == null || turn.nativeThreadRef?.nativeId === source) &&
+      (!boundary || turn.ordinal < boundary.ordinal)
+    ) {
+      boundary = turn;
+    }
+  }
+  const ref = boundary?.nativeTurnRef;
+  return ref?.strength === "strong" ? (ref.nativeId ?? undefined) : undefined;
+}
 
 const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.forkThread")(function* (
@@ -149,23 +175,15 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
     const target = forkInput.providerTurnId
       ? forkInput.sourceProviderTurns?.find((turn) => turn.id === forkInput.providerTurnId)
       : undefined;
-    const boundary = (forkInput.sourceProviderTurns ?? [])
-      .filter(
-        (turn) =>
-          turn.ordinal > (target?.ordinal ?? 0) &&
-          turn.nativeTurnRef !== null &&
-          (sourceSessionId === undefined || turn.nativeThreadRef?.nativeId === sourceSessionId),
-      )
-      .sort((a, b) => a.ordinal - b.ordinal)[0];
-    const boundaryEntryId =
-      boundary?.nativeTurnRef?.strength === "strong"
-        ? (boundary.nativeTurnRef.nativeId ?? undefined)
-        : undefined;
+    const boundaryEntryId = forkBoundaryEntryId(
+      forkInput.sourceProviderThread,
+      forkInput.sourceProviderTurns ?? [],
+      target?.ordinal ?? 0,
+    );
     const targetEntryId =
       target?.nativeTurnRef?.strength === "strong"
         ? (target.nativeTurnRef.nativeId ?? undefined)
         : undefined;
-    const strictNativeFork = "strictNativeFork" in forkInput && forkInput.strictNativeFork === true;
     const forkReq: AgentRuntimeForkInput = {
       ...(sourceSessionId !== undefined ? { sourceSessionId } : {}),
       ...(boundaryEntryId !== undefined ? { entryId: boundaryEntryId } : {}),
@@ -173,7 +191,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
       ...(target?.completedAt
         ? { targetCompletedAtMs: DateTime.toEpochMillis(target.completedAt) }
         : {}),
-      ...(strictNativeFork ? { strictBoundary: true } : {}),
+      ...(forkInput.strictNativeFork ? { strictBoundary: true } : {}),
     };
     const forked = yield* state.currentRuntime!.session.forkSession(forkReq).pipe(
       Effect.mapError(
@@ -221,7 +239,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
       createdAt: t,
       updatedAt: t,
     };
-    state.activeThread = forkedThread;
+    state.activeThreadId = forkedThread.id;
     return forkedThread;
   });
 
