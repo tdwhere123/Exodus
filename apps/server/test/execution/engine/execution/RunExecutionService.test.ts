@@ -213,26 +213,22 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
 
     assert.isTrue(firstTurnAccepted);
     assert.isFalse(secondTurnAccepted);
-    for (const type of ["turn.admitted", "turn.started"] as const) {
-      assert.isFalse(
-        RunExecutionService.routeProviderEvent(
-          { ...turnEvent, type, attemptId: second.attemptId },
-          first,
-          firstAfterTurn,
-        )[0],
-      );
-      assert.isFalse(
-        RunExecutionService.routeProviderEvent(
-          { ...turnEvent, type, providerThreadId: second.providerThreadId },
-          first,
-          firstAfterTurn,
-        )[0],
-      );
-      const ended = RunExecutionService.routeProviderEvent(terminalEvent, first, firstAfterTurn)[1];
-      assert.isFalse(
-        RunExecutionService.routeProviderEvent({ ...turnEvent, type }, first, ended)[0],
-      );
-    }
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...turnEvent, attemptId: second.attemptId },
+        first,
+        firstAfterTurn,
+      )[0],
+    );
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...turnEvent, providerThreadId: second.providerThreadId },
+        first,
+        firstAfterTurn,
+      )[0],
+    );
+    const ended = RunExecutionService.routeProviderEvent(terminalEvent, first, firstAfterTurn)[1];
+    assert.isFalse(RunExecutionService.routeProviderEvent(turnEvent, first, ended)[0]);
     assert.isTrue(RunExecutionService.routeProviderEvent(messageEvent, first, firstAfterTurn)[0]);
     const compaction = {
       type: "compaction.started",

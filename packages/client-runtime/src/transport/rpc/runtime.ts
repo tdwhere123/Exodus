@@ -129,10 +129,7 @@ interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
   readonly sensitiveInput?: boolean;
   readonly label: string;
   readonly subscribe: (input: Input) => Stream.Stream<A, E, R>;
-  readonly completeWhen?: (value: A) => boolean;
   readonly idleTtlMs?: number;
-  /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
-  readonly completedTtlMs?: number;
 }
 
 export * from "./atomCommands.ts";
@@ -545,35 +542,11 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
           identity.localSubjectId !== target.localSubjectId
         )
           return Stream.never;
-        return Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, subscription),
-        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream);
+        return Stream.suspend(() => followStreamInEnvironment(target.environmentId, subscription));
       })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });
-  const { completeWhen, completedTtlMs } = options;
-  if (completeWhen === undefined || completedTtlMs === undefined) {
-    return visible(live);
-  }
-  const completed = Atom.family((key: string) =>
-    Atom.make(Option.none<A>()).pipe(
-      Atom.setIdleTTL(completedTtlMs),
-      Atom.withLabel(`${label(key)}:completed`),
-    ),
-  );
-  // Reading `completed` first drops the live subscription once its value is final.
-  const family = Atom.family((key: string) =>
-    Atom.make((get) => {
-      const done = get(completed(key));
-      if (Option.isSome(done)) return AsyncResult.success(done.value);
-      const result = get(live(key));
-      if (AsyncResult.isSuccess(result) && !result.waiting && completeWhen(result.value)) {
-        get.set(completed(key), Option.some(result.value));
-      }
-      return result;
-    }).pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key))),
-  );
-  return visible(family);
+  return visible(live);
 }
 
 export function createEnvironmentCommand<R, ER, Input, A, E>(
@@ -667,8 +640,6 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly label: string;
     readonly tag: TTag;
     readonly idleTtlMs?: number;
-    readonly completeWhen?: (value: B) => boolean;
-    readonly completedTtlMs?: number;
     readonly transform?: (
       stream: Stream.Stream<
         EnvironmentRpcStreamValue<TTag>,
@@ -684,8 +655,6 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
 ) {
   return createEnvironmentSubscriptionAtomFamily(runtime, {
     label: options.label,
-    ...(options.completeWhen === undefined ? {} : { completeWhen: options.completeWhen }),
-    ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     subscribe: (input: EnvironmentRpcInput<TTag>) => {
       const stream = subscribe(options.tag, input);

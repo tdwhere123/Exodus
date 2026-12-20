@@ -5,7 +5,6 @@ import {
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2SearchThreadError,
   OrchestrationV2ThreadLaunchError,
 } from "@exodus/contracts/execution";
 import {
@@ -243,14 +242,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             }),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.searchThread]: (input) =>
-      projections
-        .searchThread(input)
-        .pipe(Effect.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
-    [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: (input) =>
-      projections
-        .searchThreadStream(input)
-        .pipe(Stream.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
     [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input) =>
       ThreadSearch.searchThreadsWithOlderSettledRows({
         request: input,

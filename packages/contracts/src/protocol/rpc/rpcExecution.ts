@@ -9,9 +9,6 @@ import {
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2RpcSchemas,
-  OrchestrationV2SearchThreadError,
-  OrchestrationV2SearchThreadInput,
-  OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
   OrchestrationV2ThreadLaunchError,
@@ -40,22 +37,6 @@ const WsOrchestrationV2GetFullThreadDiffRpc = Rpc.make(
     payload: OrchestrationV2RpcSchemas.getFullThreadDiff.input,
     success: OrchestrationV2RpcSchemas.getFullThreadDiff.output,
     error: Schema.Union([OrchestrationGetFullThreadDiffError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsOrchestrationV2SearchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.searchThread, {
-  payload: OrchestrationV2SearchThreadInput,
-  success: OrchestrationV2SearchThreadResult,
-  error: Schema.Union([OrchestrationV2SearchThreadError, EnvironmentAuthorizationError]),
-});
-
-const WsOrchestrationV2SearchThreadStreamRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.searchThreadStream,
-  {
-    payload: OrchestrationV2SearchThreadInput,
-    success: OrchestrationV2SearchThreadResult,
-    error: Schema.Union([OrchestrationV2SearchThreadError, EnvironmentAuthorizationError]),
-    stream: true,
   },
 );
 
@@ -140,8 +121,6 @@ export const executionRpcs = [
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
-  WsOrchestrationV2SearchThreadRpc,
-  WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,
   WsOrchestrationV2GetThreadFamilyRpc,
   WsOrchestrationV2GetOlderSettledThreadsRpc,

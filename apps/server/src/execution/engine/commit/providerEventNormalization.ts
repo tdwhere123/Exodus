@@ -509,9 +509,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
 ) {
   const { event } = input;
   switch (event.type) {
-    case "turn.started":
-      // Admission already persisted Stop ownership. A delayed ACK cannot reopen the turn.
-      return [];
     case "turn.admitted": {
       const providerTurn: OrchestrationV2ProviderTurn = {
         ...turnIdentity(event),

@@ -24,8 +24,6 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
-  OrchestrationV2SearchThreadInput,
-  OrchestrationV2SearchThreadResult,
   OrchestrationV2ThreadHistoryPage,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
@@ -33,9 +31,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as Stream from "effect/Stream";
 
-import { makeThreadFind } from "./queries/ThreadFind.ts";
 import {
   makeSqliteEventApplier,
   ProviderBatchProjectionState,
@@ -167,12 +163,6 @@ export interface ProjectionRuntimeResponseContext {
 }
 
 export interface ProjectionStoreV2Shape {
-  readonly searchThreadStream: (
-    input: OrchestrationV2SearchThreadInput,
-  ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
-  readonly searchThread: (
-    input: OrchestrationV2SearchThreadInput,
-  ) => Effect.Effect<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
   /** Files thread deletion may remove; `includeShownByLiveFork` adds ones a live fork shows. */
   readonly getThreadAttachmentIds: (
     threadId: ThreadId,
@@ -552,11 +542,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       readThreadRecords: threadSnapshots.getThreadRecords,
       findThreadLineage: controlQueries.findThreadLineage,
     });
-    const { searchThread, searchThreadStream } = yield* makeThreadFind((threadId) =>
-      timelineIndex
-        .readTimelineIndex(threadId, new Set())
-        .pipe(Effect.map((index) => index.visible)),
-    );
     const localTimeline = makeLocalTimeline({
       sql,
       timelineIndex,
@@ -644,8 +629,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadSnapshotWindow: readOnReader(threadSnapshots.getThreadSnapshotWindow),
       getTimelinePage: readOnReader(localTimeline.getTimelinePage),
       getThreadHistoryPage: readOnReader(historyWindow.getThreadHistoryPage),
-      searchThread: readOnReader(searchThread),
-      searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
     } satisfies ProjectionStoreV2Shape;
   }),

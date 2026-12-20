@@ -17,7 +17,6 @@ import type {
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import type * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
 
 import type {
@@ -85,7 +84,6 @@ export interface BridgeMutableState {
     readonly owner: TurnOwner;
     session: AgentRuntimeSession;
     scope: Scope.Closeable;
-    forwarder: Fiber.Fiber<void, never>;
   } | null;
 }
 

@@ -344,7 +344,7 @@ function run(
   };
 }
 
-const commit = Effect.fn("ThreadFindTest.commit")(function* (
+const commit = Effect.fn("HistoryWindowTest.commit")(function* (
   events: readonly OrchestrationV2DomainEvent[],
 ) {
   const store = yield* EventStore.OrchestrationEventStore;

@@ -269,18 +269,9 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     const thread = turn.providerThread;
     switch (event.type) {
       case "turn.started":
-        return yield* emit({
-          type: "turn.started",
-          driver,
-          threadId: turn.threadId,
-          runId: turn.runId,
-          rootNodeId: turn.rootNodeId,
-          attemptId: turn.attemptId,
-          providerThreadId: thread.id,
-          providerTurnId: turn.providerTurnId,
-          turnId: event.turnId,
-          timestamp: event.timestamp,
-        });
+        // Admission already established ownership before dispatch; the native
+        // acknowledgement has no further state transition to publish.
+        return;
       case "content.delta":
       case "content.completed": {
         // Share first-appearance order with tools without accumulating content in the session.

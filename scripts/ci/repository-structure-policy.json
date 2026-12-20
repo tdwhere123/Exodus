@@ -1542,8 +1542,6 @@
       "apps/server/src/execution/engine/projection/apply/inMemoryApplier.ts#applyToProjection": 197,
       "apps/server/src/execution/engine/projection/apply/sqliteEventApplier.ts#makeSqliteEventApplier": 209,
       "apps/server/src/execution/engine/projection/apply/sqliteRunWriter.ts#makeSqliteRunWriter": 194,
-      "apps/server/src/execution/engine/projection/queries/ThreadFind.ts#makeThreadFind": 340,
-      "apps/server/src/execution/engine/projection/queries/ThreadFind.ts#searchThreadStream": 126,
       "apps/server/src/execution/engine/projection/queries/canonicalProjection.ts#ProjectionStore.readCanonicalProjection": 162,
       "apps/server/src/execution/engine/projection/queries/canonicalProjection.ts#makeCanonicalProjection": 530,
       "apps/server/src/execution/engine/projection/queries/canonicalProjection.ts#queryWindowedTableRows": 181,

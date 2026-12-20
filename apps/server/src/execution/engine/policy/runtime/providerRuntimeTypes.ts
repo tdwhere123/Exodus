@@ -30,6 +30,7 @@ import { ChatAttachment } from "@exodus/contracts/content";
 import type { CompactIdle } from "@exodus/provider-core/server/maintenanceCompaction";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import type * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
@@ -56,7 +57,7 @@ export interface ProtectedProviderExecution {
   readonly skills: ReadonlyArray<{
     readonly name: string;
     readonly path: string;
-    readonly piPackage?: { readonly release: () => Effect.Effect<void> };
+    readonly piPackage?: { readonly adopt: Effect.Effect<void, never, Scope.Scope> };
   }>;
 }
 

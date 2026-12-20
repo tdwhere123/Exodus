@@ -109,7 +109,6 @@ export function routeProviderEvent(
 ): readonly [boolean, ProviderEventRoutingState] {
   const { ownsRun, ownsTurn } = runEventOwnership(input, state);
   switch (event.type) {
-    case "turn.started":
     case "turn.admitted": {
       const belongs =
         event.threadId === input.threadId &&
@@ -121,9 +120,6 @@ export function routeProviderEvent(
         !state.rootTurnEnded &&
         (state.rootProviderTurnId === null || state.rootProviderTurnId === event.providerTurnId);
       if (!belongs) return [false, state];
-      // Only admission establishes ownership. An ACK never reopens a recovered turn.
-      if (event.type === "turn.started")
-        return [state.rootProviderTurnId === event.providerTurnId, state];
       return [true, { ...state, rootProviderTurnId: event.providerTurnId }];
     }
     case "tool.started":

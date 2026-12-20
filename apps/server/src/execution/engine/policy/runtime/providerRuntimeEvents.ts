@@ -104,7 +104,6 @@ export type RuntimeRunEvent =
       readonly startedAt: DateTime.Utc;
       readonly nativeThreadRef?: OrchestrationV2ProviderRef | undefined;
     })
-  | (TurnOwner & Native<"turn.started"> & { readonly attemptId: RunAttemptId })
   | (Positioned & Native<"content.delta" | "content.completed">)
   | (Positioned &
       Native<"tool.started" | "tool.completed"> & {

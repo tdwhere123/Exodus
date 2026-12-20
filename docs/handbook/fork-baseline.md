@@ -33,6 +33,18 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Session lifetime and thread search
+
+The session bridge consumes Pi's start acknowledgement once. Admission already
+records the turn owner. Native EOF and errors drain through the session queue.
+The turn permit cleans up staged skill packages unless a session adopts them.
+Replaced and abandoned starts no longer retain package directories until shutdown.
+
+Removed the single-thread search RPCs, their SQL reader and the finite-stream
+cache used only by that search. Conversation history uses the timeline reader.
+Room invitation replay checks current authority. Document edit recovery preserves
+the committed version and timestamp across reopen.
+
 ### Execution commands and thread subscriptions
 
 The kernel now validates command plans and receipts, records rejected commands,

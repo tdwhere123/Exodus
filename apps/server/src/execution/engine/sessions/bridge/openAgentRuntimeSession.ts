@@ -14,10 +14,8 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -84,7 +82,6 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
     if (previous !== null) {
       state.currentRuntime = null;
       state.activeThread = null;
-      yield* Fiber.interrupt(previous.forwarder);
       yield* Scope.close(previous.scope, Exit.void);
       const ts = yield* DateTime.now;
       yield* publishSessionStatus(state, emit, (cur) => ({
@@ -144,11 +141,11 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
     );
     // The runtime can publish an interaction before the first turn, even before
     // openSession returns. Bind its owner before consuming any buffered event.
-    const ready = yield* Deferred.make<void>();
+    state.currentRuntime = { owner, session, scope: childScope };
     const context = { driver, idAllocator, owner, state, emit, onCommandOutput };
-    const forwarder = yield* Deferred.await(ready).pipe(
-      Effect.andThen(
-        Stream.runForEach(session.events, (event) => translateRuntimeEvent(event, context)),
+    yield* Stream.runForEach(session.events, (event) => translateRuntimeEvent(event, context)).pipe(
+      Effect.andThen(() =>
+        state.currentRuntime?.owner === owner ? Queue.end(events).pipe(Effect.asVoid) : Effect.void,
       ),
       Effect.catchCause((cause) => {
         if (state.currentRuntime?.owner !== owner) return Effect.void;
@@ -176,8 +173,6 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
       Effect.asVoid,
       Effect.forkIn(childScope),
     );
-    state.currentRuntime = { owner, session, scope: childScope, forwarder };
-    yield* Deferred.succeed(ready, undefined);
     return session;
   });
 };
@@ -332,8 +327,10 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
     const outerScope = yield* Effect.scope;
     // Native fork and resume replace the Pi process while reusing this session’s package paths.
     for (const skill of openInput.execution?.skills ?? []) {
-      if (skill.piPackage) yield* Scope.addFinalizer(outerScope, skill.piPackage.release());
+      if (skill.piPackage) yield* skill.piPackage.adopt;
     }
+    // Host admission precedes native dispatch, while open-time interactions can
+    // precede the manager's subscription. Both producers must share one FIFO.
     const events = yield* Queue.unbounded<
       RuntimeSessionEvent,
       ProviderAdapterV2Error | Cause.Done

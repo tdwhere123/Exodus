@@ -14,30 +14,19 @@ function foldThreadSearchCase(text: string): string {
   return folded;
 }
 
-function scanThreadSearchOccurrences(text: string, query: string, offsets?: number[]): number {
-  if (text.length === 0 || query.length === 0) return 0;
+export function findThreadSearchOccurrences(text: string, query: string): number[] {
+  const offsets: number[] = [];
+  if (text.length === 0 || query.length === 0) return offsets;
 
   const foldedText = foldThreadSearchCase(text);
   const foldedQuery = foldThreadSearchCase(query);
-  let count = 0;
   let cursor = 0;
 
   while (cursor <= foldedText.length - foldedQuery.length) {
     const offset = foldedText.indexOf(foldedQuery, cursor);
     if (offset === -1) break;
-    offsets?.push(offset);
-    count += 1;
+    offsets.push(offset);
     cursor = offset + foldedQuery.length;
   }
-  return count;
-}
-
-export function countThreadSearchOccurrences(text: string, query: string): number {
-  return scanThreadSearchOccurrences(text, query);
-}
-
-export function findThreadSearchOccurrences(text: string, query: string): number[] {
-  const offsets: number[] = [];
-  scanThreadSearchOccurrences(text, query, offsets);
   return offsets;
 }

@@ -485,7 +485,7 @@ it.effect(
 );
 
 it.effect(
-  "commits admitted turn ownership once and rejects a stale attempt without reopening on ACK",
+  "commits admitted turn ownership once and rejects a stale attempt without reopening a stopped run",
   () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
@@ -568,12 +568,6 @@ it.effect(
       assert.deepEqual(turn.nativeThreadRef, event.nativeThreadRef);
       assert.equal(turn.status, "running");
       assert.deepEqual(turn.startedAt, now);
-      assert.isEmpty(
-        yield* ingestor.ingestNormalized({
-          ...input,
-          event: { ...event, type: "turn.started" },
-        }),
-      );
       const staleAttempt = RunAttemptId.make("attempt:stale");
       assert.isEmpty(
         yield* ingestor.ingestNormalized({
@@ -593,12 +587,6 @@ it.effect(
           },
         ],
       });
-      assert.isEmpty(
-        yield* ingestor.ingestNormalized({
-          ...input,
-          event: { ...event, type: "turn.started" },
-        }),
-      );
       assert.isEmpty(yield* ingestor.ingestNormalized(input));
       const replayed = yield* eventStore.readAgentEvents({ threadId }).pipe(Stream.runCollect);
       assert.deepEqual(

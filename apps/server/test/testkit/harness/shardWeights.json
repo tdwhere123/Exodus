@@ -42,7 +42,6 @@
   "test/execution/engine/projection/ProjectionRecovery.test.ts": 1.7,
   "test/execution/engine/projection/ProjectionSettlement.test.ts": 1.3,
   "test/execution/engine/projection/ProjectionStore.test.ts": 1.5,
-  "test/execution/engine/projection/queries/ThreadFind.test.ts": 1,
   "test/execution/engine/reactions/ProviderContinuationService.test.ts": 1.2,
   "test/execution/engine/reactions/ProviderRuntimeRecoveryService.regression.test.ts": 1.4,
   "test/execution/engine/reactions/ProviderRuntimeRecoveryService.test.ts": 1.2,

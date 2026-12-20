@@ -32,6 +32,7 @@ import type {
   LiveCommandOutputSink,
   ProviderAdapterV2TurnInput,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -79,9 +80,13 @@ const openBridge = Effect.fn("test.openBridge")(function* (
   firstAck: Effect.Effect<void> = Effect.void,
   onCommandOutput?: LiveCommandOutputSink,
   release?: () => Effect.Effect<void>,
+  onStreamClose: Effect.Effect<void> = Effect.void,
 ) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
-  const eventQueue = yield* Queue.unbounded<AgentRuntimeEvent>();
+  const eventQueue = yield* Queue.unbounded<
+    AgentRuntimeEvent,
+    AgentRuntimeSessionError | Cause.Done
+  >();
   const responded: Array<unknown> = [];
   const aborted: Array<unknown> = [];
   const steered: Array<unknown> = [];
@@ -90,7 +95,7 @@ const openBridge = Effect.fn("test.openBridge")(function* (
   const fakeSession: AgentRuntimeSession = {
     sessionId: firstFailure === "wrong-session" ? "elsewhere" : providerSessionId,
     nativeSessionId: Effect.succeed("/tmp/bridge-sess.jsonl"),
-    events: Stream.fromQueue(eventQueue),
+    events: Stream.fromQueue(eventQueue).pipe(Stream.ensuring(onStreamClose)),
     startTurn: (input) =>
       Effect.suspend(() => {
         if (firstFailure === "reject") {
@@ -177,7 +182,13 @@ const openBridge = Effect.fn("test.openBridge")(function* (
               },
               projectId,
               allowedToolIds: [],
-              skills: [{ name: "skill", path: "/tmp/skill", piPackage: { release } }],
+              skills: [
+                {
+                  name: "skill",
+                  path: "/tmp/skill",
+                  piPackage: { adopt: Effect.addFinalizer(() => release()) },
+                },
+              ],
             },
           }
         : {}),
@@ -232,6 +243,118 @@ describe("AgentRuntimeBridge", () => {
   it.layer(IdAllocator.layer)(
     "bridges AgentRuntimeDriver directly into execution engine runtime",
     (it) => {
+      it.effect("drains admission and native tail when the native event stream ends", () =>
+        Effect.gen(function* () {
+          const { runtime, eventQueue, startedTurns } = yield* openBridge();
+          const thread = yield* runtime.ensureThread(threadInput);
+          yield* runtime.startTurn(turnInput(thread));
+          const turnId = startedTurns[0]!.turnId;
+          const timestamp = DateTime.makeUnsafe(
+            DateTime.toEpochMillis(runtime.providerSession.updatedAt) + 1,
+          );
+          yield* Queue.offer(eventQueue, { type: "turn.started", turnId, timestamp });
+          yield* Queue.offer(eventQueue, {
+            type: "content.delta",
+            turnId,
+            contentIndex: 0,
+            kind: "text",
+            delta: "tail",
+            text: "tail",
+            timestamp,
+          });
+          yield* Queue.offer(eventQueue, {
+            type: "turn.settled",
+            turnId,
+            timestamp,
+            outcome: "completed",
+          });
+          yield* Queue.end(eventQueue);
+          // Subscription starts after native input is ended; buffered events still drain.
+          const seen = yield* Stream.runCollect(runtime.events);
+          assert.deepEqual(
+            seen.map((event) => event.type),
+            ["turn.admitted", "content.delta", "session.status", "turn.settled"],
+          );
+          assert.strictEqual(runtime.providerSession.status, "ready");
+        }),
+      );
+      it.effect(
+        "drains admitted events and error status before propagating native stream failure",
+        () =>
+          Effect.gen(function* () {
+            const { runtime, eventQueue } = yield* openBridge();
+            const thread = yield* runtime.ensureThread(threadInput);
+            yield* runtime.startTurn(turnInput(thread));
+            yield* Queue.fail(
+              eventQueue,
+              new AgentRuntimeSessionError({
+                driver: driverKind,
+                operation: "startTurn",
+                detail: "native stream failed",
+              }),
+            );
+            const seen: RuntimeSessionEvent[] = [];
+            const exit = yield* Effect.exit(
+              Stream.runForEach(runtime.events, (event) =>
+                Effect.sync(() => {
+                  seen.push(event);
+                }),
+              ),
+            );
+            assert.isTrue(Exit.isFailure(exit));
+            assert.deepEqual(
+              seen.map((event) => event.type),
+              ["turn.admitted", "session.status"],
+            );
+            assert.strictEqual(runtime.providerSession.status, "error");
+          }),
+      );
+      it.effect("closes the replaced native reader without ending or failing its successor", () =>
+        Effect.gen(function* () {
+          let closed = 0;
+          const { runtime, eventQueue, startedTurns } = yield* openBridge(
+            undefined,
+            Effect.void,
+            undefined,
+            undefined,
+            Effect.sync(() => {
+              closed++;
+            }),
+          );
+          yield* runtime.ensureThread(threadInput);
+          yield* Queue.offer(eventQueue, {
+            type: "interaction.requested",
+            requestId: "reader-ready",
+            requiresResponse: false,
+            kind: "status_notice",
+            title: "Ready",
+            statusKey: "reader",
+            statusText: "ready",
+            timestamp: yield* DateTime.now,
+          });
+          // Observe a translated event so the old reader is acquired before replacement.
+          yield* runtime.events.pipe(Stream.runHead);
+          const replacement = yield* runtime.ensureThread({
+            ...threadInput,
+            forceNewNativeThread: true,
+          });
+          assert.strictEqual(closed, 1);
+          yield* runtime.startTurn(turnInput(replacement));
+          yield* Queue.offer(eventQueue, {
+            type: "turn.settled",
+            turnId: startedTurns[0]!.turnId,
+            timestamp: yield* DateTime.now,
+            outcome: "completed",
+          });
+          yield* Queue.end(eventQueue);
+          const seen = yield* Stream.runCollect(runtime.events);
+          assert.strictEqual(closed, 2);
+          assert.strictEqual(seen.filter((event) => event.type === "turn.settled").length, 1);
+          assert.isFalse(
+            seen.some((event) => event.type === "session.status" && event.status === "error"),
+          );
+        }),
+      );
       it.effect(
         "translates session lifecycle, status_notice, tools, unknown usage (never 0), compact, and rollback",
         () =>
@@ -710,9 +833,9 @@ describe("AgentRuntimeBridge", () => {
               adapted.flatMap((ev) => (ev.type === "turn.admitted" ? [ev.providerTurnId] : [])),
               [a, a, b],
             );
-            assert.deepEqual(
-              adapted.flatMap((ev) => (ev.type === "turn.started" ? [ev.providerTurnId] : [])),
-              [a],
+            assert.notInclude(
+              adapted.map((event) => event.type),
+              "turn.started",
             );
             assert.strictEqual(runtime.providerSession.status, "ready");
           }),
@@ -1079,7 +1202,10 @@ describe("AgentRuntimeBridge", () => {
               ],
             );
             assert.strictEqual(runtime.providerSession.status, "stopped");
-            assert.isFalse(seen.some((event) => event.type === "turn.started"));
+            assert.notInclude(
+              seen.map((event) => event.type),
+              "turn.started",
+            );
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(input))));
             assert.isTrue(
               Exit.isFailure(

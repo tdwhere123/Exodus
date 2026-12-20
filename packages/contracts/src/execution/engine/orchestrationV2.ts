@@ -6,7 +6,6 @@ import {
   MessageId,
   NonNegativeInt,
   ProjectId,
-  RunId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -202,8 +201,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
-  searchThread: "orchestration.searchThread",
-  searchThreadStream: "orchestration.searchThreadStream",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
@@ -376,64 +373,7 @@ export const OrchestrationV2GetTurnItemResult = Schema.Struct({
 });
 export type OrchestrationV2GetTurnItemResult = typeof OrchestrationV2GetTurnItemResult.Type;
 
-export const OrchestrationV2SearchThreadInput = Schema.Struct({
-  threadId: ThreadId,
-  theme: Schema.optionalKey(Schema.Literals(["dark", "light"])),
-  skills: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        name: Schema.String.check(Schema.isMaxLength(200)),
-        displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-      }),
-    ).check(Schema.isMaxLength(1_000)),
-  ),
-  query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  index: Schema.optionalKey(NonNegativeInt),
-  offset: Schema.optionalKey(Schema.Int),
-  start: Schema.optionalKey(
-    Schema.Struct({ entryId: TrimmedNonEmptyString, occurrence: NonNegativeInt }),
-  ),
-});
-export type OrchestrationV2SearchThreadInput = typeof OrchestrationV2SearchThreadInput.Type;
-
-export const OrchestrationV2ThreadFindMatch = Schema.Struct({
-  entryId: TrimmedNonEmptyString,
-  runId: Schema.NullOr(RunId),
-  occurrence: NonNegativeInt,
-});
-export const OrchestrationV2SearchThreadResult = Schema.Struct({
-  complete: Schema.optionalKey(Schema.Boolean),
-  snapshotSequence: NonNegativeInt,
-  totalMatches: NonNegativeInt,
-  activeIndex: NonNegativeInt,
-  match: Schema.NullOr(OrchestrationV2ThreadFindMatch),
-  navigation: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        entryId: TrimmedNonEmptyString,
-        runId: Schema.NullOr(RunId),
-        startIndex: NonNegativeInt,
-        count: NonNegativeInt,
-      }),
-    ).check(Schema.isMaxLength(17)),
-  ),
-});
-export type OrchestrationV2SearchThreadResult = typeof OrchestrationV2SearchThreadResult.Type;
-
-export class OrchestrationV2SearchThreadError extends Schema.TaggedError<OrchestrationV2SearchThreadError>()(
-  "OrchestrationV2SearchThreadError",
-  { cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not search this thread. Please retry.";
-  }
-}
-
 export const OrchestrationV2RpcSchemas = {
-  searchThread: {
-    input: OrchestrationV2SearchThreadInput,
-    output: OrchestrationV2SearchThreadResult,
-  },
   dispatchCommand: {
     input: OrchestrationV2Command,
     output: OrchestrationV2DispatchCommandResult,

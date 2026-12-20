@@ -48,7 +48,7 @@ export type CatalogSkill = {
   readonly piPackage?: {
     readonly extension: string;
     readonly prompts: readonly string[];
-    readonly release: () => Effect.Effect<void>;
+    readonly adopt: Effect.Effect<void, never, Scope.Scope>;
   };
   readonly id: SkillId;
   readonly name: string;
@@ -393,7 +393,25 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
         if (row.native) {
           const native = row.native;
           // Never reuse a mutable checkout. Each authorized execution gets a new private tree.
-          const tree = yield* fs.makeTempDirectory({ directory: root, prefix: "pi-" });
+          // Until the bridge adopts the tree, even a successful early return owns cleanup.
+          let owner: "permit" | "session" | "closed" = "permit";
+          const remove = (directory: string) =>
+            fs.remove(directory, { recursive: true, force: true }).pipe(Effect.orDie);
+          const tree = yield* Effect.acquireRelease(
+            fs.makeTempDirectory({ directory: root, prefix: "pi-" }),
+            (directory) => {
+              if (owner !== "permit") return Effect.void;
+              owner = "closed";
+              return remove(directory);
+            },
+          );
+          const adopt = Effect.uninterruptible(
+            Effect.gen(function* () {
+              if (owner !== "permit") return yield* Effect.die("Native package no longer pending");
+              owner = "session";
+              yield* Effect.addFinalizer(() => remove(tree));
+            }),
+          );
           for (const file of native.files) {
             const filename = path.join(tree, file.path);
             yield* fs.makeDirectory(path.dirname(filename), { recursive: true, mode: 0o700 });
@@ -411,8 +429,7 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
               ? {
                   piPackage: {
                     extension,
-                    release: () =>
-                      fs.remove(tree, { recursive: true, force: true }).pipe(Effect.orDie),
+                    adopt,
                     prompts: native.components.prompts.map((prompt) => path.join(tree, prompt)),
                   },
                 }

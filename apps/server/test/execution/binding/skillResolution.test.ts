@@ -1,6 +1,12 @@
 import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
+import * as packages from "../../../src/host/settings/managedSkillPackages.ts";
+import { mainCaller, seedMainBot } from "../../access/session/Authorization.testkit.ts";
 import {
   PI_DRIVER_KIND,
   ExecutionSnapshot,
@@ -36,6 +42,7 @@ import {
   catalogSkillsFromDiscovered,
   discoverExecutionSkills,
   ExecutionSkillDiscoveryError,
+  makeManagedSkillFiles,
   mergeDiscoveredWithCatalog,
   resolveExecutionSkills,
   resolveFrozenExecutionSkills,
@@ -57,6 +64,125 @@ const makeSkill = Effect.fn("ExecutionSkillsTest.makeSkill")(function* (
   yield* fs.writeFileString(file, "# Fixture");
   return { id: SkillId.make(id), name, projectId, path: yield* fs.realPath(file), enabled: true };
 });
+
+it.effect("retires unclaimed native trees and keeps adopted files until session close", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* runMigrations();
+    yield* seedMainBot();
+    const id = SkillId.make("managed:fixture");
+    const digest = "a".repeat(64);
+    const document = "---\nname: do-it-core\ndescription: Fixture\n---\nInert content";
+    const file = { path: "skills/do-it-core/SKILL.md", contents: document };
+    // Substitute only artifact verification. No external checkout, Pi process or hook.
+    const native = {
+      document,
+      digest,
+      release: "fixture",
+      files: [file],
+      components: {
+        name: "fixture",
+        skills: ["do-it-core"],
+        references: [],
+        prompts: [],
+        extensions: [],
+        hooks: [],
+        disabledFeatures: [],
+      },
+    };
+    const reader = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(packages, "readNativePackage").mockReturnValue(Effect.succeed(native)),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+    yield* sql`INSERT INTO exodus_managed_skills
+      (skill_id, name, description, release, digest, document, enabled, version, updated_at, native_package)
+      VALUES (${id}, 'do-it-core', 'Fixture', 'fixture', ${digest}, ${document}, 1, 1, 'now', '[]')`;
+    yield* sql`INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+      VALUES (${mainCaller.botId}, ${id}, 1, 1, 'now')`;
+    const snapshot = yield* decodeExecutionSnapshot({
+      snapshotId: "snap-native",
+      bindingId: mainCaller.bindingId,
+      bindingGeneration: mainCaller.generation,
+      conversationId: mainCaller.conversationId,
+      projectId: mainCaller.projectId,
+      t3ThreadId: mainCaller.threadId,
+      workspaceIdentity: {
+        cwd: "/fixture",
+        cwdSource: "projectRoot",
+        trackedRoots: [],
+        extraRoots: [],
+      },
+      modelSelection: { instanceId: "pi", model: "local/fixture", effort: "off" },
+      allowedToolIds: [],
+      toolPolicyRevision: 1,
+      allowedSkillIds: [id],
+      managedSkillVersions: { [id]: 1 },
+      personaVersionRefs: {
+        publicBaselineVersion: null,
+        aboutMeVersion: null,
+        selfAgreementVersion: null,
+        selfHabitsVersion: null,
+      },
+      createdAt: "2026-06-21T00:00:00.000Z",
+    });
+    const resolve = yield* makeManagedSkillFiles(sql);
+    const stage = Effect.gen(function* () {
+      const [skill] = yield* resolve(snapshot);
+      if (!skill?.piPackage) return yield* Effect.die("Expected a native package");
+      expect(yield* fs.readFileString(skill.path)).toBe(document);
+      return skill.piPackage;
+    });
+    const unclaimed = yield* Effect.scoped(stage);
+    const root = path.dirname(path.dirname(unclaimed.extension));
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+    const canceled = yield* Effect.exit(
+      Effect.scoped(stage.pipe(Effect.andThen(Effect.interrupt))),
+    );
+    expect(Exit.isFailure(canceled) && Cause.hasInterruptsOnly(canceled.cause)).toBe(true);
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+
+    // An exclusive write fails after the first file has already been staged.
+    reader.mockReturnValueOnce(Effect.succeed({ ...native, files: [file, file] }));
+    yield* Effect.flip(Effect.scoped(resolve(snapshot)));
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* Effect.scope;
+        const mounted = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const pkg = yield* stage;
+            yield* pkg.adopt.pipe(Scope.provide(session));
+            return pkg;
+          }),
+        );
+        expect(yield* fs.exists(mounted.extension)).toBe(true);
+        reader.mockClear();
+        yield* sql`UPDATE exodus_bot_skill_configs SET enabled = 0, version = 2 WHERE skill_id = ${id}`;
+        expect(yield* Effect.flip(Effect.scoped(resolve(snapshot)))).toEqual({
+          _tag: "target_invalidated",
+        });
+        yield* sql`UPDATE exodus_bot_skill_configs SET enabled = 1, version = 3 WHERE skill_id = ${id}`;
+        expect(yield* Effect.flip(Effect.scoped(resolve(snapshot)))).toEqual({
+          _tag: "target_invalidated",
+        });
+        expect(reader).not.toHaveBeenCalled();
+        expect(yield* fs.readDirectory(root)).toHaveLength(1);
+      }),
+    );
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      NodeSqliteClient.layer({ filename: ":memory:" }).pipe(Layer.provideMerge(NodeServices.layer)),
+    ),
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.Architecture, "x64"),
+  ),
+);
 
 it.effect("keeps skills within the frozen project and does not change tools on resume", () =>
   Effect.gen(function* () {

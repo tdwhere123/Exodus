@@ -73,7 +73,6 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
   | typeof WS_METHODS.peerLinksSubscribeThread
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
-  | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
@@ -439,26 +438,8 @@ export function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTa
                         );
                       // Both end one stream while the session can stay healthy, so nothing else
                       // would replace it. A dead session is replaced by the supervisor, which
-                      // interrupts this retry through switchMap. A finite search must settle
-                      // rather than restart, so it keeps waiting for the next session.
-                      const resubscribesOnSameSession =
-                        tag !== ORCHESTRATION_V2_WS_METHODS.searchThreadStream;
-                      if (isTransportFailure && !resubscribesOnSameSession) {
-                        return Stream.fromEffect(
-                          Effect.logWarning(
-                            "Durable RPC subscription lost its transport; waiting for the next session.",
-                            {
-                              cause: Cause.pretty(cause),
-                              method: tag,
-                              environmentId: supervisor.target.environmentId,
-                            },
-                          ),
-                        ).pipe(Stream.drain);
-                      }
-                      if (
-                        resubscribesOnSameSession &&
-                        (isTransportFailure || isChunkDecodeDefect)
-                      ) {
+                      // interrupts this retry through switchMap.
+                      if (isTransportFailure || isChunkDecodeDefect) {
                         return Stream.fromEffect(
                           Effect.logWarning(
                             "Durable RPC subscription stream ended; resubscribing.",
