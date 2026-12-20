@@ -846,22 +846,26 @@ it("restores deduped bodies from the records it already holds, also in a partial
     event("turn-item.updated", taskItem),
   )!;
   const completedAt = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const marker = "\n… output truncated for transport";
+  const prefix = "a".repeat(32_768 - new TextEncoder().encode(marker).length - 1);
+  const report = prefix + "😀" + "全文".repeat(100);
   const done = {
     ...subagent,
     status: "completed",
     completedAt,
     updatedAt: completedAt,
-    result: "Report",
+    result: report,
     prompt: "",
     promptOmitted: true,
   };
   const finish = event("subagent.updated", done);
   const finished = applyOrchestrationV2ProjectionEvent(started, finish)!;
+  expect(finished.subagents[0]?.result).toBe(report);
   expect(finished.turnItems[0]).toMatchObject({
     status: "completed",
     completedAt,
     prompt: subagent.prompt,
-    result: "Report",
+    result: prefix + marker,
   });
   expect(finished.visibleTurnItems[0]?.item).toBe(finished.turnItems[0]);
   const acknowledged = applyOrchestrationV2ProjectionEvent(

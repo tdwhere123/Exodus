@@ -8,6 +8,21 @@ import {
 import type { CheckpointId, MessageId, NodeId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
+const detailEncoder = new TextEncoder();
+const truncationMarker = "\n… output truncated for transport";
+const markerBytes = detailEncoder.encode(truncationMarker).length;
+
+/** Snapshots and task events must give the same preview, including at a UTF-8 boundary. */
+export function truncateDetail(value: string | undefined, maxBytes = 32_768): string | undefined {
+  if (value === undefined || value.length * 3 <= maxBytes) return value;
+  // A UTF-16 unit takes at most three bytes. Avoid encoding an unbounded result.
+  const buffer = new Uint8Array(maxBytes);
+  if (value.length <= maxBytes && detailEncoder.encodeInto(value, buffer).read === value.length)
+    return value;
+  const { read } = detailEncoder.encodeInto(value, buffer.subarray(0, maxBytes - markerBytes));
+  return value.slice(0, read) + truncationMarker;
+}
+
 /**
  * For clients that opt in, the server blanks a turn item's body that its record already carries
  * (message text, checkpoint files, a subagent's prompt and result) and marks the field. The client

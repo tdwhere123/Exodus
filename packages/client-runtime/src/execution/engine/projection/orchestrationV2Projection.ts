@@ -10,6 +10,7 @@ import {
 import {
   restoreSubagentBodies,
   restoreTurnItemBodies,
+  truncateDetail,
   type DedupedBodySource,
 } from "@exodus/shared/orchestrationV2DedupedBodies";
 import {
@@ -385,7 +386,10 @@ export function applyOrchestrationV2ProjectionEvent(
       );
       return {
         ...base,
-        ...projectDelegatedTask(base, task),
+        ...projectDelegatedTask(base, {
+          ...task,
+          result: task.result === null ? null : (truncateDetail(task.result) ?? null),
+        }),
         subagents: upsertEntity(base.subagents, task),
       };
     }
