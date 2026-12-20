@@ -54,7 +54,7 @@ type WriteRequest = {
     OrchestrationV2ProviderThread,
     "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
   >;
-  readonly guardPendingRuntimeClosures?: boolean;
+  readonly runtimeActor?: "provider" | "server";
   readonly commandId?: CommandId;
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
@@ -229,7 +229,7 @@ const writeEvents = <CE, PE>(
           events,
           {
             commandId: writeInput.commandId,
-            guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
+            runtimeActor: writeInput.runtimeActor,
           },
         );
         yield* input.effectOutbox.enqueue(writeInput.effects);

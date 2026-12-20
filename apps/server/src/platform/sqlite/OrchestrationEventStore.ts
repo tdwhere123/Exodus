@@ -48,6 +48,7 @@ export class OrchestrationEventStore extends Context.Service<
     ) => Effect.Effect<ApplicationProjectEvent, OrchestrationEventStoreError>;
 
     readonly appendAgentEvents: (input: {
+      readonly actorKind?: "server" | "provider";
       readonly commandId?: CommandId;
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, OrchestrationEventStoreError>;
@@ -177,7 +178,6 @@ function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, u
     ...(event.providerInstanceId === undefined
       ? {}
       : { providerInstanceId: event.providerInstanceId }),
-    ...(event.rawEventId === undefined ? {} : { rawEventId: event.rawEventId }),
     ...(event.type === "run.updated" && event.queuedRunStartTarget === true
       ? { queuedRunStartTarget: true }
       : {}),
@@ -427,7 +427,7 @@ const makeEventStore = Effect.gen(function* () {
               commandId: input.commandId ?? null,
               causationEventId: null,
               correlationId: input.commandId ?? null,
-              actorKind: event.rawEventId === undefined ? "server" : "provider",
+              actorKind: input.actorKind ?? "server",
               payloadJson: storedPayload,
               metadataJson: yield* encodeJson(metadataForV2Event(event)),
               applicationEventVersion: 2,

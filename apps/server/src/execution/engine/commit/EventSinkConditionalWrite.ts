@@ -45,15 +45,14 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
   options?: {
     readonly commandId?: CommandId | undefined;
-    readonly guardPendingRuntimeClosures?: boolean | undefined;
+    readonly runtimeActor?: "provider" | "server" | undefined;
   },
 ) {
   const normalized = yield* input.normalizeEvents(
-    options?.guardPendingRuntimeClosures === true
-      ? yield* input.guardRuntimeClosures(events)
-      : events,
+    options?.runtimeActor !== undefined ? yield* input.guardRuntimeClosures(events) : events,
   );
   const storedEvents = yield* input.eventStore.appendAgentEvents({
+    actorKind: options?.runtimeActor ?? "server",
     ...(options?.commandId === undefined ? {} : { commandId: options.commandId }),
     events: normalized,
   });
@@ -63,7 +62,7 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
 
 const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE, GE, AE, CE>) =>
   Effect.fn("orchestrationV2.EventSink.writeIfRunCurrent")(function* (writeInput: {
-    readonly guardPendingRuntimeClosures?: boolean;
+    readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly threadId: ThreadId;
     readonly runId: RunId;
@@ -129,7 +128,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
 
         const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
           commandId: writeInput.commandId,
-          guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
+          runtimeActor: writeInput.runtimeActor,
         });
         yield* input.effectOutbox.enqueue(writeInput.effects ?? []);
         return { committed: true as const, storedEvents, outcomes };

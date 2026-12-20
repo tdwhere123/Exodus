@@ -116,6 +116,7 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
   {
     operation: Schema.Literals([
       "resolve-project",
+      "prepare-launch",
       "read-receipt",
       "read-committed-launch",
       "read-replayed-launch",

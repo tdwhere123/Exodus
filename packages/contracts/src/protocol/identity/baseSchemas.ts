@@ -332,7 +332,5 @@ export const ContextHandoffId = makeEntityId("ContextHandoffId");
 export type ContextHandoffId = typeof ContextHandoffId.Type;
 export const ContextTransferId = makeEntityId("ContextTransferId");
 export type ContextTransferId = typeof ContextTransferId.Type;
-export const RawEventId = makeEntityId("RawEventId");
-export type RawEventId = typeof RawEventId.Type;
 export const PlanId = makeEntityId("PlanId");
 export type PlanId = typeof PlanId.Type;

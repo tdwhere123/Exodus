@@ -108,7 +108,7 @@ export const makeThreadLaunchAdmission = ({
       if (input.reuseExistingThread === true && input.threadId === undefined) {
         return yield* mapError(
           input,
-          "update-thread",
+          "prepare-launch",
         )("Reusing an existing thread requires a thread id.");
       }
 
@@ -132,7 +132,7 @@ export const makeThreadLaunchAdmission = ({
           reusableLaunchReceipt?.threadId ??
           (yield* ids.allocate
             .thread({ projectId: input.projectId })
-            .pipe(Effect.mapError(mapError(input, "create-thread"))));
+            .pipe(Effect.mapError(mapError(input, "prepare-launch"))));
 
         if (reusableLaunchReceipt !== undefined) {
           yield* verifyLaunchProject(
@@ -156,7 +156,7 @@ export const makeThreadLaunchAdmission = ({
                     threadId: candidateThreadId,
                     text: input.initialMessage?.text ?? input.title,
                   })
-                  .pipe(Effect.mapError(mapError(input, "provision-worktree", candidateThreadId))),
+                  .pipe(Effect.mapError(mapError(input, "prepare-launch", candidateThreadId))),
                 {
                   onNone: () => input.workspaceStrategy,
                   onSome: (worktreePath) => ({ type: "existing_worktree", worktreePath }),
@@ -176,7 +176,7 @@ export const makeThreadLaunchAdmission = ({
                   input.initialMessage.messageId ??
                   (yield* ids.allocate
                     .message({ threadId: candidateThreadId, ordinal: 1 })
-                    .pipe(Effect.mapError(mapError(input, "dispatch-message", candidateThreadId)))),
+                    .pipe(Effect.mapError(mapError(input, "prepare-launch", candidateThreadId)))),
                 text: input.initialMessage.text,
                 ...(input.initialMessage.scheduledTaskId === undefined
                   ? {}
@@ -229,7 +229,7 @@ export const makeThreadLaunchAdmission = ({
           Effect.mapError(
             mapError(
               input,
-              input.reuseExistingThread === true ? "update-thread" : "create-thread",
+              input.reuseExistingThread === true ? "prepare-launch" : "create-thread",
               candidateThreadId,
             ),
           ),

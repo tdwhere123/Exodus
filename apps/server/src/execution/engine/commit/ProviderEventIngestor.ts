@@ -78,9 +78,6 @@ export const ProviderEventIngestorV2Error = Schema.Union([
 export type ProviderEventIngestorV2Error = typeof ProviderEventIngestorV2Error.Type;
 
 export interface ProviderEventIngestorV2Shape {
-  readonly normalize: (
-    input: ProviderEventIngestInput,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, ProviderEventIngestorV2Error>;
   readonly ingestNormalized: (
     input: ProviderEventIngestInput & {
       readonly writeIfRunCurrent?: {
@@ -144,7 +141,6 @@ export const layer: Layer.Layer<
             nodeId: payloadInput.nodeId ?? input.nodeId,
             driver: input.event.driver,
             providerInstanceId: input.providerInstanceId,
-            rawEventId: input.rawEventId,
             occurredAt,
             payload: payloadInput.payload,
           }),
@@ -274,43 +270,31 @@ export const layer: Layer.Layer<
       return events;
     });
 
-    const normalize: ProviderEventIngestorV2Shape["normalize"] =
-      /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(
-        function* (input) {
-          return yield* normalizeProviderEvent(
-            {
-              projections,
-              idAllocator,
-              agentScope,
-              makeDomainEvent,
-              dismissNativeUserInputs,
-              rollBackRewoundRuns,
-            },
-            input,
-          );
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderEventNormalizeError({
-                  providerSessionId: input.providerSessionId,
-                  threadId: input.threadId,
-                  eventType: input.event.type,
-                  cause,
-                }),
-            ),
-          ),
-      );
+    const normalization = {
+      projections,
+      idAllocator,
+      agentScope,
+      makeDomainEvent,
+      dismissNativeUserInputs,
+      rollBackRewoundRuns,
+    };
 
     return ProviderEventIngestorV2.of({
-      normalize,
       ingestNormalized:
         /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
         Effect.fnUntraced(
           function* (input) {
-            const events = yield* normalize(input);
+            const events = yield* normalizeProviderEvent(normalization, input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderEventNormalizeError({
+                    providerSessionId: input.providerSessionId,
+                    threadId: input.threadId,
+                    eventType: input.event.type,
+                    cause,
+                  }),
+              ),
+            );
             if (events.length === 0) {
               return [];
             }
@@ -320,19 +304,16 @@ export const layer: Layer.Layer<
                 eventCount: events.length,
                 cause,
               });
+            const runtimeActor =
+              "origin" in input.event && input.event.origin === "host" ? "server" : "provider";
             if (input.writeIfRunCurrent === undefined) {
               return yield* eventSink
-                .write({
-                  guardPendingRuntimeClosures: true,
-                  ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                  events,
-                })
+                .write({ runtimeActor, events })
                 .pipe(retryLockTimeout, Effect.mapError(mapWriteError));
             }
             const result = yield* eventSink
               .writeIfRunCurrent({
-                guardPendingRuntimeClosures: true,
-                ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+                runtimeActor,
                 threadId: input.threadId,
                 ...input.writeIfRunCurrent,
                 events,

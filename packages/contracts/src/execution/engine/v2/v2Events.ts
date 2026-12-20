@@ -6,7 +6,6 @@ import {
   EventId,
   NodeId,
   NonNegativeInt,
-  RawEventId,
   RunId,
   ThreadId,
 } from "../../../protocol/identity/baseSchemas.ts";
@@ -53,7 +52,6 @@ const OrchestrationV2EventBase = Schema.Struct({
   nodeId: Schema.optional(NodeId),
   driver: Schema.optional(ProviderDriverKind),
   providerInstanceId: Schema.optional(ProviderInstanceId),
-  rawEventId: Schema.optional(RawEventId),
   occurredAt: Schema.DateTimeUtc,
 });
 

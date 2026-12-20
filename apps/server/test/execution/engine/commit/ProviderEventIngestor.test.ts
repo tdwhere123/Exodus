@@ -327,6 +327,14 @@ it.effect("refreshes the usage snapshot for a usage_limit failure", () =>
         }
       }
       assert.deepEqual(lookups, [instance.instanceId]);
+      const sql = yield* SqlClient.SqlClient;
+      const actors = yield* sql<{ actor_kind: string }>`
+        SELECT DISTINCT actor_kind FROM exodus_domain_events WHERE stream_id = ${threadEvent.threadId}
+      `;
+      assert.deepEqual(
+        actors.map((row) => row.actor_kind),
+        ["server"],
+      );
       yield* Deferred.await(refreshed);
     }).pipe(Effect.provide(makeLayerTest(layerTestEventSink, instances)));
   }),
@@ -473,6 +481,15 @@ it.effect(
       assert.deepEqual(
         stored.map(({ event }) => event.type),
         ["runtime-request.updated", "node.updated", "turn-item.updated"],
+      );
+      const sql = yield* SqlClient.SqlClient;
+      const actors = yield* sql<{ actor_kind: string }>`
+        SELECT actor_kind FROM exodus_domain_events
+        WHERE stream_id = ${threadId} ORDER BY sequence
+      `;
+      assert.deepEqual(
+        actors.map((row) => row.actor_kind),
+        ["server", "provider", "provider", "provider"],
       );
       const projection = yield* projectionStore.getThreadProjection(threadId);
       assert.lengthOf(projection.turnItems, 1);
@@ -1013,7 +1030,7 @@ layer("ProviderEventIngestorV2", (it) => {
           providerInstanceId: modelSelection.instanceId,
           threadId,
         });
-        const normalized = yield* ingestor.normalize({
+        const stored = yield* ingestor.ingestNormalized({
           providerSessionId,
           providerInstanceId: modelSelection.instanceId,
           threadId,
@@ -1036,7 +1053,7 @@ layer("ProviderEventIngestorV2", (it) => {
           },
         });
 
-        assert.deepEqual(normalized, []);
+        assert.deepEqual(stored, []);
       }),
   );
 
@@ -1943,7 +1960,7 @@ layer("ProviderEventIngestorV2", (it) => {
           },
         ],
       });
-      const messageEvents = yield* ingestor.normalize({
+      const messageEvents = yield* ingestor.ingestNormalized({
         providerSessionId,
         providerInstanceId: modelSelection.instanceId,
         threadId: rootEvent.threadId,
@@ -1966,10 +1983,10 @@ layer("ProviderEventIngestorV2", (it) => {
       });
 
       assert.deepEqual(
-        messageEvents.map((event) => event.type),
+        messageEvents.map(({ event }) => event.type),
         ["node.updated", "message.updated", "turn-item.updated"],
       );
-      assert.isTrue(messageEvents.every((event) => event.threadId === childThreadId));
+      assert.isTrue(messageEvents.every(({ event }) => event.threadId === childThreadId));
     }),
   );
 });
@@ -2467,14 +2484,16 @@ it.effect(
       );
       const sessionRequest = {
         ...requested,
+        runtimeRequestId: RuntimeRequestId.make("session-interaction"),
+        nodeId: NodeId.make("session-interaction-node"),
         runId: null,
         providerTurnId: null,
         providerThreadId: null,
         itemId: null,
       };
-      const sessionRecords = yield* ingestor.normalize({ ...input, event: sessionRequest });
+      const sessionRecords = yield* ingestor.ingestNormalized({ ...input, event: sessionRequest });
       assert.deepEqual(
-        sessionRecords.map((event) => event.type),
+        sessionRecords.map(({ event }) => event.type),
         ["runtime-request.updated", "node.updated"],
       );
     }).pipe(

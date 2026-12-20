@@ -14,7 +14,6 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RawEventId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
@@ -32,7 +31,6 @@ import { randomUuidV4 } from "./randomUuid.ts";
 export const IdAllocatorV2Kind = Schema.Literals([
   "command",
   "event",
-  "raw_event",
   "project",
   "thread",
   "message",
@@ -78,10 +76,6 @@ export interface IdAllocatorV2Allocate {
     readonly commandId?: CommandId;
     readonly providerSessionId?: ProviderSessionId;
   }) => Effect.Effect<EventId, IdAllocatorV2Error>;
-  readonly rawEvent: (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly method: string | null;
-  }) => Effect.Effect<RawEventId, IdAllocatorV2Error>;
   readonly project: (input: {
     readonly fixtureName: string;
   }) => Effect.Effect<ProjectId, IdAllocatorV2Error>;
@@ -322,17 +316,6 @@ export const layer: Layer.Layer<IdAllocatorV2> = Layer.succeed(
               : ["provider-session", input.providerSessionId]),
           ],
           make: EventId.make,
-        })(input),
-      rawEvent: (input) =>
-        randomId<RawEventId, typeof input>({
-          kind: "raw_event",
-          prefix: "raw-event",
-          parts: [
-            "provider-session",
-            input.providerSessionId,
-            ...(input.method === null ? [] : ["method", input.method]),
-          ],
-          make: RawEventId.make,
         })(input),
       project: (input) =>
         randomId<ProjectId, typeof input>({

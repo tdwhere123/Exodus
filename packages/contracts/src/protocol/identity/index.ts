@@ -28,7 +28,6 @@ export {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RawEventId,
   RpcClientId,
   RunAttemptId,
   RunId,

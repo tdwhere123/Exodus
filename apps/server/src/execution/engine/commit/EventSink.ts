@@ -59,7 +59,7 @@ export interface EventSinkV2Shape extends CommandJournal {
       OrchestrationV2ProviderThread,
       "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
     >;
-    readonly guardPendingRuntimeClosures?: boolean;
+    readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
@@ -73,13 +73,13 @@ export interface EventSinkV2Shape extends CommandJournal {
       OrchestrationV2ProviderThread,
       "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
     >;
-    readonly guardPendingRuntimeClosures?: boolean;
+    readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
   readonly writeIfRunCurrent: (input: {
-    readonly guardPendingRuntimeClosures?: boolean;
+    readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly threadId: ThreadId;
     readonly runId: RunId;

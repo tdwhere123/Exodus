@@ -2681,6 +2681,15 @@ it.effect("shared intake preserves attachment bytes when the committed shell rea
     assert.equal(duplicate.failure.operation, "create-thread");
     assert.propertyVal(duplicate.failure.cause, "_tag", "OrchestratorThreadAlreadyExistsError");
     assert.equal((yield* claimedFiles).length, 1);
+    const nonEmpty = yield* ThreadMessageIntake.launchThread({
+      ...input,
+      commandId: CommandId.make("intake-reuse-nonempty"),
+      reuseExistingThread: true,
+      initialMessage: { ...input.initialMessage, messageId: MessageId.make("rejected-reuse") },
+    }).pipe(Effect.flip);
+    assert.ok(nonEmpty._tag === "ThreadLaunchError");
+    assert.match(String(nonEmpty.cause), /Only an empty active thread/);
+    assert.equal((yield* claimedFiles).length, 1);
     assert.deepEqual(yield* fs.readFile(storedPath), new Uint8Array([1, 2, 3, 4]));
     assert.deepEqual(yield* fs.readFile(pendingPath), new Uint8Array([1, 2, 3, 4]));
 

@@ -1,11 +1,9 @@
 import type {
-  CommandId,
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RawEventId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -37,11 +35,9 @@ import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 export interface ProviderEventIngestInput {
   readonly providerSessionId: ProviderSessionId;
   readonly providerInstanceId: ProviderInstanceId;
-  readonly commandId?: CommandId;
   readonly threadId: ThreadId;
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
-  readonly rawEventId?: RawEventId;
   readonly event: DeliveredRuntimeEvent;
 }
 

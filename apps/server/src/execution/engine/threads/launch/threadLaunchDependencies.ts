@@ -143,23 +143,20 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     input: ThreadLaunchInput,
     threadId: ThreadId,
   ) {
+    const rejected = mapError(input, "prepare-launch", threadId);
     const projection = yield* projections
       .getThreadRecords(threadId, ["runs"])
-      .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+      .pipe(Effect.mapError(rejected));
     if (
       projection.thread.projectId !== input.projectId ||
       projection.thread.archivedAt !== null ||
       projection.thread.deletedAt !== null ||
-      (yield* projections
-        .getMessageCount(threadId)
-        .pipe(Effect.mapError(mapError(input, "update-thread", threadId)))) > 0 ||
+      (yield* projections.getMessageCount(threadId).pipe(Effect.mapError(rejected))) > 0 ||
       projection.runs.length > 0
     ) {
-      return yield* mapError(
-        input,
-        "update-thread",
-        threadId,
-      )("Only an empty active thread in the target project can change workspace during launch.");
+      return yield* rejected(
+        "Only an empty active thread in the target project can change workspace during launch.",
+      );
     }
   });
 

@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Runtime event authorship
+
+The runtime ingestion path records the source of a batch in the journal.
+Native events identify the provider, while host-generated results identify the
+server. Both use the same transaction guard for late request closures. Removed
+the unused raw event identifier, allocator and separate normalization API.
+
 ### Execution command capabilities
 
 Removed the universal orchestrator service and its runtime-response alias.
@@ -60,6 +67,8 @@ If creation already committed the initial Run, a subsequent shell or record
 read failure preserves its attachment files. A successful retry reconciles
 against the committed message. If the read fails again, the message dispatch's
 replay flag proves that the retry can release its own new copies.
+The empty-thread claim and other preparation failures precede the message
+dispatch and can release that attempt's copies immediately.
 
 ### Session lifetime and thread search
 
