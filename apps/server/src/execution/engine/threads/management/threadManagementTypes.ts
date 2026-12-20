@@ -1,3 +1,5 @@
+import type { TerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
+import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2ForceStopThreadInput,
@@ -12,7 +14,6 @@ import type {
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
   ProviderInteractionMode,
@@ -74,11 +75,6 @@ export function withCreationProvenance(
       return command;
   }
 }
-
-export type ThreadManagementTerminalRunStatus = Extract<
-  OrchestrationV2Run["status"],
-  "completed" | "failed" | "cancelled" | "interrupted" | "rolled_back"
->;
 
 export interface ThreadManagementSendInput {
   readonly projectId: ProjectId;
@@ -159,7 +155,7 @@ export type ThreadManagementInterruptResult =
   | { readonly type: "no_active_run" }
   | {
       readonly type: "already_terminal";
-      readonly run: OrchestrationV2Run & { readonly status: ThreadManagementTerminalRunStatus };
+      readonly run: OrchestrationV2Run & { readonly status: TerminalRunStatus };
     };
 
 export interface ThreadManagementListPageInput<E = never> {
@@ -523,7 +519,7 @@ export interface ThreadManagementServiceShape {
       | "threadIds"
       | "includeInheritedItems"
     >,
-  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<WorkspaceThreadSnapshot, Orchestrator.OrchestratorV2Error>;
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
     Orchestrator.OrchestratorV2Error

@@ -1,3 +1,4 @@
+export { createTurnDiffQuery } from "./source-control/diff/turnDiff.ts";
 export * from "./project/commands/projectDispatch.ts";
 export * from "./project/projectModel.ts";
 export * from "./project/commands/projectOperations.ts";

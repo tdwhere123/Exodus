@@ -45,7 +45,7 @@ import type {
 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -157,7 +157,7 @@ export function makeSteerDispatch({
     ContextHandoffServiceV2["Service"],
     "prepareProviderHandoff"
   >;
-  readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
+  readonly runtimePolicy: Pick<ExecutionPolicy["Service"], "resolve">;
   readonly nextTurnItemOrdinal: (
     projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
   ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;

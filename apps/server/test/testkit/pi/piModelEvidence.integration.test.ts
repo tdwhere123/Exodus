@@ -300,7 +300,11 @@ it.live("submits image-bearing steer evidence when Pi replaces blocked images", 
     const steer = (yield* read).at(-1)!;
     expect(steer.status).toBe("prepared");
     release.resolve();
-    expect(yield* session.settle).toMatchObject({ status: "completed" });
+    expect(yield* session.settle).toMatchObject({
+      type: "turn.settled",
+      origin: "native",
+      outcome: "completed",
+    });
     const payload = JSON.stringify(pi.harness.endpoint.requests.at(-1)?.body);
     expect(payload).toContain("Keep the text with the blocked image");
     expect(payload).toContain("Image reading is disabled.");

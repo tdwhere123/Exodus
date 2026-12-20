@@ -26,7 +26,7 @@ import type {
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import {
@@ -255,7 +255,7 @@ export function makeCommandRouter({
   readonly providerSessions: ProviderSessionManagerV2["Service"];
   readonly providerSwitchService: ProviderSwitchServiceV2["Service"];
   readonly serverSettings: ServerSettingsService["Service"];
-  readonly runtimePolicy: RuntimePolicyV2["Service"];
+  readonly runtimePolicy: ExecutionPolicy["Service"];
   readonly threadForkService: ThreadForkServiceV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
   readonly writeSystemEvents: WriteSystemEvents;

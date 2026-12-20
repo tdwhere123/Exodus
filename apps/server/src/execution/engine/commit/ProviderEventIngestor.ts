@@ -417,8 +417,8 @@ export const layer: Layer.Layer<
                 Effect.gen(function* () {
                   if (
                     storedEvents.length === 0 ||
-                    input.event.type !== "turn.terminal" ||
-                    input.event.status !== "failed" ||
+                    input.event.type !== "turn.settled" ||
+                    input.event.outcome !== "failed" ||
                     input.event.failure.class !== "usage_limit"
                   )
                     return;
@@ -483,9 +483,7 @@ export const layer: Layer.Layer<
               (effect) =>
                 input.event.type === "app_thread.created"
                   ? threadCommands.withLock(input.event.appThread.id, effect)
-                  : input.event.type === "thread_model_selection.updated"
-                    ? threadCommands.withLock(input.event.threadId, effect)
-                    : effect,
+                  : effect,
             ),
         ),
     });

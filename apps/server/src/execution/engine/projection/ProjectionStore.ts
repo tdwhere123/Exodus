@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import type {
   CheckpointId,
@@ -25,7 +26,6 @@ import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2TurnItem,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -245,7 +245,7 @@ export interface ProjectionStoreV2Shape {
   >;
   readonly getShellSnapshot: (
     options?: ShellSnapshotOptions,
-  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>;
+  ) => Effect.Effect<WorkspaceThreadSnapshot, ProjectionStoreV2Error>;
   readonly listActiveSubagentThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
@@ -273,7 +273,7 @@ export interface ProjectionStoreV2Shape {
   readonly readShellSnapshot: (
     options?: ShellSnapshotOptions,
   ) => Effect.Effect<
-    Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>,
+    Effect.Effect<WorkspaceThreadSnapshot, ProjectionStoreV2Error>,
     ProjectionStoreV2Error
   >;
   readonly getThreadShell: (

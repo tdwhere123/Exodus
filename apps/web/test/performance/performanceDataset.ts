@@ -565,7 +565,6 @@ export function createBenchmarkDataset(): BenchmarkDataset {
     snapshotSequence: NonNegativeInt.make(1),
     projects: [],
     threads: threadShells,
-    archivedThreads: [],
   };
 
   return {

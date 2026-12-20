@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   ProviderRequestKind,
@@ -23,7 +24,6 @@ import {
   delegatedTaskRun,
   runOutcome,
 } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import type { WorkerTaskView } from "../../../work/item/workerTaskQuery.ts";
 import { runExecutedModel } from "./threadTimeline.ts";
@@ -144,7 +144,7 @@ function hasPendingChildRuns(
 ): boolean {
   return childProjection.runs.some(
     (run) =>
-      !ThreadManagementService.isTerminalRunStatus(run.status) &&
+      !isTerminalRunStatus(run.status) &&
       !(run.status === "queued" && run.queueHeld === true) &&
       (delegatedRun === undefined || run.ordinal > delegatedRun.ordinal),
   );
@@ -159,7 +159,7 @@ function pendingTaskApproval(
     child.runs
       .filter(
         (run) =>
-          !ThreadManagementService.isTerminalRunStatus(run.status) &&
+          !isTerminalRunStatus(run.status) &&
           (run.delegatedTaskId === taskId ||
             (run.delegatedTaskId === undefined && run.id === originalRun?.id)),
       )

@@ -85,7 +85,6 @@ const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
       deletedAt: null,
     },
   ],
-  archivedThreads: [],
 };
 
 describe("cooperative shell cache encoding", () => {
@@ -118,7 +117,6 @@ describe("cooperative shell cache encoding", () => {
         },
         unexpected: "drop this field",
       })),
-      archivedThreads: [{ ...SHELL_SNAPSHOT.threads[0]!, archivedAt: NOW }],
       unexpected: "drop this field",
     },
     unexpected: "drop this field",
@@ -142,11 +140,10 @@ describe("cooperative shell cache encoding", () => {
       });
       expect(parsed.snapshot.threads[0].activityRunStartedAt).toBe(DateTime.formatIso(NOW));
       expect(parsed.snapshot.threads[1].activityRunStartedAt).toBeNull();
-      expect(parsed.snapshot.archivedThreads[0].archivedAt).toBe(DateTime.formatIso(NOW));
     }),
   );
 
-  it.effect("preserves optional fields and dates across chunk boundaries and archived rows", () =>
+  it.effect("preserves optional fields and dates across chunk boundaries", () =>
     Effect.gen(function* () {
       const base = SHELL_SNAPSHOT.threads[0]!;
       const { titleRegeneration: _, unsettledAt: __, ...withoutOptional } = base;
@@ -164,10 +161,6 @@ describe("cooperative shell cache encoding", () => {
         snapshot: {
           ...stored.snapshot,
           threads: Array.from({ length: 65 }, (_, index) => row(index)),
-          archivedThreads: Array.from({ length: 33 }, (_, index) => ({
-            ...row(index + 100),
-            archivedAt: DateTime.add(NOW, { hours: index }),
-          })),
         },
       };
       const actual = yield* encodeStoredShellSnapshot(mixed);
@@ -179,33 +172,24 @@ describe("cooperative shell cache encoding", () => {
       expect(parsed.snapshot.threads[64].snoozedUntil).toBe(
         DateTime.formatIso(DateTime.add(NOW, { minutes: 64 })),
       );
-      expect(parsed.snapshot.archivedThreads).toHaveLength(33);
-      expect(parsed.snapshot.archivedThreads[32].archivedAt).toBe(
-        DateTime.formatIso(DateTime.add(NOW, { hours: 32 })),
-      );
     }),
   );
 
-  it.effect("still rejects invalid active and archived rows after an encoding chunk yields", () =>
+  it.effect("rejects invalid rows after an encoding chunk yields", () =>
     Effect.gen(function* () {
       const invalidRow = { ...stored.snapshot.threads[0]!, itemCount: -1 };
       const invalidActive = {
         ...stored,
         snapshot: { ...stored.snapshot, threads: [...stored.snapshot.threads, invalidRow] },
       };
-      const invalidArchived = {
-        ...stored,
-        snapshot: { ...stored.snapshot, archivedThreads: [invalidRow] },
-      };
       const invalidEnvelope = { ...stored, snapshot: { ...stored.snapshot, snapshotSequence: -1 } };
       expect(yield* Effect.isFailure(encodeStoredShellSnapshot(invalidActive))).toBe(true);
-      expect(yield* Effect.isFailure(encodeStoredShellSnapshot(invalidArchived))).toBe(true);
       expect(yield* Effect.isFailure(encodeOriginal(invalidEnvelope))).toBe(true);
       expect(yield* Effect.isFailure(encodeStoredShellSnapshot(invalidEnvelope))).toBe(true);
     }),
   );
 
-  it.effect("encodes replaced, added, and moved-to-archive rows on a warm encoder", () =>
+  it.effect("encodes replaced, added, and removed rows on a warm encoder", () =>
     Effect.gen(function* () {
       const encode = makeStoredShellSnapshotEncoder();
       yield* encode(stored);
@@ -219,10 +203,6 @@ describe("cooperative shell cache encoding", () => {
             ...rest,
             { ...first!, id: ThreadId.make("thread-new"), branch: "  feature  " },
           ],
-          archivedThreads: [
-            ...stored.snapshot.archivedThreads,
-            { ...second!, archivedAt: DateTime.add(NOW, { hours: 1 }) },
-          ],
         },
       };
       const actual = yield* encode(next);
@@ -230,7 +210,9 @@ describe("cooperative shell cache encoding", () => {
       const parsed = JSON.parse(actual);
       expect(parsed.snapshot.threads[0].title).toBe("Renamed");
       expect(parsed.snapshot.threads.at(-1).branch).toBe("feature");
-      expect(parsed.snapshot.archivedThreads).toHaveLength(2);
+      expect(parsed.snapshot.threads.map((thread: { id: string }) => thread.id)).not.toContain(
+        second!.id,
+      );
     }),
   );
 

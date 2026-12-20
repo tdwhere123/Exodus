@@ -15,17 +15,18 @@ import type * as EventSink from "../commit/EventSink.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
-import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
+import * as WorkspaceRuntimePolicy from "../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import type * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import type * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 import {
   type RunExecutionServiceV2Shape,
+  type RunExecutionServiceV2StartRootRunInput,
   rootProviderTurnInput,
   RunExecutionStartError,
 } from "./run/runExecutionTypes.ts";
 import { captureRunExecutionDependencies } from "./run/runExecutionDependencies.ts";
 import { makeRunTerminalEvents } from "./run/runTerminalEvents.ts";
-import type { ProviderTerminalEvent } from "./childRunLifecycle.ts";
+import type { ProviderSettledEvent } from "./childRunLifecycle.ts";
 import { initializeRunStream } from "./run/runStreamLifecycle.ts";
 import { makeRunStreamRouting } from "./run/runStreamRouting.ts";
 import { startRunEventStream } from "./run/runEventStreamIngestor.ts";
@@ -88,7 +89,7 @@ export const layer: Layer.Layer<
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input, submitTurn) {
         // Startup failure and stream shutdown can report the same attempt.
         const refreshAfterTurn = yield* Effect.cached(
-          RuntimePolicy.whenProjectScoped(
+          WorkspaceRuntimePolicy.whenProjectScoped(
             { threadId: input.run.threadId, projectId: input.appThread.projectId },
             () => finalizationObserver.refreshAfterTurn(input.appThread.projectId),
             scopeServices,
@@ -102,26 +103,7 @@ export const layer: Layer.Layer<
             ),
           ),
         );
-        const failedProviderTurnId =
-          input.attempt.providerTurnId ??
-          idAllocator.derive.providerTurn({
-            driver: input.providerThread.driver,
-            nativeTurnId: `failed:${input.attempt.id}`,
-          });
-        const makeFailedTerminalEvent = (
-          failure: OrchestrationV2ProviderFailure,
-          failureItemOrdinal: number,
-        ): ProviderTerminalEvent => ({
-          type: "turn.terminal",
-          driver: input.providerThread.driver,
-          providerThreadId: input.providerThread.id,
-          providerTurnId: failedProviderTurnId,
-          runOrdinal: input.run.ordinal,
-          failureItemOrdinal,
-          status: "failed",
-          failure,
-          threadDisposition: "reusable",
-        });
+        const { failedProviderTurnId, makeFailedTerminalEvent } = hostFailure(input, idAllocator);
         const responseStreamingMode = yield* Effect.gen(function* () {
           const responseStreamingMode = yield* serverSettings.getSettings.pipe(
             Effect.map(
@@ -282,3 +264,31 @@ export const layer: Layer.Layer<
     } satisfies RunExecutionServiceV2Shape);
   }),
 );
+
+function hostFailure(
+  input: RunExecutionServiceV2StartRootRunInput,
+  idAllocator: IdAllocator.IdAllocatorV2["Service"],
+) {
+  const failedProviderTurnId =
+    input.attempt.providerTurnId ??
+    idAllocator.derive.providerTurn({
+      driver: input.providerThread.driver,
+      nativeTurnId: `failed:${input.attempt.id}`,
+    });
+  const makeFailedTerminalEvent = (
+    failure: OrchestrationV2ProviderFailure,
+    failureItemOrdinal: number,
+  ): ProviderSettledEvent => ({
+    type: "turn.settled",
+    origin: "host",
+    driver: input.providerThread.driver,
+    providerThreadId: input.providerThread.id,
+    providerTurnId: failedProviderTurnId,
+    runOrdinal: input.run.ordinal,
+    failureItemOrdinal,
+    outcome: "failed",
+    failure,
+    threadDisposition: "reusable",
+  });
+  return { failedProviderTurnId, makeFailedTerminalEvent };
+}

@@ -24,11 +24,11 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 
 const database = SqlitePersistence.layerMemory;
 const eventStoreProvided = OrchestrationEventStore.layer.pipe(Layer.provideMerge(database));
@@ -37,7 +37,7 @@ const stores = Layer.mergeAll(database, eventStoreProvided, projectionStoreProvi
 const layerTest = Layer.mergeAll(
   stores,
   EventSink.layer.pipe(Layer.provide(stores)),
-  ProjectionMaintenance.layer.pipe(Layer.provide(stores)),
+  EventRetention.layer.pipe(Layer.provide(stores)),
 );
 
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -251,7 +251,7 @@ it.effect("prunes events the projections cover once the retained day has passed"
     const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const maintenance = yield* EventRetention.EventRetention;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("thread:prune");
     yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
@@ -306,7 +306,7 @@ it.effect("keeps the anchor a retained stream head borrows from", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
     const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
-    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const maintenance = yield* EventRetention.EventRetention;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("thread:prune-head");
     yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
@@ -337,7 +337,7 @@ it.effect("keeps an anchor that a row appended during the pass borrows from", ()
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
       const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
-      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const maintenance = yield* EventRetention.EventRetention;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:prune-race");
       yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });

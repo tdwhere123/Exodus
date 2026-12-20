@@ -60,8 +60,8 @@ import { createSourceDisclosureInTx } from "../../../src/access/disclosure/sourc
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   RuntimePolicyResolveError,
-  RuntimePolicyV2,
-} from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+  ExecutionPolicy,
+} from "../../../src/execution/binding/executionStart.ts";
 import { OrchestratorDispatchError } from "../../../src/execution/engine/commands/router/errors.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -165,7 +165,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
         Layer.provide(
           Layer.mergeAll(
             mockWorkThreadCommands({}),
-            Layer.mock(RuntimePolicyV2)({}),
+            Layer.mock(ExecutionPolicy)({}),
             Layer.mock(ProjectStoreV2)({}),
             Layer.mock(ProviderInstanceRegistry)({}),
             Layer.mock(ProviderRegistry)({}),
@@ -532,7 +532,7 @@ it.effect(
             const infra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
               mockWorkThreadCommands({}),
-              Layer.mock(RuntimePolicyV2)({}),
+              Layer.mock(ExecutionPolicy)({}),
               Layer.mock(ProjectStoreV2)({}),
               Layer.mock(ProviderInstanceRegistry)({
                 getInstance: (id) =>
@@ -696,7 +696,7 @@ it.effect(
             Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir: "/tmp" } as never),
               mockWorkThreadCommands({}),
-              Layer.mock(RuntimePolicyV2)({}),
+              Layer.mock(ExecutionPolicy)({}),
               Layer.mock(ProjectStoreV2)({
                 get: (id) =>
                   Effect.succeed(
@@ -929,7 +929,7 @@ it.effect(
             const infra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
               mockWorkThreadCommands({}),
-              Layer.mock(RuntimePolicyV2)({
+              Layer.mock(ExecutionPolicy)({
                 resolve: () =>
                   Effect.succeed({
                     cwd: projectRoot,

@@ -27,7 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { runMigrations } from "../../../../src/composition/startup/migrations/Migrations.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -541,7 +541,7 @@ it.effect(
             ServerSettings.layerTest(),
             Layer.mock(BindingExecution)({}),
             Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),
-            Layer.mock(RuntimePolicyV2)({}),
+            Layer.mock(ExecutionPolicy)({}),
             Layer.mock(ProviderInstanceRegistry)({}),
             Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           ),

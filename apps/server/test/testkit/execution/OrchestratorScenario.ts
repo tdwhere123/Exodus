@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   ThreadRetentionWrites,
   isThreadRetentionCommand,
@@ -18,7 +19,6 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Run,
-  OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
@@ -134,8 +134,8 @@ export interface OrchestratorV2ScenarioResult {
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
   readonly domainEvents: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly projections: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
-  readonly shellSnapshot: OrchestrationV2ThreadShellSnapshot;
-  readonly capturedShellSnapshots: ReadonlyMap<string, OrchestrationV2ThreadShellSnapshot>;
+  readonly shellSnapshot: WorkspaceThreadSnapshot;
+  readonly capturedShellSnapshots: ReadonlyMap<string, WorkspaceThreadSnapshot>;
   /** Live output each command streamed (never persisted). Provider replays fill it in. */
   readonly commandOutput?: ReadonlyMap<TurnItemId, RecordedCommandOutput>;
 }
@@ -321,7 +321,7 @@ export function runOrchestratorV2Scenario(
         string,
         Fiber.Fiber<ReadonlyArray<OrchestrationV2StoredEvent>, Orchestrator.OrchestratorV2Error>
       >();
-      const capturedShellSnapshots = new Map<string, OrchestrationV2ThreadShellSnapshot>();
+      const capturedShellSnapshots = new Map<string, WorkspaceThreadSnapshot>();
       let anonymousBackgroundDispatchIndex = 0;
 
       const awaitDispatch = Effect.fn("awaitDispatch")(function* (key: string) {

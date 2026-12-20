@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 
+import type { WorkspaceFolders } from "../../files/fs/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export const NON_REPOSITORY_LOCAL_STATUS: VcsStatusLocalResult = {
@@ -41,7 +42,7 @@ const emptyProjectScopeServices: ProjectScopeServices = {
   fsOpt: Option.none(),
 };
 
-export const captureProjectScopeServices = Effect.fn("RuntimePolicyV2.captureProjectScopeServices")(
+export const captureProjectScopeServices = Effect.fn("ExecutionPolicy.captureProjectScopeServices")(
   function* (): Effect.fn.Return<ProjectScopeServices> {
     return {
       sqlOpt: yield* Effect.serviceOption(SqlClient.SqlClient),
@@ -53,7 +54,7 @@ export const captureProjectScopeServices = Effect.fn("RuntimePolicyV2.capturePro
   },
 );
 
-const resolveProjectScopeServices = Effect.fn("RuntimePolicyV2.resolveProjectScopeServices")(
+const resolveProjectScopeServices = Effect.fn("ExecutionPolicy.resolveProjectScopeServices")(
   function* (captured?: ProjectScopeServices): Effect.fn.Return<ProjectScopeServices> {
     const live = yield* captureProjectScopeServices();
     return {
@@ -95,7 +96,7 @@ const isWithinScopeDirectory = (pathService: Path.Path, parent: string, candidat
   return relative === "" || (!relative.startsWith("..") && !pathService.isAbsolute(relative));
 };
 
-const resolveScratchRoot = Effect.fn("RuntimePolicyV2.resolveScratchRoot")(function* (
+const resolveScratchRoot = Effect.fn("ExecutionPolicy.resolveScratchRoot")(function* (
   services: ProjectScopeServices,
 ) {
   if (Option.isNone(services.serverConfigOpt) || Option.isNone(services.pathOpt)) return undefined;
@@ -105,7 +106,7 @@ const resolveScratchRoot = Effect.fn("RuntimePolicyV2.resolveScratchRoot")(funct
   return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, rawScratchRoot);
 });
 
-const loadProjectWorkspaceRoot = Effect.fn("RuntimePolicyV2.loadProjectWorkspaceRoot")(function* (
+const loadProjectWorkspaceRoot = Effect.fn("ExecutionPolicy.loadProjectWorkspaceRoot")(function* (
   projectId: ProjectId,
   services: ProjectScopeServices,
 ) {
@@ -128,7 +129,7 @@ const loadProjectWorkspaceRoot = Effect.fn("RuntimePolicyV2.loadProjectWorkspace
 });
 
 const isScratchFolderOwnedByActiveProject = Effect.fn(
-  "RuntimePolicyV2.isScratchFolderOwnedByActiveProject",
+  "ExecutionPolicy.isScratchFolderOwnedByActiveProject",
 )(function* (
   normalizedCwd: string,
   scratchRoot: string,
@@ -157,7 +158,7 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
   return false;
 });
 
-export const projectEnumerationUnavailable = Symbol("project enumeration unavailable");
+const projectEnumerationUnavailable = Symbol("project enumeration unavailable");
 
 const isolatedWorkerProjectPrefix = "exodus-isolated-worker:";
 
@@ -167,9 +168,10 @@ export function isolatedWorkerAttemptId(projectId: ProjectId) {
     : undefined;
 }
 
-export const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessScope")(function* (
+const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(function* (
   input: BusinessProjectScopeInput,
   capturedServices: ProjectScopeServices = emptyProjectScopeServices,
+  activeProjectRoot?: string,
 ): Effect.fn.Return<ProjectId | null | undefined | typeof projectEnumerationUnavailable> {
   if (input.projectId === null) return null;
 
@@ -233,7 +235,8 @@ export const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessSc
     Option.isSome(services.pathOpt) &&
     scratchRoot !== undefined
   ) {
-    const workspaceRoot = yield* loadProjectWorkspaceRoot(candidateProjectId, services);
+    const workspaceRoot =
+      activeProjectRoot ?? (yield* loadProjectWorkspaceRoot(candidateProjectId, services));
     if (workspaceRoot !== undefined) {
       const projectRoot = yield* canonicalizePathForScope(
         services.fsOpt,
@@ -265,6 +268,70 @@ export const resolveBusinessScope = Effect.fn("RuntimePolicyV2.resolveBusinessSc
 
   return candidateProjectId;
 });
+
+export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveThreadWorkspace")(
+  function* (
+    thread: {
+      readonly id: ThreadId;
+      readonly projectId: ProjectId;
+      readonly worktreePath: string | null;
+    },
+    admittedCwd: string | undefined,
+    projects: ProjectStore.ProjectStoreV2["Service"],
+    folders: WorkspaceFolders["Service"],
+    services: ProjectScopeServices,
+  ) {
+    const { projectId, worktreePath } = thread;
+    let cwd = worktreePath ?? admittedCwd;
+    if (cwd === undefined) {
+      // Only an active project can supply a missing cwd. Scope probes also inspect deleted rows.
+      const project = yield* projects
+        .get(projectId)
+        .pipe(Effect.mapError((cause) => ({ reason: "storage" as const, cause })));
+      if (Option.isNone(project)) {
+        return yield* Effect.fail({
+          reason: "missing_record" as const,
+          cause: "Project not found.",
+        });
+      }
+      cwd = project.value.workspaceRoot;
+    }
+    const scope = yield* resolveBusinessScope(
+      { threadId: thread.id, projectId, cwd },
+      services,
+      worktreePath === null && admittedCwd === undefined ? cwd : undefined,
+    );
+    if (scope === projectEnumerationUnavailable) {
+      return yield* Effect.fail({
+        reason: "enumeration" as const,
+        cause: "Active project enumeration failed.",
+      });
+    }
+    const workspace =
+      scope === null
+        ? undefined
+        : yield* folders
+            .forThread({ projectId, worktreePath })
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not resolve the thread's tracked folders.", cause).pipe(
+                  Effect.as(undefined),
+                ),
+              ),
+            );
+    return {
+      cwd,
+      workspace,
+      multiRootDegraded: scope !== null && workspace === undefined,
+      cwdSource:
+        isolatedWorkerAttemptId(projectId) !== undefined
+          ? "override"
+          : worktreePath === null
+            ? "projectRoot"
+            : "worktreePath",
+    } as const;
+  },
+);
 
 /** A confirmed scratch scope is null. An unresolved project identity is undefined. */
 export const resolveBusinessProjectId = (

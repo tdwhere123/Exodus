@@ -108,7 +108,6 @@ import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy
 import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
 import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
-import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as DraftProposalStore from "../../../src/workspace/files/leases/draftProposalStore.ts";
 import * as ResourceWriterLease from "../../../src/workspace/files/leases/resourceWriterLease.ts";
@@ -425,6 +424,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
                 threadId,
                 afterSequence: highWater!.sequence,
                 bounded: true,
+                viewer: false,
               });
               return store
                 .streamApplicationEvents({ afterSequence: input?.afterSequence ?? 0 })
@@ -497,12 +497,13 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
         })}, '{}', 2
       ) RETURNING sequence
     `;
-    yield* insert(0, "H", true);
+    const [first] = yield* insert(0, "H", true);
     yield* insert(1, "He", true);
     const [latest] = yield* insert(2, "Hello", true);
     const [completed] = yield* insert(3, "Hello!", false);
     const items = yield* subscribeOrchestrationV2Thread({
       threadId,
+      viewer: true,
       afterSequence: 0,
       requestCompletionMarker: true,
     }).pipe(
@@ -511,14 +512,16 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
         Layer.merge(
           replaySnapshotProbe(),
           Layer.mock(EventSink.EventSinkV2)({
-            stream: () =>
-              Stream.unwrap(
+            stream: (input) => {
+              assert.strictEqual(input?.viewer, true);
+              return Stream.unwrap(
                 insert(4, "Next", false).pipe(
                   Effect.map(() =>
                     store.readAgentEvents({ threadId, afterSequence: completed!.sequence }),
                   ),
                 ),
-              ).pipe(Stream.orDie),
+              ).pipe(Stream.orDie);
+            },
           }),
         ),
       ),
@@ -530,6 +533,7 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
           : [item.kind],
       ),
       [
+        [first!.sequence, "H"],
         [latest!.sequence, "Hello"],
         [completed!.sequence, "Hello!"],
         ["synchronized"],
@@ -758,11 +762,8 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       text: "",
       textOmitted: true,
     });
-    // The live buffer sizes each shared item once, not once per subscriber.
-    assert.lengthOf(
-      stringify.mock.calls.filter(([value]) => value?.kind === "event"),
-      live.length,
-    );
+    // The subscription uses the existing bounded delivery, with no second sizing pass.
+    assert.isEmpty(stringify.mock.calls.filter(([value]) => value?.kind === "event"));
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
@@ -893,7 +894,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
   Layer.mock(CommandDispatcher)({}),
-  ThreadViewers.layer,
   Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(ResourceWriterLease.ResourceWriterLease)({ snapshot: () => ({ leases: [] }) }),
   Layer.mock(DraftProposalStore.DraftProposalStore)({}),
@@ -2165,9 +2165,7 @@ it.effect.each([
       const [second] = yield* insert(1);
       yield* insert(2);
       yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (
-          projection_name, schema_version, last_sequence, updated_at
-        ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${second!.sequence}, ${now})
+        UPDATE exodus_event_progress SET pruned_through = ${second!.sequence} WHERE singleton = 1
       `;
       const subscription = Effect.gen(function* () {
         const items: ReadonlyArray<unknown> =
@@ -2269,9 +2267,7 @@ it.effect.each(["thread", "shell"] as const)(
       yield* Deferred.await(readStarted);
       // A pass publishes its boundary, then deletes the rows it covers.
       yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (
-          projection_name, schema_version, last_sequence, updated_at
-        ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${second!.sequence}, ${now})
+        UPDATE exodus_event_progress SET pruned_through = ${second!.sequence} WHERE singleton = 1
       `;
       yield* sql`DELETE FROM exodus_domain_events WHERE sequence = ${second!.sequence}`;
       yield* Deferred.succeed(releaseRead, undefined);
@@ -2317,9 +2313,7 @@ it.effect.each([
         ) RETURNING sequence
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (
-          projection_name, schema_version, last_sequence, updated_at
-        ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${last!.sequence + 10}, ${now})
+        UPDATE exodus_event_progress SET pruned_through = ${last!.sequence + 10} WHERE singleton = 1
       `;
       const identity = isRepository
         ? ({

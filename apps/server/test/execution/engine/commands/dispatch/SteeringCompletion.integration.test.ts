@@ -411,12 +411,13 @@ it.effect.each(
         providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
       });
       yield* Queue.offer(events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: turn.providerThreadId,
         providerTurnId: turn.id,
         runOrdinal: first.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -689,12 +690,13 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
                     turnUpdated(turn, "interrupted").pipe(
                       Effect.andThen(
                         Queue.offer(eventQueue, {
-                          type: "turn.terminal",
+                          type: "turn.settled",
+                          origin: "host" as const,
                           driver,
                           providerThreadId: turn.providerThread.id,
                           providerTurnId,
                           runOrdinal: turn.runOrdinal,
-                          status: "interrupted",
+                          outcome: "interrupted",
                           failure: null,
                           threadDisposition: "reusable",
                         }),
@@ -1402,12 +1404,13 @@ it.effect.each(["complete", "stop-before-end"] as const)(
           providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
         });
         yield* Queue.offer(events, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: turn.providerThreadId,
           providerTurnId: turn.id,
           runOrdinal: first.runOrdinal,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -1637,12 +1640,13 @@ it.effect.each(declinedSteerTimings)(
           providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
         });
         yield* Queue.offer(events, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: turn.providerThreadId,
           providerTurnId: turn.id,
           runOrdinal: first.runOrdinal,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -1711,12 +1715,13 @@ it.effect("queues a steer until the turn ends when the provider cannot steer it"
         providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
       });
       yield* Queue.offer(events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: turn.providerThreadId,
         providerTurnId: turn.id,
         runOrdinal: first.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -1781,12 +1786,13 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
           providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
         });
         yield* Queue.offer(events, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: turn.providerThreadId,
           providerTurnId: turn.id,
           runOrdinal: turnInput.runOrdinal,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -1915,12 +1921,13 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
         },
       });
       yield* Queue.offer(harness.events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: providerTurn.providerThreadId,
         providerTurnId: providerTurn.id,
         runOrdinal: turn.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -2318,12 +2325,13 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
         providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
       });
       yield* Queue.offer(events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: turn.providerThreadId,
         providerTurnId: turn.id,
         runOrdinal: first.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -2801,12 +2809,13 @@ it.effect.each([
             Effect.forkScoped,
           );
           yield* Queue.offer(events, {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver,
             providerThreadId: turn.providerThreadId,
             providerTurnId: turn.id,
             runOrdinal: first.runOrdinal,
-            status,
+            outcome: status,
             failure: null,
             threadDisposition: "reusable",
           });
@@ -3326,12 +3335,13 @@ it.effect("replays an accepted steer after its target turn completes", () =>
         providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
       });
       yield* Queue.offer(events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: turn.providerThreadId,
         providerTurnId: turn.id,
         runOrdinal: accepted.run.ordinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -3682,12 +3692,13 @@ it.effect("a side chat that opens with /goal gets its context on the next questi
         providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
       });
       yield* Queue.offer(sideChatEvents, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: turn.providerThreadId,
         providerTurnId: turn.id,
         runOrdinal: started[1]!.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });

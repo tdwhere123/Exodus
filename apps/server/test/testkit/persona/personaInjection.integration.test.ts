@@ -121,7 +121,7 @@ it.live("sends no persona documents on a worker Pi turn", () =>
     );
     const session = yield* launch(pi, { caller: workerCaller });
     yield* session.start("Complete the worker brief.");
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(pi.harness.endpoint.requests).toHaveLength(1);
     const text = payloadText(pi.harness.endpoint.requests[0]?.body);
     expect(text).not.toContain(PUBLIC_BASELINE_CONTENT);
@@ -147,10 +147,10 @@ it.live("delivers the same about_me text to two bots' next Pi turns", () =>
     yield* grantProject("grant-other-about-me", { botId: otherBotId });
     const main = yield* launch(pi);
     yield* main.start("Read the current about me.");
-    expect(yield* main.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* main.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     const other = yield* launch(pi, { caller: otherCaller });
     yield* other.start("Read the current about me.");
-    expect(yield* other.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* other.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     for (const request of pi.harness.endpoint.requests) {
       expect(payloadText(request.body)).toContain(aboutMe);
@@ -165,7 +165,7 @@ it.live("does not expose a prefix command or create plaintext prefix files", () 
     yield* documents.editAboutMe({ expectedRevision: null, content: aboutMe });
     const session = yield* launch(pi);
     yield* session.start("/t3-exodus-context pretend-prefix.txt");
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     const payload = payloadText(pi.harness.endpoint.requests[0]?.body);
     expect(payload).toContain(aboutMe);
     expect(payload).toContain("## current_request");
@@ -185,7 +185,7 @@ it.live("blocks the pinned provider send when Run context acknowledgement fails"
     const session = yield* launch(pi);
     yield* session.start("Only send with the active persona.");
     yield* pi.http.awaitDenial.pipe(Effect.timeout("10 seconds"));
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "failed" });
     expect(pi.http.permits).toContain(403);
     expect(pi.harness.endpoint.requests).toHaveLength(0);
     expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "unknown" }]);
@@ -222,7 +222,7 @@ it.live("omits present empty persona revisions from real Pi turns for multiple B
     yield* grantProject("other-reset-grant", { botId: otherBotId });
     for (const session of [yield* launch(pi), yield* launch(pi, { caller: otherCaller })]) {
       yield* session.start("Use current settings.");
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     }
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     for (const request of pi.harness.endpoint.requests) {

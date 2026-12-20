@@ -77,12 +77,11 @@ import { makeRichContinuationDispatch } from "./continuation/richContinuationDis
 import { RichContinuationPort } from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
-import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ThreadLinkWrites } from "../../execution/engine/commands/thread/threadLinks.ts";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
-import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../platform/sqlite/EventRetention.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderContinuationService from "../../execution/engine/reactions/ProviderContinuationService.ts";
@@ -98,7 +97,7 @@ import * as ProviderTurnStartService from "../../execution/engine/execution/Prov
 import { layerThreadWorktreeRestore } from "../../workspace/files/leases/restoreMissingWorktree.ts";
 import * as RunExecutionService from "../../execution/engine/execution/RunExecutionService.ts";
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
-import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../execution/binding/executionStart.ts";
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThreadPort.ts";
@@ -146,7 +145,7 @@ export const layerEventInfrastructure = OrchestrationEventStore.layer;
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
 );
-const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
+const layerRuntimePolicyProvided = RuntimePolicy.layer.pipe(
   Layer.provide(layerWorkspaceFoldersProvided),
   Layer.provide(ProjectStore.layer),
 );
@@ -161,11 +160,9 @@ const layerStores = Layer.mergeAll(
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
-  Layer.provide(Layer.mergeAll(layerStores, ThreadViewers.layer, layerFormalSourceParticipants)),
+  Layer.provide(Layer.mergeAll(layerStores, layerFormalSourceParticipants)),
 );
-const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
-  Layer.provide(layerStores),
-);
+const layerEventRetentionProvided = EventRetention.layer.pipe(Layer.provide(layerStores));
 export const layerProjectService = ProjectService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -497,7 +494,7 @@ export const layer = Layer.mergeAll(
   layerProviderSessionManagerProvided,
   layerProviderAuthServiceProvided,
   layerProviderRuntimeRecoveryProvided,
-  layerProjectionMaintenanceProvided,
+  layerEventRetentionProvided,
 );
 
 const layerCommandHandlers = CommandDispatch.layerCommandHandlers.pipe(

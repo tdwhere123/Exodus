@@ -21,7 +21,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
-import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../binding/executionStart.ts";
 import * as TurnItemPositionStore from "../../../kernel/TurnItemPositionStore.ts";
 import {
   makeSettleRunBeforeStart,
@@ -53,7 +53,7 @@ export const captureTurnStartDependencies = Effect.fnUntraced(function* () {
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-  const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+  const runtimePolicy = yield* RuntimePolicy.ExecutionPolicy;
   const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
   const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
 

@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
@@ -77,7 +77,7 @@ const layer = Layer.mergeAll(
     isScratchProject: (id) => Effect.succeed(id === scratchId),
     folderForThread: () => Effect.die("Fixture folder was not set"),
   }),
-  Layer.mock(RuntimePolicyV2)({
+  Layer.mock(ExecutionPolicy)({
     resolve: ({ thread }) =>
       Effect.succeed({
         cwd: thread.worktreePath,

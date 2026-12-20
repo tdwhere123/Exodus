@@ -112,7 +112,6 @@ describe("createThreadShellAtoms", () => {
       snapshotSequence: 1,
       projects: [],
       threads: [t0],
-      archivedThreads: [],
     });
     const first = registry.get(quiet);
     expect(first).toHaveLength(1);
@@ -129,7 +128,6 @@ describe("createThreadShellAtoms", () => {
       snapshotSequence: 2,
       projects: [],
       threads: [t1],
-      archivedThreads: [],
     });
     const started = registry.get(quiet);
     expect(started).not.toBe(first);
@@ -146,7 +144,6 @@ describe("createThreadShellAtoms", () => {
       snapshotSequence: 3,
       projects: [],
       threads: [t2],
-      archivedThreads: [],
     });
     expect(registry.get(quiet)).toBe(started);
 
@@ -157,7 +154,6 @@ describe("createThreadShellAtoms", () => {
       snapshotSequence: 4,
       projects: [],
       threads: [t3],
-      archivedThreads: [],
     });
     const settled = registry.get(quiet);
     expect(settled).not.toBe(started);
@@ -177,14 +173,12 @@ describe("createThreadShellAtoms", () => {
       snapshotSequence: 1,
       projects: [],
       threads: [wireThreadShell("a", "p1"), wireThreadShell("b", "p2")],
-      archivedThreads: [],
     });
     registry.set(snapshots(REMOTE), {
       schemaVersion: 1,
       snapshotSequence: 1,
       projects: [],
       threads: [wireThreadShell("c", "p1")],
-      archivedThreads: [],
     });
 
     const p1 = ProjectId.make("p1");

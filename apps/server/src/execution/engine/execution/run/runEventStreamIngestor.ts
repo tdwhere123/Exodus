@@ -17,7 +17,7 @@ import {
   makeProviderFailure,
 } from "@exodus/provider-core/server/failure";
 import { userFacingDatabaseErrorMessage } from "../../policy/messages/UserFacingErrors.ts";
-import { type ProviderTerminalEvent, isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
+import { type ProviderSettledEvent, isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
 import {
   isProviderEventStreamError,
   RunExecutionIngestError,
@@ -91,7 +91,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
     readonly makeFailedTerminalEvent: (
       failure: OrchestrationV2ProviderFailure,
       itemOrdinal: number,
-    ) => ProviderTerminalEvent;
+    ) => ProviderSettledEvent;
   }) {
   const providerEventFiber = yield* eventSink
     .consumeProviderEvents(
@@ -153,12 +153,13 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
             ) {
               const handedOff = yield* finalizeRootRun(
                 {
-                  type: "turn.terminal",
+                  type: "turn.settled",
+                  origin: "host",
                   driver: input.providerThread.driver,
                   providerThreadId: input.providerThread.id,
                   providerTurnId: routing.rootProviderTurnId ?? failedProviderTurnId,
                   runOrdinal: input.run.ordinal,
-                  status: "interrupted",
+                  outcome: "interrupted",
                   failure: null,
                   threadDisposition: "reusable",
                 },

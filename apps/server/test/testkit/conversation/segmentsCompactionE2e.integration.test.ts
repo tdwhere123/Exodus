@@ -51,7 +51,6 @@ import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.
 import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as IdleCompactionService from "../../../src/execution/engine/reactions/IdleCompactionService.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -154,7 +153,6 @@ const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function*
 const makeRuntimeTestLayer = (pi: Effect.Success<ReturnType<typeof makePiTestHarness>>) =>
   Layer.mergeAll(
     ProjectionStore.layer,
-    ThreadViewers.layer,
     ServerSettings.layerTest({
       providerInstances: { [pi.instanceId]: { driver: "pi", enabled: true } },
     }),

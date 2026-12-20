@@ -45,7 +45,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../../src/execution/binding/executionStart.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 
 const threadId = ThreadId.make("thread:task-folder-rewind");
@@ -186,7 +186,7 @@ const layerFor = (state: State, options: Options) => {
                   Effect.succeed({ providerThread: input.providerThread }),
               } as never),
           }),
-          Layer.mock(RuntimePolicy.RuntimePolicyV2)({ resolve: () => Effect.succeed({} as never) }),
+          Layer.mock(RuntimePolicy.ExecutionPolicy)({ resolve: () => Effect.succeed({} as never) }),
         ),
       ),
     ),

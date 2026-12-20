@@ -2,10 +2,7 @@ import type { ProviderSessionManagerV2LayerOptions } from "./providerSessionType
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2PromptSuggestion,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import type { ProviderSessionId, ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -13,7 +10,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ProviderInstallationGate from "../../../provider/installation/ProviderInstallationGate.ts";
 import * as ProjectService from "../../../../workspace/project/store/ProjectService.ts";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -55,9 +51,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
   const eventSink = yield* EventSink.EventSinkV2;
   const commandOutput = yield* CommandOutputHub.CommandOutputHub;
-  const promptSuggestionStore = yield* SubscriptionRef.make<
-    ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
-  >(new Map());
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -191,7 +184,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     mcpSessions,
     eventSink,
     commandOutput,
-    promptSuggestionStore,
     idAllocator,
     providerEventIngestor,
     projectionStore,

@@ -40,7 +40,6 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -78,7 +77,10 @@ import {
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
 import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
 import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
-import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
+import {
+  ExecutionPolicy,
+  executionDispatchSelection,
+} from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
 
 const decodeSendPayload = Schema.decodeUnknownEffect(MainSendPayload);
@@ -101,7 +103,7 @@ const collectAmbientServices = Effect.fnUntraced(function* () {
     managedFolders: yield* Effect.serviceOption(ManagedProjectFolders),
     providerRegistry: yield* Effect.serviceOption(ProviderRegistry),
     providerInstances: yield* Effect.serviceOption(ProviderInstanceRegistry),
-    runtimePolicy: yield* Effect.serviceOption(RuntimePolicy.RuntimePolicyV2),
+    runtimePolicy: yield* Effect.serviceOption(ExecutionPolicy),
     projectStore: yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
     workspaceFolders: yield* Effect.serviceOption(WorkspaceFolders),
     bindingExecution: yield* Effect.serviceOption(BindingExecution),

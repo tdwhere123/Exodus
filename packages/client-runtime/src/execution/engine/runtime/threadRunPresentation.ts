@@ -19,7 +19,7 @@ import {
   type ThreadStructureRuntime,
   type ThreadStructureTurnItem,
 } from "../projection/models.ts";
-import { commandDisplayText } from "../work-log/commandLabel.ts";
+import { commandDisplayText } from "../../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "../subagents/subagentDisplay.ts";
 import {
   deriveThreadStructureRuntime,

@@ -102,7 +102,6 @@ const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
       deletedAt: null,
     },
   ],
-  archivedThreads: [],
 };
 const THREAD_SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = {
   snapshotSequence: 4,

@@ -30,7 +30,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { coalesceLiveUpdatedEvents } from "../../../../src/execution/engine/live/ThreadLiveEventCoalescer.ts";
+import { coalesceLiveUpdatedEvents } from "../../../../src/transport/ws/streams/threadUpdates.ts";
 import {
   makeLiveBodyDeduper,
   projectTurnItemForWire,
@@ -451,6 +451,8 @@ describe("live body deduper", () => {
     expect(
       delivered.map((item) => [item.kind === "event" && item.sequence, payloadOf(item)]),
     ).toEqual([
+      [1, message(1, "a").event.payload],
+      [2, { ...reply(2, "a").event.payload, text: "", textOmitted: true }],
       [3, message(3, "ab").event.payload],
       [4, { ...reply(4, "ab").event.payload, text: "", textOmitted: true }],
     ]);

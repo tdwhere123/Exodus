@@ -17,9 +17,9 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { type ProviderEventRoutingState, isSettledTurnItemStatus } from "./providerEventRouting.ts";
 
-export type ProviderTerminalEvent = Extract<
+export type ProviderSettledEvent = Extract<
   ProviderAdapterV2Event,
-  { readonly type: "turn.terminal" }
+  { readonly type: "turn.settled" }
 >;
 
 export function isTerminalProviderTurnStatus(
@@ -69,13 +69,13 @@ export function isOpenExecutionNodeStatus(status: OrchestrationV2ExecutionNode["
 }
 
 export function isRunOwnedSubagentTerminalStatus(
-  status: ProviderTerminalEvent["status"],
+  status: ProviderSettledEvent["outcome"],
 ): status is RunOwnedSubagentTerminalStatus {
   return status === "interrupted" || status === "failed" || status === "cancelled";
 }
 
-export function childTurnsContinue(terminal: ProviderTerminalEvent): boolean {
-  return terminal.status === "failed" && terminal.childTurnsContinue === true;
+export function childTurnsContinue(terminal: ProviderSettledEvent): boolean {
+  return terminal.outcome === "failed" && terminal.childTurnsContinue === true;
 }
 
 export function emptyOpenRunOwnedSubagentProjection(): OpenRunOwnedSubagentProjection {
@@ -248,7 +248,7 @@ export const interruptLostToolCalls = Effect.fn("RunExecutionService.interruptLo
 );
 
 export function finalProviderThreadStatus(
-  disposition: ProviderTerminalEvent["threadDisposition"],
+  disposition: ProviderSettledEvent["threadDisposition"],
 ): OrchestrationV2ProviderThread["status"] {
   return disposition === "broken" ? "error" : "idle";
 }

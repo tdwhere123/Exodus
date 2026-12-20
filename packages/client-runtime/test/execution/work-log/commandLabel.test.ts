@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   commandDisplayText,
   commandProgramName,
-} from "../../../../src/execution/engine/work-log/commandLabel.ts";
+} from "../../../src/execution/work-log/commandLabel.ts";
 
 describe("commandProgramName", () => {
   it.each([

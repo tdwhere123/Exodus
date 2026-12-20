@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import {
   isListedThreadLineage,
@@ -7,7 +8,6 @@ import {
   type OrchestrationV2OlderSettledThreads,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadShellSnapshot,
 } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -16,7 +16,7 @@ import type { ActiveShellIndexEntry } from "../projection/ProjectionStore.ts";
 
 export function buildActiveShellSnapshot(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
-  readonly threads: OrchestrationV2ThreadShellSnapshot;
+  readonly threads: WorkspaceThreadSnapshot;
   readonly snapshotSequence: number;
 }): OrchestrationV2ShellSnapshot {
   return {
@@ -24,7 +24,6 @@ export function buildActiveShellSnapshot(input: {
     snapshotSequence: input.snapshotSequence,
     projects: input.projects,
     threads: input.threads.threads,
-    archivedThreads: [],
   };
 }
 

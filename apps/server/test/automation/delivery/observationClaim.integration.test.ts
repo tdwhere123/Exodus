@@ -40,7 +40,7 @@ import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Or
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
-import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import { recordObservationThroughSinkInTx } from "../../../src/observation/fact-sink/observationCommit.ts";
 import { openObservationSourceReader } from "../../../src/observation/truth/observationSourceReader.ts";
 import { openSourceReader } from "../../../src/source/reader/SourceReader.ts";
@@ -532,14 +532,14 @@ it.live(
 
         const now = yield* Clock.currentTimeMillis;
         yield* Effect.gen(function* () {
-          const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+          const maintenance = yield* EventRetention.EventRetention;
           yield* TestClock.setTime(now);
           yield* maintenance.pruneEventStore();
           yield* TestClock.adjust(coalesceWindowMs);
           expect((yield* maintenance.pruneEventStore()).deletedEventCount).toBeGreaterThanOrEqual(
             3,
           );
-        }).pipe(Effect.provide([TestClock.layer(), ProjectionMaintenance.layer]));
+        }).pipe(Effect.provide([TestClock.layer(), EventRetention.layer]));
         expect(yield* projectedFacts).toEqual([]);
         expect(
           yield* sql`SELECT event_id FROM exodus_observation_events WHERE event_id IN ${sql.in(ids)}`,

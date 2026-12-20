@@ -1,5 +1,6 @@
 import {
   StartValidationFailure,
+  type RuntimeMode,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type ExecutionSnapshot,
@@ -7,10 +8,124 @@ import {
   type WorkspaceIdentity,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
-import * as RuntimePolicy from "../engine/projects/RuntimePolicy.ts";
 import type { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
+import { ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { ProviderRuntimePolicy } from "../provider/providerRuntimePolicy.ts";
+import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
+import { readAdmittedIsolatedCwd } from "./executionSnapshots.ts";
+import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
+
+import {
+  captureProjectScopeServices,
+  isolatedWorkerAttemptId,
+  resolveThreadWorkspace,
+} from "../../workspace/project/store/WorkspaceRuntimePolicy.ts";
+
+const RuntimePolicyFailureReason = Schema.Literals([
+  "missing_record",
+  "storage",
+  "enumeration",
+  "snapshot_read",
+]);
+
+export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
+  "RuntimePolicyResolveError",
+  {
+    projectId: ProjectId,
+    providerInstanceId: ProviderInstanceId,
+    reason: RuntimePolicyFailureReason,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `Failed to resolve runtime policy for provider instance ${this.providerInstanceId} in project ${this.projectId}.`;
+  }
+}
+
+type WorkspaceResolution = {
+  readonly cwdSource: WorkspaceIdentity["cwdSource"];
+  readonly multiRootDegraded: boolean;
+};
+
+export type ResolvedRuntimePolicy = ProviderRuntimePolicy & {
+  readonly workspaceResolution?: WorkspaceResolution;
+};
+
+export interface ExecutionPolicyShape {
+  readonly resolve: (input: {
+    readonly thread: OrchestrationV2AppThread;
+    readonly modelSelection: ModelSelection;
+  }) => Effect.Effect<ResolvedRuntimePolicy, RuntimePolicyResolveError>;
+}
+
+export class ExecutionPolicy extends Context.Service<ExecutionPolicy, ExecutionPolicyShape>()(
+  "@exodus/server/execution/binding/executionStart/ExecutionPolicy",
+) {}
+
+function providerRuntimeMode(
+  runtimeMode: RuntimeMode,
+  supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
+): RuntimeMode {
+  return supportedRuntimeModes === undefined ||
+    supportedRuntimeModes.length === 0 ||
+    supportedRuntimeModes.includes(runtimeMode)
+    ? runtimeMode
+    : "approval-required";
+}
+
+export const layer: Layer.Layer<
+  ExecutionPolicy,
+  never,
+  | ProjectStore.ProjectStoreV2
+  | ProviderInstanceRegistry.ProviderInstanceRegistry
+  | WorkspaceFolders.WorkspaceFolders
+> = Layer.effect(
+  ExecutionPolicy,
+  Effect.gen(function* () {
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const scopeServices = yield* captureProjectScopeServices();
+    return ExecutionPolicy.of({
+      resolve: Effect.fn("ExecutionPolicy.resolve")(function* (input) {
+        const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
+        const supportedRuntimeModes =
+          instance === undefined
+            ? undefined
+            : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
+        const { thread } = input;
+        const projectId = thread.projectId;
+        const providerInstanceId = input.modelSelection.instanceId;
+        const { cwd, workspace, cwdSource, multiRootDegraded } = yield* readAdmittedIsolatedCwd(
+          thread,
+        ).pipe(
+          Effect.flatMap((admittedCwd) =>
+            resolveThreadWorkspace(thread, admittedCwd, projects, workspaceFolders, scopeServices),
+          ),
+          Effect.mapError(
+            (failure) =>
+              new RuntimePolicyResolveError({ projectId, providerInstanceId, ...failure }),
+          ),
+        );
+        return {
+          ...ProviderRuntimePolicy.make({
+            runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+            interactionMode: input.thread.interactionMode,
+            cwd,
+            ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          }),
+          workspaceResolution: { cwdSource, multiRootDegraded },
+        } satisfies ResolvedRuntimePolicy;
+      }),
+    });
+  }),
+);
 
 export function executionDispatchSelection(selection: ExplicitPiModelSelection): ModelSelection {
   return {
@@ -19,6 +134,27 @@ export function executionDispatchSelection(selection: ExplicitPiModelSelection):
     options: [{ id: "thinking", value: selection.effort }],
   };
 }
+
+export const resolveWorkspaceIdentity = Effect.fn("ExecutionPolicy.resolveWorkspaceIdentity")(
+  function* (policy: ResolvedRuntimePolicy) {
+    if (policy.cwd === null || policy.workspaceResolution === undefined) return undefined;
+    const fs = yield* FileSystem.FileSystem;
+    const canonicalRoots = (paths: ReadonlyArray<string>) =>
+      Effect.forEach([...new Set(paths)], (path) => fs.realPath(path)).pipe(
+        Effect.map((roots) => [...new Set(roots)].sort()),
+      );
+    const cwd = yield* fs.realPath(policy.cwd);
+    if ((yield* fs.stat(cwd)).type !== "Directory") return undefined;
+    return {
+      cwdSource: policy.workspaceResolution.cwdSource,
+      cwd,
+      trackedRoots: yield* canonicalRoots(
+        policy.workspace?.folders.map((folder) => folder.path) ?? [],
+      ),
+      extraRoots: yield* canonicalRoots(policy.workspace?.extraRoots ?? []),
+    };
+  },
+);
 
 function samePaths(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((path, index) => path === right[index]);
@@ -45,7 +181,7 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
   isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
   const { snapshotId, t3ThreadId, projectId } = target;
-  const isolatedAttemptId = RuntimePolicy.isolatedWorkerAttemptId(thread.projectId);
+  const isolatedAttemptId = isolatedWorkerAttemptId(thread.projectId);
   const matchesProject =
     isolatedAttemptId !== undefined
       ? projectId === null &&
@@ -64,7 +200,7 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
   }
 
   const modelSelection = executionDispatchSelection(target.modelSelection);
-  const runtime = yield* RuntimePolicy.RuntimePolicyV2;
+  const runtime = yield* ExecutionPolicy;
   const policy = yield* runtime.resolve({ thread, modelSelection }).pipe(
     Effect.catchTags({
       RuntimePolicyResolveError: () =>
@@ -74,7 +210,7 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
   if (policy.workspaceResolution?.multiRootDegraded === true) {
     return yield* new StartValidationFailure({ snapshotId, reason: "multi_root_degraded" });
   }
-  const workspaceIdentity = yield* RuntimePolicy.resolveWorkspaceIdentity(policy).pipe(
+  const workspaceIdentity = yield* resolveWorkspaceIdentity(policy).pipe(
     Effect.mapError(
       () => new StartValidationFailure({ snapshotId, reason: "workspace_unavailable" }),
     ),

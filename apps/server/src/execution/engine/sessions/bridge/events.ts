@@ -2,6 +2,7 @@
  * Event translation helpers mapping `AgentRuntimeEvent` (`AgentRuntimeProtocol`)
  * into server execution-engine ingestion events.
  */
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
 import {
   MessageId,
@@ -188,7 +189,17 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   owner.release(turn);
   yield* emit({
     ...event,
-    outcome,
+    origin: "native",
+    threadDisposition: "reusable",
+    ...(outcome === "failed"
+      ? {
+          outcome,
+          failure: makeProviderFailure({
+            message: event.errorMessage ?? "Turn failed",
+            class: "provider_error",
+          }),
+        }
+      : { outcome, failure: null }),
     driver,
     providerThread: thread,
     providerTurn: turn.providerTurn,

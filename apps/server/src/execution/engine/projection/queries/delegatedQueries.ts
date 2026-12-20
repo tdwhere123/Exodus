@@ -80,8 +80,8 @@ export interface ProjectionRecordFilter {
   /** Keeps the run `latestExecutedRun` picks even when `runStatuses` excludes it. Ignores `includeLatestRun`. */
   readonly includeLatestExecutedRun?: true;
   readonly providerTurnThreadIds?: ReadonlyArray<ProviderThreadId>;
-  /** Only the provider turn whose token usage was updated last. */
-  readonly latestProviderTurnUsageOnly?: true;
+  /** Newest token usage on the highest-ordinal Run’s root, excluding unstarted cancellations. */
+  readonly latestRunUsageOnly?: true;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
   readonly contextHandoffIds?: ReadonlyArray<ContextHandoffId>;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;

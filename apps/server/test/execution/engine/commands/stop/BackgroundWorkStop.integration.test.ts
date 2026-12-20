@@ -553,12 +553,13 @@ const stopEarlierBackgroundWork = ({
         providerTurn: { ...codexTurn, status: "completed", completedAt: now },
       });
       yield* Queue.offer(events, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId: codexTurn.providerThreadId,
         providerTurnId: codexTurn.id,
         runOrdinal: first.runOrdinal,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });

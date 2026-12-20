@@ -57,8 +57,8 @@ class SeederTest(unittest.TestCase):
             db.execute(f'CREATE TABLE "{table}" ({",".join(sorted({k for r in rows for k in r}))})')
             db.execute(f'INSERT INTO "{table}" (thread_id) VALUES (?)' if table != 'exodus_projects'
                        else f'INSERT INTO "{table}" (project_id) VALUES (?)', ['sentinel'])
-        db.execute('CREATE TABLE orchestration_v2_projection_metadata (key)')
-        db.execute("INSERT INTO orchestration_v2_projection_metadata VALUES ('kept')")
+        db.execute('CREATE TABLE exodus_event_progress (key)')
+        db.execute("INSERT INTO exodus_event_progress VALUES ('kept')")
         db.execute('CREATE TABLE projection_thread_messages (id)')
         db.execute("INSERT INTO projection_thread_messages VALUES ('sentinel')")
         db.execute('CREATE TABLE exodus_effect_outbox (status, outcome_code)')
@@ -79,7 +79,7 @@ class SeederTest(unittest.TestCase):
     def thread_payload(self, home):
         with sqlite3.connect(home / 'userdata/statev2.sqlite') as db:
             self.assertEqual(db.execute('SELECT count(*) FROM projection_thread_messages').fetchone(), (0,))
-            self.assertEqual(db.execute('SELECT key FROM orchestration_v2_projection_metadata').fetchall(), [('kept',)])
+            self.assertEqual(db.execute('SELECT key FROM exodus_event_progress').fetchall(), [('kept',)])
             self.assertEqual(db.execute('SELECT status, outcome_code FROM exodus_effect_outbox ORDER BY 1').fetchall(),
                              [('cancelled', 'cancelled'), ('done', None)])
             rows = db.execute('SELECT thread_id, payload_json FROM orchestration_v2_projection_threads').fetchall()

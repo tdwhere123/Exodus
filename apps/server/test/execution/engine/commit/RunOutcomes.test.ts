@@ -11,7 +11,6 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,42 +25,8 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { makeRunOutcomeRecorder } from "../../../../src/execution/engine/live/RunMetrics.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
-const threadId = ThreadId.make("thread:metrics");
-
-// Each test labels its runs with its own provider, since the metric registry is shared.
-const runUpdated = (
-  sequence: number,
-  provider: string,
-  run: Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "completedAt"> &
-    Partial<OrchestrationV2Run>,
-): OrchestrationV2StoredEvent => ({
-  sequence,
-  commandId: null,
-  event: {
-    type: "run.updated",
-    id: EventId.make(`event:${provider}:${sequence}`),
-    threadId,
-    occurredAt: at("2026-10-19T12:00:00.000Z"),
-    payload: {
-      threadId,
-      ordinal: 1,
-      providerInstanceId: ProviderInstanceId.make(provider),
-      modelSelection: { instanceId: ProviderInstanceId.make(provider), model: "claude-opus-5-5" },
-      requestedAt: at("2026-10-19T12:00:00.000Z"),
-      ...run,
-    } as OrchestrationV2Run,
-  },
-});
-
-// Prepare inside the transaction, record after its commit, as the EventSink does.
-const commitWith =
-  (recorder: ReturnType<typeof makeRunOutcomeRecorder<unknown>>) =>
-  (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
-    recorder.prepare(events).pipe(Effect.flatMap(recorder.record));
-
 const runSnapshots = (provider: string) =>
   Metric.snapshot.pipe(
     Effect.map((snapshots) =>
@@ -71,63 +36,6 @@ const runSnapshots = (provider: string) =>
       ),
     ),
   );
-
-describe("makeRunOutcomeRecorder", () => {
-  it.effect("records a finished run once, labelled, with its queue wait and duration", () =>
-    Effect.gen(function* () {
-      // A subagent thread's first run carries no delegatedTaskId; only its lineage says delegated.
-      const recorder = makeRunOutcomeRecorder(() => Effect.succeed(true));
-      const record = commitWith(recorder);
-      const finished = {
-        id: RunId.make("run:metrics:once"),
-        status: "completed" as const,
-        startedAt: at("2026-10-19T12:00:30.000Z"),
-        completedAt: at("2026-10-19T12:10:30.000Z"),
-      };
-
-      yield* record([runUpdated(1, "p1", { ...finished, status: "running", completedAt: null })]);
-      // A transaction that rolls back prepares and never records; it must not reserve the run.
-      yield* recorder.prepare([runUpdated(2, "p1", finished)]);
-      yield* record([runUpdated(2, "p1", finished)]);
-      // Later updates to a finished run, such as its checkpoint, are not another run.
-      yield* record([runUpdated(3, "p1", finished)]);
-
-      const snapshots = yield* runSnapshots("p1");
-      const byId = (id: string) => snapshots.find((snapshot) => snapshot.id === id);
-      const counter = byId("exodus_runs_total");
-      assert.strictEqual(counter?.type === "Counter" ? counter.state.count : undefined, 1);
-      assert.deepStrictEqual(counter?.attributes, {
-        provider: "p1",
-        modelFamily: "claude",
-        outcome: "completed",
-        delegated: "true",
-      });
-      const histogramSum = (id: string) => {
-        const snapshot = byId(id);
-        return snapshot?.type === "Histogram" ? snapshot.state.sum : undefined;
-      };
-      assert.strictEqual(histogramSum("exodus_run_queue_wait"), 30_000);
-      assert.strictEqual(histogramSum("exodus_run_duration"), 600_000);
-    }),
-  );
-
-  it.effect("does not count a rollback of a run that already finished", () =>
-    Effect.gen(function* () {
-      // A fresh recorder stands in for a restart, which forgets the runs already counted.
-      const record = commitWith(makeRunOutcomeRecorder(() => Effect.succeed(false)));
-      yield* record([
-        runUpdated(1, "p2", {
-          id: RunId.make("run:metrics:rolled-back"),
-          status: "rolled_back",
-          startedAt: at("2026-10-19T12:00:30.000Z"),
-          completedAt: at("2026-10-20T09:00:00.000Z"),
-        }),
-      ]);
-
-      assert.deepStrictEqual(yield* runSnapshots("p2"), []);
-    }),
-  );
-});
 
 describe("EventSink run outcomes", () => {
   const parentId = ThreadId.make("thread:metrics:sink:parent");
@@ -192,6 +100,46 @@ describe("EventSink run outcomes", () => {
       occurredAt: now,
       payload: run(status),
     }) satisfies OrchestrationV2DomainEvent;
+
+  it.effect("counts only the committed terminal transition after a failed batch", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [
+          thread(childId, {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: childId,
+          }),
+          runEvent("run.created", "running"),
+        ],
+      });
+      const finish = sink.write({ events: [runEvent("run.updated", "failed")] });
+      const rolledBack = yield* sink
+        .withProviderBatch(finish.pipe(Effect.andThen(Effect.fail("abort"))))
+        .pipe(Effect.result);
+      assert.strictEqual(rolledBack._tag, "Failure");
+      const failed = () =>
+        runSnapshots(provider).pipe(
+          Effect.map((rows) =>
+            rows.find(
+              (row) => row.id === "exodus_runs_total" && row.attributes?.["outcome"] === "failed",
+            ),
+          ),
+        );
+      assert.isUndefined(yield* failed());
+      yield* finish;
+      const counter = yield* failed();
+      assert.strictEqual(counter?.type === "Counter" ? counter.state.count : undefined, 1);
+    }).pipe(
+      Effect.provide(
+        EventSink.layer.pipe(
+          Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
+    ),
+  );
 
   it.effect("reads lineage inside the transaction, so a concurrent writer cannot deadlock it", () =>
     Effect.gen(function* () {
@@ -275,11 +223,25 @@ describe("EventSink run outcomes", () => {
         ];
         assert.strictEqual(terminalEvents.length, 1);
         assert.strictEqual(unrelatedEvents.length, 1);
-        const counter = (yield* runSnapshots("p-sink")).find(
-          (snapshot) => snapshot.id === "exodus_runs_total",
+        yield* sink.write({
+          events: [
+            { ...runEvent("run.updated", "completed"), id: EventId.make("event:checkpoint") },
+            runEvent("run.updated", "rolled_back"),
+          ],
+        });
+        const snapshots = (yield* runSnapshots("p-sink")).filter(
+          (snapshot) => snapshot.attributes?.["delegated"] === "true",
         );
+        const counter = snapshots.find((snapshot) => snapshot.id === "exodus_runs_total");
         assert.strictEqual(counter?.type === "Counter" ? counter.state.count : undefined, 1);
-        assert.strictEqual(counter?.attributes?.["delegated"], "true");
+        assert.strictEqual(counter?.attributes?.["outcome"], "completed");
+        const sum = (id: string) => {
+          const metric = snapshots.find((snapshot) => snapshot.id === id);
+          return metric?.type === "Histogram" ? metric.state.sum : undefined;
+        };
+        assert.strictEqual(sum("exodus_run_queue_wait"), 10_000);
+        assert.strictEqual(sum("exodus_run_duration"), 60_000);
+        assert.strictEqual(snapshots.filter((s) => s.id === "exodus_runs_total").length, 1);
       }).pipe(Effect.provide(layer));
     }),
   );

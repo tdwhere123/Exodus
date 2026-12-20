@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   ProviderDriverKind,
-  ProviderTurnId,
+  RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -51,10 +51,12 @@ function snapshot(id: string, text: string, threadId = "single-thread") {
     : base;
 }
 const control: ProviderAdapterV2Event = {
-  type: "background_work.updated",
+  type: "steer.updated",
   driver,
-  providerTurnId: ProviderTurnId.make("turn"),
-  pending: false,
+  threadId: ThreadId.make("single-thread"),
+  runId: RunId.make("run"),
+  messageId: MessageId.make("steer"),
+  status: "completed",
 };
 
 const recordBatches = Effect.fn("test.recordProviderBatches")(function* (
@@ -76,7 +78,7 @@ const recordBatches = Effect.fn("test.recordProviderBatches")(function* (
     isViewed,
   );
   const process = (raw: ProviderAdapterV2Event) =>
-    raw.type === "background_work.updated"
+    raw.type === "steer.updated"
       ? Queue.offer(output, [raw]).pipe(Effect.asVoid)
       : Effect.sync(() => {
           current.push(raw);

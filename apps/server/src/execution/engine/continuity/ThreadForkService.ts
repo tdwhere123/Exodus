@@ -15,10 +15,8 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2ProviderTurn,
 } from "@exodus/contracts/execution";
-import type {
-  ProviderAdapterV2RuntimePolicy,
-  ProviderAdapterV2SessionRuntime,
-} from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../provider/providerRuntimePolicy.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -227,7 +225,7 @@ interface StrictForkStart {
     ProviderAdapterV2SessionRuntime,
     "driver" | "forkThread" | "providerSession"
   >;
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderRuntimePolicy;
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly sql: SqlClient.SqlClient | undefined;
 }

@@ -7,36 +7,30 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as DomainEvents from "../../../platform/sqlite/DomainEvents.ts";
-import {
-  EVENT_LOG_PRUNE_MARK,
-  EVENT_LOG_PRUNED_THROUGH,
-} from "../../../platform/sqlite/OrchestrationEventStore.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+import * as DomainEvents from "./DomainEvents.ts";
 
-export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
-  "ProjectionMaintenanceError",
+export class EventRetentionError extends Schema.TaggedError<EventRetentionError>()(
+  "EventRetentionError",
   {
     operation: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
 
-export interface ProjectionMaintenanceV2Shape {
+export interface EventRetentionShape {
   /** Deletes events the projections already cover once they are older than the retained history. */
   readonly pruneEventStore: (betweenPages?: Effect.Effect<void>) => Effect.Effect<
     {
       readonly deletedEventCount: number;
       readonly reclaimableBytes: number;
     },
-    ProjectionMaintenanceError
+    EventRetentionError
   >;
 }
 
-export class ProjectionMaintenanceV2 extends Context.Service<
-  ProjectionMaintenanceV2,
-  ProjectionMaintenanceV2Shape
->()("@exodus/server/execution/engine/projection/ProjectionMaintenance/ProjectionMaintenanceV2") {}
+export class EventRetention extends Context.Service<EventRetention, EventRetentionShape>()(
+  "@exodus/server/platform/sqlite/EventRetention",
+) {}
 
 // Reconnect replay and command-id retries read this tail; older cursors resync from a snapshot.
 const RETAINED_EVENT_HISTORY = Duration.days(1);
@@ -44,31 +38,17 @@ const RETAINED_EVENT_HISTORY = Duration.days(1);
 const PAGE_SIZE = 50;
 const REFERENCE_SCAN_WINDOW = 1000;
 
-type MetadataRow = {
-  readonly projection_name: string;
-  readonly last_sequence: number;
-  readonly updated_at: string;
+type EventProgress = {
+  readonly projected_through: number;
+  readonly prune_mark: number | null;
+  readonly marked_at: string | null;
+  readonly pruned_through: number | null;
 };
 
-export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlClient> = Layer.effect(
-  ProjectionMaintenanceV2,
+export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = Layer.effect(
+  EventRetention,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-
-    const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
-      INSERT INTO orchestration_v2_projection_metadata (
-        projection_name, schema_version, last_sequence, updated_at
-      )
-      VALUES (
-        ${name},
-        ${ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION},
-        ${sequence},
-        ${DateTime.formatIso(at)}
-      )
-      ON CONFLICT(projection_name) DO UPDATE SET
-        last_sequence = excluded.last_sequence,
-        updated_at = excluded.updated_at
-    `;
 
     // Collects anchors whose prompt later rows borrow through promptSequence.
     const readPromptReferences = Effect.fnUntraced(function* (
@@ -185,20 +165,15 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
 
     // A pass prunes through the mark the previous pass left once that mark is a day old, so
     // at least RETAINED_EVENT_HISTORY of events always remains. Receipts stay for idempotency.
-    const pruneEventStore = Effect.fn("ProjectionMaintenance.pruneEventStore")(
+    const pruneEventStore = Effect.fn("EventRetention.pruneEventStore")(
       function* (betweenPages: Effect.Effect<void> = Effect.void) {
         const now = yield* DateTime.now;
-        const metadata = yield* sql<MetadataRow>`
-          SELECT projection_name, last_sequence, updated_at
-          FROM orchestration_v2_projection_metadata
-          WHERE projection_name IN (
-            'thread-projections', ${EVENT_LOG_PRUNE_MARK}, ${EVENT_LOG_PRUNED_THROUGH}
-          )
+        const [progress] = yield* sql<EventProgress>`
+          SELECT projected_through, prune_mark, marked_at, pruned_through FROM exodus_event_progress WHERE singleton = 1
         `.pipe(NodeSqliteClient.readOnly);
-        const read = (name: string) => metadata.find((row) => row.projection_name === name);
-        const projected = read("thread-projections")?.last_sequence ?? 0;
-        const mark = read(EVENT_LOG_PRUNE_MARK);
-        const prunedThrough = read(EVENT_LOG_PRUNED_THROUGH)?.last_sequence ?? 0;
+        if (!progress) return yield* Effect.fail("Missing event log progress");
+        const { projected_through: projected, prune_mark: mark, marked_at: markedAt } = progress;
+        const prunedThrough = progress.pruned_through ?? 0;
         // Foreground commits during the pass wait for the next one.
         const bounds = yield* sql<{ readonly sequence: number | null }>`
           SELECT MAX(sequence) AS sequence FROM exodus_domain_events
@@ -207,18 +182,19 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
 
         let deletedEventCount = 0;
         const markIsDue =
-          mark !== undefined &&
-          DateTime.toEpochMillis(now) - Date.parse(mark.updated_at) >=
+          markedAt !== null &&
+          DateTime.toEpochMillis(now) - Date.parse(markedAt) >=
             Duration.toMillis(RETAINED_EVENT_HISTORY);
-        if (mark !== undefined && markIsDue) {
-          const throughSequence = Math.max(Math.min(mark.last_sequence, projected), prunedThrough);
+        if (mark !== null && markIsDue) {
+          const throughSequence = Math.max(Math.min(mark, projected), prunedThrough);
           if (throughSequence > prunedThrough) {
             // Publish the boundary first so resuming clients take a snapshot, never a partial replay.
-            yield* writeMetadata(EVENT_LOG_PRUNED_THROUGH, throughSequence, now);
+            yield* sql`UPDATE exodus_event_progress SET pruned_through = ${throughSequence} WHERE singleton = 1 AND (pruned_through IS NULL OR pruned_through < ${throughSequence})`;
           }
           deletedEventCount += yield* pruneEvents(throughSequence, head, betweenPages);
         }
-        if (mark === undefined || markIsDue) yield* writeMetadata(EVENT_LOG_PRUNE_MARK, head, now);
+        if (mark === null || markIsDue)
+          yield* sql`UPDATE exodus_event_progress SET prune_mark = ${head}, marked_at = ${DateTime.formatIso(now)} WHERE singleton = 1`;
 
         const freelistRows = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
         const pageSizeRows = yield* sql<{ readonly page_size: number }>`PRAGMA page_size`;
@@ -231,10 +207,10 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         };
       },
       Effect.mapError(
-        (cause) => new ProjectionMaintenanceError({ operation: "prune event store", cause }),
+        (cause) => new EventRetentionError({ operation: "prune event store", cause }),
       ),
     );
 
-    return ProjectionMaintenanceV2.of({ pruneEventStore });
+    return EventRetention.of({ pruneEventStore });
   }),
 );

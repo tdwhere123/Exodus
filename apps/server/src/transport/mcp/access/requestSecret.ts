@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
 import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type {
@@ -86,7 +87,7 @@ const awaitSecretRequestCard = Effect.fnUntraced(function* (
       // Stop waiting when the run finishes or a steering restart replaces its root node.
       if (
         current === undefined ||
-        ThreadManagementService.isTerminalRunStatus(current.status) ||
+        isTerminalRunStatus(current.status) ||
         current.rootNodeId !== nodeId
       ) {
         yield* record("cancelled");

@@ -35,7 +35,7 @@ import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrinc
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
-import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
@@ -122,7 +122,7 @@ const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") =>
               expect(command.threadId).toBeDefined();
             }),
         }),
-        Layer.mock(RuntimePolicyV2)({
+        Layer.mock(ExecutionPolicy)({
           resolve: () =>
             Effect.succeed({
               cwd: projectRoot,

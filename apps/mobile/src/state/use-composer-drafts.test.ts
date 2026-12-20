@@ -2,7 +2,7 @@ import { PrimaryConnectionTarget } from "@exodus/client-runtime/host/connection"
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import {
-  applyShellStreamEvent,
+  applyShellStreamEvents,
   createEnvironmentSnapshotAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
@@ -430,12 +430,14 @@ function modelReconciliationHarness(
         ...state,
         status: status ?? state.status,
         snapshot: Option.some(
-          applyShellStreamEvent(snapshot, {
-            kind: "thread.updated",
-            location: "active",
-            sequence: snapshot.snapshotSequence + 1,
-            thread: { ...snapshot.threads[0]!, ...changes },
-          }),
+          applyShellStreamEvents(snapshot, [
+            {
+              kind: "thread.updated",
+              location: "active",
+              sequence: snapshot.snapshotSequence + 1,
+              thread: { ...snapshot.threads[0]!, ...changes },
+            },
+          ]),
         ),
       });
       flush();

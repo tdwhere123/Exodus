@@ -73,6 +73,8 @@ import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
+import { workerDelegationCommandId } from "../../../src/execution/binding/DispatchEffect.ts";
 import { WorkReconciler } from "../../../src/work/attempt/workReconciler.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import {
@@ -784,10 +786,14 @@ it.live("runs protected Workers in a granted target project from active and idle
       );
       if (idle.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(idle.outcome));
       const standalone = readAccepted(idle.outcome.value);
+      if (standalone.attempt.executionSnapshotId === null)
+        return yield* Effect.die("Worker admission must freeze the dispatch snapshot");
       expect(standalone.attempt).toMatchObject({
         launchMode: "parent_run_delegation",
         parentRunId: idleParentRunId,
-        delegatedTaskId: null,
+        delegatedTaskId: derive.delegatedTaskNode({
+          commandId: workerDelegationCommandId(standalone.attempt.executionSnapshotId),
+        }),
       });
       expect(yield* waitForWork(standalone.childThreadId)).toMatchObject({
         terminalOutcome: "completed",

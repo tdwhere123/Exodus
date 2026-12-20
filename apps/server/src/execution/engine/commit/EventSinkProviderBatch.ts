@@ -9,7 +9,6 @@ import * as SqlError from "effect/sql/SqlError";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectionStoreModule from "../projection/ProjectionStore.ts";
-import type * as ThreadViewers from "../live/ThreadViewers.ts";
 import { EventSinkWriteError } from "./EventSinkErrors.ts";
 
 export interface ProviderBatchPublication {
@@ -165,7 +164,7 @@ const makeWithProviderBatch = (
 
 export const makeEventSinkProviderBatch = Effect.fn("EventSink.providerBatch")(function* (input: {
   readonly sql: SqlClient.SqlClient;
-  readonly threadViewers: ThreadViewers.ThreadViewers["Service"];
+  readonly isViewed: (threadId: string) => boolean;
   readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown, SqlError.SqlError>;
 }) {
   const publishLane = yield* Semaphore.make(1);
@@ -197,7 +196,7 @@ export const makeEventSinkProviderBatch = Effect.fn("EventSink.providerBatch")(f
         ),
       );
     }),
-    input.threadViewers.isViewed,
+    input.isViewed,
   );
 
   const commitThenPublish = Effect.fn("commitThenPublish")(function* <A, E, R>(

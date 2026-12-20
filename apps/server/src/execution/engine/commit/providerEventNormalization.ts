@@ -13,7 +13,6 @@ import type {
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
-  OrchestrationV2PlanArtifact,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
@@ -26,11 +25,7 @@ import type { AgentScope } from "@exodus/shared/AgentScope";
 import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
-import {
-  runtimeTurnTerminal,
-  runtimeActivityRecords,
-  buildSettledTokenUsage,
-} from "./runtimeActivity.ts";
+import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -49,72 +44,8 @@ export interface ProviderEventIngestInput {
   readonly event: ProviderAdapterV2Event;
 }
 
-type TodoListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
-
 export function compactUndefined<T extends Record<string, unknown>>(record: T): T {
   return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
-}
-
-function withPlanStepDurations(
-  plan: TodoListPlan,
-  previous: TodoListPlan | undefined,
-  occurredAt: DateTime.Utc,
-): TodoListPlan {
-  const occurredAtIso = DateTimeModule.formatIso(occurredAt);
-  const occurredAtMs = DateTimeModule.toEpochMillis(occurredAt);
-  const previousById = new Map(previous?.steps.map((step) => [step.id, step]));
-  // Provider step IDs may be positional. Changed text must not inherit another task's timing.
-  const previousStep = (step: TodoListPlan["steps"][number]) => {
-    const prior = previousById.get(step.id);
-    return prior?.text === step.text ? prior : undefined;
-  };
-  const hasNewCompletion = plan.steps.some((step) => {
-    const prior = previousStep(step);
-    return step.status === "completed" && prior?.status !== "completed";
-  });
-  let fallbackCompletionConsumed = false;
-
-  return {
-    ...plan,
-    steps: plan.steps.map((step) => {
-      const prior = previousStep(step);
-      const baseStep = { id: step.id, text: step.text, status: step.status };
-      if (step.status === "completed") {
-        if (prior?.status === "completed") {
-          return {
-            ...baseStep,
-            ...(prior.durationMs === undefined ? {} : { durationMs: prior.durationMs }),
-          };
-        }
-        const durationAnchorAt =
-          prior?.status === "running" || !fallbackCompletionConsumed
-            ? prior?.durationAnchorAt
-            : occurredAtIso;
-        fallbackCompletionConsumed = true;
-        const anchorMs =
-          durationAnchorAt === undefined ? occurredAtMs : Date.parse(durationAnchorAt);
-        const durationMs = Number.isFinite(anchorMs) ? Math.max(0, occurredAtMs - anchorMs) : 0;
-        return {
-          ...baseStep,
-          ...(durationMs > 0 ? { durationMs } : {}),
-        };
-      }
-      if (step.status === "running") {
-        return {
-          ...baseStep,
-          durationAnchorAt:
-            prior?.status === "running" ? (prior.durationAnchorAt ?? occurredAtIso) : occurredAtIso,
-        };
-      }
-      return {
-        ...baseStep,
-        durationAnchorAt:
-          hasNewCompletion || prior?.status !== "pending"
-            ? occurredAtIso
-            : (prior.durationAnchorAt ?? occurredAtIso),
-      };
-    }),
-  };
 }
 
 const CONVERSATION_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
@@ -232,71 +163,6 @@ const normalizeAppThreadCreated = Effect.fnUntraced(function* (
   ];
 });
 
-const normalizeThreadModelSelectionUpdated = Effect.fnUntraced(function* (
-  deps: NormalizationDeps,
-  input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "thread_model_selection.updated" }>,
-) {
-  const { instanceId, changes } = event;
-  const thread = yield* deps.projections.getThread(event.threadId).pipe(
-    Effect.catchTags({
-      ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
-    }),
-  );
-  const current = thread?.modelSelection;
-  if (thread === null || current?.instanceId !== instanceId || !current.options) {
-    return [];
-  }
-  let changed = false;
-  const options = current.options.map((option) => {
-    const change = changes.find(
-      (candidate) => candidate.id === option.id && candidate.from === option.value,
-    );
-    if (change === undefined) return option;
-    changed = true;
-    return { ...option, value: change.to };
-  });
-  if (!changed) return [];
-  const now = yield* DateTimeModule.now;
-  return [
-    yield* deps.makeDomainEvent(input, {
-      type: "thread.model-selection-updated",
-      threadId: thread.id,
-      payload: { ...thread, modelSelection: { ...current, options }, updatedAt: now },
-      occurredAt: now,
-    }),
-  ];
-});
-
-const normalizePlanUpdated = Effect.fnUntraced(function* (
-  deps: NormalizationDeps,
-  input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "plan.updated" }>,
-) {
-  const occurredAt = yield* DateTimeModule.now;
-  const plan = event.plan;
-  const previous =
-    plan.kind === "todo_list" ? yield* deps.projections.getPlan(plan.threadId, plan.id) : undefined;
-  const payload =
-    plan.kind === "todo_list"
-      ? withPlanStepDurations(
-          plan,
-          previous?.kind === "todo_list" ? previous : undefined,
-          occurredAt,
-        )
-      : plan;
-  return [
-    yield* deps.makeDomainEvent(input, {
-      type: "plan.updated",
-      threadId: plan.threadId,
-      payload,
-      runId: plan.runId,
-      nodeId: plan.nodeId,
-      occurredAt,
-    }),
-  ];
-});
-
 const normalizeSteerUpdated = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
@@ -331,10 +197,10 @@ const normalizeSteerUpdated = Effect.fnUntraced(function* (
   ];
 });
 
-const normalizeTurnTerminal = Effect.fnUntraced(function* (
+const normalizeSettledFailure = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" }>,
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
   dismissInputs = true,
 ) {
   const dismissed = dismissInputs
@@ -345,7 +211,7 @@ const normalizeTurnTerminal = Effect.fnUntraced(function* (
         event.retainedRuntimeRequestIds,
       )
     : [];
-  if (event.status !== "failed") {
+  if (event.outcome !== "failed") {
     return dismissed;
   }
   const occurredAt = yield* DateTimeModule.now;
@@ -378,7 +244,7 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
   function* (
     deps: NormalizationDeps,
     input: ProviderEventIngestInput,
-    event: Extract<ProviderAdapterV2Event, { type: "turn.settled" }>,
+    event: Extract<ProviderAdapterV2Event, { type: "turn.settled"; origin: "native" }>,
   ) {
     const { driver } = event;
     const tokenUsage = buildSettledTokenUsage(event);
@@ -440,7 +306,7 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
         payload: turn,
         nodeId: turn.nodeId,
       }),
-      ...(yield* normalizeTurnTerminal(deps, input, runtimeTurnTerminal(event), false)),
+      ...(yield* normalizeSettledFailure(deps, input, event, false)),
     ];
   },
 );
@@ -666,8 +532,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
       );
     case "app_thread.created":
       return yield* normalizeAppThreadCreated(deps, input, event);
-    case "thread_model_selection.updated":
-      return yield* normalizeThreadModelSelectionUpdated(deps, input, event);
     case "provider_session.updated":
       return [
         yield* deps.makeDomainEvent(input, {
@@ -737,27 +601,12 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
           nodeId: event.turnItem.nodeId,
         }),
       ];
-    case "runtime_request.updated":
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "runtime-request.updated",
-          ...(event.threadId === undefined ? {} : { threadId: event.threadId }),
-          payload: event.runtimeRequest,
-          nodeId: event.runtimeRequest.nodeId,
-        }),
-      ];
-    case "plan.updated":
-      return yield* normalizePlanUpdated(deps, input, event);
     case "steer.updated":
       return yield* normalizeSteerUpdated(deps, input, event);
-    case "background_work.updated":
-    case "background_work.lost":
-    case "prompt_suggestion.updated":
-      return [];
     case "turn.settled":
-      return yield* normalizeRuntimeTurnSettled(deps, input, event);
-    case "turn.terminal":
-      return yield* normalizeTurnTerminal(deps, input, event);
+      return event.origin === "native"
+        ? yield* normalizeRuntimeTurnSettled(deps, input, event)
+        : yield* normalizeSettledFailure(deps, input, event);
   }
 });
 

@@ -3,7 +3,6 @@ import {
   type ModelSelection,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2AppThread,
-  type OrchestrationV2PromptSuggestion,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
@@ -17,15 +16,14 @@ import {
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type * as Stream from "effect/Stream";
 import { ProviderWorkspaceMissingError } from "../../../provider/registry/Errors.ts";
 import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import type {
   ProtectedProviderExecution,
-  ProviderAdapterV2RuntimePolicy,
   ProviderAdapterV2SessionRuntime,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import * as Pool from "../idleSessionPool.ts";
 import type { CompactIdleThread } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
@@ -51,8 +49,6 @@ export const isOwnBusyTurn = (turnKey: string, own: OwnBusyTurns) =>
     );
   });
 export const UNLOAD_THREAD_TIMEOUT_MS = 10 * 1000;
-/** Suggestions outlive their sessions, so keep only the most recently updated threads. */
-export const MAX_PROMPT_SUGGESTIONS = 256;
 export const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "starting",
@@ -162,7 +158,7 @@ export interface ProviderSessionManagerV2Shape {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
     readonly modelSelection: ModelSelection;
-    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderRuntimePolicy;
     readonly execution?: ProtectedProviderExecution;
     readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
@@ -232,12 +228,8 @@ export interface ProviderSessionManagerV2Shape {
     readonly threadId: ThreadId;
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly modelSelection: ModelSelection;
-    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderRuntimePolicy;
   }) => Effect.Effect<void>;
-  /** The thread's latest predicted next prompt, then each replacement. */
-  readonly subscribePromptSuggestion: (
-    threadId: ThreadId,
-  ) => Stream.Stream<OrchestrationV2PromptSuggestion>;
 }
 
 export interface ProviderSessionManagerV2LayerOptions extends Pool.IdleSessionPoolOptions {
@@ -304,8 +296,6 @@ export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): Th
     case "interaction.requested":
     case "interaction.resolved":
       return event.providerTurnId === null ? event.threadId : undefined;
-    case "runtime_request.updated":
-      return event.runtimeRequest.providerTurnId === null ? event.threadId : undefined;
     case "node.updated":
       return event.node.runId === null && event.node.runtimeRequestId !== null
         ? event.node.threadId

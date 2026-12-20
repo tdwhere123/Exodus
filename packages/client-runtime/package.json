@@ -36,12 +36,12 @@
       "default": "./src/execution/index.ts"
     },
     "./execution/work-log": {
-      "types": "./src/execution/engine/work-log/index.ts",
-      "default": "./src/execution/engine/work-log/index.ts"
+      "types": "./src/execution/work-log/index.ts",
+      "default": "./src/execution/work-log/index.ts"
     },
     "./execution/work-log/embedded-scripts": {
-      "types": "./src/execution/engine/work-log/embeddedScripts.ts",
-      "default": "./src/execution/engine/work-log/embeddedScripts.ts"
+      "types": "./src/execution/work-log/embeddedScripts.ts",
+      "default": "./src/execution/work-log/embeddedScripts.ts"
     },
     "./work": {
       "types": "./src/work/index.ts",

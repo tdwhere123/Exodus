@@ -24,7 +24,7 @@ import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type * as RunExecutionService from "./RunExecutionService.ts";
-import type * as RuntimePolicy from "../projects/RuntimePolicy.ts";
+import type * as RuntimePolicy from "../../binding/executionStart.ts";
 import type * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 import {
   type TurnStartInput,
@@ -76,7 +76,7 @@ export const layer: Layer.Layer<
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | RunExecutionService.RunExecutionServiceV2
-  | RuntimePolicy.RuntimePolicyV2
+  | RuntimePolicy.ExecutionPolicy
   | TurnItemPositionStore.TimelinePositions
   | TaskFolders.TaskFolders
 > = Layer.effect(

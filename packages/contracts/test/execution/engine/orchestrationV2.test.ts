@@ -316,7 +316,6 @@ describe("orchestration V2 contracts", () => {
         approvalsCanOriginateFromSubagents: false,
       },
       planning: {
-        emitsPlanUpdated: true,
         emitsTodoList: true,
         emitsProposedPlan: false,
         supportsStructuredQuestions: true,

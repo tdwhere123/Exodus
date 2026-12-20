@@ -2,13 +2,19 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
 } from "@exodus/contracts/execution";
 import type { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
+
+export interface WorkspaceThreadSnapshot {
+  readonly schemaVersion: number;
+  readonly snapshotSequence: number;
+  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly archivedThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
+}
 
 type ThreadFilter = { readonly projectId?: ProjectId; readonly worktreePath?: string };
 type ThreadReadError = Error & { readonly _tag: string };
@@ -24,13 +30,10 @@ export class WorkspaceThreadRecords extends Context.Service<
     ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "visibleTurnItems">, ThreadReadError>;
     readonly getShellSnapshot: (
       filter: ThreadFilter,
-    ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ThreadReadError>;
+    ) => Effect.Effect<WorkspaceThreadSnapshot, ThreadReadError>;
     readonly readShellSnapshot: (
       filter: ThreadFilter,
-    ) => Effect.Effect<
-      Effect.Effect<OrchestrationV2ThreadShellSnapshot, ThreadReadError>,
-      ThreadReadError
-    >;
+    ) => Effect.Effect<Effect.Effect<WorkspaceThreadSnapshot, ThreadReadError>, ThreadReadError>;
   }
 >()("@exodus/server/workspace/project/store/workspaceThreadPorts/WorkspaceThreadRecords") {}
 

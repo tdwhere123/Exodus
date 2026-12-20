@@ -276,8 +276,8 @@ export function workEntryRowLabel(
   expanded = false,
   resolve: MessageResolver = m,
 ): string {
-  if (entry.itemType === "fork") return entry.label;
-  if (expanded && entry.itemType === "reasoning")
+  if (entry.structuredPayload.type === "fork") return entry.label;
+  if (expanded && entry.structuredPayload.type === "reasoning")
     return entry.toolLifecycleStatus === "inProgress"
       ? resolve(msg("Thinking"))
       : resolve(msg("Thought"));
@@ -291,20 +291,16 @@ export function workEntryRowLabel(
   );
   if (commandless) return commandless;
   const action = toolGroupAction(entry);
-  const isToolRead = action === "read" && entry.itemType === "dynamic_tool";
+  const isToolRead = action === "read" && entry.structuredPayload.type === "dynamic_tool";
   if (action === "code-search" || action === "search") {
-    const toolData =
-      entry.toolData !== null &&
-      typeof entry.toolData === "object" &&
-      !Array.isArray(entry.toolData)
-        ? (entry.toolData as Record<string, unknown>)
-        : undefined;
     const searchLabel =
-      entry.itemType === "file_search" ? entry.label : formatSearchToolLabel(toolData, resolve);
+      entry.structuredPayload.type === "file_search"
+        ? entry.label
+        : formatSearchToolLabel(entry.structuredPayload, resolve);
     if (searchLabel) return searchLabel;
   }
   if (isToolRead) {
-    const [firstPath] = entry.changedFiles ?? collectToolFilePaths(entry.toolData);
+    const [firstPath] = entry.changedFiles ?? collectToolFilePaths(entry.structuredPayload);
     if (firstPath) {
       return formatReadToolLabel(
         firstPath,
@@ -762,7 +758,6 @@ function toWorkLogEntry(
     createdAt,
     label: summary,
     tone: itemWorkLogTone(item),
-    itemType: item.type,
     toolLifecycleStatus: itemLifecycleStatus(item),
     structuredPayload: item,
     ...(item.type === "user_input_request" && item.questionAnswer
@@ -777,10 +772,8 @@ function toWorkLogEntry(
       return {
         ...common,
         command: item.input,
-        rawCommand: item.input,
         toolTitle:
           title ?? resolve(msg("Command", { $context: "noun, a shell command the agent ran" })),
-        toolData: item,
       };
     case "file_change":
       return {
@@ -789,40 +782,35 @@ function toWorkLogEntry(
           ? item.changes.map((change) => change.path)
           : [item.fileName],
         toolTitle: title ?? resolve(msg("File change")),
-        toolData: item,
       };
     case "file_search":
       return {
         ...common,
         ...(item.pattern ? { detail: item.pattern } : {}),
         toolTitle: title ?? resolve(msg("File search")),
-        toolData: item,
       };
     case "web_search":
       return {
         ...common,
         ...(item.patterns?.length ? { detail: item.patterns.join(", ") } : {}),
         toolTitle: title ?? resolve(msg("Web search")),
-        toolData: item,
       };
     case "checkpoint":
-      return { ...common, changedFiles: item.files.map((file) => file.path), toolData: item };
+      return { ...common, changedFiles: item.files.map((file) => file.path) };
     case "approval_request":
       return {
         ...common,
         ...(item.prompt ? { detail: item.prompt } : {}),
         requestKind: item.requestKind,
-        toolData: item,
       };
     case "dynamic_tool":
       return {
         ...common,
         toolTitle:
           title ?? item.toolName ?? resolve(msg("Tool", { $context: "noun, an agent tool call" })),
-        toolData: { input: item.input, output: item.output },
       };
     default:
-      return { ...common, ...(detail ? { detail } : {}), toolData: item };
+      return { ...common, ...(detail ? { detail } : {}) };
   }
 }
 
@@ -912,7 +900,7 @@ function singleToolCallLabel(
   expanded: boolean,
   resolve: MessageResolver,
 ): string {
-  if (activity.workEntry.itemType === "reasoning")
+  if (activity.workEntry.structuredPayload.type === "reasoning")
     return expanded
       ? resolve(msg("Thought"))
       : compactWorkEntryText(activity.workEntry.detail ?? "") || resolve(msg("Thought"));
@@ -1399,7 +1387,7 @@ function settleSupersededReasoning(
   const cached = cache.get(entry);
   if (cached) return cached;
   const activities = entry.activities.map((activity, index) =>
-    activity.workEntry.itemType === "reasoning" &&
+    activity.workEntry.structuredPayload.type === "reasoning" &&
     activity.lifecycleStatus === "inProgress" &&
     (!tail || index < entry.activities.length - 1)
       ? {
@@ -1592,7 +1580,9 @@ function zenAnswerMessageIds(
     const entry = feed[index]!;
     if (
       entry.type === "activity-group" &&
-      entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
+      entry.activities.every(
+        (activity) => activity.workEntry.structuredPayload.type === "reasoning",
+      )
     ) {
       continue;
     }
@@ -1638,7 +1628,7 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): string | null 
           : []
         : entry.type === "activity-group"
           ? entry.activities
-              .filter((activity) => activity.workEntry.itemType === "reasoning")
+              .filter((activity) => activity.workEntry.structuredPayload.type === "reasoning")
               .map((activity) => activity.workEntry.detail ?? "")
           : [];
     for (let textIndex = texts.length - 1; textIndex >= 0; textIndex -= 1) {
@@ -2256,13 +2246,13 @@ function appendToolGroupRows(
     live && !expanded
       ? activities.findLast(
           (activity) =>
-            activity.workEntry.itemType === "reasoning" &&
+            activity.workEntry.structuredPayload.type === "reasoning" &&
             (activity.workEntry.detail?.trim() ?? "") !== "",
         )?.workEntry.detail
       : undefined;
   const thought = latestThought ? compactWorkEntryText(liveThoughtLine(latestThought)) : "";
   const summary = live
-    ? (expanded || thought) && latestActivity.workEntry.itemType === "reasoning"
+    ? (expanded || thought) && latestActivity.workEntry.structuredPayload.type === "reasoning"
       ? latestActivity.lifecycleStatus === "inProgress"
         ? resolve(msg("Thinking"))
         : resolve(msg("Thought"))
@@ -2276,7 +2266,7 @@ function appendToolGroupRows(
         : groupSummary.summary;
   const id = shimmer ? LIVE_ACTIVITY_ROW_ID : `${live ? "work-live" : "work-toggle"}:${groupId}`;
   // Lone calls replace the header and disclose directly; lone thoughts retain the header to show text on expansion.
-  if (singleActivity !== null && singleActivity.workEntry.itemType !== "reasoning") {
+  if (singleActivity !== null && singleActivity.workEntry.structuredPayload.type !== "reasoning") {
     result.push({
       type: "activity-group",
       id,
@@ -2361,7 +2351,7 @@ function liveToolActivitySummary(
   resolve: MessageResolver,
 ): string {
   const status = liveActivityToolStatus(activity.lifecycleStatus, presentTense);
-  if (activity.workEntry.itemType === "reasoning") {
+  if (activity.workEntry.structuredPayload.type === "reasoning") {
     return compactWorkEntryText(
       activity.workEntry.detail?.trim() ||
         (status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought"))),

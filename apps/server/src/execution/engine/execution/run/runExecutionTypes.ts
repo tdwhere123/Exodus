@@ -22,11 +22,11 @@ import {
   type ProviderAdapterV2Error,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
-  ProviderAdapterV2RuntimePolicy,
   ProviderAdapterV2SessionRuntime,
   ProviderAdapterV2TurnInput,
   ProviderAdapterV2TurnMessage,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
 import type { InheritedBackgroundTurnItemRoute } from "../providerEventRouting.ts";
 import type { UnsettledWork } from "../childRunLifecycle.ts";
@@ -109,7 +109,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
   readonly message: ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderRuntimePolicy;
 }
 
 export type RunBaselineInput = Pick<

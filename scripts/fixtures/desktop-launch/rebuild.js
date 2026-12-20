@@ -132,10 +132,9 @@ function populate(path) {
   }
   NodeAssert.strictEqual(sequence, 8);
   const metadata = db.prepare(
-    `UPDATE orchestration_v2_projection_metadata SET schema_version=2, last_sequence=?, updated_at=?
-     WHERE projection_name='thread-projections'`,
+    `UPDATE exodus_event_progress SET schema_version=2, projected_through=? WHERE singleton=1`,
   );
-  NodeAssert.strictEqual(metadata.run(sequence, at).changes, 1);
+  NodeAssert.strictEqual(metadata.run(sequence).changes, 1);
   NodeAssert.deepStrictEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   db.exec("COMMIT");
 }

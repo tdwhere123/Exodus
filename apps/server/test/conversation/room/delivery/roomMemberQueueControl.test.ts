@@ -30,7 +30,7 @@ import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/d
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { layerFromAdapters } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -62,7 +62,7 @@ const layer = Layer.mergeAll(
   admissionLayer,
   native,
   Layer.mock(ProjectStoreV2)({}),
-  Layer.mock(RuntimePolicyV2)({}),
+  Layer.mock(ExecutionPolicy)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({}),

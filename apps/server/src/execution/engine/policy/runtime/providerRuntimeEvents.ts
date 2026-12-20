@@ -3,7 +3,6 @@ import {
   NodeId,
   PositiveInt,
   ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -16,19 +15,74 @@ import {
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
-  OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2PlanArtifact,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
-  OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   TurnTokenUsage,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
+
+const SettledOwner = {
+  type: Schema.Literal("turn.settled"),
+  driver: ProviderDriverKind,
+  providerThreadId: ProviderThreadId,
+  providerTurnId: ProviderTurnId,
+  runOrdinal: PositiveInt,
+  threadDisposition: Schema.Literals(["reusable", "broken"]),
+  /** The request was dropped before native history persisted it. */
+  promptDropped: Schema.optional(Schema.Literal(true)),
+  retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
+};
+const SettledSuccess = {
+  outcome: Schema.Literals(["completed", "interrupted", "cancelled"]),
+  failure: Schema.Null,
+  reason: Schema.optional(Schema.String),
+};
+const SettledFailure = {
+  outcome: Schema.Literal("failed"),
+  failureItemOrdinal: PositiveInt,
+  failure: OrchestrationV2ProviderFailure,
+  retry: Schema.optional(OrchestrationV2ProviderRetry),
+  retryStartedAt: Schema.optional(Schema.DateTimeUtc),
+  /** Live child turns report their own settlements after root failure. */
+  childTurnsContinue: Schema.optional(Schema.Literal(true)),
+};
+// Host failures and handoffs cannot invent a native history snapshot.
+const NativeSettlement = {
+  origin: Schema.Literal("native"),
+  turnId: Schema.String,
+  timestamp: Schema.DateTimeUtc,
+  errorMessage: Schema.optional(Schema.String),
+  nativeSessionId: Schema.optional(Schema.String),
+  nativeEntryId: Schema.optional(Schema.String),
+  retainedEntryIds: Schema.optional(Schema.Array(Schema.String)),
+  assistantText: Schema.optional(Schema.String),
+  stopReason: Schema.optional(Schema.String),
+  activeModel: Schema.optional(Schema.String),
+  tokenUsage: Schema.optional(TurnTokenUsage),
+  contextUsage: Schema.optional(
+    Schema.Struct({
+      usedTokens: Schema.Number,
+      maxTokens: Schema.optional(Schema.Number),
+      autoCompactThreshold: Schema.optional(Schema.Number),
+      promptCacheTtlMs: Schema.optional(Schema.Number),
+      promptCacheExpiresAt: Schema.optional(Schema.String),
+    }),
+  ),
+  providerThread: OrchestrationV2ProviderThread,
+  providerTurn: OrchestrationV2ProviderTurn,
+  failureItemOrdinal: PositiveInt,
+};
+const TurnSettled = Schema.Union([
+  Schema.Struct({ ...SettledOwner, ...NativeSettlement, ...SettledSuccess }),
+  Schema.Struct({ ...SettledOwner, ...NativeSettlement, ...SettledFailure }),
+  Schema.Struct({ ...SettledOwner, origin: Schema.Literal("host"), ...SettledSuccess }),
+  Schema.Struct({ ...SettledOwner, origin: Schema.Literal("host"), ...SettledFailure }),
+]);
 
 const RuntimeContentOwner = {
   startedAt: Schema.DateTimeUtc,
@@ -173,37 +227,7 @@ export const ProviderAdapterV2Event = Schema.Union([
     structuredOutput: Schema.optional(Schema.Unknown),
     details: Schema.optional(Schema.Unknown),
   }),
-  // The bridge binds ownership; commit materializes settled thread and turn records.
-  Schema.Struct({
-    type: Schema.Literal("turn.settled"),
-    outcome: Schema.Literals(["completed", "interrupted", "cancelled", "failed"]),
-    turnId: Schema.String,
-    timestamp: Schema.DateTimeUtc,
-    errorMessage: Schema.optional(Schema.String),
-    nativeSessionId: Schema.optional(Schema.String),
-    nativeEntryId: Schema.optional(Schema.String),
-    retainedEntryIds: Schema.optional(Schema.Array(Schema.String)),
-    assistantText: Schema.optional(Schema.String),
-    stopReason: Schema.optional(Schema.String),
-    activeModel: Schema.optional(Schema.String),
-    tokenUsage: Schema.optional(TurnTokenUsage),
-    contextUsage: Schema.optional(
-      Schema.Struct({
-        usedTokens: Schema.Number,
-        maxTokens: Schema.optional(Schema.Number),
-        autoCompactThreshold: Schema.optional(Schema.Number),
-        promptCacheTtlMs: Schema.optional(Schema.Number),
-        promptCacheExpiresAt: Schema.optional(Schema.String),
-      }),
-    ),
-    providerThread: OrchestrationV2ProviderThread,
-    providerTurn: OrchestrationV2ProviderTurn,
-    driver: ProviderDriverKind,
-    providerThreadId: ProviderThreadId,
-    providerTurnId: ProviderTurnId,
-    runOrdinal: PositiveInt,
-    failureItemOrdinal: PositiveInt,
-  }),
+  TurnSettled,
   Schema.Struct({
     ...RuntimeContentOwner,
     type: Schema.Literal("content.delta"),
@@ -239,17 +263,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     /** Persist idle background snapshots before a run subscriber exists. */
     sessionScoped: Schema.optional(Schema.Boolean),
     retainedNativeTurnIds: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  /** The agent changed selected options itself, such as leaving plan mode once its plan ran. */
-  Schema.Struct({
-    type: Schema.Literal("thread_model_selection.updated"),
-    driver: ProviderDriverKind,
-    threadId: ThreadId,
-    instanceId: ProviderInstanceId,
-    /** Applies only where the thread still holds `from`, so newer user picks win. */
-    changes: Schema.Array(
-      Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String }),
-    ),
   }),
   Schema.Struct({
     type: Schema.Literal("provider_turn.updated"),
@@ -289,70 +302,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     runId: RunId,
     messageId: MessageId,
     status: Schema.Literals(["pending", "completed", "cancelled"]),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("background_work.updated"),
-    driver: ProviderDriverKind,
-    providerTurnId: ProviderTurnId,
-    pending: Schema.Boolean,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("background_work.lost"),
-    driver: ProviderDriverKind,
-    threadId: ThreadId,
-    providerThreadId: ProviderThreadId,
-    tasks: Schema.Array(OrchestrationV2PendingBackgroundTask),
-  }),
-  /** Unpersisted predicted next prompt; arrives after the run's root terminal. */
-  Schema.Struct({
-    type: Schema.Literal("prompt_suggestion.updated"),
-    driver: ProviderDriverKind,
-    threadId: ThreadId,
-    runId: RunId,
-    text: Schema.String,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("runtime_request.updated"),
-    driver: ProviderDriverKind,
-    threadId: Schema.optional(ThreadId),
-    runtimeRequest: OrchestrationV2RuntimeRequest,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("plan.updated"),
-    driver: ProviderDriverKind,
-    plan: OrchestrationV2PlanArtifact,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("turn.terminal"),
-    driver: ProviderDriverKind,
-    providerThreadId: ProviderThreadId,
-    providerTurnId: ProviderTurnId,
-    runOrdinal: PositiveInt,
-    status: Schema.Literals(["completed", "interrupted", "cancelled"]),
-    failure: Schema.Null,
-    reason: Schema.optional(Schema.String),
-    threadDisposition: Schema.Literals(["reusable", "broken"]),
-    /** The runtime dropped this turn's request before persisting it to native history. */
-    promptDropped: Schema.optional(Schema.Literal(true)),
-    retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("turn.terminal"),
-    driver: ProviderDriverKind,
-    providerThreadId: ProviderThreadId,
-    providerTurnId: ProviderTurnId,
-    runOrdinal: PositiveInt,
-    failureItemOrdinal: PositiveInt,
-    status: Schema.Literal("failed"),
-    failure: OrchestrationV2ProviderFailure,
-    retry: Schema.optional(OrchestrationV2ProviderRetry),
-    retryStartedAt: Schema.optional(Schema.DateTimeUtc),
-    threadDisposition: Schema.Literals(["reusable", "broken"]),
-    /** The runtime dropped this turn's request before persisting it to native history. */
-    promptDropped: Schema.optional(Schema.Literal(true)),
-    /** Child turns outlive root failure and report their own terminals; otherwise open children settle. */
-    childTurnsContinue: Schema.optional(Schema.Literal(true)),
-    retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   }),
 ]);
 export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;

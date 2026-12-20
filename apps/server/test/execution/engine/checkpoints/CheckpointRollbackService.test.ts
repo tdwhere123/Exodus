@@ -50,7 +50,7 @@ import * as ProjectStore from "../../../../src/workspace/project/store/ProjectSt
 import { ProviderAdapterRollbackThreadError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2RollbackThreadInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../../src/execution/binding/executionStart.ts";
 import { layerNoTaskFolders } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
 
 const isTerminalProviderTurn = (turn: OrchestrationV2ProviderTurn): boolean =>
@@ -173,7 +173,7 @@ it.effect.each(["initial", "waiting"])(
               }),
           }),
           Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ open }),
-          Layer.mock(RuntimePolicy.RuntimePolicyV2)({ resolve: resolveRuntimePolicy }),
+          Layer.mock(RuntimePolicy.ExecutionPolicy)({ resolve: resolveRuntimePolicy }),
         ),
       ),
     );
@@ -377,7 +377,7 @@ it.effect.each([
                 return {} as never;
               }),
           }),
-          Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+          Layer.mock(RuntimePolicy.ExecutionPolicy)({
             resolve: ({ thread }) => {
               assert.equal(thread.worktreePath, worktreePath);
               return Effect.succeed({ cwd: thread.worktreePath } as never);
@@ -549,7 +549,7 @@ it.effect.each([
                   Effect.as({} as never),
                 ),
             }),
-            Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+            Layer.mock(RuntimePolicy.ExecutionPolicy)({
               resolve: () => Effect.succeed({ cwd: worktreePath } as never),
             }),
           ),
@@ -896,7 +896,7 @@ const seedRollbackHistory = Effect.gen(function* () {
                 }),
             } as never),
         }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({ resolve: () => Effect.succeed({} as never) }),
+        Layer.mock(RuntimePolicy.ExecutionPolicy)({ resolve: () => Effect.succeed({} as never) }),
       ),
     ),
   );

@@ -19,7 +19,7 @@ import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as RuntimePolicy from "../../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../../../src/execution/binding/executionStart.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import {
   nativeDispatchCommandId,
@@ -42,7 +42,7 @@ const adapter = {
 let lookups = 0;
 let failNextLookup = false;
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerPolicy = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+const layerPolicy = Layer.succeed(RuntimePolicy.ExecutionPolicy, {
   resolve: (input) => {
     lookups += 1;
     if (failNextLookup) {

@@ -14,9 +14,9 @@ import {
   resolveExodusMcpToolDefinition,
   type ExodusMcpToolDefinition,
 } from "@exodus/shared/exodusMcpToolPresentation";
-import { classifyMarkdownImageSource } from "../../../content/media/markdownImages.ts";
-import { resolveMediaSource } from "../../../content/media/mediaSource.ts";
-import { sourceControlClients } from "../../../workspace/source-control/forge/sourceControlClients.ts";
+import { classifyMarkdownImageSource } from "../../content/media/markdownImages.ts";
+import { resolveMediaSource } from "../../content/media/mediaSource.ts";
+import { sourceControlClients } from "../../workspace/source-control/forge/sourceControlClients.ts";
 import { isWorkspaceImagePreviewPath } from "@exodus/shared/mediaPreview";
 import { formatTokens } from "@exodus/shared/usageFormat";
 import { classifyToolActivity } from "@exodus/shared/toolActivity";
@@ -87,16 +87,13 @@ export interface WorkLogPresentationEntry {
   readonly label: string;
   readonly tone: "thinking" | "tool" | "info" | "error";
   readonly command?: string;
-  readonly rawCommand?: string;
   readonly detail?: string;
   readonly viewedImagePath?: string;
   readonly changedFiles?: ReadonlyArray<string>;
   readonly toolTitle?: string;
-  readonly toolData?: unknown;
   readonly requestKind?: string;
-  readonly itemType?: OrchestrationV2TurnItem["type"];
   readonly toolLifecycleStatus?: WorkLogToolLifecycleStatus;
-  readonly structuredPayload?: OrchestrationV2TurnItem;
+  readonly structuredPayload: OrchestrationV2TurnItem;
   readonly toolSource?: ToolActivitySource;
   readonly toolSurface?: ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
@@ -133,36 +130,25 @@ function normalizeCompactToolLabel(value: string): string {
 }
 
 export function workEntryToolName(
-  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "structuredPayload">,
 ): string | undefined {
   const item = entry.structuredPayload;
-  if (item?.type === "dynamic_tool" && item.toolName) return item.toolName;
-  const data = asRecord(entry.toolData);
-  if (typeof data?.server === "string" && typeof data.tool === "string") {
-    return `${data.server}.${data.tool}`;
-  }
-  if (typeof data?.toolName === "string") return data.toolName;
+  if (item.type === "dynamic_tool" && item.toolName) return item.toolName;
   return resolveExodusMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
 export function workEntryToolInput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, "structuredPayload">,
 ): unknown {
   const item = entry.structuredPayload;
-  const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
-    ? item.input
-    : (data?.arguments ?? data?.input ?? data?.rawInput);
+  return item.type === "dynamic_tool" ? item.input : undefined;
 }
 
 export function workEntryToolOutput(
-  entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
+  entry: Pick<WorkLogPresentationEntry, "structuredPayload">,
 ): unknown {
   const item = entry.structuredPayload;
-  const data = asRecord(entry.toolData);
-  return item?.type === "dynamic_tool"
-    ? item.output
-    : (data?.output ?? data?.result ?? data?.rawOutput ?? data?.content);
+  return item.type === "dynamic_tool" ? item.output : undefined;
 }
 
 function t3ToolStatusKey(status: string | undefined) {
@@ -190,9 +176,7 @@ function resolveExodusMcpToolPresentation(
     definition.summaryAction === "list-prs"
       ? definition.summaryAction
       : undefined;
-  const payload = asRecord(data);
-  const input =
-    asRecord(payload?.arguments) ?? asRecord(payload?.input) ?? asRecord(payload?.rawInput);
+  const input = asRecord(data);
   const urlTarget =
     typeof input?.url === "string" ? sourceControlClients.parseChangeRequestUrl(input.url) : null;
   const number = urlTarget?.link.number ?? input?.number;
@@ -267,18 +251,13 @@ function genericCommandStatusLabel(
 const GENERIC_COMMAND_TITLES = new Set(["Ran command", "Run command", "Command"]);
 
 export function commandlessCommandLabel(
-  entry: Pick<
-    WorkLogPresentationEntry,
-    "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
-  >,
+  entry: Pick<WorkLogPresentationEntry, "command" | "structuredPayload">,
   status: ReturnType<typeof liveActivityToolStatus>,
   resolve: MFunctionType = mFallback,
 ): string | null {
-  if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
+  if (entry.structuredPayload.type !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
-  const title = (
-    entry.structuredPayload ? entry.structuredPayload.title : entry.toolTitle || entry.label
-  )?.trim();
+  const title = entry.structuredPayload.title?.trim();
   return !title || GENERIC_COMMAND_TITLES.has(normalizeCompactToolLabel(title))
     ? genericCommandStatusLabel(status, resolve)
     : null;
@@ -287,20 +266,18 @@ export function commandlessCommandLabel(
 export function resolveWorkEntryToolPresentation(
   entry: Pick<
     WorkLogPresentationEntry,
-    "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
+    "label" | "toolTitle" | "toolLifecycleStatus" | "structuredPayload"
   >,
   fallbackStatus?: "inProgress" | "completed",
   resolve: MFunctionType = mFallback,
 ) {
-  const definition = resolveExodusMcpToolDefinition(
-    workEntryToolName(entry),
-    workEntryToolInput(entry),
-  );
+  const input = workEntryToolInput(entry);
+  const definition = resolveExodusMcpToolDefinition(workEntryToolName(entry), input);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
   return resolveExodusMcpToolPresentation(
     definition,
     definition && exodusToolResultIndicatesFailure(workEntryToolOutput(entry)) ? "failed" : status,
-    entry.toolData,
+    input,
     resolve,
   );
 }
@@ -315,13 +292,10 @@ function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
   if (entry.tone === "tool" || entry.tone === "thinking" || entry.tone === "error") return true;
   if (entry.command !== undefined && entry.command.trim().length > 0) return true;
   if (entry.requestKind !== undefined) return true;
-  return entry.itemType !== undefined && isToolLifecycleItemType(entry.itemType);
+  return isToolLifecycleItemType(entry.structuredPayload.type);
 }
 
-function workEntryIndicatesToolFailureFromOutput(
-  entry: WorkLogPresentationEntry,
-  includeCommand: boolean,
-): boolean {
+function workEntryIndicatesToolFailureFromOutput(entry: WorkLogPresentationEntry): boolean {
   if (
     entry.tone === "error" ||
     entry.toolLifecycleStatus === "failed" ||
@@ -332,7 +306,7 @@ function workEntryIndicatesToolFailureFromOutput(
   // Reasoning detail is the model's own prose (often tens of KB), not tool
   // output: scanning it is slow on long threads and misreads phrases like
   // "that exit code 2 is expected" as a failed tool.
-  if (!workLogEntryIsToolLike(entry) || entry.itemType === "reasoning") return false;
+  if (!workLogEntryIsToolLike(entry) || entry.structuredPayload.type === "reasoning") return false;
   if (
     resolveExodusMcpToolDefinition(workEntryToolName(entry)) &&
     exodusToolResultIndicatesFailure(workEntryToolOutput(entry))
@@ -340,7 +314,7 @@ function workEntryIndicatesToolFailureFromOutput(
     return true;
   }
   const item = entry.structuredPayload;
-  if (item?.type === "command_execution") {
+  if (item.type === "command_execution") {
     // The exit code outranks text in the output or the command itself.
     if (item.exitCode !== undefined) return item.exitCode !== 0;
     if (item.outputIndicatesFailure) return true;
@@ -348,9 +322,7 @@ function workEntryIndicatesToolFailureFromOutput(
       return true;
     }
   }
-  const output = includeCommand
-    ? [entry.detail, entry.command].filter(Boolean).join("\n")
-    : (entry.detail ?? "");
+  const output = entry.detail ?? "";
   return output.length > 0 && toolOutputIndicatesFailure(output);
 }
 
@@ -358,7 +330,7 @@ function workEntryIndicatesToolFailureFromOutput(
 // their item is unchanged, so these per-entry checks are computed once.
 const entryChecks = new WeakMap<
   WorkLogPresentationEntry,
-  { failure?: boolean; displayFailure?: boolean; action?: ToolGroupAction }
+  { displayFailure?: boolean; action?: ToolGroupAction }
 >();
 
 function checksFor(entry: WorkLogPresentationEntry) {
@@ -370,18 +342,11 @@ function checksFor(entry: WorkLogPresentationEntry) {
   return checks;
 }
 
-export function workEntryIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
-  return (checksFor(entry).failure ??= workEntryIndicatesToolFailureFromOutput(entry, true));
-}
-
 export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationEntry): boolean {
-  return (checksFor(entry).displayFailure ??= workEntryIndicatesToolFailureFromOutput(
-    entry,
-    false,
-  ));
+  return (checksFor(entry).displayFailure ??= workEntryIndicatesToolFailureFromOutput(entry));
 }
 
-const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemType"]> = new Set([
+const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
   "command_execution",
   "file_change",
   "file_search",
@@ -393,15 +358,20 @@ export function workEntryHiddenByToolCallVisibility(
   entry: WorkLogPresentationEntry,
   visibility: ToolCallVisibility,
 ): boolean {
-  if (visibility === "showAll" || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
+  if (
+    visibility === "showAll" ||
+    !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.structuredPayload.type)
+  ) {
+    return false;
+  }
   if (visibility !== "hideSuccessful") return true;
   return entry.toolLifecycleStatus === "completed" && !workEntryDisplayIndicatesToolFailure(entry);
 }
 
 function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean {
   return (
-    entry.itemType === "file_search" ||
-    (entry.itemType === "web_search" &&
+    entry.structuredPayload.type === "file_search" ||
+    (entry.structuredPayload.type === "web_search" &&
       /\bgrep\b/i.test(normalizeCompactToolLabel(entry.toolTitle ?? entry.label)))
   );
 }
@@ -411,29 +381,23 @@ export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
 }
 
 function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
-  if (entry.itemType === "thread_created") return "thread-create";
+  const itemType = entry.structuredPayload.type;
+  if (itemType === "thread_created") return "thread-create";
   const presentation = resolveWorkEntryToolPresentation(entry);
   if (presentation?.action !== undefined) return presentation.action;
   if (presentation?.icon === "browser") return "browser";
   if (presentation?.icon === "device") return "device";
   if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
-  if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
+  if (itemType === "approval_request" || itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }
-  const data = asRecord(entry.toolData) ?? {};
-  const toolName =
-    entry.structuredPayload?.type === "dynamic_tool"
-      ? entry.structuredPayload.toolName
-      : typeof data.toolName === "string"
-        ? data.toolName
-        : entry.toolTitle;
+  const data = entry.structuredPayload;
+  const toolName = data.type === "dynamic_tool" ? data.toolName : entry.toolTitle;
   const classified = classifyToolActivity({
     itemType:
-      entry.itemType === "command_execution" ||
-      entry.itemType === "file_change" ||
-      entry.itemType === "web_search"
-        ? entry.itemType
-        : entry.itemType === "dynamic_tool"
+      itemType === "command_execution" || itemType === "file_change" || itemType === "web_search"
+        ? itemType
+        : itemType === "dynamic_tool"
           ? "dynamic_tool_call"
           : undefined,
     title: entry.toolTitle ?? entry.label,
@@ -443,17 +407,17 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
     },
   });
   if (classified === "read") return "read";
-  if (classified === "file_change" || entry.itemType === "file_change") return "edit";
-  if (classified === "command" || entry.itemType === "command_execution" || entry.command) {
+  if (classified === "file_change" || itemType === "file_change") return "edit";
+  if (classified === "command" || itemType === "command_execution" || entry.command) {
     return "command";
   }
   if (classified === "search") {
-    return entry.itemType === "web_search" && !workLogEntryIsLocalCodeSearch(entry)
+    return itemType === "web_search" && !workLogEntryIsLocalCodeSearch(entry)
       ? "search"
       : "code-search";
   }
   if (workLogEntryIsLocalCodeSearch(entry)) return "code-search";
-  if (entry.itemType === "web_search") return "search";
+  if (itemType === "web_search") return "search";
   if ((entry.changedFiles?.length ?? 0) > 0) return "edit";
   return workLogEntryIsToolLike(entry) ? "other" : "update";
 }

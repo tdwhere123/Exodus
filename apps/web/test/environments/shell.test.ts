@@ -29,7 +29,6 @@ function shellState(status: EnvironmentShellState["status"]): EnvironmentShellSt
             snapshotSequence: 1,
             projects: [],
             threads: [],
-            archivedThreads: [],
           }),
     error: Option.none(),
   };

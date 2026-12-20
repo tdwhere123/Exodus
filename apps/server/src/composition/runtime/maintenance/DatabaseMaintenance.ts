@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
-import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../platform/sqlite/EventRetention.ts";
 import { rebuildMessageSearch } from "../../../execution/kernel/messageSearchIndex.ts";
 import {
   DatabaseCompactError,
@@ -105,7 +105,7 @@ const make = Effect.gen(function* () {
       const result = yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* lockExclusively(databasePath);
-        const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+        const maintenance = yield* EventRetention.EventRetention;
         yield* onStep("prune-events");
         const summary = yield* maintenance.pruneEventStore();
         yield* onStep("vacuum");
@@ -119,7 +119,7 @@ const make = Effect.gen(function* () {
         return summary;
       }).pipe(
         Effect.provide(
-          ProjectionMaintenance.layer.pipe(
+          EventRetention.layer.pipe(
             Layer.provideMerge(NodeSqliteClient.layer({ filename: databasePath })),
           ),
         ),

@@ -1729,12 +1729,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_metadata_1",
-    "tbl_name": "orchestration_v2_projection_metadata",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_nodes_1",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": null
@@ -2098,6 +2092,12 @@
     "name": "exodus_effect_outbox",
     "tbl_name": "exodus_effect_outbox",
     "sql": "CREATE TABLE \"exodus_effect_outbox\" (\n      effect_id TEXT PRIMARY KEY,\n      command_id TEXT NOT NULL,\n      thread_id TEXT NOT NULL,\n      effect_type TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (\n        status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')\n      ),\n      outcome_code TEXT CHECK (\n        outcome_code IS NULL OR outcome_code IN (\n          'succeeded', 'denied', 'failed', 'cancelled', 'unreadable', 'unknown_native_effect'\n        )\n      ),\n      attempt_count INTEGER NOT NULL DEFAULT 0,\n      available_at TEXT NOT NULL,\n      lease_owner TEXT,\n      lease_expires_at TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      completed_at TEXT,\n      last_error TEXT,\n      CHECK ((\n        (status IN ('pending', 'running') AND outcome_code IS NULL)\n        OR (status = 'succeeded' AND outcome_code = 'succeeded')\n        OR (status = 'failed' AND outcome_code IN ('failed', 'denied', 'unreadable'))\n        OR (status = 'cancelled' AND outcome_code IN ('cancelled', 'denied', 'unknown_native_effect'))\n      ) IS TRUE)\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_event_progress",
+    "tbl_name": "exodus_event_progress",
+    "sql": "CREATE TABLE exodus_event_progress (\n      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n      schema_version INTEGER NOT NULL CHECK (schema_version > 0),\n      projected_through INTEGER NOT NULL CHECK (projected_through >= 0),\n      prune_mark INTEGER CHECK (prune_mark >= 0),\n      marked_at TEXT,\n      pruned_through INTEGER CHECK (pruned_through >= 0),\n      CHECK ((prune_mark IS NULL) = (marked_at IS NULL))\n    ) STRICT"
   },
   {
     "type": "table",
@@ -2548,12 +2548,6 @@
     "name": "orchestration_v2_projection_checkpoints",
     "tbl_name": "orchestration_v2_projection_checkpoints",
     "sql": "CREATE TABLE orchestration_v2_projection_checkpoints (\n      checkpoint_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      scope_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT NOT NULL,\n      parent_checkpoint_id TEXT,\n      ordinal_within_scope INTEGER NOT NULL,\n      app_run_ordinal INTEGER,\n      status TEXT NOT NULL,\n      captured_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_metadata",
-    "tbl_name": "orchestration_v2_projection_metadata",
-    "sql": "CREATE TABLE orchestration_v2_projection_metadata (\n      projection_name TEXT PRIMARY KEY,\n      schema_version INTEGER NOT NULL,\n      last_sequence INTEGER NOT NULL,\n      updated_at TEXT NOT NULL\n    )"
   },
   {
     "type": "table",

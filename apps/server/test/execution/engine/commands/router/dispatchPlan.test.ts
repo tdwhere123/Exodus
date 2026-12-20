@@ -45,7 +45,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorThreadAboveModeLimitError,
 } from "../../../../../src/execution/engine/commands/router/errors.ts";
-import { RuntimePolicyResolveError } from "../../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { RuntimePolicyResolveError } from "../../../../../src/execution/binding/executionStart.ts";
 
 const commandId = CommandId.make("cmd:plan-test");
 const threadId = ThreadId.make("thread:plan-test");

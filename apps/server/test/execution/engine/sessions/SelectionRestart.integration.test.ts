@@ -181,12 +181,13 @@ function makeRestartAdapter(
               },
             });
             yield* Queue.offer(events, {
-              type: "turn.terminal",
+              type: "turn.settled",
+              origin: "host" as const,
               driver,
               providerThreadId: active.input.providerThread.id,
               providerTurnId: active.providerTurnId,
               runOrdinal: active.input.runOrdinal,
-              status,
+              outcome: status,
               failure: null,
               threadDisposition: "reusable",
             });

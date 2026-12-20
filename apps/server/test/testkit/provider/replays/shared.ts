@@ -31,7 +31,7 @@ import type {
   OrchestratorV2ScenarioStep,
 } from "../../execution/OrchestratorScenario.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type { RuntimePolicyV2Override } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import type { ReplayPolicyOverride } from "../ProviderReplayHarness.ts";
 
 export const SIMPLE_PROMPT = "Respond with the following text: fixture simple ok";
 export const MULTI_TURN_FIRST_PROMPT = "Respond with exactly: first fixture turn complete";
@@ -175,7 +175,7 @@ export interface ProviderOrchestratorReplayVariant {
   readonly recordedScenario?: string;
   readonly transcriptEntriesThroughLabel?: string;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicyOverride?: RuntimePolicyV2Override;
+  readonly runtimePolicyOverride?: ReplayPolicyOverride;
   readonly runContinuationWorker?: boolean;
   readonly expectedAbsentWorkspacePaths?: ReadonlyArray<string>;
   readonly assertOutput: (

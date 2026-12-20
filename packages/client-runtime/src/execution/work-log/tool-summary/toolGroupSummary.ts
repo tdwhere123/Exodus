@@ -209,7 +209,7 @@ export function summarizeToolGroup(
   summary: string;
   hasFailure: boolean;
 } {
-  const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
+  const toolEntries = entries.filter((entry) => entry.structuredPayload.type !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
       summary:
@@ -307,7 +307,7 @@ export function summarizeToolGroup(
 export function toolGroupSummaryKind(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): ToolGroupSummaryKind {
-  const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
+  const toolEntries = entries.filter((entry) => entry.structuredPayload.type !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
   entries = toolEntries;
   if (
@@ -321,8 +321,8 @@ export function toolGroupSummaryKind(
   if (action !== "other") return action;
   const fallbackKinds = new Set(
     entries.map((entry): ToolGroupSummaryKind => {
-      if (entry.itemType === "dynamic_tool") return "dynamic-tool";
-      if (entry.itemType === "subagent") return "agent-tool";
+      if (entry.structuredPayload.type === "dynamic_tool") return "dynamic-tool";
+      if (entry.structuredPayload.type === "subagent") return "agent-tool";
       if (entry.tone === "thinking") return "agent-tool";
       if (entry.tone === "tool") return "tone-tool";
       return "other";

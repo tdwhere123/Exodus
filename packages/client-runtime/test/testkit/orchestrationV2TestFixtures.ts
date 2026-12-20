@@ -145,5 +145,4 @@ export const v2ShellSnapshot: OrchestrationV2ShellSnapshot = {
   snapshotSequence: 0,
   projects: [v2Project],
   threads: [v2ThreadShell],
-  archivedThreads: [],
 };

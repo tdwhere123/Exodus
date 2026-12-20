@@ -9,10 +9,8 @@ import type * as Semaphore from "effect/Semaphore";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2RuntimePolicy,
-  ProviderAdapterV2SessionRuntime,
-} from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../provider/providerRuntimePolicy.ts";
 import type * as Pool from "./idleSessionPool.ts";
 
 export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
@@ -80,7 +78,7 @@ export function providerThreadLoadKey(input: {
     ProviderAdapterV2SessionRuntime["resumeThread"]
   >[0]["providerThread"];
   readonly modelSelection?: ModelSelection;
-  readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy?: ProviderRuntimePolicy;
 }): string {
   const modelSelection =
     input.modelSelection === undefined

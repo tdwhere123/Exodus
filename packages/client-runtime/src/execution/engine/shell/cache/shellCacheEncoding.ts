@@ -16,7 +16,6 @@ const encodeEnvelope = Schema.encodeEffect(
       snapshot: fields.snapshot.mapFields((snapshotFields) => ({
         ...snapshotFields,
         threads: EncodedRows,
-        archivedThreads: EncodedRows,
       })),
     })),
   ),
@@ -67,11 +66,10 @@ export function makeStoredShellSnapshotEncoder(
 
     const { snapshot } = stored;
     const threads = yield* encodeRows(snapshot.threads);
-    const archivedThreads = yield* encodeRows(snapshot.archivedThreads);
     if (hasWorked) yield* yieldToHost;
     return yield* encodeEnvelope({
       ...stored,
-      snapshot: { ...snapshot, threads, archivedThreads },
+      snapshot: { ...snapshot, threads },
     });
   });
 }

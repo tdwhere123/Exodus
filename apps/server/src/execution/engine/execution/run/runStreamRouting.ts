@@ -1,4 +1,3 @@
-import { runtimeTurnTerminal } from "../../commit/runtimeActivity.ts";
 import type { TurnItemId, ProviderTurnId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -35,7 +34,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   eventRouting,
   rootRunFinalized,
   providerThreadOwnerLost,
-  pendingBackgroundProviderTurns,
   activeChildProviderTurns,
   activeChildSubagents,
   activeBackgroundTurnItems,
@@ -65,7 +63,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     | "eventRouting"
     | "rootRunFinalized"
     | "providerThreadOwnerLost"
-    | "pendingBackgroundProviderTurns"
     | "activeChildProviderTurns"
     | "activeChildSubagents"
     | "activeBackgroundTurnItems"
@@ -110,11 +107,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         activeChildProviderTurns,
         (current) => new Set([...current].filter((id) => routing.ownedProviderTurns.has(id))),
       );
-      for (const id of pendingBackgroundProviderTurns) {
-        if (!routing.ownedProviderTurns.has(id)) {
-          pendingBackgroundProviderTurns.delete(id);
-        }
-      }
       // Routing now rejects the moved thread's snapshots, so none would clear its entry.
       for (const id of childSnapshotPendingWork) {
         if (!routing.ownedProviderThreadIds.has(id)) childSnapshotPendingWork.delete(id);
@@ -133,7 +125,8 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   ) {
     const rootTerminalAlreadySeen = (yield* Ref.get(terminalEvent)) !== null;
     const isRootProviderThreadUpdate =
-      (event.type === "provider_thread.updated" || event.type === "turn.settled") &&
+      (event.type === "provider_thread.updated" ||
+        (event.type === "turn.settled" && event.origin === "native")) &&
       event.providerThread.id === input.providerThread.id;
     const storedEvents = yield* providerEventIngestor.ingestNormalized({
       providerSessionId: input.providerSessionId,
@@ -314,17 +307,11 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {
       yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
     }
-    if (event.type === "turn.terminal" || event.type === "turn.settled") {
-      const terminal = event.type === "turn.settled" ? runtimeTurnTerminal(event) : event;
-      yield* Ref.set(terminalEvent, terminal);
-      yield* finalizeRootRun(terminal);
-    }
-    if (event.type === "background_work.updated") {
-      if (event.pending) {
-        pendingBackgroundProviderTurns.add(event.providerTurnId);
-      } else {
-        pendingBackgroundProviderTurns.delete(event.providerTurnId);
-      }
+    // A rejected native snapshot cannot authorize control or Run finalization.
+    // Host settlements have no snapshot; their final write checks the active attempt.
+    if (event.type === "turn.settled" && (event.origin === "host" || storedEventCount > 0)) {
+      yield* Ref.set(terminalEvent, event);
+      yield* finalizeRootRun(event);
     }
     yield* trackChildLifecycle(event, deliveredEvent !== null);
     yield* scheduleIdleFlush;

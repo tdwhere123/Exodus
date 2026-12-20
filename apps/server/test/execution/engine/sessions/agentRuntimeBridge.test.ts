@@ -377,7 +377,9 @@ describe("AgentRuntimeBridge", () => {
                 assert.isFalse(adapted.some((ev) => ev.type === "turn_item.updated"));
               }
 
-              const settled = adapted.find((e) => e.type === "turn.settled")!;
+              const settled = adapted.find(
+                (e) => e.type === "turn.settled" && e.origin === "native",
+              )!;
               assert.isUndefined(settled.contextUsage);
               assert.strictEqual(settled.tokenUsage?.usageStatus, "partial");
               assert.isFalse(
@@ -452,7 +454,11 @@ describe("AgentRuntimeBridge", () => {
               if (event.type === "compaction.started" || event.type === "compaction.completed") {
                 items.push(event);
               }
-              if (event.type === "turn.settled" && event.outcome === "completed") {
+              if (
+                event.type === "turn.settled" &&
+                event.origin === "native" &&
+                event.outcome === "completed"
+              ) {
                 assert.deepEqual(event.tokenUsage, tokenUsage);
                 if (usedTokens === undefined) assert.isUndefined(event.contextUsage);
                 else assert.strictEqual(event.contextUsage?.usedTokens, usedTokens);
@@ -853,14 +859,14 @@ describe("AgentRuntimeBridge", () => {
             for (;;) {
               const event = yield* Queue.take(received);
               adapted.push(event);
-              if (event.type !== "turn.settled") continue;
+              if (event.type !== "turn.settled" || event.origin !== "native") continue;
               assert.equal(event.turnId, native.turnId);
               assert.equal(event.errorMessage, native.errorMessage);
               assert.strictEqual(event.timestamp, native.timestamp);
               assert.equal(event.providerTurnId, ProviderTurnId.make(turnId));
               break;
             }
-            assert.isFalse(adapted.some((event) => event.type === "turn.terminal"));
+            assert.equal(adapted.filter((event) => event.type === "turn.settled").length, 1);
             assert.isFalse(adapted.some((event) => event.type === "turn_item.updated"));
             yield* runtime.startTurn({
               ...turnInput(providerThread),

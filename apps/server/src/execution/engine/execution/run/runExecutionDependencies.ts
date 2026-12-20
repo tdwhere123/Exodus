@@ -9,7 +9,7 @@ import * as EventSink from "../../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "../../commit/ProviderEventIngestor.ts";
 import * as RunFinalizationService from "../RunFinalizationService.ts";
-import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
+import * as WorkspaceRuntimePolicy from "../../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "../../../kernel/TurnItemPositionStore.ts";
 
@@ -28,7 +28,7 @@ export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {
   const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
   const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
+  const scopeServices = yield* WorkspaceRuntimePolicy.captureProjectScopeServices();
   return {
     scope,
     checkpointService,

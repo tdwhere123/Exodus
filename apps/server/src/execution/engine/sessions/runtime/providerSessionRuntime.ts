@@ -18,9 +18,9 @@ import {
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
   ProviderAdapterV2EventSubscription,
-  ProviderAdapterV2RuntimePolicy,
   ProviderAdapterV2SessionRuntime,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import { observeSessionActivity as observeActivity } from "../IdleCompactionSession.ts";
 import { type ProviderSessionEventSignal, providerThreadLoadKey } from "../liveSessionEntry.ts";
 import { PROVIDER_INTERRUPT_TIMEOUT_MS, busyTurnKey } from "./providerSessionTypes.ts";
@@ -140,7 +140,7 @@ export const makeProviderSessionRuntime = ({
       >[0]["providerThread"],
       selection?: {
         readonly modelSelection?: ModelSelection;
-        readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
+        readonly runtimePolicy?: ProviderRuntimePolicy;
       },
     ) =>
       providerThreadLoadKey({
@@ -219,7 +219,7 @@ export const makeProviderSessionRuntime = ({
         ),
       startTurn: (input) =>
         attachObserved(input.threadId).pipe(
-          // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
+          // Failed or stopped starts may omit turn.settled; clear their turns so sessions can idle.
           Effect.andThen(
             holdThreadLoaded({
               providerSessionId,

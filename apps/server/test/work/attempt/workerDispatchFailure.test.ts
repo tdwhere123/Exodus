@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { OrchestratorCommandPreviouslyRejectedError } from "../../../src/execution/engine/commands/router/errors.ts";
-import { RuntimePolicyResolveError } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { RuntimePolicyResolveError } from "../../../src/execution/binding/executionStart.ts";
 import { dispatchFailureAction } from "../../../src/work/attempt/workReconciler.ts";
 import {
   createWorkItemWithInitialAttemptInTx,

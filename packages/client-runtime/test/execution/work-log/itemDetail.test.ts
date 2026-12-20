@@ -7,7 +7,7 @@ import {
   isJsonToolText,
   turnItemOutputImages,
   turnItemOutputText,
-} from "../../../../src/execution/engine/work-log/itemDetail.ts";
+} from "../../../src/execution/work-log/itemDetail.ts";
 
 describe("isJsonToolText", () => {
   it.each([

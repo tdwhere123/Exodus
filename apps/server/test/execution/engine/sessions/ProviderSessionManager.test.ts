@@ -19,7 +19,6 @@ import type {
   ModelSelection,
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
-  OrchestrationV2PromptSuggestion,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
@@ -75,10 +74,8 @@ import {
   ProviderAdapterProtocolError,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2RuntimePolicy,
-  ProviderAdapterV2SessionRuntime,
-} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimePolicy } from "../../../../src/execution/provider/providerRuntimePolicy.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
@@ -260,7 +257,7 @@ const runtimePolicy = {
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: process.cwd(),
-} satisfies ProviderAdapterV2RuntimePolicy;
+} satisfies ProviderRuntimePolicy;
 
 function makeProviderSession(input: {
   readonly providerSessionId: ProviderSessionId;
@@ -1079,25 +1076,31 @@ function makePendingRuntimeRequestEvents(input: {
         payload: turnItem,
       },
     ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
-    const providerEvents = [
-      {
-        type: "runtime_request.updated" as const,
-        driver: CODEX_DRIVER,
-        threadId: input.threadId,
-        runtimeRequest: request,
+    const providerEvent = {
+      type: "interaction.requested",
+      driver: CODEX_DRIVER,
+      threadId: input.threadId,
+      runId: null,
+      rootNodeId: nodeId,
+      nodeId,
+      ordinal: turnItem.ordinal,
+      providerThreadId: null,
+      providerTurnId: null,
+      providerSessionId: input.providerSessionId,
+      runtimeRequestId: requestId,
+      itemId: null,
+      timestamp: input.now,
+      request: {
+        type: "interaction.requested",
+        requestId: request.nativeRequestRef.nativeId,
+        timestamp: input.now,
+        kind: "confirm",
+        approvalKind: "command",
+        title: "Run command",
+        requiresResponse: true,
       },
-      {
-        type: "node.updated" as const,
-        driver: CODEX_DRIVER,
-        node,
-      },
-      {
-        type: "turn_item.updated" as const,
-        driver: CODEX_DRIVER,
-        turnItem,
-      },
-    ] satisfies ReadonlyArray<ProviderAdapterV2Event>;
-    return { events, providerEvents, requestId, nodeId };
+    } satisfies ProviderAdapterV2Event;
+    return { events, providerEvent, requestId, nodeId };
   });
 }
 
@@ -1573,7 +1576,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
-      // Like OpenCode2, a stopped start can still emit turn.terminal later.
+      // Like OpenCode2, a stopped start can still emit turn.settled later.
       const holdStart = yield* Ref.make(false);
       const startHeld = yield* Deferred.make<void>();
       yield* Effect.gen(function* () {
@@ -1647,7 +1650,8 @@ it.effect(
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
         yield* Queue.offer(queue!, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver: CODEX_DRIVER,
           providerThreadId: providerThreadOf(threadA).id,
           providerTurnId: idAllocator.derive.providerTurn({
@@ -1655,7 +1659,7 @@ it.effect(
             nativeTurnId: "native-turn-stopped-a",
           }),
           runOrdinal: 1,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -2336,12 +2340,13 @@ it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops",
         nativeTurnId: "provider-stop-turn",
       });
       yield* Queue.offer(adapterQueue!, {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver: CODEX_DRIVER,
         providerThreadId,
         providerTurnId,
         runOrdinal: 1,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       });
@@ -2359,7 +2364,7 @@ it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops",
       const events = Array.from(yield* Fiber.join(collected));
       assert.deepEqual(
         events.map((event) => event.type),
-        ["turn.terminal", "provider_session.updated"],
+        ["turn.settled", "provider_session.updated"],
       );
       assert.equal(yield* Queue.take(unloads), "close");
       assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
@@ -3131,63 +3136,6 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
   }),
 );
 
-it.effect(
-  "ProviderSessionManagerV2 stops serving prompt suggestions once a thread is deleted",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const effect = Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("thread-provider-session-manager-suggestion");
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
-        yield* eventSink.write({ events: [created] });
-        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-        const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
-        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
-        const suggest = (text: string) =>
-          Queue.offer(queue!, {
-            type: "prompt_suggestion.updated",
-            driver: CODEX_DRIVER,
-            threadId,
-            runId,
-            text,
-          });
-        const received = yield* Queue.unbounded<OrchestrationV2PromptSuggestion>();
-        yield* manager.subscribePromptSuggestion(threadId).pipe(
-          Stream.runForEach((suggestion) => Queue.offer(received, suggestion)),
-          Effect.forkScoped,
-        );
-        assert.isNull(yield* Queue.take(received));
-
-        yield* suggest("add tests");
-        assert.deepEqual(yield* Queue.take(received), { runId, text: "add tests" });
-
-        yield* eventSink.write({
-          events: [
-            {
-              ...created,
-              id: yield* idAllocator.allocate.event({ threadId }),
-              type: "thread.deleted",
-              payload: { ...created.payload, deletedAt: now },
-            },
-          ],
-        });
-        // A late Codex sample can land after deletion; the open subscription must drop it.
-        yield* suggest("ship it");
-        assert.isNull(yield* Queue.take(received));
-      });
-
-      yield* effect.pipe(Effect.scoped, Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
-    }),
-);
-
 const openSessionWithBackgroundCommand = (fixtureName: string) =>
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
@@ -3844,12 +3792,13 @@ it.effect(
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
         yield* Queue.offer(queue!, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver: CODEX_DRIVER,
           providerThreadId: providerThread.id,
           providerTurnId,
           runOrdinal: 1,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -4422,7 +4371,7 @@ it.effect("ProviderSessionManagerV2 settles a request the event pump persists du
       });
       const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(adapterEvents);
-      yield* Queue.offerAll(adapterEvents!, pendingRequest.providerEvents);
+      yield* Queue.offer(adapterEvents!, pendingRequest.providerEvent);
       yield* Deferred.await(pause.paused);
       const closed = yield* manager
         .close(providerSessionId)
@@ -4719,11 +4668,9 @@ it.effect(
           Stream.filter(
             (stored) =>
               stored.event.type === "runtime-request.updated" ||
-              stored.event.type === "node.updated" ||
-              (stored.event.type === "turn-item.updated" &&
-                stored.event.payload.type === "approval_request"),
+              stored.event.type === "node.updated",
           ),
-          Stream.take(3),
+          Stream.take(2),
           Stream.runCollect,
           Effect.forkScoped,
         );
@@ -4743,13 +4690,13 @@ it.effect(
             providerThread: { ...providerThread, appThreadId: otherThreadId },
             sessionScoped: true,
           },
-          ...pendingRequest.providerEvents,
+          pendingRequest.providerEvent,
         ]);
         const persisted = Array.from(yield* Fiber.join(persistedFiber));
 
         assert.sameMembers(
           persisted.map((stored) => stored.event.type),
-          ["runtime-request.updated", "node.updated", "turn-item.updated"],
+          ["runtime-request.updated", "node.updated"],
         );
         const projection = yield* projectionStore.getThreadProjection(threadId);
         const request = projection.runtimeRequests.find(
@@ -4784,8 +4731,8 @@ it.effect(
         assert.equal(request?.providerTurnId, null);
         assert.equal(node?.runId, null);
         assert.equal(node?.status, "waiting");
-        assert.equal(turnItem?.runId, null);
-        assert.equal(turnItem?.status, "waiting");
+        // A session interaction has no Run or timeline position.
+        assert.isUndefined(turnItem);
       });
 
       yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
@@ -4948,12 +4895,13 @@ it.effect.each([
           });
           const subscription = yield* secondRuntime.subscribeEvents!;
           const terminal = yield* subscription.events.pipe(
-            Stream.filter((event) => event.type === "turn.terminal"),
+            Stream.filter((event) => event.type === "turn.settled"),
             Stream.runHead,
             Effect.forkScoped,
           );
           yield* Queue.offer(turnEvents!, {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver: CODEX_DRIVER,
             providerThreadId: secondProviderThread.id,
             providerTurnId: idAllocator.derive.providerTurn({
@@ -4961,7 +4909,7 @@ it.effect.each([
               nativeTurnId: `native-effort-turn-${ordinal}`,
             }),
             runOrdinal: ordinal,
-            status: "completed",
+            outcome: "completed",
             failure: null,
             threadDisposition: "reusable",
           });
@@ -5038,7 +4986,7 @@ it.effect.each([
           name: string;
           providerThread: OrchestrationV2ProviderThread;
           selection: ModelSelection;
-          policy: ProviderAdapterV2RuntimePolicy;
+          policy: ProviderRuntimePolicy;
         }>;
         for (const { name, providerThread, selection, policy } of reloadCases) {
           const before = (yield* Ref.get(state)).resumeCount;
@@ -5495,7 +5443,8 @@ it.effect.each([
           // The pump marks the thread idle before subscribers see its terminal.
           const subscription = yield* runtime.subscribeEvents!;
           yield* Queue.offer((yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!, {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver: CODEX_DRIVER,
             providerThreadId: providerThread.id,
             providerTurnId: idAllocator.derive.providerTurn({
@@ -5503,7 +5452,7 @@ it.effect.each([
               nativeTurnId: `native-turn-${delivery}`,
             }),
             runOrdinal: 1,
-            status: "completed",
+            outcome: "completed",
             failure: null,
             threadDisposition: "reusable",
           });
@@ -5599,7 +5548,8 @@ it.effect(
           });
           const subscription = yield* runtime.subscribeEvents!;
           yield* Queue.offer((yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!, {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver: CODEX_DRIVER,
             providerThreadId: providerThread.id,
             providerTurnId: idAllocator.derive.providerTurn({
@@ -5607,7 +5557,7 @@ it.effect(
               nativeTurnId: `native-turn-${round}`,
             }),
             runOrdinal: round,
-            status: "completed",
+            outcome: "completed",
             failure: null,
             threadDisposition: "reusable",
           });
@@ -6197,7 +6147,8 @@ it.effect(
         const queue1 = (yield* Ref.get(state)).eventQueues.get(String(s1));
         assert.isDefined(queue1);
         yield* Queue.offer(queue1!, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver: CODEX_DRIVER,
           providerThreadId: pt1.id,
           providerTurnId: idAllocator.derive.providerTurn({
@@ -6205,7 +6156,7 @@ it.effect(
             nativeTurnId: "turn-cap-1",
           }),
           runOrdinal: 1,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });

@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from "../../protocol/command/rpcCommandPolicy.ts";
 import { MainStopRunCommand, RoomStopMemberRunCommand } from "@exodus/contracts/conversation";
 import { RequestId, RoomId } from "@exodus/contracts/protocol/identity";
 import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
@@ -7,10 +8,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { isVerifiedHumanOperatePrincipal } from "../../access/session/HumanPrincipal.ts";
-import {
-  ThreadManagementService,
-  isTerminalRunStatus,
-} from "../../execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import {
   CommandDispatcher,
   type VerifiedHumanPrincipal,

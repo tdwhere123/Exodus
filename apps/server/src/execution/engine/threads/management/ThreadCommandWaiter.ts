@@ -1,4 +1,8 @@
 import {
+  isTerminalRunStatus,
+  type TerminalRunStatus,
+} from "../../../../protocol/command/rpcCommandPolicy.ts";
+import {
   OrchestrationV2ForceStopThreadError,
   type OrchestrationV2Run,
 } from "@exodus/contracts/execution";
@@ -31,7 +35,6 @@ import {
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { cancelledBeforeStart, runOutcome } from "../../policy/messages/RestartBackgroundNote.ts";
 import {
-  type ThreadManagementTerminalRunStatus,
   ThreadManagementRunNotFoundError,
   ThreadManagementThreadNotInterruptibleError,
   ThreadManagementProjectionLoadError,
@@ -42,7 +45,6 @@ import {
 } from "./threadManagementTypes.ts";
 import {
   isActiveRun,
-  isTerminalRunStatus,
   latestRun,
   latestRestartContinuation,
   latestActiveRun,
@@ -459,7 +461,7 @@ export const makeThreadCommandWaiter = ({
       return {
         type: "already_terminal",
         run: explicitRun as OrchestrationV2Run & {
-          readonly status: ThreadManagementTerminalRunStatus;
+          readonly status: TerminalRunStatus;
         },
       } as const;
     }

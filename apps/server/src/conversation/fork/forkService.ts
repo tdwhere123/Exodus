@@ -52,7 +52,7 @@ import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
 import * as NativeReceipts from "../../execution/kernel/CommandReceiptStore.ts";
 import * as TurnItemPositions from "../../execution/kernel/TurnItemPositionStore.ts";
-import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../execution/binding/executionStart.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -218,7 +218,7 @@ const make = Effect.gen(function* () {
   const deps = {
     providerRegistry: yield* ProviderRegistry,
     providerInstances: yield* ProviderInstanceRegistry,
-    runtimePolicy: yield* RuntimePolicyV2,
+    runtimePolicy: yield* ExecutionPolicy,
     projects: yield* ProjectStoreV2,
     managedFolders: Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders)),
     fileSystem: yield* FileSystem.FileSystem,

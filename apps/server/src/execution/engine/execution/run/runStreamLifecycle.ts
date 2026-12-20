@@ -25,7 +25,7 @@ import {
   makeProviderEventRoutingState,
 } from "../providerEventRouting.ts";
 import {
-  type ProviderTerminalEvent,
+  type ProviderSettledEvent,
   isTerminalProviderTurnStatus,
   isSettledSubagentStatus,
   processBoundToolCallTypes,
@@ -64,7 +64,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     rootTurnOwnershipChecked: false,
     idleFlushClosed: false,
   };
-  const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
+  const terminalEvent = yield* Ref.make<ProviderSettledEvent | null>(null);
   const latestTurnItemOrdinal = yield* Ref.make(input.providerTurnOrdinal * 100);
   const latestProviderThread = yield* Ref.make(input.providerThread);
   const latestRootProviderTurn = yield* Ref.make<OrchestrationV2ProviderTurn | null>(null);
@@ -107,7 +107,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   );
   const rootRunFinalized = yield* Ref.make(false);
   const providerThreadOwnerLost = yield* Ref.make(false);
-  const pendingBackgroundProviderTurns = new Set<ProviderTurnId>();
   const activeChildProviderTurns = yield* Ref.make<ReadonlySet<ProviderTurnId>>(new Set());
   const activeChildSubagents = yield* Ref.make<ReadonlyMap<NodeId, ThreadId>>(new Map());
   const activeBackgroundTurnItems = yield* Ref.make<ReadonlySet<OrchestrationV2TurnItem["id"]>>(
@@ -129,7 +128,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       : input.hasWorkspaceMoved(),
   );
   const finalizeRootRun = Effect.fn("RunExecutionService.finalizeRootRun")(function* (
-    terminal: ProviderTerminalEvent,
+    terminal: ProviderSettledEvent,
     abandonedProviderTurn?: OrchestrationV2ProviderTurn,
   ) {
     if (yield* Ref.get(rootRunFinalized)) {
@@ -138,7 +137,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     const providerThread = yield* Ref.get(latestProviderThread);
     const openSubagents = yield* Ref.get(openRunOwnedSubagents);
     const writeTerminal = Effect.fnUntraced(
-      function* (settledTerminal: ProviderTerminalEvent) {
+      function* (settledTerminal: ProviderSettledEvent) {
         const restoredHandoffs =
           settledTerminal.promptDropped === true && input.loadDroppedInlineHandoffs !== undefined
             ? yield* input.loadDroppedInlineHandoffs()
@@ -167,7 +166,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
           ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
           ...(restoredHandoffs === undefined ? {} : { restoredHandoffs }),
           terminal: settledTerminal,
-          failureItemPersisted: settledTerminal.status === "failed",
+          failureItemPersisted: settledTerminal.outcome === "failed",
           refreshAfterTurn,
         });
       },
@@ -180,11 +179,11 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     // for it: the run completes, while its native subagents still settle
     // as interrupted. The completed write refuses in the same transaction
     // as a stored Stop request, so a racing Stop stays authoritative.
-    const handedOff = terminal.status === "interrupted" && (yield* workspaceHandedOff);
-    if (!handedOff || !(yield* writeTerminal({ ...terminal, status: "completed" }))) {
+    const handedOff = terminal.outcome === "interrupted" && (yield* workspaceHandedOff);
+    if (!handedOff || !(yield* writeTerminal({ ...terminal, outcome: "completed" }))) {
       yield* writeTerminal(terminal);
     }
-    if (isRunOwnedSubagentTerminalStatus(terminal.status) && !childTurnsContinue(terminal)) {
+    if (isRunOwnedSubagentTerminalStatus(terminal.outcome) && !childTurnsContinue(terminal)) {
       yield* Ref.set(openRunOwnedSubagents, emptyOpenRunOwnedSubagentProjection());
       streamState.idleFlushClosed = true;
     }
@@ -429,11 +428,8 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   const agentTurnsSettled = Effect.gen(function* () {
     const terminal = yield* Ref.get(terminalEvent);
     if (terminal === null) return false;
-    if (terminal.status !== "completed" && !childTurnsContinue(terminal)) {
+    if (terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
       return true;
-    }
-    if (pendingBackgroundProviderTurns.size > 0) {
-      return false;
     }
     const childProviderTurns = yield* Ref.get(activeChildProviderTurns);
     if (childProviderTurns.size > 0) {
@@ -462,10 +458,10 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       return false;
     }
     const terminal = yield* Ref.get(terminalEvent);
-    if (terminal !== null && terminal.status !== "completed" && !childTurnsContinue(terminal)) {
+    if (terminal !== null && terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
       // A failed turn can leave background work running in a live provider process.
       return (
-        terminal.status !== "failed" ||
+        terminal.outcome !== "failed" ||
         (yield* Ref.get(providerThreadOwnerLost)) ||
         !(yield* threadHasPendingBackgroundWork)
       );
@@ -493,7 +489,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     eventRouting,
     rootRunFinalized,
     providerThreadOwnerLost,
-    pendingBackgroundProviderTurns,
     activeChildProviderTurns,
     activeChildSubagents,
     activeBackgroundTurnItems,

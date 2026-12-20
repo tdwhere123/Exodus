@@ -88,15 +88,15 @@ export const serverEventLoopDelayMax = Metric.gauge("exodus_server_event_loop_de
   attributes: { unit: "ms" },
 });
 
-export const runsTotal = Metric.counter("exodus_runs_total", {
+const runsTotal = Metric.counter("exodus_runs_total", {
   description: "Runs that finished, by outcome. A later rollback does not count again.",
 });
 
-export const runDuration = Metric.timer("exodus_run_duration", {
+const runDuration = Metric.timer("exodus_run_duration", {
   description: "Wall time of a run, from when it started to its terminal status.",
 });
 
-export const runQueueWait = Metric.timer("exodus_run_queue_wait", {
+const runQueueWait = Metric.timer("exodus_run_queue_wait", {
   description: "Time a run waited between being requested and starting.",
 });
 
@@ -214,3 +214,27 @@ export const withCommandMetrics = <A, E, R>(
     timer: orchestrationCommandDuration,
     attributes: { commandType: command.type },
   });
+
+export interface RunOutcome {
+  readonly attributes: ReturnType<typeof metricAttributes>;
+  readonly queueWait: Duration.Duration | undefined;
+  readonly duration: Duration.Duration | undefined;
+}
+// No database reads under the publish lane. Only committed transitions reach this point.
+export const recordRunOutcomes = Effect.fnUntraced(function* (outcomes: ReadonlyArray<RunOutcome>) {
+  for (const outcome of outcomes) {
+    yield* Metric.update(Metric.withAttributes(runsTotal, outcome.attributes), 1);
+    if (outcome.queueWait !== undefined) {
+      yield* Metric.update(
+        Metric.withAttributes(runQueueWait, outcome.attributes),
+        outcome.queueWait,
+      );
+    }
+    if (outcome.duration !== undefined) {
+      yield* Metric.update(
+        Metric.withAttributes(runDuration, outcome.attributes),
+        outcome.duration,
+      );
+    }
+  }
+}, Effect.uninterruptible);

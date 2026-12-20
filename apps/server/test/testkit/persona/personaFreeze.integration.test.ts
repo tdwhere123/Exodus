@@ -424,10 +424,10 @@ it.live("carries habits across segments and loads project agents once", () =>
     yield* seedRoomMember();
     const main = yield* launch(pi, { ordinal: 1 });
     yield* main.start("Remember the stored habit.");
-    expect(yield* main.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* main.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     const room = yield* launch(pi, { caller: roomCaller, ordinal: 1 });
     yield* room.start("Continue with the same Bot identity.");
-    expect(yield* room.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* room.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     for (const request of pi.harness.endpoint.requests) {
       const text = payloadText(request.body);

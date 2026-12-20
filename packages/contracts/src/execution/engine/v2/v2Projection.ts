@@ -301,16 +301,11 @@ export const OrchestrationV2OlderSettledThreads = Schema.Struct({
 });
 export type OrchestrationV2OlderSettledThreads = typeof OrchestrationV2OlderSettledThreads.Type;
 
-export const OrchestrationV2ThreadShellSnapshot = Schema.Struct({
+// The active stream never includes archives. Those use the separate archive query.
+export const OrchestrationV2ShellSnapshot = Schema.Struct({
   schemaVersion: PositiveInt,
   snapshotSequence: NonNegativeInt,
   threads: Schema.Array(OrchestrationV2ThreadShell),
-  archivedThreads: Schema.Array(OrchestrationV2ThreadShell),
-});
-export type OrchestrationV2ThreadShellSnapshot = typeof OrchestrationV2ThreadShellSnapshot.Type;
-
-export const OrchestrationV2ShellSnapshot = Schema.Struct({
-  ...OrchestrationV2ThreadShellSnapshot.fields,
   projects: Schema.Array(OrchestrationProjectShell),
   olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
 });
@@ -464,7 +459,6 @@ export const OrchestrationV2ShellSnapshotJson = OrchestrationV2ShellSnapshot.map
   (fields) => ({
     ...fields,
     threads: Schema.Array(OrchestrationV2ThreadShellJson),
-    archivedThreads: Schema.Array(OrchestrationV2ThreadShellJson),
   }),
 );
 export type OrchestrationV2ShellSnapshotJson = typeof OrchestrationV2ShellSnapshotJson.Type;

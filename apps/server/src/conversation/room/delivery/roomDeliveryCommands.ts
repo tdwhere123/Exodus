@@ -33,7 +33,6 @@ import {
   type BindingControlCommand,
 } from "../../../execution/kernel/BindingExecution.ts";
 import { cancelPendingDispatchInTx } from "../../../execution/outbox/EffectOutbox.ts";
-import { EVENT_LOG_PRUNED_THROUGH } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import {
   admitRoomMessage,
@@ -271,8 +270,7 @@ const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcom
           AND json_extract(event.metadata_json, '$.runId') = ${runId}
       ) THEN 'accepted'
       WHEN receipt.result_sequence <= (
-        SELECT last_sequence FROM orchestration_v2_projection_metadata
-        WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
+        SELECT pruned_through FROM exodus_event_progress WHERE singleton = 1
       ) THEN 'unknown'
       ELSE 'rejected'
     END AS outcome FROM exodus_command_receipts AS receipt WHERE receipt.command_id = ${commandId}

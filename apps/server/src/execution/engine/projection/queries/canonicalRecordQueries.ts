@@ -108,6 +108,15 @@ const readContextHandoffRows = (
         ORDER BY rowid ASC
       `;
 
+// Wall-clock corrections must not let a prior Run's usage displace the current root.
+const latestRunRow = (sql: SqlClient.SqlClient, threadId: ThreadId) => sql`
+  SELECT run_id, payload_json FROM exodus_runs
+  WHERE thread_id = ${threadId}
+    AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
+  ORDER BY ordinal DESC
+  LIMIT 1
+`;
+
 export function makeCanonicalRecordQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly sqlFragments: ProjectionSqlFragments;
@@ -345,13 +354,7 @@ export function makeCanonicalRecordQueries(deps: {
                     )
                     ORDER BY ordinal ASC`
                         : sql`AND (status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
-                    OR run_id = (
-                      SELECT run_id FROM exodus_runs
-                      WHERE thread_id = ${threadId}
-                        AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
-                      ORDER BY ordinal DESC
-                      LIMIT 1
-                    ))
+                    OR run_id = (SELECT run_id FROM (${latestRunRow(sql, threadId)})))
                     ORDER BY ordinal ASC`
               }
           `,
@@ -521,8 +524,10 @@ export function makeCanonicalRecordQueries(deps: {
               ${filter?.providerTurnAttemptIds === undefined ? sql`` : sql`AND run_attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnAttemptIds)}))`}
               ${filter?.providerTurnThreadIds === undefined ? sql`` : sql`AND provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnThreadIds)}))`}
               ${
-                filter?.latestProviderTurnUsageOnly === true
-                  ? sql`AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
+                filter?.latestRunUsageOnly === true
+                  ? sql`AND node_id = (SELECT json_extract(payload_json, '$.rootNodeId') FROM (${latestRunRow(sql, threadId)}))
+            AND status = 'completed'
+            AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
             ORDER BY julianday(json_extract(payload_json, '$.tokenUsage.updatedAt')) DESC,
               provider_thread_id ASC, ordinal ASC
             LIMIT 1`

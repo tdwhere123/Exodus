@@ -54,7 +54,6 @@ import { committedChildUpdates } from "../../../../src/execution/engine/executio
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
-import { runtimeTurnTerminal } from "../../../../src/execution/engine/commit/runtimeActivity.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
@@ -300,7 +299,8 @@ it.effect("refreshes the usage snapshot for a usage_limit failure", () =>
         const stored = yield* ingestor.ingestNormalized({
           ...input,
           event: {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver: instance.driverKind,
             providerThreadId: idAllocator.derive.providerThread({
               driver: instance.driverKind,
@@ -312,7 +312,7 @@ it.effect("refreshes the usage snapshot for a usage_limit failure", () =>
             }),
             runOrdinal: 1,
             failureItemOrdinal: 1,
-            status: "failed",
+            outcome: "failed",
             failure: makeProviderFailure({
               class: failureClass,
               message: "Provider rejected turn.",
@@ -891,7 +891,8 @@ layer("ProviderEventIngestorV2", (it) => {
           providerInstanceId: modelSelection.instanceId,
           threadId,
           event: {
-            type: "turn.terminal",
+            type: "turn.settled",
+            origin: "host" as const,
             driver: CODEX_DRIVER,
             providerThreadId: idAllocator.derive.providerThread({
               driver: CODEX_DRIVER,
@@ -902,7 +903,7 @@ layer("ProviderEventIngestorV2", (it) => {
               nativeTurnId: "native-turn",
             }),
             runOrdinal: 1,
-            status: "completed",
+            outcome: "completed",
             failure: null,
             threadDisposition: "reusable",
           },
@@ -1290,12 +1291,13 @@ layer("ProviderEventIngestorV2", (it) => {
           event:
             terminal === "control"
               ? {
-                  type: "turn.terminal" as const,
+                  type: "turn.settled" as const,
+                  origin: "host" as const,
                   driver: CODEX_DRIVER,
                   providerThreadId,
                   providerTurnId,
                   runOrdinal: 1,
-                  status: "completed" as const,
+                  outcome: "completed" as const,
                   failure: null,
                   threadDisposition: "reusable" as const,
                   retainedRuntimeRequestIds,
@@ -1562,13 +1564,14 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId: threadEvent.threadId,
         event: {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver: CODEX_DRIVER,
           providerThreadId,
           providerTurnId,
           runOrdinal: 1,
           failureItemOrdinal: 102,
-          status: "failed",
+          outcome: "failed",
           failure: makeProviderFailure({
             message: "Invalid reasoning effort.",
             code: "invalid_request",
@@ -1627,6 +1630,12 @@ layer("ProviderEventIngestorV2", (it) => {
       const providerTurnId = ProviderTurnId.make("native-failed-turn");
       const native = {
         type: "turn.settled" as const,
+        origin: "native" as const,
+        threadDisposition: "reusable" as const,
+        failure: makeProviderFailure({
+          message: "Provider disconnected. token=private-value",
+          class: "provider_error",
+        }),
         outcome: "failed" as const,
         turnId: providerTurnId,
         timestamp: now,
@@ -1672,12 +1681,6 @@ layer("ProviderEventIngestorV2", (it) => {
         providerThreadId,
       };
       const routing = makeProviderEventRoutingState({ identity, providerTurnId });
-      for (const outcome of ["completed", "interrupted", "cancelled", "failed"] as const) {
-        const terminal = runtimeTurnTerminal({ ...native, outcome });
-        assert.equal(terminal.status, outcome);
-        assert.equal(terminal.threadDisposition, "reusable");
-        assert.equal(terminal.failure === null, outcome !== "failed");
-      }
       assert.isTrue(routeProviderEvent(native, identity, routing)[0]);
       assert.isFalse(
         routeProviderEvent(
@@ -1731,6 +1734,7 @@ layer("ProviderEventIngestorV2", (it) => {
         event: {
           ...native,
           outcome: "completed",
+          failure: null,
           nativeSessionId: "recovered-native-session",
           nativeEntryId: "recovered-native-entry",
           contextUsage: { usedTokens: 4100, maxTokens: 10000 },
@@ -2373,60 +2377,6 @@ layer("ProviderEventIngestorV2", (it) => {
         }),
         [],
       );
-    }),
-  );
-
-  it.effect("applies an agent's mode change without undoing newer thread settings", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const rootEvent = yield* threadCreatedEvent(now);
-      if (rootEvent.type !== "thread.created") throw new Error("Expected thread fixture");
-      // Saved mid-turn: a newer model and effort the reporting turn never saw.
-      const saved = {
-        ...modelSelection,
-        model: "gpt-6.1-sol",
-        options: [
-          { id: "effort", value: "high" },
-          { id: "mode", value: "plan" },
-        ],
-      };
-      yield* eventSink.write({
-        events: [{ ...rootEvent, payload: { ...rootEvent.payload, modelSelection: saved } }],
-      });
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId: rootEvent.threadId,
-      });
-      const ingest = (instanceId: ProviderInstanceId, from: string) =>
-        ingestor.ingestNormalized({
-          providerSessionId,
-          providerInstanceId: modelSelection.instanceId,
-          threadId: rootEvent.threadId,
-          event: {
-            type: "thread_model_selection.updated",
-            driver: CODEX_DRIVER,
-            threadId: rootEvent.threadId,
-            instanceId,
-            changes: [{ id: "mode", from, to: "default" }],
-          },
-        });
-      assert.deepEqual(
-        (yield* ingest(modelSelection.instanceId, "plan")).map((stored) => stored.event.type),
-        ["thread.model-selection-updated"],
-      );
-      assert.deepEqual((yield* projectionStore.getThread(rootEvent.threadId)).modelSelection, {
-        ...saved,
-        options: [
-          { id: "effort", value: "high" },
-          { id: "mode", value: "default" },
-        ],
-      });
-      assert.deepEqual(yield* ingest(modelSelection.instanceId, "plan"), []);
-      assert.deepEqual(yield* ingest(ProviderInstanceId.make("other-instance"), "default"), []);
     }),
   );
 

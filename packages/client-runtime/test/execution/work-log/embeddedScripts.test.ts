@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   embeddedScripts,
   withEmbeddedScripts,
-} from "../../../../src/execution/engine/work-log/embeddedScripts.ts";
+} from "../../../src/execution/work-log/embeddedScripts.ts";
 
 function scriptsOf(command: string) {
   return embeddedScripts(command).map((script) => {

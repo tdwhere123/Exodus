@@ -28,7 +28,7 @@ import {
 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { ProviderSessionManagerV2 } from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { layerNoTaskFolders } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
 
 it.effect.each([
@@ -165,7 +165,7 @@ it.effect.each([
                   }),
               } as never),
           }),
-          Layer.mock(RuntimePolicyV2)({ resolve: () => Effect.succeed({} as never) }),
+          Layer.mock(ExecutionPolicy)({ resolve: () => Effect.succeed({} as never) }),
         ),
       ),
     );

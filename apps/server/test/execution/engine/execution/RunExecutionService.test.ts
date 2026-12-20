@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
   CommandId,
+  EventId,
   MessageId,
   NodeId,
   ProjectId,
@@ -193,12 +194,13 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       },
     };
     const terminalEvent: ProviderAdapterV2Event = {
-      type: "turn.terminal",
+      type: "turn.settled",
+      origin: "host" as const,
       driver,
       providerThreadId: first.providerThreadId,
       providerTurnId: firstTurnId,
       runOrdinal: 1,
-      status: "completed",
+      outcome: "completed",
       failure: null,
       threadDisposition: "reusable",
     };
@@ -282,12 +284,13 @@ it("routes only enrolled workflow members after the root turn ends", () => {
   assert.isTrue(descendantAccepted);
   const [terminalAccepted, ended] = RunExecutionService.routeProviderEvent(
     {
-      type: "turn.terminal",
+      type: "turn.settled",
+      origin: "host" as const,
       driver,
       providerThreadId: identity.providerThreadId,
       providerTurnId: rootProviderTurnId,
       runOrdinal: 1,
-      status: "completed",
+      outcome: "completed",
       failure: null,
       threadDisposition: "reusable",
     },
@@ -448,12 +451,13 @@ it("moves a child thread to the run that shows its subagent now", () => {
     }) as ProviderAdapterV2Event;
   const ended = RunExecutionService.routeProviderEvent(
     {
-      type: "turn.terminal",
+      type: "turn.settled",
+      origin: "host" as const,
       driver,
       providerThreadId: identity.providerThreadId,
       providerTurnId: rootProviderTurnId,
       runOrdinal: 1,
-      status: "completed",
+      outcome: "completed",
       failure: null,
       threadDisposition: "reusable",
     },
@@ -673,16 +677,6 @@ it("routes an earlier run's plan rows to this thread's active root turn only", (
       type: "todo_list",
     },
   } as ProviderAdapterV2Event;
-  const plan = {
-    type: "plan.updated",
-    driver,
-    plan: { threadId, runId: priorRunId },
-  } as ProviderAdapterV2Event;
-  const otherThreadPlan = {
-    type: "plan.updated",
-    driver,
-    plan: { threadId: ThreadId.make("thread:earlier-plan-routing:other"), runId: priorRunId },
-  } as ProviderAdapterV2Event;
   const ordinaryRow = {
     type: "turn_item.updated",
     driver,
@@ -695,12 +689,13 @@ it("routes an earlier run's plan rows to this thread's active root turn only", (
   } as ProviderAdapterV2Event;
   const [, ended] = RunExecutionService.routeProviderEvent(
     {
-      type: "turn.terminal",
+      type: "turn.settled",
+      origin: "host" as const,
       driver,
       providerThreadId: identity.providerThreadId,
       providerTurnId: rootTurnId,
       runOrdinal: 2,
-      status: "completed",
+      outcome: "completed",
       failure: null,
       threadDisposition: "reusable",
     },
@@ -709,11 +704,8 @@ it("routes an earlier run's plan rows to this thread's active root turn only", (
   );
 
   assert.isTrue(RunExecutionService.routeProviderEvent(planRow, identity, active)[0]);
-  assert.isTrue(RunExecutionService.routeProviderEvent(plan, identity, active)[0]);
-  assert.isFalse(RunExecutionService.routeProviderEvent(otherThreadPlan, identity, active)[0]);
   assert.isFalse(RunExecutionService.routeProviderEvent(ordinaryRow, identity, active)[0]);
   assert.isFalse(RunExecutionService.routeProviderEvent(planRow, identity, ended)[0]);
-  assert.isFalse(RunExecutionService.routeProviderEvent(plan, identity, ended)[0]);
 });
 
 it("selects only live background items from non-completed settled prior runs", () => {
@@ -1648,12 +1640,13 @@ it.effect("ingests new member threads of an owned child after the root turn term
         },
       } as ProviderAdapterV2Event,
       {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId,
         providerTurnId: rootProviderTurnId,
         runOrdinal: 1,
-        status: "completed",
+        outcome: "completed",
         failure: null,
         threadDisposition: "reusable",
       },
@@ -1844,12 +1837,13 @@ it.effect("ends a nested native subagent and its thread when the root run is int
         },
       } as ProviderAdapterV2Event,
       {
-        type: "turn.terminal",
+        type: "turn.settled",
+        origin: "host" as const,
         driver,
         providerThreadId,
         providerTurnId: rootProviderTurnId,
         runOrdinal: 1,
-        status: "interrupted",
+        outcome: "interrupted",
         failure: null,
         threadDisposition: "reusable",
       },
@@ -1981,74 +1975,6 @@ it.effect("drains queued child output after the root loses provider-thread owner
       },
     );
     assert.deepEqual(childEvents, ["running", "GRANDCHILD_OK", "completed"]);
-  }),
-);
-
-it.effect("keeps ingesting until queued background work clears after the probe goes idle", () =>
-  Effect.gen(function* () {
-    // The adapter's probe runs ahead of its event queue, so only the queued update may release.
-    // A child transferred to another run takes its pending work with it.
-    const pending = yield* Ref.make(true);
-    const consumed = yield* Deferred.make<void>();
-    const result = yield* Effect.raceFirst(
-      runBackgroundItemScenario(
-        "queued-background-work",
-        (ids) => {
-          const childProviderThreadId = ProviderThreadId.make(`${ids.providerThreadId}:child`);
-          const childProviderTurnId = ProviderTurnId.make(`${ids.rootProviderTurnId}:child`);
-          const running = subagentEvent(ids, "running");
-          if (running.type !== "subagent.updated") throw new Error("Missing subagent");
-          const linked = {
-            ...running,
-            subagent: {
-              ...running.subagent,
-              origin: "provider_native" as const,
-              childThreadId: ids.childThreadId,
-              providerThreadId: childProviderThreadId,
-            },
-          };
-          const backgroundWork = (providerTurnId: ProviderTurnId, pending: boolean) =>
-            ({
-              type: "background_work.updated",
-              driver,
-              providerTurnId,
-              pending,
-            }) satisfies ProviderAdapterV2Event;
-          return [
-            childThreadCreatedEvent(ids),
-            linked,
-            {
-              type: "provider_turn.updated",
-              driver,
-              threadId: ids.childThreadId,
-              providerTurn: {
-                id: childProviderTurnId,
-                providerThreadId: childProviderThreadId,
-                runAttemptId: null,
-                status: "completed",
-              },
-            } as ProviderAdapterV2Event,
-            backgroundWork(childProviderTurnId, true),
-            backgroundWork(ids.rootProviderTurnId, true),
-            rootTerminalEvent(ids, "completed"),
-            { ...linked, subagent: { ...linked.subagent, runId: RunId.make("run:replacement") } },
-            backgroundTurnItemEvent(ids, "dynamic_tool", "completed", 1),
-            backgroundWork(ids.rootProviderTurnId, false),
-          ];
-        },
-        {
-          keepEventStreamOpen: true,
-          hasPendingBackgroundWorkForThread: () => Ref.get(pending),
-          onFinalized: () => Ref.set(pending, false),
-          onEventsConsumed: Deferred.succeed(consumed, undefined).pipe(Effect.asVoid),
-        },
-      ).pipe(Effect.asSome),
-      Deferred.await(consumed).pipe(Effect.as(Option.none())),
-    );
-    assert.deepEqual(
-      result,
-      Option.some(["subagent:running", "root-finalized", "turn_item:completed"]),
-    );
   }),
 );
 
@@ -3904,6 +3830,85 @@ it.effect.each([
   }),
 );
 
+it.effect.each([true, false])(
+  "finalizes a native settlement only after its snapshot commits (committed=%s)",
+  (committed) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const { observed } = yield* captureRootRunTermination({
+        key: `native-settled:${committed}`,
+        shouldFinalizeRun: () => Effect.succeed(true),
+        events: (ids) =>
+          Stream.make({
+            type: "turn.settled",
+            origin: "native",
+            outcome: "completed",
+            failure: null,
+            driver,
+            providerThreadId: ids.providerThreadId,
+            providerTurnId: ids.rootProviderTurnId,
+            runOrdinal: 1,
+            failureItemOrdinal: 101,
+            threadDisposition: "reusable",
+            turnId: ids.rootProviderTurnId,
+            timestamp: now,
+            providerThread: {
+              id: ids.providerThreadId,
+              driver,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerSessionId: ProviderSessionId.make(`session:native-settled:${committed}`),
+              appThreadId: ids.threadId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+            providerTurn: {
+              id: ids.rootProviderTurnId,
+              providerThreadId: ids.providerThreadId,
+              nodeId: ids.rootNodeId,
+              runAttemptId: ids.attemptId,
+              nativeTurnRef: null,
+              ordinal: 1,
+              status: "running",
+              startedAt: now,
+              completedAt: null,
+            },
+          } satisfies ProviderAdapterV2Event).pipe(
+            Stream.concat(Stream.failCause(Cause.interrupt())),
+          ),
+        ingestNormalized: ({ event, threadId, runId, nodeId }) => {
+          assert.equal(event.type, "turn.settled");
+          if (!committed || event.type !== "turn.settled" || event.origin !== "native")
+            return Effect.succeed([]);
+          return Effect.succeed([
+            {
+              sequence: 1,
+              commandId: null,
+              event: {
+                id: EventId.make("native-settled:committed"),
+                type: "provider-turn.updated",
+                threadId,
+                ...(runId === undefined ? {} : { runId }),
+                ...(nodeId === undefined ? {} : { nodeId }),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                occurredAt: now,
+                payload: { ...event.providerTurn, status: event.outcome, completedAt: now },
+              },
+            } satisfies OrchestrationV2StoredEvent,
+          ]);
+        },
+      });
+      assert.deepEqual(observed, committed ? ["run:waiting", "pull-requests-refreshed"] : []);
+    }),
+);
+
 it.effect("fails the run when its event stream ends without a root terminal", () =>
   Effect.gen(function* () {
     const { observed, finalEvents } = yield* captureRootRunTermination({
@@ -4618,9 +4623,10 @@ function makeRunOwnedSubagentChildNodeFixture(input: {
 function rootTerminalEvent(
   ids: BackgroundScenarioIds,
   status: "completed" | "interrupted" | "cancelled" | "failed",
-): Extract<ProviderAdapterV2Event, { type: "turn.terminal" }> {
+): Extract<ProviderAdapterV2Event, { type: "turn.settled" }> {
   const common = {
-    type: "turn.terminal" as const,
+    type: "turn.settled" as const,
+    origin: "host" as const,
     driver,
     providerThreadId: ids.providerThreadId,
     providerTurnId: ids.rootProviderTurnId,
@@ -4630,7 +4636,7 @@ function rootTerminalEvent(
   return status === "failed"
     ? {
         ...common,
-        status,
+        outcome: status,
         failureItemOrdinal: 101,
         failure: {
           class: "provider_error",
@@ -4639,7 +4645,7 @@ function rootTerminalEvent(
           retryable: null,
         },
       }
-    : { ...common, status, failure: null };
+    : { ...common, outcome: status, failure: null };
 }
 
 function runBackgroundItemScenario(

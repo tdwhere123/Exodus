@@ -15,7 +15,6 @@ import {
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
-import * as ThreadViewers from "../live/ThreadViewers.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,9 +35,10 @@ import { makeEventSinkWrite } from "./EventSinkWrite.ts";
 
 export { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
-import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";
+import { recordRunOutcomes, type RunOutcome } from "../../../platform/observability/Metrics.ts";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
+import { recordProjectedSequence as projectionWriter } from "../../../platform/sqlite/DomainEvents.ts";
 import * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
@@ -221,6 +221,8 @@ export interface EventSinkV2Shape {
     readonly eventType?: OrchestrationV2DomainEvent["type"];
     /** RPC overflow fails; workers omit this and resync from last delivered sequence. */
     readonly bounded?: boolean;
+    /** Only client thread subscriptions affect commit scheduling. */
+    readonly viewer?: boolean;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
   readonly latestSequence: (input?: {
     readonly threadId?: ThreadId;
@@ -253,26 +255,18 @@ const layerBase: Layer.Layer<
   | ProjectStore.ProjectStoreV2
   | SqlClient.SqlClient
   | TurnItemPositionStore.TimelinePositions
-  | ThreadViewers.ThreadViewers
 > = Layer.effect(
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const participants = yield* EventSinkTransactionParticipants;
-    const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceipts;
     const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
     const eventStore = yield* EventStore.OrchestrationEventStore;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
-    const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
-    const runOutcomes = makeRunOutcomeRecorder((threadId) =>
-      // One payload row; unlike the shell, it still resolves a deleted child thread.
-      projectionStore
-        .getThread(threadId)
-        .pipe(Effect.map((thread) => thread.lineage.relationshipToParent === "subagent")),
-    );
+    const { publishLiveEvents, stream, isViewed } = yield* makeEventSinkLive({ eventStore });
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -282,39 +276,20 @@ const layerBase: Layer.Layer<
         ? eventStore.notifyExodusCommitted
         : Effect.void
       ).pipe(
-        Effect.andThen(runOutcomes.record(outcomes)),
+        Effect.andThen(recordRunOutcomes(outcomes)),
         Effect.andThen(eventStore.publishCommitted(events)),
         Effect.andThen(publishLiveEvents(events)),
       );
 
-    // The enclosing write or commit span already traces this projection bookkeeping.
-    const recordProjectedSequence = Effect.fnUntraced(function* (sequence: number) {
-      const now = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (
-          projection_name,
-          schema_version,
-          last_sequence,
-          updated_at
-        )
-        VALUES (
-          'thread-projections',
-          ${ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION},
-          ${sequence},
-          ${now}
-        )
-        ON CONFLICT(projection_name)
-        DO UPDATE SET
-          schema_version = excluded.schema_version,
-          last_sequence = excluded.last_sequence,
-          updated_at = excluded.updated_at
-      `;
-    });
+    const recordProjectedSequence = projectionWriter(
+      sql,
+      ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+    );
 
     const { commitThenPublish, withProviderBatch, coordinator } = yield* makeEventSinkProviderBatch(
       {
         sql,
-        threadViewers,
+        isViewed,
         recordProjectedSequence,
       },
     );
@@ -332,7 +307,6 @@ const layerBase: Layer.Layer<
       projectionStore,
       turnItemPositions,
       participants,
-      runOutcomes,
       projectedThreadIds,
       commitThenPublish,
       recordProjectedSequence,
@@ -699,7 +673,6 @@ export const layer: Layer.Layer<
       EffectOutbox.layer,
       ProjectStore.layer,
       TurnItemPositionStore.layer,
-      ThreadViewers.layer,
     ),
   ),
 );

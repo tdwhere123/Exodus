@@ -57,7 +57,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../execution/binding/executionStart.ts";
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
@@ -315,7 +315,7 @@ export const layerRoomDeliveryDispatch = Layer.effect(
       Layer.succeed(BindingExecution, yield* BindingExecution),
       Layer.succeed(ManagedProjectFolders, yield* ManagedProjectFolders),
       Layer.succeed(ProjectStoreV2, yield* ProjectStoreV2),
-      Layer.succeed(RuntimePolicyV2, yield* RuntimePolicyV2),
+      Layer.succeed(ExecutionPolicy, yield* ExecutionPolicy),
       Layer.succeed(ProviderInstanceRegistry, yield* ProviderInstanceRegistry),
       Layer.succeed(ProviderRegistry, yield* ProviderRegistry),
       Layer.succeed(FileSystem.FileSystem, yield* FileSystem.FileSystem),

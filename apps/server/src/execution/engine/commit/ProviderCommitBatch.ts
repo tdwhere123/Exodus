@@ -37,25 +37,18 @@ type Snapshot =
   | {
       readonly type: "turn_item.updated";
       readonly turnItem: { readonly id: string; readonly threadId: string };
-    }
-  | {
-      readonly type: "plan.updated";
-      readonly plan: { readonly id: string; readonly threadId: string };
     };
 const isSnapshot = (event: { readonly type: string }): event is Snapshot =>
   event.type === "node.updated" ||
   event.type === "message.updated" ||
-  event.type === "turn_item.updated" ||
-  event.type === "plan.updated";
+  event.type === "turn_item.updated";
 const snapshotEntity = (event: Snapshot) => {
   const entity =
     event.type === "node.updated"
       ? event.node
       : event.type === "message.updated"
         ? event.message
-        : event.type === "turn_item.updated"
-          ? event.turnItem
-          : event.plan;
+        : event.turnItem;
   return { key: `${event.type}:${entity.id}`, threadId: entity.threadId };
 };
 

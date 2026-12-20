@@ -128,69 +128,22 @@ export function mergeShellSnapshotProjects(
   return { ...next, projects: unchanged ? previous.projects : projects };
 }
 
-export function applyShellStreamEvent(
-  snapshot: OrchestrationV2ShellSnapshot,
-  event: ShellStreamEvent,
-): OrchestrationV2ShellSnapshot {
-  if (event.sequence <= snapshot.snapshotSequence) return snapshot;
-
-  switch (event.kind) {
-    case "project.updated": {
-      // Enrichment is async. A project mutation can land with null
-      // repositoryIdentity while an earlier snapshot already resolved it.
-      // Keep the prior identity for the same workspace root so multi-env
-      // grouping does not split until a full snapshot refresh arrives.
-      const previous = snapshot.projects.find((project) => project.id === event.project.id);
-      const project = retainRepositoryIdentity(previous, event.project);
-      return {
-        ...snapshot,
-        projects: upsertById(snapshot.projects, project),
-        snapshotSequence: event.sequence,
-      };
-    }
-    case "project.removed":
-      return {
-        ...snapshot,
-        projects: snapshot.projects.filter((project) => project.id !== event.projectId),
-        snapshotSequence: event.sequence,
-      };
-    case "thread.updated": {
-      const existing =
-        event.location === "active"
-          ? snapshot.threads.find((thread) => thread.id === event.thread.id)
-          : undefined;
-      if (existing !== undefined && sameThreadShell(existing, event.thread)) {
-        return { ...snapshot, snapshotSequence: event.sequence };
-      }
-      const withoutThread = (threads: OrchestrationV2ShellSnapshot["threads"]) =>
-        threads.filter((thread) => thread.id !== event.thread.id);
-      return {
-        ...snapshot,
-        threads:
-          event.location === "active"
-            ? upsertById(snapshot.threads, event.thread)
-            : withoutThread(snapshot.threads),
-        // The archive has its own bounded query/subscription. Older servers may
-        // still send archive-located deltas here; remove them from the normal
-        // shell instead of growing its persisted cache again.
-        archivedThreads: withoutThread(snapshot.archivedThreads),
-        snapshotSequence: event.sequence,
-      };
-    }
-    case "thread.removed":
-      return {
-        ...snapshot,
-        threads: snapshot.threads.filter((thread) => thread.id !== event.threadId),
-        archivedThreads: snapshot.archivedThreads.filter((thread) => thread.id !== event.threadId),
-        snapshotSequence: event.sequence,
-      };
-    default:
-      return snapshot;
-  }
-}
-
 /** Index a collection lazily and materialize it only if a delta changes its rows. */
-function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>) {
+function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>, single: boolean) {
+  // A single delta needs only a linear lookup, without allocating an index.
+  if (single) {
+    let current = rows;
+    return {
+      get: (id: T["id"]) => current.find((row) => row.id === id),
+      set: (row: T) => {
+        current = upsertById(current, row);
+      },
+      remove: (id: T["id"]) => {
+        if (current.some((row) => row.id === id)) current = current.filter((row) => row.id !== id);
+      },
+      finish: () => current,
+    };
+  }
   let byId: Map<T["id"], T> | undefined;
   let changed = false;
   const index = () => {
@@ -223,11 +176,8 @@ export function applyShellStreamEvents(
   snapshot: OrchestrationV2ShellSnapshot,
   events: ReadonlyArray<ShellStreamEvent>,
 ): OrchestrationV2ShellSnapshot {
-  // Avoid indexing the whole shell for the common single-event delivery.
-  if (events.length === 1) return applyShellStreamEvent(snapshot, events[0]!);
-  const projects = batchRows(snapshot.projects);
-  const threads = batchRows(snapshot.threads);
-  const archivedThreads = batchRows(snapshot.archivedThreads);
+  const projects = batchRows(snapshot.projects, events.length === 1);
+  const threads = batchRows(snapshot.threads, events.length === 1);
   let sequence = snapshot.snapshotSequence;
   for (const event of events) {
     if (event.sequence <= sequence) continue;
@@ -247,13 +197,10 @@ export function applyShellStreamEvents(
         } else {
           threads.remove(id);
         }
-        // Legacy archive deltas remove rows from the shell; the archive is queried separately.
-        archivedThreads.remove(id);
         break;
       }
       case "thread.removed":
         threads.remove(event.threadId);
-        archivedThreads.remove(event.threadId);
         break;
       default:
         continue;
@@ -266,6 +213,5 @@ export function applyShellStreamEvents(
     snapshotSequence: sequence,
     projects: projects.finish(),
     threads: threads.finish(),
-    archivedThreads: archivedThreads.finish(),
   };
 }

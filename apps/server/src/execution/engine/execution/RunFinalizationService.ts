@@ -14,7 +14,7 @@ import * as VcsStatusBroadcaster from "../../../workspace/source-control/git/sta
 import * as WorkspaceEntries from "../../../workspace/files/fs/WorkspaceEntries.ts";
 import * as CheckpointCapture from "../checkpoints/CheckpointCaptureService.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
+import * as WorkspaceRuntimePolicy from "../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 
 const REPOSITORY_REFRESH_CONCURRENCY = 4;
 
@@ -69,7 +69,7 @@ const make = Effect.gen(function* () {
   const checkpointCapture = yield* CheckpointCapture.CheckpointCaptureServiceV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const observer = yield* RunFinalizationObserver;
-  const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
+  const scopeServices = yield* WorkspaceRuntimePolicy.captureProjectScopeServices();
   const refreshes = yield* FiberSet.make<void>();
 
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
@@ -90,7 +90,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const cwd = projection.checkpointScopes.find((scope) => scope.id === input.scopeId)?.cwd;
-    const threadProjectless = yield* RuntimePolicy.isProjectlessSession(
+    const threadProjectless = yield* WorkspaceRuntimePolicy.isProjectlessSession(
       {
         threadId: input.threadId,
         cwd,
@@ -123,7 +123,7 @@ const make = Effect.gen(function* () {
             ? [scope.cwd]
             : [],
         );
-    const cwds = yield* RuntimePolicy.filterProjectScoped(
+    const cwds = yield* WorkspaceRuntimePolicy.filterProjectScoped(
       rawCwds,
       (repoCwd) => ({
         threadId: input.threadId,
@@ -147,7 +147,7 @@ export const layerObserver = Layer.effect(
     const pullRequests = yield* PullRequestService.PullRequestService;
     const projects = yield* ProjectService.ProjectService;
     const enrichment = yield* ProjectEnrichment.ProjectEnrichmentService;
-    const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
+    const scopeServices = yield* WorkspaceRuntimePolicy.captureProjectScopeServices();
     const pullRequestLookups = yield* FiberMap.make<string>();
     const repositoryRefreshes = yield* FiberMap.make<ThreadId>();
     const identityRefreshes = yield* FiberMap.make<ProjectId>();
@@ -176,7 +176,7 @@ export const layerObserver = Layer.effect(
     return {
       refreshAfterTurn: Effect.fn("RunFinalizationObserver.refreshAfterTurn")(
         function* (projectId) {
-          yield* RuntimePolicy.whenProjectScoped(
+          yield* WorkspaceRuntimePolicy.whenProjectScoped(
             { projectId },
             () => pullRequests.refreshAfterTurn(projectId),
             scopeServices,
@@ -193,7 +193,7 @@ export const layerObserver = Layer.effect(
           .getThreadShell(threadId)
           .pipe(Effect.orElseSucceed(() => null));
         if (
-          yield* RuntimePolicy.isProjectlessSession(
+          yield* WorkspaceRuntimePolicy.isProjectlessSession(
             {
               threadId,
               projectId: thread?.projectId,
@@ -203,7 +203,7 @@ export const layerObserver = Layer.effect(
         ) {
           return;
         }
-        const scopedCwds = yield* RuntimePolicy.filterProjectScoped(
+        const scopedCwds = yield* WorkspaceRuntimePolicy.filterProjectScoped(
           cwds,
           (cwd) => ({
             threadId,
@@ -231,7 +231,7 @@ export const layerObserver = Layer.effect(
         function* ({ cwd, threadId, runId }) {
           const thread = yield* projections.getThreadShell(threadId);
           if (
-            yield* RuntimePolicy.isProjectlessSession(
+            yield* WorkspaceRuntimePolicy.isProjectlessSession(
               {
                 threadId,
                 projectId: thread?.projectId,

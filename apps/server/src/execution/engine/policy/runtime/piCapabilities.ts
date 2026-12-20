@@ -83,7 +83,6 @@ export const PI_PROVIDER_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
     approvalsCanOriginateFromSubagents: false,
   },
   planning: {
-    emitsPlanUpdated: false,
     emitsTodoList: false,
     emitsProposedPlan: false,
     supportsStructuredQuestions: true,

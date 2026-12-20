@@ -53,12 +53,14 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
       expect(yield* sql`SELECT * FROM sqlite_sequence`).toEqual([
         { name: "exodus_observation_changes", seq: 0 },
       ]);
-      const [meta] = yield* sql`SELECT * FROM orchestration_v2_projection_metadata`;
+      const [meta] = yield* sql`SELECT * FROM exodus_event_progress`;
       expect(meta).toMatchObject({
-        projection_name: "thread-projections",
+        singleton: 1,
         schema_version: 1,
-        last_sequence: 0,
-        updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+        projected_through: 0,
+        prune_mark: null,
+        marked_at: null,
+        pruned_through: null,
       });
       expect(yield* sql`SELECT owner, length(subject_id) AS n FROM exodus_local_subject`).toEqual([
         { owner: "user", n: 32 },
@@ -94,6 +96,7 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
           FROM sqlite_schema
           WHERE type = 'table'
             AND name IN (
+              'orchestration_v2_projection_metadata',
               'projection_projects',
               'orchestration_v2_turn_item_positions',
               'orchestration_v2_projection_context_handoffs',

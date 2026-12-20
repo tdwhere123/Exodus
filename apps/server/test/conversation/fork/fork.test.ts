@@ -44,7 +44,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -188,7 +188,7 @@ const forkServicesLayer = Layer.mergeAll(
             } as never);
       }),
   }),
-  Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+  Layer.succeed(RuntimePolicy.ExecutionPolicy, {
     resolve: ({ thread }) =>
       Effect.succeed({
         cwd: thread.worktreePath,

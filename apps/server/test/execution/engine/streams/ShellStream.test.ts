@@ -34,7 +34,6 @@ const emptyShellSnapshot = {
   snapshotSequence: 0,
   projects: [],
   threads: [],
-  archivedThreads: [],
 } as OrchestrationV2ShellSnapshot;
 
 describe("subagent shell events", () => {
@@ -339,7 +338,6 @@ describe("shellStreamItemsFromInitialSnapshot", () => {
         { id: "project-b", workspaceRoot: "/workspace/b" },
       ],
       threads: [shellFixture({})],
-      archivedThreads: [shellFixture({ id: ThreadId.make("thread-archived"), archivedAt: null })],
     } as unknown as OrchestrationV2ShellSnapshot;
 
     const items = shellStreamItemsFromInitialSnapshot({
@@ -353,7 +351,6 @@ describe("shellStreamItemsFromInitialSnapshot", () => {
       snapshot: {
         projects: [{ id: "project-a", workspaceRoot: "/workspace/a" }],
         threads: [],
-        archivedThreads: [],
       },
       resolvedRepositoryIdentityRoots: ["/workspace/a"],
     });

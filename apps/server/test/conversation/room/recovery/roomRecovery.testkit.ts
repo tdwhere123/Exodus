@@ -31,7 +31,7 @@ import { RunFinalizationService } from "../../../../src/execution/engine/executi
 import { RuntimeRequestServiceV2 } from "../../../../src/execution/engine/execution/RuntimeRequestService.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderRecovery from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import { ResourceCleanupService } from "../../../../src/execution/engine/reactions/ResourceCleanupService.ts";
@@ -144,7 +144,7 @@ export function recoveryLayer(directory: string) {
           snapshot: { getSnapshot: Effect.succeed(provider) },
         } as ProviderInstance),
     }),
-    Layer.mock(RuntimePolicyV2)({
+    Layer.mock(ExecutionPolicy)({
       resolve: ({ thread }) =>
         Effect.succeed({
           cwd: thread.worktreePath,

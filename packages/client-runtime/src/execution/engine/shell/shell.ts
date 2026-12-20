@@ -222,8 +222,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         snapshot.snapshotSequence >= lastPersisted.snapshot.snapshotSequence &&
         snapshot.schemaVersion === lastPersisted.snapshot.schemaVersion &&
         snapshot.projects === lastPersisted.snapshot.projects &&
-        snapshot.threads === lastPersisted.snapshot.threads &&
-        snapshot.archivedThreads === lastPersisted.snapshot.archivedThreads
+        snapshot.threads === lastPersisted.snapshot.threads
       ) {
         // Keep the live cursor without rewriting the rows. Remember it here too so a
         // later authoritative reset to a lower sequence still reaches the cache.

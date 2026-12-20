@@ -10,12 +10,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import { validateExecutionStart } from "../../../binding/executionStart.ts";
+import { ExecutionPolicy, validateExecutionStart } from "../../../binding/executionStart.ts";
 import * as ProviderInstanceRegistry from "../../../provider/registry/ProviderInstanceRegistry.ts";
 import type * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as RunExecutionService from "../RunExecutionService.ts";
-import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
 import { abandonedProviderTurns, makeRunControls } from "../turnStartPreparation.ts";
 import { isProviderAdapterOpenSessionError } from "./turnStartTypes.ts";
 import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
@@ -265,7 +264,7 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
                 projection.thread,
                 managedFolders?.isScratchProject,
               ).pipe(
-                Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
+                Effect.provideService(ExecutionPolicy, runtimePolicy),
                 Effect.provideService(
                   ProviderInstanceRegistry.ProviderInstanceRegistry,
                   instances.value,

@@ -7,8 +7,6 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as ProviderInstallationGate from "../../provider/installation/ProviderInstallationGate.ts";
 import type * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import type * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
@@ -130,7 +128,6 @@ export const layerWithOptions = (
         projectionStore,
         threadAttachment,
         threadAttachmentKey,
-        promptSuggestionStore,
         updateSessionEntry,
       } = state;
       const { clearMcpSession } = credentials;
@@ -377,21 +374,6 @@ export const layerWithOptions = (
                     input.threadId,
                   ),
                 },
-          ),
-        // Stored suggestions can outlive a deleted thread, so check the thread before serving one.
-        subscribePromptSuggestion: (threadId) =>
-          SubscriptionRef.changes(promptSuggestionStore).pipe(
-            Stream.map((suggestions) => suggestions.get(threadId) ?? null),
-            Stream.changes,
-            Stream.mapEffect((suggestion) =>
-              suggestion === null
-                ? Effect.succeed(null)
-                : projectionStore.getThread(threadId).pipe(
-                    Effect.map((thread) => (thread.deletedAt === null ? suggestion : null)),
-                    Effect.orElseSucceed(() => null),
-                  ),
-            ),
-            Stream.changes,
           ),
       } satisfies ProviderSessionManagerV2Shape);
     }),

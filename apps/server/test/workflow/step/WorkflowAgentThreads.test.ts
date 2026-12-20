@@ -43,7 +43,7 @@ import {
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import { prepareExecutionDispatch } from "../../../src/execution/binding/executionDispatch.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
-import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
@@ -605,7 +605,7 @@ it.live.each(["before_check", "before_work_tx"] as const)(
             const workInfra = Layer.mergeAll(
               Layer.mock(ServerConfig)({ stateDir } as never),
               Layer.mock(BindingExecution)({}),
-              Layer.mock(RuntimePolicyV2)({
+              Layer.mock(ExecutionPolicy)({
                 resolve: () =>
                   Effect.succeed({
                     cwd: projectRoot,

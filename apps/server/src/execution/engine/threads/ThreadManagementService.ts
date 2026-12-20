@@ -24,7 +24,6 @@ export {
   type ThreadManagementSendMode,
   type ThreadManagementProvenance,
   withCreationProvenance,
-  type ThreadManagementTerminalRunStatus,
   type ThreadManagementSendInput,
   type ThreadManagementSendResult,
   type ThreadManagementWaitInput,
@@ -49,7 +48,6 @@ export {
 } from "./management/threadManagementTypes.ts";
 export {
   ACTIVE_RUN_STATUSES,
-  isTerminalRunStatus,
   latestRun,
   latestActiveRun,
 } from "./management/threadManagementProjection.ts";

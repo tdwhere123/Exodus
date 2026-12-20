@@ -1,3 +1,4 @@
+import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
@@ -8,7 +9,6 @@ import {
   v2ThreadShell,
 } from "../../../testkit/orchestrationV2TestFixtures.ts";
 import {
-  applyShellStreamEvent,
   applyShellStreamEvents,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
@@ -33,7 +33,7 @@ const otherIdentity = {
   },
 };
 
-describe("applyShellStreamEvent", () => {
+describe("single shell delta", () => {
   it("ignores stale project updates without mutating the snapshot", () => {
     const snapshotWithProject = {
       ...v2ShellSnapshot,
@@ -42,11 +42,13 @@ describe("applyShellStreamEvent", () => {
     };
 
     for (const sequence of [3, 4]) {
-      const next = applyShellStreamEvent(snapshotWithProject, {
-        kind: "project.updated",
-        sequence,
-        project: { ...v2Project, title: "Stale Title" },
-      });
+      const next = applyShellStreamEvents(snapshotWithProject, [
+        {
+          kind: "project.updated",
+          sequence,
+          project: { ...v2Project, title: "Stale Title" },
+        },
+      ]);
 
       expect(next).toBe(snapshotWithProject);
       expect(next.snapshotSequence).toBe(4);
@@ -55,38 +57,46 @@ describe("applyShellStreamEvent", () => {
   });
 
   it("keeps prior repositoryIdentity when a delta arrives with null identity", () => {
-    const withIdentity = applyShellStreamEvent(v2ShellSnapshot, {
-      kind: "project.updated",
-      sequence: 1,
-      project: { ...v2Project, repositoryIdentity },
-    });
+    const withIdentity = applyShellStreamEvents(v2ShellSnapshot, [
+      {
+        kind: "project.updated",
+        sequence: 1,
+        project: { ...v2Project, repositoryIdentity },
+      },
+    ]);
     expect(withIdentity.projects[0]?.repositoryIdentity).toEqual(repositoryIdentity);
 
-    const withoutIdentity = applyShellStreamEvent(withIdentity, {
-      kind: "project.updated",
-      sequence: 2,
-      project: { ...v2Project, title: "Still same root", repositoryIdentity: null },
-    });
+    const withoutIdentity = applyShellStreamEvents(withIdentity, [
+      {
+        kind: "project.updated",
+        sequence: 2,
+        project: { ...v2Project, title: "Still same root", repositoryIdentity: null },
+      },
+    ]);
     expect(withoutIdentity.projects[0]?.title).toBe("Still same root");
     expect(withoutIdentity.projects[0]?.repositoryIdentity).toEqual(repositoryIdentity);
   });
 
   it("does not keep prior repositoryIdentity after a workspace root move", () => {
-    const withIdentity = applyShellStreamEvent(v2ShellSnapshot, {
-      kind: "project.updated",
-      sequence: 1,
-      project: { ...v2Project, repositoryIdentity },
-    });
-
-    const moved = applyShellStreamEvent(withIdentity, {
-      kind: "project.updated",
-      sequence: 2,
-      project: {
-        ...v2Project,
-        workspaceRoot: "/tmp/other-root",
-        repositoryIdentity: null,
+    const withIdentity = applyShellStreamEvents(v2ShellSnapshot, [
+      {
+        kind: "project.updated",
+        sequence: 1,
+        project: { ...v2Project, repositoryIdentity },
       },
-    });
+    ]);
+
+    const moved = applyShellStreamEvents(withIdentity, [
+      {
+        kind: "project.updated",
+        sequence: 2,
+        project: {
+          ...v2Project,
+          workspaceRoot: "/tmp/other-root",
+          repositoryIdentity: null,
+        },
+      },
+    ]);
     expect(moved.projects[0]?.workspaceRoot).toBe("/tmp/other-root");
     expect(moved.projects[0]?.repositoryIdentity).toBeNull();
   });
@@ -178,7 +188,6 @@ describe("applyShellStreamEvent", () => {
       snapshotSequence: 7,
       projects: [],
       threads: [],
-      archivedThreads: [],
     };
     const next = mergeShellSnapshotProjects(
       previous,
@@ -263,30 +272,34 @@ describe("applyShellStreamEvent", () => {
   });
 
   it("keeps archive deltas out of the normal shell cache", () => {
-    const archived = applyShellStreamEvent(v2ShellSnapshot, {
-      kind: "thread.updated",
-      sequence: 3,
-      location: "archive",
-      thread: { ...v2ThreadShell, archivedAt: v2ThreadShell.updatedAt },
-    });
+    const archived = applyShellStreamEvents(v2ShellSnapshot, [
+      {
+        kind: "thread.updated",
+        sequence: 3,
+        location: "archive",
+        thread: { ...v2ThreadShell, archivedAt: v2ThreadShell.updatedAt },
+      },
+    ]);
     expect(archived.threads).toEqual([]);
-    expect(archived.archivedThreads).toEqual([]);
 
-    const active = applyShellStreamEvent(archived, {
-      kind: "thread.updated",
-      sequence: 4,
-      location: "active",
-      thread: v2ThreadShell,
-    });
+    const active = applyShellStreamEvents(archived, [
+      {
+        kind: "thread.updated",
+        sequence: 4,
+        location: "active",
+        thread: v2ThreadShell,
+      },
+    ]);
     expect(active.threads).toHaveLength(1);
-    expect(active.archivedThreads).toEqual([]);
   });
 
   it("leaves unknown future events unchanged", () => {
-    const next = applyShellStreamEvent(v2ShellSnapshot, {
-      kind: "future.event",
-      sequence: 99,
-    } as never);
+    const next = applyShellStreamEvents(v2ShellSnapshot, [
+      {
+        kind: "future.event",
+        sequence: 99,
+      } as never,
+    ]);
 
     expect(next).toBe(v2ShellSnapshot);
   });
@@ -366,12 +379,11 @@ describe("applyShellStreamEvents", () => {
 
   it("matches sequential mixed deltas, including remove/reinsert order and stale events", () => {
     const otherProject = { ...v2Project, id: ProjectId.make("other-project") };
-    const seed = {
+    const seed: OrchestrationV2ShellSnapshot = {
       ...v2ShellSnapshot,
       snapshotSequence: 4,
       projects: [{ ...v2Project, repositoryIdentity }, otherProject],
       threads: [a, b, unchanged],
-      archivedThreads: [archived, oldArchive],
     };
     const events: Array<ShellStreamEvent> = [
       update(5, { ...b, title: "Renamed" }),
@@ -392,16 +404,17 @@ describe("applyShellStreamEvents", () => {
       { kind: "project.removed", sequence: 18, projectId: v2Project.id },
       { kind: "project.updated", sequence: 19, project: v2Project },
     ];
-    const sequential = events.reduce(applyShellStreamEvent, seed);
+    const sequential = events.reduce(
+      (state, event) => applyShellStreamEvents(state, [event]),
+      seed,
+    );
     const next = applyShellStreamEvents(seed, events);
     expect(next).toEqual(sequential);
     expect(next.threads.map((row) => row.id)).toEqual([unchanged.id, a.id, archived.id, added.id]);
     expect(next.threads[0]).toBe(unchanged);
     expect(next.threads[2]).toBe(archived);
     expect(next.projects[0]).toBe(otherProject);
-    expect(next.archivedThreads).toEqual([]);
     expect(seed.threads).toEqual([a, b, unchanged]);
-    expect(seed.archivedThreads).toEqual([archived, oldArchive]);
     // Identity retention must use the latest project in this batch.
     expect(applyShellStreamEvents(seed, events.slice(0, 14)).projects[0]?.repositoryIdentity).toBe(
       repositoryIdentity,
@@ -412,14 +425,20 @@ describe("applyShellStreamEvents", () => {
   });
 
   it("keeps collection identities for equal rows and rejects stale deltas without indexing", () => {
-    const seed = { ...v2ShellSnapshot, threads: [a, b], snapshotSequence: 4 };
+    const seed: OrchestrationV2ShellSnapshot = {
+      ...v2ShellSnapshot,
+      threads: [a, b],
+      snapshotSequence: 4,
+    };
     const next = applyShellStreamEvents(seed, [update(5, { ...a }), update(6, { ...b })]);
     expect(next).toEqual(
-      [update(5, { ...a }), update(6, { ...b })].reduce(applyShellStreamEvent, seed),
+      [update(5, { ...a }), update(6, { ...b })].reduce(
+        (state, event) => applyShellStreamEvents(state, [event]),
+        seed,
+      ),
     );
     expect(next.threads).toBe(seed.threads);
     expect(next.projects).toBe(seed.projects);
-    expect(next.archivedThreads).toBe(seed.archivedThreads);
     expect(next.snapshotSequence).toBe(6);
     expect(applyShellStreamEvents(seed, [remove(3, a), update(4, b)])).toBe(seed);
     expect(applyShellStreamEvents(seed, [])).toBe(seed);
@@ -431,7 +450,7 @@ describe("applyShellStreamEvents", () => {
       update(1, { ...a, title: "Changed" }),
     ];
     expect(applyShellStreamEvents(v2ShellSnapshot, events)).toEqual(
-      events.reduce(applyShellStreamEvent, v2ShellSnapshot),
+      events.reduce((state, event) => applyShellStreamEvents(state, [event]), v2ShellSnapshot),
     );
   });
 });

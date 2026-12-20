@@ -35,7 +35,6 @@ import {
 } from "../../../access/session/HumanPrincipal.ts";
 import * as CommandOutputHub from "../../../execution/engine/sessions/CommandOutputHub.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
 import {
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
@@ -48,7 +47,6 @@ import type { ThreadTitleWrites } from "../../../execution/engine/commands/title
 import type { ThreadLinkWrites } from "../../../execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../execution/engine/streams/ThreadSearch.ts";
-import * as ThreadViewers from "../../../execution/engine/live/ThreadViewers.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import { projectThreadProjectionForWire } from "../../../execution/engine/history/WireProjection.ts";
 import {
@@ -113,10 +111,8 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const threadSearch = yield* ThreadSearch.ThreadSearch;
-  const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
-  const threadViewers = yield* ThreadViewers.ThreadViewers;
   const secretRequests = yield* SecretRequests.SecretRequests;
   const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -473,8 +469,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
       Stream.unwrap(
         Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-          Effect.andThen(threadViewers.view(input.threadId)),
-          Effect.andThen(subscribeOrchestrationV2Thread(input)),
+          Effect.andThen(subscribeOrchestrationV2Thread({ ...input, viewer: true })),
         ),
       ),
     [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
@@ -483,8 +478,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
           Effect.as(commandOutputHub.subscribe(input)),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
-      providerSessionManager.subscribePromptSuggestion(input.threadId),
     [WS_METHODS.secretsAnswerRequest]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(secretRequests.answer(input)),

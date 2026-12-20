@@ -266,12 +266,13 @@ const runDelegation = (input: {
           providerTurn: { ...parentTurn, status: "completed", completedAt: now },
         });
         yield* Queue.offer(parentEvents, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: parentTurn.providerThreadId,
           providerTurnId: parentTurn.id,
           runOrdinal: parentRun.ordinal,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });
@@ -392,12 +393,13 @@ it.effect("stopping a delegated child with a queued message does not report the 
           },
         });
         yield* Queue.offer(entry.events, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: entry.turn.providerThread.id,
           providerTurnId,
           runOrdinal: entry.turn.runOrdinal,
-          status,
+          outcome: status,
           failure: null,
           threadDisposition: "reusable",
         });

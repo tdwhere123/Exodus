@@ -543,72 +543,70 @@ export const writeReleasedSubagentEvents = Effect.fn(
 
 // Like restart recovery: an unexpected exit records the work it cancelled on the run that
 // started it and wakes that run, so the agent restarts awaited work instead of waiting on it.
-export const writeReleasedWorkNote = Effect.fn("ProviderSessionManager.writeReleasedWorkNote")(
-  function* (
-    services: SessionRecordServices,
-    released: Pick<
-      ReleasedProviderThread,
-      "threadId" | "providerSessionId" | "providerThreadId" | "lostTasks" | "lostItems"
-    >,
-  ) {
-    const { threadId, providerSessionId, lostTasks, lostItems } = released;
-    if (lostTasks.length === 0 && lostItems.length === 0) return;
-    const { runs, turnItems } = yield* services.projectionStore.getThreadRecords(
-      threadId,
-      ["runs", "turnItems"],
-      { turnItemTypes: lostWorkItemTypes, turnItemStatuses: lostTurnItemStatuses },
-    );
-    // Either this release or the run's consumer ended it; a late completion means it finished.
-    const lostItemIds = new Set(lostItems.map((item) => item.id));
-    const workByRun = new Map<RunId, { run: OrchestrationV2Run; work: Array<Work> }>();
-    const addWork = (pid: ProviderThreadId | null | undefined, work: Work | undefined) => {
-      if (pid == null || work === undefined) return;
-      const run = latestStartedRun(runs, pid);
-      if (run === undefined) return;
-      const entry = workByRun.get(run.id) ?? { run, work: [] };
-      entry.work.push(work);
-      workByRun.set(run.id, entry);
-    };
-    for (const task of lostTasks) addWork(released.providerThreadId, cancelledRosterTaskWork(task));
-    for (const item of turnItems) {
-      if (lostItemIds.has(item.id))
-        addWork(awaitingProviderThreadId(item, runs), cancelledTurnItemWork(item));
-    }
-    if (workByRun.size === 0) return;
-    const now = yield* DateTime.now;
-    const values = [...workByRun.values()];
-    const events = yield* Effect.forEach(values, ({ run, work }) =>
-      services.idAllocator.allocate.event({ threadId, providerSessionId }).pipe(
-        Effect.map((id): OrchestrationV2DomainEvent => ({
-          id,
-          type: "run.background-work-cancelled",
-          threadId,
+const writeReleasedWorkNote = Effect.fn("ProviderSessionManager.writeReleasedWorkNote")(function* (
+  services: SessionRecordServices,
+  released: Pick<
+    ReleasedProviderThread,
+    "threadId" | "providerSessionId" | "providerThreadId" | "lostTasks" | "lostItems"
+  >,
+) {
+  const { threadId, providerSessionId, lostTasks, lostItems } = released;
+  if (lostTasks.length === 0 && lostItems.length === 0) return;
+  const { runs, turnItems } = yield* services.projectionStore.getThreadRecords(
+    threadId,
+    ["runs", "turnItems"],
+    { turnItemTypes: lostWorkItemTypes, turnItemStatuses: lostTurnItemStatuses },
+  );
+  // Either this release or the run's consumer ended it; a late completion means it finished.
+  const lostItemIds = new Set(lostItems.map((item) => item.id));
+  const workByRun = new Map<RunId, { run: OrchestrationV2Run; work: Array<Work> }>();
+  const addWork = (pid: ProviderThreadId | null | undefined, work: Work | undefined) => {
+    if (pid == null || work === undefined) return;
+    const run = latestStartedRun(runs, pid);
+    if (run === undefined) return;
+    const entry = workByRun.get(run.id) ?? { run, work: [] };
+    entry.work.push(work);
+    workByRun.set(run.id, entry);
+  };
+  for (const task of lostTasks) addWork(released.providerThreadId, cancelledRosterTaskWork(task));
+  for (const item of turnItems) {
+    if (lostItemIds.has(item.id))
+      addWork(awaitingProviderThreadId(item, runs), cancelledTurnItemWork(item));
+  }
+  if (workByRun.size === 0) return;
+  const now = yield* DateTime.now;
+  const values = [...workByRun.values()];
+  const events = yield* Effect.forEach(values, ({ run, work }) =>
+    services.idAllocator.allocate.event({ threadId, providerSessionId }).pipe(
+      Effect.map((id): OrchestrationV2DomainEvent => ({
+        id,
+        type: "run.background-work-cancelled",
+        threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
           runId: run.id,
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-          payload: {
-            runId: run.id,
-            restartCancelledBackgroundWork: mergeRestartCancelledBackgroundWork(
-              run.restartCancelledBackgroundWork ?? [],
-              work,
-            ),
-          },
-        })),
-      ),
-    );
-    const effects = values.map(({ run }): EffectOutbox.PendingExecutionEffect => ({
-      id: `effect:restart-continuation:${run.id}`,
-      commandId: CommandId.make(`command:provider-exit-continuation:${run.id}`),
-      threadId,
-      request: {
-        type: "provider-runtime.continue",
-        sourceRunId: run.id,
-        cause: "provider_exit",
-      },
-    }));
-    yield* services.eventSink.writeWithEffects({ events, effects });
-  },
-);
+          restartCancelledBackgroundWork: mergeRestartCancelledBackgroundWork(
+            run.restartCancelledBackgroundWork ?? [],
+            work,
+          ),
+        },
+      })),
+    ),
+  );
+  const effects = values.map(({ run }): EffectOutbox.PendingExecutionEffect => ({
+    id: `effect:restart-continuation:${run.id}`,
+    commandId: CommandId.make(`command:provider-exit-continuation:${run.id}`),
+    threadId,
+    request: {
+      type: "provider-runtime.continue",
+      sourceRunId: run.id,
+      cause: "provider_exit",
+    },
+  }));
+  yield* services.eventSink.writeWithEffects({ events, effects });
+});
 
 const writeReleasedBackgroundWorkEvents = (
   services: SessionRecordServices,

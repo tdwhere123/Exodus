@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   summarizeExodusToolCalls,
   type ExodusToolSummaryCall,
-} from "../../../../src/execution/engine/work-log/exodusToolSummary.ts";
+} from "../../../src/execution/work-log/exodusToolSummary.ts";
 
 function completed(input: unknown, output?: unknown): ExodusToolSummaryCall {
   return { input, output, outcome: "completed" };

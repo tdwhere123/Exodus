@@ -1,4 +1,4 @@
-import { createTurnDiffQuery } from "@exodus/client-runtime/execution";
+import { createTurnDiffQuery } from "@exodus/client-runtime/workspace";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";

@@ -12,7 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../../src/platform/sqlite/EventRetention.ts";
 import * as DatabaseMaintenance from "../../../../src/composition/runtime/maintenance/DatabaseMaintenance.ts";
 import * as DatabaseStorage from "../../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
 import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
@@ -30,7 +30,7 @@ const storageLayer = <E>(
   config: Layer.Layer<ServerConfig.ServerConfig, E, FileSystem.FileSystem | Path.Path>,
 ) =>
   DatabaseStorage.layer.pipe(
-    Layer.provide(ProjectionMaintenance.layer),
+    Layer.provide(EventRetention.layer),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provideMerge(config),
     Layer.provide(NodeServices.layer),
@@ -73,11 +73,11 @@ it.effect("a new database returns freed pages online without losing data", () =>
 );
 
 const compactionLayer = (
-  pruneEventStore: ProjectionMaintenance.ProjectionMaintenanceV2["Service"]["pruneEventStore"],
+  pruneEventStore: EventRetention.EventRetention["Service"]["pruneEventStore"],
 ) =>
   DatabaseStorage.layer.pipe(
     Layer.provide(
-      Layer.succeed(ProjectionMaintenance.ProjectionMaintenanceV2, {
+      Layer.succeed(EventRetention.EventRetention, {
         pruneEventStore,
       }),
     ),
@@ -139,7 +139,7 @@ const reclaimLayer = (
   autoVacuum: "NONE" | "FULL" | "INCREMENTAL" = "NONE",
 ) =>
   DatabaseStorage.layer.pipe(
-    Layer.provide(ProjectionMaintenance.layer),
+    Layer.provide(EventRetention.layer),
     Layer.provide(Layer.succeed(DatabaseStorage.ServerRestart, restart)),
     Layer.provide(
       Layer.effectDiscard(

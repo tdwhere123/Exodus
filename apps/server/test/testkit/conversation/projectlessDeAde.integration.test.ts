@@ -55,7 +55,6 @@ import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorke
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { NON_REPOSITORY_LOCAL_STATUS } from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
-import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
@@ -99,7 +98,12 @@ import {
   threadId,
 } from "../../access/session/Authorization.testkit.ts";
 import * as ExecutionPermitHttp from "../../../src/transport/http/auth/ExecutionPermitHttp.ts";
-import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
+import {
+  ExecutionPolicy,
+  layer as executionPolicyLayer,
+  executionDispatchSelection,
+  resolveWorkspaceIdentity,
+} from "../../../src/execution/binding/executionStart.ts";
 import {
   DispatchExecutionSnapshot,
   freezeExecutionSnapshot,
@@ -369,7 +373,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
   const layerObserverReal = RunFinalizationService.layerObserver.pipe(
     Layer.provideMerge(layerSpyVcsBroadcaster),
     Layer.provideMerge(layerFoldersAndVcs),
-    Layer.provideMerge(RuntimePolicy.layerFromProjectStore.pipe(Layer.provide(layerFoldersAndVcs))),
+    Layer.provideMerge(executionPolicyLayer.pipe(Layer.provide(layerFoldersAndVcs))),
   );
 
   const layerResourceTelemetry = ResourceTelemetry.layer.pipe(
@@ -478,7 +482,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const projects = yield* ProjectService.ProjectService;
-          const policy = yield* RuntimePolicy.RuntimePolicyV2;
+          const policy = yield* ExecutionPolicy;
           const finalization = yield* RunFinalizationService.RunFinalizationService;
           const prSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
           const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
@@ -562,8 +566,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           expect(resolvedMainPolicy.workspace).toBeUndefined();
           expect(resolvedMainPolicy.workspaceResolution?.multiRootDegraded).toBe(false);
 
-          const workspaceIdentity =
-            yield* RuntimePolicy.resolveWorkspaceIdentity(resolvedMainPolicy);
+          const workspaceIdentity = yield* resolveWorkspaceIdentity(resolvedMainPolicy);
           expect(workspaceIdentity).toBeDefined();
 
           const now = DateTime.formatIso(yield* DateTime.now);

@@ -46,7 +46,7 @@ import { GIT_INDEX_LOCKED_DETAIL } from "../../../workspace/source-control/git/d
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import type { ProviderAdapterV2RollbackTarget } from "../policy/runtime/providerRuntimeTypes.ts";
 import { ProviderSessionManagerV2 } from "../sessions/ProviderSessionManager.ts";
-import { RuntimePolicyV2 } from "../projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../binding/executionStart.ts";
 import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
@@ -269,7 +269,7 @@ export const layer: Layer.Layer<
   | IdAllocator.IdAllocatorV2
   | ProjectionStoreV2
   | ProviderSessionManagerV2
-  | RuntimePolicyV2
+  | ExecutionPolicy
   | FileSystem.FileSystem
   | Path.Path
   | ProjectStore.ProjectStoreV2
@@ -287,7 +287,7 @@ export const layer: Layer.Layer<
     const ids = yield* IdAllocator.IdAllocatorV2;
     const projections = yield* ProjectionStoreV2;
     const sessions = yield* ProviderSessionManagerV2;
-    const runtimePolicy = yield* RuntimePolicyV2;
+    const runtimePolicy = yield* ExecutionPolicy;
     const fileSystem = yield* FileSystem.FileSystem;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;

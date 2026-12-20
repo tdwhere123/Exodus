@@ -402,14 +402,15 @@ function makeTestAdapter(input: {
                   },
                 },
                 {
-                  type: "turn.terminal",
+                  type: "turn.settled",
+                  origin: "host" as const,
                   driver: input.driver,
                   providerThreadId: turnInput.providerThread.id,
                   providerTurnId,
                   runOrdinal: turnInput.runOrdinal,
                   ...(terminalStatus === "failed"
                     ? {
-                        status: terminalStatus,
+                        outcome: terminalStatus,
                         failureItemOrdinal: turnInput.runOrdinal * 100 + 2,
                         failure:
                           input.failure ??
@@ -419,7 +420,7 @@ function makeTestAdapter(input: {
                             class: "provider_error",
                           }),
                       }
-                    : { status: terminalStatus, failure: null }),
+                    : { outcome: terminalStatus, failure: null }),
                   threadDisposition: input.brokenRunOrdinals?.has(turnInput.runOrdinal)
                     ? "broken"
                     : "reusable",

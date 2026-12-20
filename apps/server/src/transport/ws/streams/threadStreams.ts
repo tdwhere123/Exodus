@@ -7,10 +7,7 @@ import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodie
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import {
-  coalesceLiveUpdatedEvents,
-  coalesceThreadLiveStream,
-} from "../../../execution/engine/live/ThreadLiveEventCoalescer.ts";
+import { coalesceLiveUpdatedEvents, coalesceThreadLiveStream } from "./threadUpdates.ts";
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
@@ -36,6 +33,7 @@ import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 
 export interface SubscribeOrchestrationV2ThreadInput {
   readonly threadId: ThreadId;
+  readonly viewer?: boolean;
   readonly afterSequence?: number | undefined;
   readonly requestCompletionMarker?: boolean | undefined;
   readonly acceptBoundedSnapshot?: boolean | undefined;
@@ -196,6 +194,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           threadId: input.threadId,
           afterSequence,
           bounded: true,
+          viewer: input.viewer === true,
         })
         .pipe(
           Stream.map(threadStreamEventItem),

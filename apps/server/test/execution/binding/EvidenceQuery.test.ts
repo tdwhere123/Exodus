@@ -20,9 +20,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
+import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { admitFixture, botId, envelope, instanceId, threadId } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
@@ -34,7 +35,7 @@ const testLayer = Layer.unwrap(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-evidence-" });
-    return ProjectionMaintenance.layer.pipe(
+    return EventRetention.layer.pipe(
       Layer.provideMerge(recoveryLayer(path.join(directory, "state.sqlite"))),
     );
   }),
@@ -47,7 +48,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const worker = yield* OrchestrationEffectWorkerV2;
       const outbox = yield* ExecutionOutbox;
-      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const maintenance = yield* EventRetention.EventRetention;
       const projectionReads = yield* ProjectionStoreV2;
       const query = yield* makeEvidenceQuery();
       const routing = traceSqlRouting();
@@ -329,11 +330,27 @@ it.effect("a failed Run commit also rolls back the opening event and its deliver
     );
     yield* sql`DROP TRIGGER fail_first_run`;
     yield* TestClock.adjust("1 minute");
-    assert.isTrue(yield* worker.runOnce());
-    const effects = yield* (yield* ExecutionOutbox).listByCommandId(
-      CommandId.make("server:exodus:receipt:" + receipt.receiptId),
-    );
-    assert.equal(effects[0]?.status, "succeeded");
-    assert.equal(effects[0]?.attemptCount, 2);
+    // The worker cannot infer a rollback from a missing receipt. Only a late receipt
+    // for the same command can release this hold, even across recovery.
+    const outbox = yield* ExecutionOutbox;
+    const commandId = CommandId.make("server:exodus:receipt:" + receipt.receiptId);
+    const [held] = yield* outbox.listByCommandId(commandId);
+    assert.include(held, {
+      status: "cancelled",
+      outcomeCode: "unknown_native_effect",
+      attemptCount: 1,
+    });
+    yield* outbox.reconcileAfterProcessLoss;
+    assert.isFalse(yield* worker.runOnce());
+    if (held?.request.type !== "exodus.native.dispatch")
+      return yield* Effect.die("Missing dispatch");
+    const send = yield* BindingSend;
+    yield* send({ ...held, request: held.request });
+    yield* outbox.reconcileAfterProcessLoss;
+    const [settled] = yield* outbox.listByCommandId(commandId);
+    assert.include(settled, { status: "succeeded", attemptCount: 1 });
+    const projection = yield* (yield* ProjectionStoreV2).getThreadProjection(threadId);
+    assert.lengthOf(projection.runs, 1);
+    assert.lengthOf(projection.messages, 1);
   }).pipe(Effect.provide(testLayer)),
 );

@@ -2419,12 +2419,13 @@ it.effect.each([
 
         // The first run's provider never confirms the stop; the follow-up's turn ends normally.
         yield* Queue.offer(eventQueues.get(providerSessionId)!, {
-          type: "turn.terminal",
+          type: "turn.settled",
+          origin: "host" as const,
           driver,
           providerThreadId: followUp.providerThread.id,
           providerTurnId: ProviderTurnId.make(`provider-turn:${followUp.attemptId}`),
           runOrdinal: followUp.runOrdinal,
-          status: "completed",
+          outcome: "completed",
           failure: null,
           threadDisposition: "reusable",
         });

@@ -188,7 +188,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 5. 持久化、0.1.0 压平基线与接纳
 
-- **0.1.0 单基线压平与零旧库兼容包袱**：产品尚未正式发版，版本统一为 `0.1.0`。K0 把原先 EX01（`0x45583031`）上的 27 条迁移清单折入单一基线 `1_ExodusV010HandoffEvidence`（`apps/server/src/composition/startup/migrations/ExodusV010.ts`），并更换 `PRAGMA application_id = 0x45583032`（EX02）。`inspectDatabaseFormat` 只认 EX02；EX01 库、未知账本与旧备份一律拒绝，绝不静默改写或破坏用户外部项目文件、凭据文件及 `EXB1` 加密备份。不为旧测试库、旧内部协议或待重写的旧 Mobile 保留长期兼容表：
+- **0.1.0 单基线压平与零旧库兼容包袱**：产品尚未正式发版，版本统一为 `0.1.0`。K0 把原先 EX01（`0x45583031`）上的 27 条迁移清单折入单一基线 `1_ExodusV010EventProgress`（`apps/server/src/composition/startup/migrations/ExodusV010.ts`），并更换 `PRAGMA application_id = 0x45583032`（EX02）。`inspectDatabaseFormat` 只认 EX02；EX01 库、未知账本与旧备份一律拒绝，绝不静默改写或破坏用户外部项目文件、凭据文件及 `EXB1` 加密备份。不为旧测试库、旧内部协议或待重写的旧 Mobile 保留长期兼容表：
   - 彻底删除已退役的 5 张 `scheduled_tasks` / `scheduled_task_webhook_*` 表及其残留清理分支；
   - 随 `execution/engine` 拆除，彻底删除 22 张 T3 `orchestration_v2_projection_*` 影子和 FTS 表与 11 个引擎触发器（实查 62 张 `exodus_*` 表对 `orchestration_v2_*` **零 SQLite 外键依赖**）；
   - 将共享底层原语收敛为单一表：`exodus_domain_events`（取代 `orchestration_events`）、`exodus_effect_outbox`（取代 `orchestration_v2_effect_outbox`）、`exodus_projects`（取代 `projection_projects`）、单一 `exodus_command_receipts`（合并重复的 `orchestration_command_receipts`）、单一 `exodus_handoff_evidence`（淘汰重复的 `context_handoffs`/`context_transfers`），辅以极简 `exodus_runs` / `exodus_runtime_interactions` / `exodus_messages`（含 FTS5 历史检索）。

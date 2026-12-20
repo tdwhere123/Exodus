@@ -33,6 +33,29 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Execution admission, settlement and delivery
+
+The binding checks the admitted execution snapshot. Workspace resolves the
+project folders and the provider owns its runtime settings. The old project
+policy layer, replay hooks in production and duplicate session events are gone.
+Pi and host failures share `turn.settled`. Only a committed native turn can
+finalize a Run. An in-flight dispatch with no receipt remains unknown until
+reconciliation establishes its outcome.
+Idle compaction selects the last eligible Run by ordinal and considers only
+completed usage on its root. A clock correction cannot select an older Run.
+
+SQLite maintains one `exodus_event_progress` row for the projection cursor,
+retention mark and pruning boundary. Replay preserves the retention fields.
+The fresh database manifest is `1_ExodusV010EventProgress`. Older internal
+databases require a fresh profile.
+
+The live subscription owns viewer priority. Closing the last viewer releases
+it even if internal consumers remain. WebSocket delivery coalesces replaceable
+updates within a batch, preserving the first update, last update and sequence
+order. Run metrics observe committed terminal transitions. The active shell
+has one delta reducer and retains its offline cache. Archived threads are
+queried separately and are absent from the active shell wire format.
+
 ### Shared event log and Worker settlement
 
 Command commits, replay and publication share the SQLite event store. The
@@ -42,8 +65,7 @@ journal service and its extra dependency layer have been removed.
 
 Workspace owns `exodus_projects`. Conversation handoffs, runtime handoffs and
 transfers use disjoint identities in `exodus_handoff_evidence`. Rebuilding
-runtime history preserves binding evidence. The fresh database manifest is
-`1_ExodusV010HandoffEvidence`. Older internal databases require a fresh profile.
+runtime history preserves binding evidence.
 
 Local Worker dispatch creates no parent task card. WorkAttempt owns the
 outcome, including cancellation and recovery. Ordinary delegation and remote

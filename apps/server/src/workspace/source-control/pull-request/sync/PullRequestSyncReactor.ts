@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isOrchestrationV2WorkActive,
@@ -82,16 +83,6 @@ const logSkipped =
   (message: string, fields: Record<string, unknown>) =>
   <E>(cause: Cause.Cause<E>): Effect.Effect<void, E> =>
     Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logWarning(message, fields);
-
-function isTerminalRunStatus(status: string): boolean {
-  return (
-    status === "completed" ||
-    status === "failed" ||
-    status === "cancelled" ||
-    status === "interrupted" ||
-    status === "rolled_back"
-  );
-}
 
 function groupVisibleThreadLinks(
   threads: ReadonlyArray<PullRequestLinkEntry["thread"]>,

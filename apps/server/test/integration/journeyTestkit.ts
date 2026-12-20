@@ -53,7 +53,7 @@ import * as TurnItemPositionStore from "../../src/execution/kernel/TurnItemPosit
 import * as ProjectStore from "../../src/workspace/project/store/ProjectStore.ts";
 import * as TaskFolderStore from "../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../../src/workspace/files/fs/WorkspaceFolders.ts";
-import * as RuntimePolicy from "../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../src/execution/binding/executionStart.ts";
 import * as ProjectionStore from "../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProviderRuntimeRecoveryService } from "../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import { ThreadManagementService } from "../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -600,7 +600,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         Layer.provideMerge(TaskFolderStore.layer),
         Layer.provideMerge(stores),
       );
-      const policy = RuntimePolicy.layerFromProjectStore.pipe(
+      const policy = RuntimePolicy.layer.pipe(
         Layer.provideMerge(workspace),
         Layer.provideMerge(providerInstancesLayer),
       );

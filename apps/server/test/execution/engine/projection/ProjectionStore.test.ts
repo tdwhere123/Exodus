@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeSqlite from "node:sqlite";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 
@@ -33,7 +34,6 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
   type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2ThreadShellSnapshot,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
@@ -572,6 +572,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
     const minutes = (count: number) => DateTime.add(now, { minutes: count });
     const selected = ProviderThreadId.make("provider-thread:idle-selected");
     const nodeId = NodeId.make("node:idle-compaction");
+    const priorRoot = NodeId.make("node:idle-prior");
     for (const [ordinal, status] of [
       [2, "completed"],
       [3, "completed"],
@@ -580,12 +581,13 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       [5, "cancelled"],
     ] as const) {
       const runId = RunId.make(`run:idle-compaction:${ordinal}`);
+      const rootNodeId = ordinal === 3 ? priorRoot : nodeId;
       yield* store.apply({
         id: EventId.make(`event:idle-compaction:run-${ordinal}`),
         type: "run.created",
         threadId,
         runId,
-        nodeId,
+        nodeId: rootNodeId,
         driver,
         providerInstanceId,
         occurredAt: now,
@@ -597,7 +599,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
           modelSelection,
           providerThreadId: selected,
           userMessageId: MessageId.make(`message:idle-compaction:${ordinal}`),
-          rootNodeId: nodeId,
+          rootNodeId,
           activeAttemptId: null,
           status,
           requestedAt: now,
@@ -609,9 +611,10 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       });
     }
     for (const [id, providerThreadId, ordinal, usageAt] of [
-      ["turn:idle-old", selected, 1, minutes(1)],
+      ["turn:idle-old", selected, 1, minutes(8)],
       ["turn:idle-newest", selected, 2, minutes(3)],
       ["turn:idle-later-ordinal", selected, 3, minutes(2)],
+      ["turn:idle-failed", selected, 5, minutes(7)],
       ["turn:idle-no-usage", selected, 4, null],
       [
         "turn:idle-other-thread",
@@ -620,21 +623,23 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         minutes(9),
       ],
     ] as const) {
+      // An earlier Run can have a later wall-clock sample after a clock correction.
+      const turnNode = id === "turn:idle-old" ? priorRoot : nodeId;
       yield* store.apply({
         id: EventId.make(`event:${id}`),
         type: "provider-turn.updated",
         threadId,
-        nodeId,
+        nodeId: turnNode,
         driver,
         occurredAt: now,
         payload: {
           id: ProviderTurnId.make(id),
           providerThreadId,
-          nodeId,
+          nodeId: turnNode,
           runAttemptId: null,
           nativeTurnRef: null,
           ordinal,
-          status: "completed",
+          status: id === "turn:idle-failed" ? "failed" : "completed",
           startedAt: now,
           completedAt: now,
           ...(usageAt === null
@@ -697,7 +702,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         runStatuses: ["preparing", "starting", "running", "rolled_back"],
         includeLatestRun: true,
         providerTurnThreadIds: [selected],
-        latestProviderTurnUsageOnly: true,
+        latestRunUsageOnly: true,
         runtimeRequestStatuses: ["pending"],
         contextTransferStatuses: ["pending"],
       },
@@ -864,7 +869,7 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
     const empty = yield* store.getThreadRecords(threadId, ["runs", "providerTurns"], {
       runStatuses: [],
       providerTurnThreadIds: [],
-      latestProviderTurnUsageOnly: true,
+      latestRunUsageOnly: true,
     });
     assert.deepEqual([empty.runs, empty.providerTurns], [[], []]);
   }).pipe(Effect.provide(layerTest)),
@@ -7099,7 +7104,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       const readThreadId = ThreadId.make("thread:shell-read:before");
       const laterThreadId = ThreadId.make("thread:shell-read:after");
-      const shellIds = (snapshot: OrchestrationV2ThreadShellSnapshot) =>
+      const shellIds = (snapshot: WorkspaceThreadSnapshot) =>
         snapshot.threads
           .map((thread) => thread.id)
           .filter((id) => id === readThreadId || id === laterThreadId);

@@ -36,7 +36,6 @@ import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 
 import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import type { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -47,6 +46,7 @@ import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness
 import { readBotSkillInputs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import {
+  ExecutionPolicy,
   executionDispatchSelection,
   resolveExecutionWorkspace,
 } from "../../execution/binding/executionStart.ts";
@@ -95,7 +95,7 @@ export interface AmbientRuntimeServices {
   readonly managedFolders: Option.Option<ManagedProjectFolders["Service"]>;
   readonly providerRegistry: Option.Option<ProviderRegistry["Service"]>;
   readonly providerInstances: Option.Option<ProviderInstanceRegistry["Service"]>;
-  readonly runtimePolicy: Option.Option<RuntimePolicy.RuntimePolicyV2["Service"]>;
+  readonly runtimePolicy: Option.Option<ExecutionPolicy["Service"]>;
   readonly projectStore: Option.Option<ProjectStore.ProjectStoreV2["Service"]>;
   readonly workspaceFolders: Option.Option<WorkspaceFoldersModule.WorkspaceFolders["Service"]>;
   readonly bindingExecution: Option.Option<BindingExecution["Service"]>;
@@ -433,7 +433,7 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
   ).pipe(
     Effect.provideService(ProviderInstanceRegistry, providerInstances),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
-    Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
+    Effect.provideService(ExecutionPolicy, runtimePolicy),
     Effect.mapError((failure) =>
       mainError(
         "configuration_unavailable",

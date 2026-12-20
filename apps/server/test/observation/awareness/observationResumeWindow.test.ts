@@ -7,13 +7,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ObservationQuery from "../../../src/observation/awareness/observationQuery.ts";
-import { EVENT_LOG_PRUNED_THROUGH } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   batch,
   memoryLedger,
-  observedAt,
   seedSubscription,
   subscriptionId,
 } from "../truth/observationLedger.testkit.ts";
@@ -27,10 +24,7 @@ it.effect("rejects unusable resume positions without reading the current project
     const query = yield* ObservationQuery.ObservationQuery;
     const { cursor } = yield* query.snapshot({ subscriptionId });
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO orchestration_v2_projection_metadata
-      (projection_name, schema_version, last_sequence, updated_at)
-      VALUES (${EVENT_LOG_PRUNED_THROUGH}, ${ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION}, ${cursor.sequence}, ${observedAt})
-      ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence`;
+    yield* sql`UPDATE exodus_event_progress SET pruned_through = ${cursor.sequence} WHERE singleton = 1`;
 
     const positions = [
       ["stream_changed", "other-stream", 0],

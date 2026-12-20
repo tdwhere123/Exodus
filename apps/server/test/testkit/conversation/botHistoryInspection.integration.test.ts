@@ -405,10 +405,10 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       runtimePolicy,
     });
     const events = yield* runtime.events.pipe(
-      Stream.takeUntil((event) => event.type === "turn.terminal"),
+      Stream.takeUntil((event) => event.type === "turn.settled"),
       Stream.runCollect,
     );
-    expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
     return events.findLast((event) => event.type === "message.updated")?.message;
   });
 

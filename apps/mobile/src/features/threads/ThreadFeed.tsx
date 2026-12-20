@@ -4181,7 +4181,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         }
         if (
           entry.activities[0]?.groupedToolDetail &&
-          entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
+          entry.activities.every((row) => row.workEntry.structuredPayload.type === "reasoning")
         ) {
           return undefined;
         }

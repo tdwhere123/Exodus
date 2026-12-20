@@ -167,9 +167,7 @@ function seed(first, last) {
         });
       }
     }
-    db.prepare(
-      "UPDATE orchestration_v2_projection_metadata SET last_sequence=? WHERE projection_name='thread-projections'",
-    ).run(seq);
+    db.prepare("UPDATE exodus_event_progress SET projected_through=? WHERE singleton=1").run(seq);
     db.exec("COMMIT");
     NodeAssert.strictEqual(
       db.prepare("SELECT count(*) AS n FROM " + mt + " WHERE thread_id=?").get(thread).n,

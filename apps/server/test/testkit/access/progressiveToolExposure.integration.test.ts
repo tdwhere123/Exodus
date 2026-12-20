@@ -422,11 +422,11 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
       runtimePolicy,
     });
     const terminal = yield* runtime.events.pipe(
-      Stream.takeUntil((event) => event.type === "turn.terminal"),
+      Stream.takeUntil((event) => event.type === "turn.settled"),
       Stream.runCollect,
       Effect.map((events) => events.at(-1)),
     );
-    expect(terminal).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(terminal).toMatchObject({ type: "turn.settled", outcome: "completed" });
   });
 
   return { harness, runTurn };

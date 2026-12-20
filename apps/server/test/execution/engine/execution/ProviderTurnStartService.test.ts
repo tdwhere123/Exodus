@@ -112,7 +112,7 @@ import {
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnStart from "../../../../src/execution/engine/execution/ProviderTurnStartService.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
-import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../../src/execution/binding/executionStart.ts";
 import * as TurnItemPositionStore from "../../../../src/execution/kernel/TurnItemPositionStore.ts";
 import {
   associateExecutionRun,
@@ -262,7 +262,7 @@ function startWithMissingWorktree(
           tryHandlePromptCommand: () => Effect.succeed(false),
         }),
         Layer.mock(RunExecutionService.RunExecutionServiceV2)({ startRootRun }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+        Layer.mock(RuntimePolicy.ExecutionPolicy)({}),
       ),
     ),
   );
@@ -1141,7 +1141,7 @@ function makeLocalCommandHarness(input: {
           }),
   );
   const resolveRuntimePolicy = vi.fn(
-    ({ thread }: Parameters<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>[0]) =>
+    ({ thread }: Parameters<RuntimePolicy.ExecutionPolicyShape["resolve"]>[0]) =>
       Effect.succeed({
         cwd: thread.worktreePath ?? "/tmp/native-account-command",
         runtimeMode: thread.runtimeMode,
@@ -1269,7 +1269,7 @@ function makeLocalCommandHarness(input: {
           startRootRun,
           forkBaseline: () => Effect.succeed(Effect.void),
         }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+        Layer.mock(RuntimePolicy.ExecutionPolicy)({
           resolve: resolveRuntimePolicy,
         }),
       ),
@@ -3570,7 +3570,7 @@ effectIt.effect(
               startRootRun,
               forkBaseline: () => Effect.succeed(Effect.void),
             }),
-            Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+            Layer.mock(RuntimePolicy.ExecutionPolicy)({
               resolve: ({ thread }) =>
                 Effect.succeed({
                   cwd: realProjectDir,

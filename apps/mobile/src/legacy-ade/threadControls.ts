@@ -298,7 +298,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       shell: emptyQuery,
       thread: emptyQuery,
       commandOutput: emptyQuery,
-      promptSuggestion: emptyQuery,
     },
     turnDiff: emptyQuery,
     forceStopThread: retiredCommand("legacy:force-stop-thread"),

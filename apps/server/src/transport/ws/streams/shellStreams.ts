@@ -150,8 +150,7 @@ const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMet
         snapshotSequence,
         projects: enriched.projects,
         threads: [],
-        archivedThreads: [],
-      } as OrchestrationV2ShellSnapshot,
+      } satisfies OrchestrationV2ShellSnapshot,
       resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
     };
   },
@@ -186,7 +185,7 @@ const loadShellSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(func
     snapshot: {
       ...forSubscriber.snapshot,
       projects: enriched.projects,
-    } as OrchestrationV2ShellSnapshot,
+    } satisfies OrchestrationV2ShellSnapshot,
     resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
   };
 });
@@ -337,8 +336,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               snapshotSequence,
               projects: changedProjects,
               threads: [],
-              archivedThreads: [],
-            } as OrchestrationV2ShellSnapshot,
+            } satisfies OrchestrationV2ShellSnapshot,
             changes: Array.from(changes),
           });
         }),

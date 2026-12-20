@@ -154,10 +154,4 @@ export const engineTable1Ddl = [
       provider_instance_id TEXT,
       completion_delivery_state TEXT
     )`,
-  `CREATE TABLE orchestration_v2_projection_metadata (
-      projection_name TEXT PRIMARY KEY,
-      schema_version INTEGER NOT NULL,
-      last_sequence INTEGER NOT NULL,
-      updated_at TEXT NOT NULL
-    )`,
 ];

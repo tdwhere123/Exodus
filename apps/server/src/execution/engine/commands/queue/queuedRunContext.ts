@@ -26,7 +26,7 @@ import type {
   ProviderAdapterRegistryV2,
   ProviderRuntimeEntry,
 } from "../../sessions/ProviderAdapterRegistry.ts";
-import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import {
   appendContextHandoffId,
   contextSourcePointForRun,
@@ -168,7 +168,7 @@ export function makeQueuedRunContext({
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly providerAdapters: ProviderAdapterRegistryV2["Service"];
-  readonly runtimePolicy: RuntimePolicyV2["Service"];
+  readonly runtimePolicy: ExecutionPolicy["Service"];
 }) {
   const goalDriverFor = makeGoalDriverFor(providerAdapters);
   const providerSessionIdFor = makeProviderSessionIdFor(idAllocator);

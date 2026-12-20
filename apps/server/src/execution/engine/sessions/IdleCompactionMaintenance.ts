@@ -133,9 +133,9 @@ export const makeCompactOnReturn = (
         {
           providerThreadIds: [nativeId],
           providerTurnThreadIds: [nativeId],
-          latestProviderTurnUsageOnly: true,
+          latestRunUsageOnly: true,
           runStatuses: ["queued", "preparing", "starting", "running", "waiting", "rolled_back"],
-          includeLatestExecutedRun: true,
+          includeLatestRun: true,
           turnItemStatuses: ["pending", "running", "waiting"],
           runtimeRequestStatuses: ["pending"],
           contextTransferStatuses: ["pending"],

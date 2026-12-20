@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationThreadSearchSource,
@@ -7,7 +8,6 @@ import {
   type OrchestrationSearchThreadsResult,
   type OrchestrationV2SearchThreadsInput,
   type OrchestrationV2SearchThreadsResult,
-  type OrchestrationV2ThreadShellSnapshot,
 } from "@exodus/contracts/execution";
 import { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
@@ -730,7 +730,7 @@ export const searchThreadsWithOlderSettledRows = Effect.fn(
   readonly sql: SqlClient.SqlClient;
   readonly readThreads: (
     threadIds: ReadonlyArray<ThreadId>,
-  ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E4>, E3>;
+  ) => Effect.Effect<Effect.Effect<WorkspaceThreadSnapshot, E4>, E3>;
   readonly latestSequence: Effect.Effect<number, E5>;
 }) {
   const { olderSettledBefore, projectIds, environmentLabel, titlesOnly, ...request } =

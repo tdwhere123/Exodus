@@ -36,7 +36,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -163,7 +163,7 @@ const makeUnitLayer = (options: {
           : undefined,
       ),
   });
-  const runtimePolicyLayer = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+  const runtimePolicyLayer = Layer.succeed(RuntimePolicy.ExecutionPolicy, {
     resolve: ({
       thread,
     }: {
@@ -636,7 +636,7 @@ describe("main runtime unit and control contracts", () => {
                 : undefined,
             ),
         });
-        const runtimePolicyLayer = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+        const runtimePolicyLayer = Layer.succeed(RuntimePolicy.ExecutionPolicy, {
           resolve: ({
             thread,
           }: {

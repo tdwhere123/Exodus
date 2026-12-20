@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { extractToolActivityPresentation } from "../../../../src/execution/engine/work-log/toolPresentation.ts";
+import { extractToolActivityPresentation } from "../../../src/execution/work-log/toolPresentation.ts";
 
 describe("extractToolActivityPresentation", () => {
   it("recovers computer-use presentation for retained calls without result metadata", () => {

@@ -62,7 +62,7 @@ import { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
@@ -388,7 +388,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     providerSessions,
     compactionSink?.persistCompleted,
   );
-  const runtimePolicy = yield* RuntimePolicyV2;
+  const runtimePolicy = yield* ExecutionPolicy;
   const threadForkService = yield* ThreadForkServiceV2;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -670,7 +670,7 @@ export const layer: Layer.Layer<
   | ProviderSessionManagerV2
   | ProviderSwitchServiceV2
   | ProjectionStoreV2
-  | RuntimePolicyV2
+  | ExecutionPolicy
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2

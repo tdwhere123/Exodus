@@ -8,35 +8,46 @@ import {
   resolveWorkEntryToolPresentation,
   toolItemForDisplay,
   type WorkLogPresentationEntry,
-  workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
-} from "../../../../src/execution/engine/work-log/presentation.ts";
+} from "../../../src/execution/work-log/presentation.ts";
+
+const itemBase = {
+  id: TurnItemId.make("command"),
+  threadId: ThreadId.make("thread"),
+  runId: null,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: 1,
+  status: "completed",
+  title: null,
+  startedAt: null,
+  completedAt: null,
+  updatedAt: DateTime.makeUnsafe("2026-09-08T00:00:00.000Z"),
+} as const;
+
+function dynamicItem(
+  toolName: string,
+  input: unknown = {},
+  output?: unknown,
+): OrchestrationV2TurnItem {
+  return { ...itemBase, type: "dynamic_tool", toolName, input, output };
+}
 
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: "command_execution" }>> = {},
 ): OrchestrationV2TurnItem {
   return {
-    id: TurnItemId.make("command"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 1,
-    status: "completed",
-    title: null,
-    startedAt: null,
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe("2026-09-08T00:00:00.000Z"),
+    ...itemBase,
     type: "command_execution",
     input: 'rg "command not found"',
     ...fields,
   };
 }
 
-describe("workEntryIndicatesToolFailure", () => {
+describe("workEntryDisplayIndicatesToolFailure", () => {
   const base = {
     id: "w1",
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -54,7 +65,6 @@ describe("workEntryIndicatesToolFailure", () => {
       const entry: WorkLogPresentationEntry = {
         ...base,
         tone: "tool",
-        itemType: "command_execution",
         toolLifecycleStatus: "completed",
         structuredPayload,
       };
@@ -70,12 +80,10 @@ describe("workEntryIndicatesToolFailure", () => {
     const entry: WorkLogPresentationEntry = {
       ...base,
       tone: "tool",
-      itemType: "command_execution",
       toolLifecycleStatus: "completed",
       command: 'rg -n "ENOENT|exit code" logs fixtures',
       structuredPayload: commandItem({ output, exitCode: 0, outputIndicatesFailure: true }),
     };
-    expect(workEntryIndicatesToolFailure(entry)).toBe(false);
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
   });
 
@@ -84,11 +92,10 @@ describe("workEntryIndicatesToolFailure", () => {
       ...base,
       label: "Thinking",
       tone: "thinking",
-      itemType: "reasoning",
+      structuredPayload: { ...itemBase, type: "reasoning", text: "exit code 2", streaming: false },
       toolLifecycleStatus: "completed",
       detail: "That exit code 2 is just from listing the deleted directory, which is expected.",
     };
-    expect(workEntryIndicatesToolFailure(entry)).toBe(false);
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
   });
 
@@ -96,6 +103,7 @@ describe("workEntryIndicatesToolFailure", () => {
     const entry = {
       ...base,
       label: "Ran command",
+      structuredPayload: commandItem(),
       tone: "tool",
       toolLifecycleStatus: "completed",
       command: 'rg "file not found"',
@@ -104,7 +112,6 @@ describe("workEntryIndicatesToolFailure", () => {
 
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
 
-    expect(workEntryIndicatesToolFailure(entry)).toBe(true);
     expect(workEntryDisplayIndicatesToolFailure({ ...entry, detail: "File not found" })).toBe(true);
   });
 });
@@ -117,8 +124,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       tone: "tool",
       label: "Exodus.exodus_project_clone",
       toolLifecycleStatus: "inProgress",
-      itemType: "dynamic_tool",
-      toolData: { output: { isError: true } },
+      structuredPayload: dynamicItem("Exodus.exodus_project_clone", {}, { isError: true }),
     };
     expect(resolveWorkEntryToolPresentation(entry)?.displayName).toBe(
       "Failed to clone a repository",
@@ -128,7 +134,15 @@ describe("resolveWorkEntryToolPresentation", () => {
       ...entry,
       label: "Exodus.task_status",
       toolLifecycleStatus: "completed" as const,
-      toolData: { output: { taskId: "child", status: "failed", summary: "command not found" } },
+      structuredPayload: dynamicItem(
+        "Exodus.task_status",
+        {},
+        {
+          taskId: "child",
+          status: "failed",
+          summary: "command not found",
+        },
+      ),
     };
     expect(workEntryDisplayIndicatesToolFailure(childFailure)).toBe(false);
   });
@@ -140,7 +154,9 @@ describe("resolveWorkEntryToolPresentation", () => {
     "exodus/preview_click",
     "preview_click",
   ])("recognizes browser tool names across providers: %s", (label) => {
-    expect(resolveWorkEntryToolPresentation({ label })).toEqual({
+    expect(
+      resolveWorkEntryToolPresentation({ label, structuredPayload: dynamicItem(label) }),
+    ).toEqual({
       displayName: "Clicking in the preview browser",
       icon: "browser",
     });
@@ -151,13 +167,16 @@ describe("resolveWorkEntryToolPresentation", () => {
       resolveWorkEntryToolPresentation({
         label: "Tool call complete",
         toolTitle: "Inspect the current page",
-        toolData: { server: "exodus", tool: "preview_snapshot", result: { title: "Example" } },
+        structuredPayload: dynamicItem("exodus.preview_snapshot"),
       }),
     ).toEqual({ displayName: "Taking a snapshot of the preview page", icon: "browser" });
   });
 
   it("uses the summary's state only when the provider omitted a lifecycle status", () => {
-    const entry = { label: "Exodus.preview_click" };
+    const entry = {
+      label: "Exodus.preview_click",
+      structuredPayload: dynamicItem("Exodus.preview_click"),
+    };
     expect(resolveWorkEntryToolPresentation(entry, "inProgress")?.displayName).toBe(
       "Clicking in the preview browser",
     );
@@ -182,7 +201,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       resolveWorkEntryToolPresentation({
         label: "Exodus.link_pull_request",
         toolLifecycleStatus: "completed",
-        toolData: { arguments: { url } },
+        structuredPayload: dynamicItem("Exodus.link_pull_request", { url }),
       })?.displayName,
     ).toMatch(new RegExp(` ${target}$`));
   });
@@ -194,12 +213,14 @@ describe("resolveWorkEntryToolPresentation", () => {
       "exodus.toString",
       "Search files",
     ]) {
-      expect(resolveWorkEntryToolPresentation({ label })).toBeNull();
+      expect(
+        resolveWorkEntryToolPresentation({ label, structuredPayload: dynamicItem(label) }),
+      ).toBeNull();
     }
     expect(
       resolveWorkEntryToolPresentation({
         label: "preview_click",
-        toolData: { server: "another-server", tool: "preview_click" },
+        structuredPayload: dynamicItem("another-server.preview_click"),
       }),
     ).toBeNull();
   });

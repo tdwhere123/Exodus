@@ -23,7 +23,6 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import type { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
 import type { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -32,6 +31,7 @@ import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness
 import { readBotSkillInputs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import {
+  ExecutionPolicy,
   executionDispatchSelection,
   resolveExecutionWorkspace,
 } from "../../execution/binding/executionStart.ts";
@@ -48,7 +48,7 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 export interface ForkSendDependencies {
   readonly providerRegistry: ProviderRegistry["Service"];
   readonly providerInstances: ProviderInstanceRegistry["Service"];
-  readonly runtimePolicy: RuntimePolicy.RuntimePolicyV2["Service"];
+  readonly runtimePolicy: ExecutionPolicy["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly managedFolders: ManagedProjectFolders["Service"] | undefined;
   readonly fileSystem: FileSystem.FileSystem;
@@ -120,7 +120,7 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
       deps.managedFolders?.isScratchProject,
     ).pipe(
       Effect.provideService(ProviderInstanceRegistry, deps.providerInstances),
-      Effect.provideService(RuntimePolicy.RuntimePolicyV2, deps.runtimePolicy),
+      Effect.provideService(ExecutionPolicy, deps.runtimePolicy),
       Effect.provideService(FileSystem.FileSystem, deps.fileSystem),
       Effect.map(({ workspaceIdentity }) => workspaceIdentity),
       Effect.mapError(() => unavailable),

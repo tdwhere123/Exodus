@@ -1,3 +1,4 @@
+import { isTerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import {
   isDelegatedAppThread,
   isListedThreadLineage,
@@ -58,7 +59,6 @@ import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import {
   ACTIVE_RUN_STATUSES,
   isHumanRuntimeRequestItem,
-  isTerminalRunStatus,
   LIVE_LISTED_THREAD_STATUSES,
   listedShellStatus,
   shellIsSnoozed,

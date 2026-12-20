@@ -136,9 +136,7 @@ it.effect("rolls back a domain row together with its journal event", () =>
       .withTransaction(
         Effect.gen(function* () {
           yield* sql`
-            INSERT INTO orchestration_v2_projection_metadata (
-              projection_name, schema_version, last_sequence, updated_at
-            ) VALUES ('event-journal-rollback-probe', 1, 1, ${occurredAt})
+            UPDATE exodus_event_progress SET pruned_through = 1 WHERE singleton = 1
           `;
           yield* DomainEvents.append(sql, [exodusEvent("exodus-rollback")]);
           return yield* Effect.fail("rollback-journal" as const);
@@ -147,8 +145,7 @@ it.effect("rolls back a domain row together with its journal event", () =>
       .pipe(Effect.flip);
     assert.equal(failed, "rollback-journal");
     assert.deepEqual(
-      yield* sql`SELECT projection_name FROM orchestration_v2_projection_metadata
-        WHERE projection_name = 'event-journal-rollback-probe'`,
+      yield* sql`SELECT singleton FROM exodus_event_progress WHERE pruned_through IS NOT NULL`,
       [],
     );
     assert.deepEqual(

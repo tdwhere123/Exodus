@@ -31,7 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -88,7 +88,7 @@ const baseLayer = Layer.mergeAll(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(BindingExecution)({}),
-        Layer.mock(RuntimePolicyV2)({
+        Layer.mock(ExecutionPolicy)({
           resolve: ({ thread }) =>
             Effect.succeed({
               cwd: thread.worktreePath ?? (thread.projectId === PROJECT_B ? betaRoot : alphaRoot),

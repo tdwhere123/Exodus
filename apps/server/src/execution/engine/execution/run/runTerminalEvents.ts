@@ -16,7 +16,7 @@ import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subage
 import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
 import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import {
-  type ProviderTerminalEvent,
+  type ProviderSettledEvent,
   type OpenRunOwnedSubagentProjection,
   isRunOwnedSubagentTerminalStatus,
   childTurnsContinue,
@@ -92,13 +92,13 @@ export const makeRunTerminalEvents = ({
       readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
       readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
       readonly openRunOwnedSubagents?: OpenRunOwnedSubagentProjection;
-      readonly openRunOwnedSubagentsTerminal?: ProviderTerminalEvent;
+      readonly openRunOwnedSubagentsTerminal?: ProviderSettledEvent;
       // Root turn snapshot written with the run when T3 ends the run itself.
       readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
       // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
       readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
       readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
-      readonly terminal: ProviderTerminalEvent;
+      readonly terminal: ProviderSettledEvent;
       readonly completedAt?: DateTime.Utc;
       readonly failureItemPersisted: boolean;
       readonly refreshAfterTurn: Effect.Effect<void>;
@@ -107,7 +107,7 @@ export const makeRunTerminalEvents = ({
       const completedAt = input.completedAt ?? (yield* DateTime.now);
       const finalizedAttempt: OrchestrationV2RunAttempt = {
         ...input.attempt,
-        status: input.terminal.status,
+        status: input.terminal.outcome,
         completedAt,
       };
       const allocateEventId = () => idAllocator.allocate.event({ threadId: input.run.threadId });
@@ -132,7 +132,7 @@ export const makeRunTerminalEvents = ({
       if (!shouldFinalizeRun) {
         const restoredHandoffEvents = yield* buildRestoredHandoffEvents();
         const unpairedInterruptEvents =
-          input.terminal.status === "interrupted" &&
+          input.terminal.outcome === "interrupted" &&
           (input.hasUnpairedRunInterruptRequest === undefined
             ? false
             : yield* input.hasUnpairedRunInterruptRequest())
@@ -170,7 +170,7 @@ export const makeRunTerminalEvents = ({
         return false;
       }
       const reason =
-        input.terminal.status === "interrupted"
+        input.terminal.outcome === "interrupted"
           ? ((input.loadRunInterruptReason === undefined
               ? undefined
               : yield* input.loadRunInterruptReason()) ?? input.terminal.reason)
@@ -183,31 +183,31 @@ export const makeRunTerminalEvents = ({
         open.nodes.size > 0;
       const subagentTerminal = input.openRunOwnedSubagentsTerminal ?? input.terminal;
       const cascadedSubagentEvents =
-        isRunOwnedSubagentTerminalStatus(subagentTerminal.status) &&
+        isRunOwnedSubagentTerminalStatus(subagentTerminal.outcome) &&
         !childTurnsContinue(subagentTerminal) &&
         hasOpenSubagentProjection
           ? yield* cascadeTerminalizeRunOwnedSubagents({
               run: input.run,
               open,
-              status: subagentTerminal.status,
+              status: subagentTerminal.outcome,
               completedAt,
               allocateEventId,
             })
           : [];
       const persistedStatus =
-        input.terminal.status === "completed" ? "waiting" : input.terminal.status;
+        input.terminal.outcome === "completed" ? "waiting" : input.terminal.outcome;
       // Omit delegatedCompletion; the startup snapshot must not overwrite newer acknowledgements, successors, or Stop barriers.
       const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
         input.run;
       const finalizedRun: OrchestrationV2Run = {
         ...runWithoutDelegatedCompletion,
         status: persistedStatus,
-        completedAt: input.terminal.status === "completed" ? null : completedAt,
+        completedAt: input.terminal.outcome === "completed" ? null : completedAt,
       };
       const finalizedRootNode: OrchestrationV2ExecutionNode = {
         ...input.rootNode,
         status: persistedStatus,
-        completedAt: input.terminal.status === "completed" ? null : completedAt,
+        completedAt: input.terminal.outcome === "completed" ? null : completedAt,
         checkpointScopeId: input.checkpointScope.id,
       };
       const finalizedProviderThread: OrchestrationV2ProviderThread = {
@@ -225,9 +225,9 @@ export const makeRunTerminalEvents = ({
       // Stopped runs capture rollback points for the next message; enqueue before later starts on this effect lane.
       const finalization = {
         effects:
-          input.terminal.status === "completed" ||
-          input.terminal.status === "interrupted" ||
-          input.terminal.status === "cancelled"
+          input.terminal.outcome === "completed" ||
+          input.terminal.outcome === "interrupted" ||
+          input.terminal.outcome === "cancelled"
             ? [
                 {
                   id: `effect:checkpoint.capture:${input.run.id}`,
@@ -273,7 +273,7 @@ export const makeRunTerminalEvents = ({
             occurredAt: completedAt,
             payload: finalizedAttempt,
           },
-          ...(input.terminal.status === "interrupted"
+          ...(input.terminal.outcome === "interrupted"
             ? [
                 {
                   id: yield* allocateEventId(),
@@ -295,7 +295,7 @@ export const makeRunTerminalEvents = ({
               ]
             : []),
           // Codex reports a hook that stops the turn as completed; keep its reason visible.
-          ...(input.terminal.status === "completed" && input.terminal.reason !== undefined
+          ...(input.terminal.outcome === "completed" && input.terminal.reason !== undefined
             ? [
                 {
                   id: yield* allocateEventId(),
@@ -330,7 +330,7 @@ export const makeRunTerminalEvents = ({
                 },
               ]
             : []),
-          ...(input.terminal.status === "failed" && !input.failureItemPersisted
+          ...(input.terminal.outcome === "failed" && !input.failureItemPersisted
             ? [
                 {
                   id: yield* allocateEventId(),

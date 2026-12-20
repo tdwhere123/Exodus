@@ -67,10 +67,9 @@ import * as CommandReceiptStore from "../../../src/execution/kernel/CommandRecei
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -115,9 +114,7 @@ const layerEffectOutboxProvided = EffectOutbox.layer.pipe(Layer.provide(layerDat
 const layerCommandReceiptStoreProvided = CommandReceiptStore.layer.pipe(
   Layer.provide(layerDatabase),
 );
-const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
-  Layer.provide(layerDatabase),
-);
+const layerEventRetentionProvided = EventRetention.layer.pipe(Layer.provide(layerDatabase));
 const layerProjectionReplayProvided = ProjectionReplay.layer.pipe(
   Layer.provide(layerStoresProvided),
 );
@@ -127,7 +124,7 @@ const layerTest = Layer.mergeAll(
   layerEffectOutboxProvided,
   layerCommandReceiptStoreProvided,
   IdAllocator.layer,
-  layerProjectionMaintenanceProvided,
+  layerEventRetentionProvided,
   layerProjectionReplayProvided,
 );
 
@@ -194,12 +191,7 @@ const seedCompaction = Effect.fnUntraced(function* () {
     CASE WHEN n IN (1, 51, 101) THEN 'message.updated' ELSE 'thread.visited' END,
     '2026-10-17', 'server', '{"id":"message"}', '{}', 2 FROM history`;
   // A pass a day ago marked the whole log; projections cover it.
-  yield* sql`INSERT INTO orchestration_v2_projection_metadata (
-    projection_name, schema_version, last_sequence, updated_at
-  ) VALUES
-    ('event-log-prune-mark', 2, 151, '1969-12-30T00:00:00.000Z'),
-    ('thread-projections', 2, 151, '1969-12-30T00:00:00.000Z')
-  ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence`;
+  yield* sql`UPDATE exodus_event_progress SET projected_through = 151, prune_mark = 151, marked_at = '1969-12-30T00:00:00.000Z' WHERE singleton = 1`;
 });
 
 it.effect("discovers on the in-process read-only pool and deletes on the writer worker", () =>
@@ -213,7 +205,7 @@ it.effect("discovers on the in-process read-only pool and deletes on the writer 
       // Establish the read-only pool before recording writer worker statements.
       yield* sql`SELECT 1`.pipe(NodeSqliteClient.readOnly);
       workerStatements.length = 0;
-      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const maintenance = yield* EventRetention.EventRetention;
       const result = yield* maintenance.pruneEventStore();
       assert.equal(result.deletedEventCount, 150);
       const writer = workerStatements.filter((statement) => !statement.readOnly);
@@ -231,9 +223,7 @@ it.effect("discovers on the in-process read-only pool and deletes on the writer 
       assert(writer.some(({ sql }) => sql.includes("DELETE FROM exodus_domain_events")));
     }).pipe(
       Effect.provide(
-        ProjectionMaintenance.layer.pipe(
-          Layer.provideMerge(SqlitePersistence.layerFromPath(filename)),
-        ),
+        EventRetention.layer.pipe(Layer.provideMerge(SqlitePersistence.layerFromPath(filename))),
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -253,7 +243,7 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options);
-        if (span.name === "ProjectionMaintenance.pruneEventStore") compactionSpans.push(span);
+        if (span.name === "EventRetention.pruneEventStore") compactionSpans.push(span);
         const end = span.end.bind(span);
         span.end = (time, exit) => {
           end(time, exit);
@@ -589,7 +579,7 @@ it.effect(
         )
           statements.nodeReads++;
         if (text.includes("UPDATE orchestration_v2_projection_threads")) statements.threadTouches++;
-        if (text.includes("INSERT INTO orchestration_v2_projection_metadata"))
+        if (text.includes("UPDATE exodus_event_progress SET schema_version"))
           statements.highWaterWrites++;
         return Effect.succeed(statement);
       };
@@ -623,8 +613,8 @@ it.effect(
         DateTime.toEpochMillis(lastOccurredAt),
       );
       assert.deepEqual(
-        yield* sql`SELECT last_sequence FROM orchestration_v2_projection_metadata
-        WHERE projection_name = 'thread-projections'`,
+        yield* sql`SELECT projected_through AS last_sequence FROM exodus_event_progress
+        WHERE singleton = 1`,
         [{ last_sequence: yield* sink.latestSequence() }],
       );
       const completed = { ...event.payload, status: "completed" as const, completedAt: now };
@@ -784,8 +774,8 @@ it.effect.each(
       assert.equal(yield* sink.latestSequence(), highWater + streams - (rollback ? 1 : 0));
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
-        yield* sql`SELECT last_sequence FROM orchestration_v2_projection_metadata
-          WHERE projection_name = 'thread-projections'`,
+        yield* sql`SELECT projected_through AS last_sequence FROM exodus_event_progress
+          WHERE singleton = 1`,
         [{ last_sequence: yield* sink.latestSequence() }],
       );
       for (let index = 0; index < threads.length; index++) {
@@ -1144,7 +1134,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   it.effect("prunes covered history and preserves command receipts", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
-      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const maintenance = yield* EventRetention.EventRetention;
       const sql = yield* SqlClient.SqlClient;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
@@ -2696,7 +2686,6 @@ it.effect.each(["direct", "provider-batch", "cancel-provider-batch"] as const)(
             layerCommandReceiptStoreProvided,
             ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
             TurnItemPositionStore.layer.pipe(Layer.provide(layerDatabase)),
-            ThreadViewers.layer,
           ),
         ),
       );
@@ -2772,10 +2761,10 @@ it.effect("allows writes while compaction waits for the reader to discover obsol
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "compaction-reader-" });
     const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-    const maintenanceLayer = ProjectionMaintenance.layer.pipe(Layer.provideMerge(database));
+    const maintenanceLayer = EventRetention.layer.pipe(Layer.provideMerge(database));
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const maintenance = yield* EventRetention.EventRetention;
       yield* seedCompaction();
       yield* sql`CREATE TABLE concurrent_writes (value TEXT)`;
       const readerHeld = yield* Deferred.make<void>();
@@ -2953,7 +2942,6 @@ it.effect.each(["cancel transaction", "fail transaction", "cancel publication"] 
             layerCommandReceiptStoreProvided,
             ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
             TurnItemPositionStore.layer.pipe(Layer.provide(layerDatabase)),
-            ThreadViewers.layer,
           ),
         ),
       );

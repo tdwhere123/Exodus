@@ -1,3 +1,4 @@
+import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import {
   OrchestrationProjectShell as ProjectShellSchema,
@@ -8,7 +9,6 @@ import {
   type OrchestrationV2OlderSettledCount,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
@@ -161,7 +161,7 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
     readonly listShellIndex: Effect.Effect<ReadonlyArray<ActiveShellIndexEntry>, E1>;
     readonly readThreads: (
       threadIds: ReadonlyArray<ThreadId> | undefined,
-    ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E3>, E2>;
+    ) => Effect.Effect<Effect.Effect<WorkspaceThreadSnapshot, E3>, E2>;
     readonly listProjects: Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, E4>;
     readonly latestSequence: Effect.Effect<number, E5>;
     readonly options: ShellSubscriberOptions;
@@ -207,7 +207,7 @@ export const loadShellSnapshotParts = Effect.fn("ShellStream.loadShellSnapshotPa
   E4,
 >(input: {
   readonly sql: SqlClient.SqlClient;
-  readonly readThreads: Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E2>, E1>;
+  readonly readThreads: Effect.Effect<Effect.Effect<WorkspaceThreadSnapshot, E2>, E1>;
   readonly listProjects: Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, E3>;
   readonly latestSequence: Effect.Effect<number, E4>;
 }) {
@@ -240,7 +240,7 @@ export const loadOlderSettledThreadsPage = Effect.fn("ShellStream.loadOlderSettl
     >;
     readonly readThreads: (
       threadIds: ReadonlyArray<ThreadId>,
-    ) => Effect.Effect<Effect.Effect<OrchestrationV2ThreadShellSnapshot, E3>, E2>;
+    ) => Effect.Effect<Effect.Effect<WorkspaceThreadSnapshot, E3>, E2>;
     readonly latestSequence: Effect.Effect<number, E4>;
   }) {
     const read = yield* input.sql
@@ -413,8 +413,7 @@ export function dedupeShellEnrichment<E, R>(
         }
         if (
           item.resolvedRepositoryIdentityRoots === undefined ||
-          item.snapshot.threads.length > 0 ||
-          item.snapshot.archivedThreads.length > 0
+          item.snapshot.threads.length > 0
         ) {
           previous = undefined;
           return true;
@@ -450,7 +449,6 @@ export function shellStreamItemFromEnrichmentRefresh(input: {
         resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
       ),
       threads: [],
-      archivedThreads: [],
     },
     resolvedRepositoryIdentityRoots,
   };
@@ -477,7 +475,6 @@ export function shellStreamItemsFromInitialSnapshot(input: {
           input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
         ),
         threads: [],
-        archivedThreads: [],
       },
       resolvedRepositoryIdentityRoots: [...new Set(input.resolvedRepositoryIdentityRoots)],
     },

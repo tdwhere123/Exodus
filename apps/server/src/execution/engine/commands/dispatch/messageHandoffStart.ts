@@ -31,7 +31,7 @@ import type {
   ProviderAdapterRegistryV2,
   ProviderRuntimeEntry,
 } from "../../sessions/ProviderAdapterRegistry.ts";
-import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
 import {
@@ -70,7 +70,7 @@ export function makeMessageHandoffStart({
     "prepareForkDelta" | "prepareProviderHandoff" | "prepareSideChatContext"
   >;
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
-  readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
+  readonly runtimePolicy: Pick<ExecutionPolicy["Service"], "resolve">;
   readonly commandPolicy: Pick<
     CommandPolicyV2["Service"],
     "ensureContextHandoff" | "decideForkExecution" | "ensureNativeFork" | "readForkBindings"

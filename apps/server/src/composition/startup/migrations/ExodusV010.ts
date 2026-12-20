@@ -42,8 +42,7 @@ export default Effect.gen(function* () {
   ]) {
     for (const ddl of group) yield* sql.unsafe(ddl);
   }
-  yield* sql`INSERT INTO orchestration_v2_projection_metadata (projection_name, schema_version, last_sequence, updated_at)
-    VALUES ('thread-projections', 1, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+  yield* sql`INSERT INTO exodus_event_progress (singleton, schema_version, projected_through) VALUES (1, 1, 0)`;
   yield* sql`INSERT INTO exodus_source_change_counter (id, next_seq) VALUES (1, 0)`;
   yield* sql`INSERT INTO sqlite_sequence (name, seq) VALUES ('exodus_observation_changes', 0)`;
   yield* sql`INSERT INTO exodus_local_subject VALUES ('user', lower(hex(randomblob(16))))`;

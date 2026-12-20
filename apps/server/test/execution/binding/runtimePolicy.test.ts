@@ -26,21 +26,23 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { seedMainBot } from "../../../access/session/Authorization.testkit.ts";
-import { DispatchExecutionSnapshot } from "../../../../src/execution/binding/executionSnapshots.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { seedMainBot } from "../../access/session/Authorization.testkit.ts";
+import { DispatchExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
+  ExecutionPolicy,
+  layer as executionPolicyLayer,
   resolveExecutionWorkspace,
   validateExecutionStart,
-} from "../../../../src/execution/binding/executionStart.ts";
-import { dispatchFailureAction } from "../../../../src/work/attempt/workReconciler.ts";
+} from "../../../src/execution/binding/executionStart.ts";
+import { dispatchFailureAction } from "../../../src/work/attempt/workReconciler.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
-import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
-import * as WorkspaceFolders from "../../../../src/workspace/files/fs/WorkspaceFolders.ts";
-import * as TaskFolderStore from "../../../../src/workspace/files/fs/TaskFolderStore.ts";
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
+import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
+import * as WorkspaceRuntimePolicy from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
+import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFolders.ts";
+import * as TaskFolderStore from "../../../src/workspace/files/fs/TaskFolderStore.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
 const providerInstanceId = ProviderInstanceId.make("pi");
@@ -118,7 +120,7 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerRuntimePolicy = (
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
 ) =>
-  RuntimePolicy.layerFromProjectStore.pipe(
+  executionPolicyLayer.pipe(
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -181,10 +183,10 @@ const layerTaskFolderPolicy = layerRuntimePolicy(
   ),
 ).pipe(Layer.provideMerge(layerTaskFolderStore));
 
-it.layer(layerTest)("RuntimePolicyV2", (it) => {
+it.layer(layerTest)("ExecutionPolicy", (it) => {
   it.effect("asks for Antigravity command approval when a stored Auto thread falls back", () =>
     Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const policy = yield* ExecutionPolicy;
       const now = yield* DateTime.now;
       const resolve = (runtimeMode: RuntimeMode) =>
         policy.resolve({
@@ -200,7 +202,7 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
   it.effect("runs a mode the provider does not offer in Supervised", () =>
     Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const policy = yield* ExecutionPolicy;
       const now = yield* DateTime.now;
       const modeFor = (instanceId: ProviderInstanceId, runtimeMode: RuntimeMode) =>
         policy
@@ -219,7 +221,7 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
   it.effect("carries tracked folders only for a thread in the project's own checkout", () =>
     Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const policy = yield* ExecutionPolicy;
       const now = yield* DateTime.now;
       const resolve = (worktreePath: string | null) =>
         policy.resolve({ thread: makeThread({ now, worktreePath }), modelSelection });
@@ -326,40 +328,6 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
   },
 );
 
-it("uses the admitted isolated workspace when the worker thread has no worktree", () => {
-  const projectId = ProjectId.make("exodus-isolated-worker:attempt");
-  assert.equal(
-    RuntimePolicy.isolatedWorkerWorkspaceCwd({
-      projectId,
-      threadWorktreePath: null,
-      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
-    }),
-    "/tmp/exodus-isolated-workers/attempt",
-  );
-  assert.equal(
-    RuntimePolicy.isolatedWorkerWorkspaceCwd({
-      projectId,
-      threadWorktreePath: "/already/set",
-      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
-    }),
-    "/already/set",
-  );
-  assert.isNull(
-    RuntimePolicy.isolatedWorkerWorkspaceCwd({
-      projectId,
-      threadWorktreePath: null,
-      admittedCwd: "  ",
-    }),
-  );
-  assert.isNull(
-    RuntimePolicy.isolatedWorkerWorkspaceCwd({
-      projectId: ProjectId.make("project-1"),
-      threadWorktreePath: null,
-      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
-    }),
-  );
-});
-
 const layerFolderFailure = layerRuntimePolicy(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () =>
@@ -411,7 +379,7 @@ it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer)
         const fs = yield* FileSystem.FileSystem;
         const worktreePath = yield* fs.makeTempDirectoryScoped();
         const thread = makeThread({ now: yield* DateTime.now, worktreePath });
-        const runtime = yield* RuntimePolicy.RuntimePolicyV2;
+        const runtime = yield* ExecutionPolicy;
         const fallback = yield* runtime.resolve({ thread, modelSelection });
         assert.equal(fallback.cwd, worktreePath);
         assert.isTrue(fallback.workspaceResolution?.multiRootDegraded);
@@ -431,10 +399,10 @@ it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer)
   },
 );
 
-it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
+it.layer(layerTaskFolderPolicy)("ExecutionPolicy in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>
     Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const policy = yield* ExecutionPolicy;
       const taskFolders = yield* TaskFolderStore.TaskFolderStore;
       const worktreePath = "/worktrees/task/project-root";
       yield* taskFolders.put({
@@ -474,7 +442,7 @@ it.effect(
       const path = yield* Path.Path;
       const config = yield* ServerConfig.ServerConfig;
       const sql = yield* SqlClient.SqlClient;
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const policy = yield* ExecutionPolicy;
       const scratchRoot = path.resolve(config.baseDir, "scratch");
       const scratchChatDir = path.join(scratchRoot, "chat-session");
       const promotedDir = path.join(scratchRoot, "promoted-project");
@@ -507,14 +475,14 @@ it.effect(
       assert.isFalse(resolved.workspaceResolution?.multiRootDegraded);
 
       assert.isNull(
-        yield* RuntimePolicy.resolveBusinessProjectId({
+        yield* WorkspaceRuntimePolicy.resolveBusinessProjectId({
           threadId: scratchThread.id,
           projectId: scratchProjectId,
         }),
       );
-      assert.isTrue(yield* RuntimePolicy.isProjectlessCwd(scratchRoot));
-      assert.isTrue(yield* RuntimePolicy.isProjectlessCwd(scratchChatDir));
-      assert.isFalse(yield* RuntimePolicy.isProjectlessCwd(promotedDir));
+      assert.isTrue(yield* WorkspaceRuntimePolicy.isProjectlessCwd(scratchRoot));
+      assert.isTrue(yield* WorkspaceRuntimePolicy.isProjectlessCwd(scratchChatDir));
+      assert.isFalse(yield* WorkspaceRuntimePolicy.isProjectlessCwd(promotedDir));
 
       yield* seedMainBot();
       const mainThread = ThreadId.make("thread:main-bot-runtime-test");
@@ -528,13 +496,13 @@ it.effect(
       const seededThreadId = ThreadId.make(rows[0]!.threadId);
       yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE thread_id = ${seededThreadId}`;
       assert.isNull(
-        yield* RuntimePolicy.resolveBusinessProjectId({
+        yield* WorkspaceRuntimePolicy.resolveBusinessProjectId({
           threadId: seededThreadId,
           projectId: promotedProjectId,
         }),
       );
       assert.strictEqual(
-        yield* RuntimePolicy.resolveBusinessProjectId({
+        yield* WorkspaceRuntimePolicy.resolveBusinessProjectId({
           threadId: boundThread.id,
           projectId: promotedProjectId,
           cwd: promotedDir,
@@ -543,13 +511,13 @@ it.effect(
       );
       yield* sql`ALTER TABLE exodus_projects RENAME TO unavailable_projects`;
       assert.isUndefined(
-        yield* RuntimePolicy.resolveBusinessProjectId({
+        yield* WorkspaceRuntimePolicy.resolveBusinessProjectId({
           cwd: promotedDir,
           projectId: promotedProjectId,
         }),
       );
       assert.deepEqual(
-        yield* RuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })),
+        yield* WorkspaceRuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })),
         [],
       );
       const refused = yield* Effect.flip(
@@ -608,6 +576,11 @@ it.effect(
         .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
       assert.equal(admitted.cwd, isolatedCwd);
       assert.equal(admitted.workspaceResolution?.cwdSource, "override");
+      const ordinary = yield* policy
+        .resolve({ thread: scratchThread, modelSelection })
+        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+      assert.equal(ordinary.cwd, scratchRoot);
+      assert.equal(ordinary.workspaceResolution?.cwdSource, "projectRoot");
       yield* sql`ALTER TABLE exodus_execution_snapshots RENAME TO unavailable_snapshots`;
       const keptWorktree = yield* policy
         .resolve({
@@ -680,7 +653,7 @@ it.effect(
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        RuntimePolicy.layerFromProjectStore.pipe(
+        executionPolicyLayer.pipe(
           Layer.provide(
             Layer.mock(WorkspaceFolders.WorkspaceFolders)({
               forThread: () =>

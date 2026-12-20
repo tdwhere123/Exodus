@@ -19,7 +19,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import type { RunOutcome } from "../live/RunMetrics.ts";
+import type { RunOutcome } from "../../../platform/observability/Metrics.ts";
 
 interface ConditionalWriteDeps<NE, GE, AE, CE> {
   readonly sql: SqlClient.SqlClient;

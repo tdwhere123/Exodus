@@ -106,10 +106,10 @@ it.live("sends stable persona sections in order and unchanged across two Pi turn
     yield* seedPersona();
     const first = yield* launch(pi, { ordinal: 1 });
     yield* first.start("First stable turn");
-    expect(yield* first.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* first.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     const second = yield* launch(pi, { ordinal: 2 });
     yield* second.start("Second stable turn");
-    expect(yield* second.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* second.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     const texts = pi.harness.endpoint.requests.map((request) => systemText(request.body));
     const payload = pi.harness.endpoint.requests.map((request) => payloadText(request.body));
@@ -207,7 +207,7 @@ it.live("trims over-budget dynamic context without truncating persona", () =>
       ),
     ).toBe(true);
     yield* session.start("Assemble the next reply.");
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     const text = systemText(pi.harness.endpoint.requests[0]?.body);
     const payload = payloadText(pi.harness.endpoint.requests[0]?.body);
     expect(payload.indexOf("## capabilities")).toBeLessThan(

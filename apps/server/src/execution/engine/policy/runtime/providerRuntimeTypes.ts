@@ -25,9 +25,7 @@ import {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   ProviderApprovalDecision,
-  ProviderInteractionMode,
   ProviderUserInputAnswers,
-  RuntimeMode,
 } from "@exodus/contracts/execution";
 import { ChatAttachment } from "@exodus/contracts/content";
 import type { CompactIdle } from "@exodus/provider-core/server/maintenanceCompaction";
@@ -36,37 +34,9 @@ import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
+import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import type { ProviderAdapterV2Error } from "./providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "./providerRuntimeEvents.ts";
-
-/** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
-export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({
-  folders: Schema.Array(
-    Schema.Struct({
-      name: Schema.String,
-      path: Schema.String,
-      isGitRepository: Schema.Boolean,
-    }),
-  ),
-  /** Folder paths outside `cwd`. Runtimes grant them as writable roots where supported. */
-  extraRoots: Schema.Array(Schema.String),
-});
-export type ProviderAdapterV2RuntimeWorkspace = typeof ProviderAdapterV2RuntimeWorkspace.Type;
-
-export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
-  runtimeMode: RuntimeMode,
-  interactionMode: ProviderInteractionMode,
-  cwd: Schema.NullOr(Schema.String),
-  approvalPolicy: Schema.optional(Schema.Unknown),
-  sandboxPolicy: Schema.optional(Schema.Unknown),
-  /**
-   * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
-   * it; runtimes use it to refuse native mode choices made beside Exodus's own.
-   */
-  maxRuntimeMode: Schema.optional(RuntimeMode),
-  workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
-});
-export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 
 export const ProviderAdapterV2TurnMessage = Schema.Struct({
   messageId: MessageId,
@@ -110,7 +80,7 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderRuntimePolicy;
   readonly execution?: ProtectedProviderExecution;
   readonly maintenanceOperationId?: string;
   readonly onCommandOutput?: LiveCommandOutputSink;
@@ -122,7 +92,7 @@ export interface ProviderAdapterV2EnsureThreadInput {
   readonly threadId: ThreadId;
   readonly title?: string;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderRuntimePolicy;
   readonly providerSessionId?: ProviderSessionId;
   readonly existingProviderThread?: OrchestrationV2ProviderThread;
   readonly forceNewNativeThread?: boolean;
@@ -151,7 +121,7 @@ export interface ProviderAdapterV2TurnInput {
   /** Leading characters of `message.text` that are inline handoff context, not the user's words. */
   readonly inlineContextLength?: number;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderRuntimePolicy;
   /** Frozen Exodus stable prefix and dynamic materials for this turn, when assembled. */
   readonly assembledContext?: ProviderAdapterV2AssembledContext;
 }
@@ -245,7 +215,7 @@ export interface ProviderAdapterV2ForkThreadInput {
   readonly targetProviderThreadId: OrchestrationV2ProviderThread["id"];
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
-  readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy?: ProviderRuntimePolicy;
   readonly strictNativeFork?: boolean;
 }
 
@@ -290,7 +260,7 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
     readonly modelSelection?: ModelSelection;
-    readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy?: ProviderRuntimePolicy;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
   readonly startTurn: (
     input: ProviderAdapterV2TurnInput,

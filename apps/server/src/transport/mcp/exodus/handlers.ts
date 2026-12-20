@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
-import { RuntimePolicyV2 } from "../../../execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../execution/binding/executionStart.ts";
 import { ProviderInstanceRegistry } from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
@@ -243,7 +243,7 @@ const withRoomWriteCapabilities = Effect.fn("RoomMcp.withWriteCapabilities")(fun
     Effect.serviceOption(ManagedProjectFolders),
     Effect.serviceOption(ProviderRegistry),
     Effect.serviceOption(ProviderInstanceRegistry),
-    Effect.serviceOption(RuntimePolicyV2),
+    Effect.serviceOption(ExecutionPolicy),
     Effect.serviceOption(FileSystem.FileSystem),
   ]);
   if (
@@ -262,7 +262,7 @@ const withRoomWriteCapabilities = Effect.fn("RoomMcp.withWriteCapabilities")(fun
     Effect.provideService(ManagedProjectFolders, folders.value),
     Effect.provideService(ProviderRegistry, providers.value),
     Effect.provideService(ProviderInstanceRegistry, instances.value),
-    Effect.provideService(RuntimePolicyV2, policy.value),
+    Effect.provideService(ExecutionPolicy, policy.value),
     Effect.provideService(FileSystem.FileSystem, fs.value),
   );
 });

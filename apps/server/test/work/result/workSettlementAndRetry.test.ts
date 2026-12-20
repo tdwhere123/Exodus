@@ -32,7 +32,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
@@ -90,7 +90,7 @@ const testLayer = workLayer.pipe(
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(BindingExecution)({}),
-      Layer.mock(RuntimePolicyV2)({
+      Layer.mock(ExecutionPolicy)({
         resolve: ({ thread }) =>
           Effect.succeed({
             cwd: thread.worktreePath ?? workspaceRoot,

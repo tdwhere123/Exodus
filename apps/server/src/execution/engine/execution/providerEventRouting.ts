@@ -280,8 +280,6 @@ export function routeProviderEvent(
       return [false, state];
     case "app_thread.created":
       return routeThreadCreated(event, input, state);
-    case "thread_model_selection.updated":
-      return [event.threadId === input.threadId, state];
     case "provider_thread.updated": {
       const belongs =
         state.ownedProviderThreadIds.has(event.providerThread.id) ||
@@ -344,28 +342,7 @@ export function routeProviderEvent(
       return [ownsRun(event.runId), state];
     case "turn_item.updated":
       return routeTurnItemUpdate(event, input, state, ownership);
-    case "plan.updated":
-      return [
-        ownsRun(event.plan.runId) ||
-          ownsChildThread(event.plan.threadId) ||
-          adoptsEarlierPlan(event.plan.threadId),
-        state,
-      ];
-    case "runtime_request.updated":
-      return [
-        (event.threadId !== undefined && ownsChildThread(event.threadId)) ||
-          (event.runtimeRequest.providerTurnId !== null &&
-            state.ownedProviderTurns.has(event.runtimeRequest.providerTurnId)),
-        state,
-      ];
-    case "background_work.updated":
-      return [state.ownedProviderTurns.has(event.providerTurnId), state];
-    case "background_work.lost":
-    case "prompt_suggestion.updated":
-      // The session manager handles these itself; runs never see them.
-      return [false, state];
     case "turn.settled":
-    case "turn.terminal":
       return event.providerTurnId === state.rootProviderTurnId
         ? [true, { ...state, rootTurnEnded: true }]
         : [false, state];

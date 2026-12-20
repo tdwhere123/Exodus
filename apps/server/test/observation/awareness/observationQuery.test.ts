@@ -32,10 +32,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
-  EVENT_LOG_PRUNED_THROUGH,
   OrchestrationEventStore,
   layer as orchestrationEventStoreLayer,
 } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -531,11 +529,7 @@ it.effect(
       expect(wrongStream[0]).toEqual({ kind: "snapshot_required", reason: "stream_changed" });
 
       yield* sql`
-        INSERT INTO orchestration_v2_projection_metadata (
-          projection_name, schema_version, last_sequence, updated_at
-        )
-        VALUES (${EVENT_LOG_PRUNED_THROUGH}, ${ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION}, 99, ${t2})
-        ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence
+        UPDATE exodus_event_progress SET pruned_through = 99 WHERE singleton = 1
       `;
       const expired = Array.from(
         yield* query

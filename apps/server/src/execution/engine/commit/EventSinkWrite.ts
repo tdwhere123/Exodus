@@ -1,5 +1,6 @@
 import type {
   OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
   OrchestrationV2ProviderThread,
   OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
@@ -19,7 +20,10 @@ import { CurrentProviderBatch } from "./EventSinkProviderBatch.ts";
 import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import type * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
-import type { RunOutcome } from "../live/RunMetrics.ts";
+import * as DateTime from "effect/DateTime";
+import { normalizeModelMetricLabel } from "../../../platform/observability/Attributes.ts";
+import { metricAttributes, type RunOutcome } from "../../../platform/observability/Metrics.ts";
+import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 type EventSinkWriteInput<CE, PE> = {
@@ -33,11 +37,6 @@ type EventSinkWriteInput<CE, PE> = {
       sql: SqlClient.SqlClient,
       event: OrchestrationV2DomainEvent,
     ) => Effect.Effect<void, PE>;
-  };
-  readonly runOutcomes: {
-    readonly prepare: (
-      storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
-    ) => Effect.Effect<ReadonlyArray<RunOutcome>>;
   };
   readonly projectedThreadIds: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
@@ -140,12 +139,16 @@ const applyStoredEvents = <PE>(input: {
   readonly sql: SqlClient.SqlClient;
   readonly projectionStore: ProjectionStore.ProjectionStoreV2["Service"];
   readonly participants: EventSinkWriteInput<never, PE>["participants"];
-  readonly runOutcomes: EventSinkWriteInput<never, PE>["runOutcomes"];
   readonly recordProjectedSequence: EventSinkWriteInput<never, PE>["recordProjectedSequence"];
 }) =>
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
+    const outcomes: RunOutcome[] = [];
     for (const { event } of storedEvents) {
+      if (event.type === "run.updated") {
+        const outcome = yield* prepareRunOutcome(input.projectionStore, event.payload);
+        if (outcome !== undefined) outcomes.push(outcome);
+      }
       yield* input.projectionStore.apply(event);
       yield* input.participants.onEventApplied(input.sql, event);
     }
@@ -155,8 +158,7 @@ const applyStoredEvents = <PE>(input: {
       if (batch !== undefined) batch.projectedSequence = sequence;
       else yield* input.recordProjectedSequence(sequence);
     }
-    // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
-    return yield* input.runOutcomes.prepare(storedEvents);
+    return outcomes;
   });
 
 const updateDelegatedCompletionOnly = (
@@ -262,3 +264,38 @@ export const makeEventSinkWrite = <CE, PE>(input: EventSinkWriteInput<CE, PE>) =
     writeEffect: writeEvents(input, helpers),
   };
 };
+
+// The enclosing EventSink span covers both per-batch metric operations.
+// Read the pre-image on the writer connection before applying each event, including
+// earlier updates in the same transaction. Failed reads must never block a commit.
+const prepareRunOutcome = Effect.fnUntraced(function* (
+  store: Pick<ProjectionStore.ProjectionStoreV2["Service"], "getRun" | "getThread">,
+  run: OrchestrationV2Run,
+) {
+  if (!isTerminalRunStatus(run.status) || run.status === "rolled_back") return;
+  const previous = yield* store
+    .getRun(run.threadId, run.id)
+    .pipe(Effect.orElseSucceed(() => undefined));
+  if (previous === undefined || isTerminalRunStatus(previous.status)) return;
+
+  const delegated =
+    run.delegatedTaskId !== undefined ||
+    (yield* store.getThread(run.threadId).pipe(
+      Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
+      Effect.orElseSucceed(() => false),
+    ));
+  return {
+    attributes: metricAttributes({
+      provider: run.providerInstanceId,
+      modelFamily: normalizeModelMetricLabel(run.modelSelection.model),
+      outcome: run.status,
+      delegated,
+    }),
+    queueWait:
+      run.startedAt === null ? undefined : DateTime.distance(run.requestedAt, run.startedAt),
+    duration:
+      run.startedAt === null || run.completedAt === null
+        ? undefined
+        : DateTime.distance(run.startedAt, run.completedAt),
+  };
+});

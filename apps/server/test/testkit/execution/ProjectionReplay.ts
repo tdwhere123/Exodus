@@ -1,6 +1,6 @@
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
+import { recordProjectedSequence } from "../../../src/platform/sqlite/DomainEvents.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -27,7 +27,7 @@ export class ProjectionReplayError extends Schema.TaggedError<ProjectionReplayEr
 
 /**
  * Test oracle: projections must equal a replay of an unpruned event log. Production prunes
- * events the projections cover, so it never replays (see ProjectionMaintenance).
+ * events the projections cover, so it never replays (see EventRetention).
  */
 export class ProjectionReplay extends Context.Service<
   ProjectionReplay,
@@ -75,10 +75,7 @@ export const layer: Layer.Layer<
       const unexpectedThreadIds = actualIds.filter((threadId) => !expectedSet.has(threadId));
       const unreadableThreadIds = yield* projectionStore.getUnreadableThreadIds();
       const metadata = yield* sql<ProjectionMetadataRow>`
-        SELECT schema_version, last_sequence
-        FROM orchestration_v2_projection_metadata
-        WHERE projection_name = 'thread-projections'
-        LIMIT 1
+        SELECT schema_version, projected_through AS last_sequence FROM exodus_event_progress WHERE singleton = 1
       `;
       const expectedSequence = yield* eventStore.latestAgentSequence();
       const schemaVersion = metadata[0]?.schema_version ?? 0;
@@ -150,25 +147,10 @@ export const layer: Layer.Layer<
             if (page.length < pageSize) break;
             yield* Effect.yieldNow;
           }
-          const now = DateTime.formatIso(yield* DateTime.now);
-          yield* sql`
-            INSERT INTO orchestration_v2_projection_metadata (
-              projection_name,
-              schema_version,
-              last_sequence,
-              updated_at
-            )
-            VALUES (
-              'thread-projections',
-              ${ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION},
-              ${lastSequence},
-              ${now}
-            )
-            ON CONFLICT(projection_name) DO UPDATE SET
-              schema_version = excluded.schema_version,
-              last_sequence = excluded.last_sequence,
-              updated_at = excluded.updated_at
-          `;
+          yield* recordProjectedSequence(
+            sql,
+            ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+          )(lastSequence);
         }),
       );
       return yield* verify;

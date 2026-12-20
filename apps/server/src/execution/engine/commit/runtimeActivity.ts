@@ -1,4 +1,3 @@
-import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { NonNegativeInt, PositiveInt } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import type { OrchestrationV2ProviderTurnTokenUsage } from "@exodus/contracts/execution";
@@ -225,7 +224,10 @@ function interactionTurnItem(
 }
 
 export function buildSettledTokenUsage(
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
+  event: Extract<
+    ProviderAdapterV2Event,
+    { readonly type: "turn.settled"; readonly origin: "native" }
+  >,
 ): OrchestrationV2ProviderTurnTokenUsage | undefined {
   // Billing includes tool continuations and summaries. Only Pi measures the live window.
   const ctxUsage = event.contextUsage;
@@ -257,28 +259,4 @@ export function buildSettledTokenUsage(
       : {}),
     updatedAt: DateTime.formatIso(event.timestamp),
   };
-}
-function runtimeFailure(event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>) {
-  return makeProviderFailure({
-    message: event.errorMessage ?? "Turn failed",
-    class: "provider_error",
-  });
-}
-
-/** Run finalization consumes this control only after commit has ingested the native event. */
-export function runtimeTurnTerminal(
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
-): Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" }> {
-  const base = {
-    type: "turn.terminal" as const,
-    driver: event.driver,
-    providerThreadId: event.providerThreadId,
-    providerTurnId: event.providerTurnId,
-    runOrdinal: event.runOrdinal,
-    failureItemOrdinal: event.failureItemOrdinal,
-    threadDisposition: "reusable" as const,
-  };
-  return event.outcome === "failed"
-    ? { ...base, status: "failed", failure: runtimeFailure(event) }
-    : { ...base, status: event.outcome, failure: null };
 }

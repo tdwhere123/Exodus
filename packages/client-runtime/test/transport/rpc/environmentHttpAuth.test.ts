@@ -88,7 +88,6 @@ const SHELL = {
   snapshotSequence: 1,
   projects: [],
   threads: [],
-  archivedThreads: [],
 } satisfies OrchestrationV2ShellSnapshot;
 const THREAD = {
   snapshotSequence: 2,

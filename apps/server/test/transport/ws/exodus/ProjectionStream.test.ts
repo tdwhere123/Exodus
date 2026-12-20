@@ -62,11 +62,8 @@ import * as Stream from "effect/Stream";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 
 import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
-import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
-import {
-  EVENT_LOG_PRUNE_MARK,
-  OrchestrationEventStore,
-} from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as EventRetention from "../../../../src/platform/sqlite/EventRetention.ts";
+import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerReaderDatabase, traceSqlRouting } from "../../../testkit/sqlite/SqliteRouting.ts";
 import {
   admissionLayer,
@@ -89,7 +86,7 @@ import {
 } from "../../../../src/work/item/workReads.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
 
-const testLayer = Layer.merge(admissionLayer, ProjectionMaintenance.layer).pipe(
+const testLayer = Layer.merge(admissionLayer, EventRetention.layer).pipe(
   Layer.provideMerge(layerReaderDatabase),
 );
 
@@ -214,7 +211,7 @@ it.live("requires a snapshot when maintenance prunes an earlier cursor or the st
     const subscribe = yield* makeProjectionSubscription();
     const sql = yield* SqlClient.SqlClient;
     const events = yield* OrchestrationEventStore;
-    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const maintenance = yield* EventRetention.EventRetention;
     const [empty] = yield* subscribe({ after: null }).pipe(Stream.take(1), Stream.runCollect);
     if (empty?.kind !== "snapshot") return yield* Effect.die("Expected baseline snapshot");
     const { cursor } = empty.snapshot;
@@ -225,12 +222,7 @@ it.live("requires a snapshot when maintenance prunes an earlier cursor or the st
     );
     const latest = yield* events.latestExodusSequence;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_metadata
-        (projection_name, schema_version, last_sequence, updated_at)
-      VALUES (${EVENT_LOG_PRUNE_MARK}, 1, ${latest}, '2000-01-01T00:00:00.000Z'),
-             ('thread-projections', 1, ${latest}, '2000-01-01T00:00:00.000Z')
-      ON CONFLICT(projection_name) DO UPDATE
-        SET last_sequence = excluded.last_sequence, updated_at = excluded.updated_at
+      UPDATE exodus_event_progress SET prune_mark = ${latest}, projected_through = ${latest}, marked_at = '2000-01-01T00:00:00.000Z' WHERE singleton = 1
     `;
     const maintenanceResult = yield* maintenance.pruneEventStore();
     assert.equal(maintenanceResult.deletedEventCount, 1);

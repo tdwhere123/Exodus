@@ -28,7 +28,7 @@ import * as DelegatedTaskQuestionReactor from "../../execution/engine/reactions/
 import * as PullRequestSyncReactor from "../../execution/engine/reactions/PullRequestSyncReactor.ts";
 import * as MilestoneHub from "../../execution/engine/milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "../../execution/engine/milestones/OrchestrationMilestones.ts";
-import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../platform/sqlite/EventRetention.ts";
 import * as ProjectionStoreV2 from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as PeerThreadReadPort from "../../execution/engine/threads/PeerThreadReadPort.ts";
@@ -37,7 +37,6 @@ import * as ThreadSearch from "../../execution/engine/streams/ThreadSearch.ts";
 import * as IdleCompactionService from "../../execution/engine/reactions/IdleCompactionService.ts";
 import * as ThreadPullRequestService from "../../execution/engine/threads/ThreadPullRequestService.ts";
 import * as ThreadSettlementService from "../../execution/engine/reactions/ThreadSettlementService.ts";
-import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as ModelManifest from "../../execution/provider/catalog/ModelManifest.ts";
 import * as ProviderHostLive from "../../execution/provider/host/ProviderHostLive.ts";
 import * as ProjectSettingsOverrideSweep from "../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
@@ -415,7 +414,7 @@ export const makeRuntimeDependencies = (input: {
       Layer.provide(ServerRuntimeOrchestration.layerServerRestart),
     ),
     DatabaseStorage.layer.pipe(
-      Layer.provide(ProjectionMaintenance.layer),
+      Layer.provide(EventRetention.layer),
       Layer.provide(ServerRuntimeOrchestration.layerServerRestart),
     ),
     layerThreadPullRequestWorker,
@@ -524,7 +523,6 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(layerUsage),
     Layer.provideMerge(layerBackground),
     // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
-    Layer.provideMerge(ThreadViewers.layer),
     Layer.provideMerge(layerResourceDiagnostics),
     Layer.provideMerge(LocalPiProcessResources.layer.pipe(Layer.provide(layerPersistence))),
     Layer.provideMerge(TraceDiagnostics.layer),

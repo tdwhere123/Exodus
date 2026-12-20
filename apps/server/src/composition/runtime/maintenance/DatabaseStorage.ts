@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveHostCliCommand } from "../../../platform/lifecycle/invocation.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
+import * as EventRetention from "../../../platform/sqlite/EventRetention.ts";
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
 import { DatabaseStorage, ServerRestart } from "../../../host/diagnostics/maintenancePorts.ts";
 import { registerDue } from "../../../platform/clock/scheduledWork.ts";
@@ -27,7 +27,7 @@ const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+  const maintenance = yield* EventRetention.EventRetention;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

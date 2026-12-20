@@ -5,7 +5,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 
 import * as CheckpointRollbackService from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
@@ -65,7 +64,6 @@ const layerExecutorDependencies = Layer.mergeAll(
       otherWorkingThreads: () => Effect.succeed([]),
       releaseUnlessBusy: () => Effect.succeed(true),
       forgetLoadedProviderThread: () => Effect.void,
-      subscribePromptSuggestion: () => Stream.empty,
     }),
   ),
   Layer.mock(ProviderTurnStartService.ProviderTurnStartServiceV2)({}),

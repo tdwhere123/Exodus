@@ -142,7 +142,11 @@ const seedCompactionHistory = Effect.fn("GuardedPiFixture.seedCompactionHistory"
           ...(existing === undefined ? {} : { existing }),
         });
         yield* session.start(`Protected history ${ordinal}`);
-        expect(yield* session.settle).toMatchObject({ status: "completed" });
+        expect(yield* session.settle).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "completed",
+        });
         return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
           .providerThread;
       }),
@@ -513,7 +517,11 @@ describe("Pinned Pi production driver orchestration", () => {
       });
       const session = yield* launch(pi);
       yield* session.start("Protected cacheable prompt");
-      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      expect(yield* session.settle).toMatchObject({
+        type: "turn.settled",
+        origin: "native",
+        outcome: "completed",
+      });
       yield* revokeProject("revoke-before-cache-warming");
       yield* pi.http.awaitDenial.pipe(Effect.timeout("8 seconds"));
       expect(pi.harness.endpoint.requestCount).toBe(1);
@@ -614,7 +622,11 @@ describe("Pinned Pi production driver orchestration", () => {
           skills: [{ name: "meeting-notes", path: catalog[0]?.path }],
         });
         yield* session.start("Use $meeting-notes");
-        expect(yield* session.settle).toMatchObject({ status: "completed" });
+        expect(yield* session.settle).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "completed",
+        });
         expect(pi.harness.endpoint.requests).toHaveLength(1);
         expect(pi.harness.endpoint.requests[0]?.body).toMatchObject({
           messages: expect.arrayContaining([
@@ -660,7 +672,11 @@ describe("Pinned Pi production driver orchestration", () => {
           const session = yield* launch(pi, { tools: ["read"], catalog });
           expect(yield* session.runtime.observeExecution!).toEqual(observed);
           yield* session.start("Use $approved");
-          expect(yield* session.settle).toMatchObject({ status: "completed" });
+          expect(yield* session.settle).toMatchObject({
+            type: "turn.settled",
+            origin: "native",
+            outcome: "completed",
+          });
           return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
             .providerThread;
         }),
@@ -708,7 +724,11 @@ describe("Pinned Pi production driver orchestration", () => {
         executionLocation: { host: NodeOS.hostname(), cwd: NodeFS.realpathSync(otherCwd) },
       });
       yield* other.start("Use $approved and $project-b");
-      expect(yield* other.settle).toMatchObject({ status: "completed" });
+      expect(yield* other.settle).toMatchObject({
+        type: "turn.settled",
+        origin: "native",
+        outcome: "completed",
+      });
       const otherRequest = pi.harness.endpoint.requests[1]?.body;
       expect(otherRequest).toMatchObject({ tools: [{ function: { name: "read" } }] });
       expect(JSON.stringify(otherRequest)).toContain("Project B skill.");
@@ -741,7 +761,11 @@ describe("Pinned Pi production driver orchestration", () => {
       });
       const sender = ThreadId.make("thread:skill-sender");
       yield* session.start("/skill:approved slash argument", sender);
-      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      expect(yield* session.settle).toMatchObject({
+        type: "turn.settled",
+        origin: "native",
+        outcome: "completed",
+      });
       const payload = JSON.stringify(pi.harness.endpoint.requests[0]?.body);
       expect(payload).toMatch(
         /## identity_and_scene.*Verified dynamic material.*## current_request.*thread:skill-sender.*\/skill:approved slash argument.*Pi command expansion:.*<skill name=/,

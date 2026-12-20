@@ -107,7 +107,6 @@ import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.t
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
-import * as ThreadViewers from "../../../../src/execution/engine/live/ThreadViewers.ts";
 import * as PeerClientPairing from "../../../../src/host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
@@ -199,7 +198,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
-  ThreadViewers.layer,
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),

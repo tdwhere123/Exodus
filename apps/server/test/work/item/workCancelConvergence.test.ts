@@ -21,7 +21,7 @@ import {
 import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/engine/threads/management/threadManagementTypes.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
-import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
 import { layer as eventStoreLayer } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { layer as workReconcilerLayer } from "../../../src/work/attempt/workReconciler.ts";
@@ -155,7 +155,7 @@ it.effect(
                     return { sequence: seen, storedEvents: [] };
                   }),
               }),
-              Layer.mock(RuntimePolicyV2)({}),
+              Layer.mock(ExecutionPolicy)({}),
               Layer.mock(ProjectStoreV2)({}),
               Layer.mock(ProviderInstanceRegistry)({}),
               Layer.mock(ProviderRegistry)({}),

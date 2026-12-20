@@ -19,7 +19,11 @@ import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { idleCompactionWindow } from "../../../src/execution/engine/policy/IdleCompaction.ts";
+import {
+  idleCompactionNowMs,
+  idleCompactionWindow,
+  type IdleCompactionClockSample,
+} from "../../../src/execution/engine/policy/IdleCompaction.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as IdleCompactionService from "../../../src/execution/engine/reactions/IdleCompactionService.ts";
 import type { IdleCompactionRecord } from "../../../src/execution/engine/sessions/IdleCompactionMaintenance.ts";
@@ -98,6 +102,8 @@ const readyProvider = (
 it.live.each(cases)("$name", (scenario) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
+    const monotonicMs = () => Number(clock.monotonicTimeNanosUnsafe() / 1_000_000n);
+    let requestClock: IdleCompactionClockSample | undefined;
     let modelRequestAt: number | undefined;
     const pi = yield* makePiTestHarness({
       ...(scenario.ttl === undefined
@@ -125,7 +131,12 @@ it.live.each(cases)("$name", (scenario) =>
             },
           ],
           beforeReply: () => {
-            modelRequestAt = clock.currentTimeMillisUnsafe();
+            // The service pins its deadline to monotonic time. Civil time may jump during the wait.
+            if (requestClock)
+              modelRequestAt = idleCompactionNowMs(
+                { wallMs: clock.currentTimeMillisUnsafe(), monotonicMs: monotonicMs() },
+                requestClock,
+              );
             return Promise.resolve();
           },
         },
@@ -222,11 +233,23 @@ it.live.each(cases)("$name", (scenario) =>
 
       const records: IdleCompactionRecord[] = [];
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const compact = manager.compactIdleThread;
+      if (!compact) return yield* Effect.die("Expected idle compaction support");
       const service = yield* IdleCompactionService.makeWithSink((record) =>
         Effect.sync(() => {
           records.push(record);
         }),
       ).pipe(
+        Effect.provideService(ProviderSessionManager.ProviderSessionManagerV2, {
+          ...manager,
+          compactIdleThread: (input) =>
+            input.readNowMs.pipe(
+              Effect.flatMap((wallMs) => {
+                requestClock = { wallMs, monotonicMs: monotonicMs() };
+                return compact(input);
+              }),
+            ),
+        }),
         Effect.provide(
           ServerSettings.layerTest({
             idleCompaction: "beforeCacheExpires",

@@ -334,3 +334,11 @@ export const readPage = Effect.fn("OrchestrationEventStore.readExodusEventsPage"
     ),
   );
 });
+
+// The caller commits the projection and this cursor in the same write transaction.
+export const recordProjectedSequence =
+  (sql: SqlClient.SqlClient, schemaVersion: number) => (sequence: number) =>
+    sql`
+    UPDATE exodus_event_progress SET schema_version = ${schemaVersion}, projected_through = ${sequence}
+    WHERE singleton = 1
+  `.pipe(Effect.asVoid);

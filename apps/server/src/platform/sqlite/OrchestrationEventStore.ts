@@ -33,8 +33,6 @@ import {
 } from "./Errors.ts";
 
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
-export const EVENT_LOG_PRUNED_THROUGH = "event-log-pruned-through";
-export const EVENT_LOG_PRUNE_MARK = "event-log-prune-mark";
 
 export type UnsequencedProjectEvent = ApplicationProjectEvent extends infer Event
   ? Event extends ApplicationProjectEvent
@@ -604,9 +602,8 @@ const makeEventStore = Effect.gen(function* () {
     ),
   );
 
-  const prunedThroughSequence = sql<{ readonly last_sequence: number }>`
-    SELECT last_sequence FROM orchestration_v2_projection_metadata
-    WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
+  const prunedThroughSequence = sql<{ readonly last_sequence: number | null }>`
+    SELECT pruned_through AS last_sequence FROM exodus_event_progress WHERE singleton = 1
   `.pipe(
     NodeSqliteClient.readOnly,
     Effect.map((rows) => rows[0]?.last_sequence ?? 0),

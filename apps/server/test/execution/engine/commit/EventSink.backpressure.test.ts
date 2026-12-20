@@ -27,9 +27,10 @@ import * as Statement from "effect/sql/Statement";
 
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import { makeEventSinkLive } from "../../../../src/execution/engine/commit/EventSinkLive.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/management/threadManagementProjection.ts";
+import { isTerminalRunStatus } from "../../../../src/protocol/command/rpcCommandPolicy.ts";
 import {
   LIVE_STREAM_MAX_ITEMS,
   LiveStreamBufferError,
@@ -742,3 +743,33 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
     }),
   );
 });
+
+it.effect("releases priority when the last viewer leaves even with an internal subscriber", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const live = yield* makeEventSinkLive({
+      eventStore: yield* EventStore.OrchestrationEventStore,
+    });
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:viewer-priority");
+    yield* sink.write({
+      events: [threadCreatedEvent({ id: "event:viewer", thread: makeThread(threadId, now), now })],
+    });
+    const subscribe = (viewer: boolean) =>
+      Effect.gen(function* () {
+        const pull = yield* Stream.toPull(live.stream({ threadId, bounded: true, viewer }));
+        assert.strictEqual((yield* pull.pipe(Effect.orDie))[0].event.threadId, threadId);
+      });
+    yield* subscribe(false);
+    assert.isFalse(live.isViewed(threadId));
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* subscribe(true);
+        assert.isTrue(live.isViewed(threadId));
+        yield* Effect.scoped(subscribe(true));
+        assert.isTrue(live.isViewed(threadId));
+      }),
+    );
+    assert.isFalse(live.isViewed(threadId));
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);

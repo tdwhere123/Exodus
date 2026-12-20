@@ -33,7 +33,7 @@ import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts"
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
-import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { layerFromAdapters } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
@@ -73,7 +73,7 @@ const layer = Layer.mergeAll(
   admissionLayer,
   Layer.mock(BindingExecution)({}),
   Layer.mock(ProjectStoreV2)({}),
-  Layer.mock(RuntimePolicyV2)({}),
+  Layer.mock(ExecutionPolicy)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({}),

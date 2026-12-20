@@ -1,8 +1,8 @@
+import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import {
@@ -430,7 +430,7 @@ export function makeShellQueries(deps: {
   const readShellSnapshot = (
     options?: ShellSnapshotOptions,
   ): Effect.Effect<
-    Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>,
+    Effect.Effect<WorkspaceThreadSnapshot, ProjectionStoreV2Error>,
     ProjectionStoreV2Error
   > =>
     readShellSnapshotRows(options).pipe(
@@ -440,7 +440,7 @@ export function makeShellQueries(deps: {
 
   const getShellSnapshot = (
     options?: ShellSnapshotOptions,
-  ): Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error> =>
+  ): Effect.Effect<WorkspaceThreadSnapshot, ProjectionStoreV2Error> =>
     sql
       .withTransaction(readShellSnapshotRows(options))
       .pipe(Effect.mapError(shellSnapshotReadError), Effect.flatMap(decodeShellSnapshot));

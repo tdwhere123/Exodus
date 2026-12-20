@@ -4,17 +4,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { observeSessionActivity as observeActivity, sessionKey } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
+import { writeProviderSessionEvents } from "../sessionReleaseReconciliation.ts";
 import {
-  writeProviderSessionEvents,
-  writeReleasedWorkNote,
-} from "../sessionReleaseReconciliation.ts";
-import {
-  MAX_PROMPT_SUGGESTIONS,
   eventStreamError,
   finishedCommandOutput,
   sessionScopedArtifactThreadId,
@@ -27,7 +22,6 @@ import type { makeProviderThreadAttachment } from "./providerThreadAttachment.ts
 
 export const makeProviderSessionEventPump = ({
   commandOutput,
-  promptSuggestionStore,
   providerEventIngestor,
   layerScope,
   shutdownSignal,
@@ -41,12 +35,7 @@ export const makeProviderSessionEventPump = ({
   markIdle,
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
-  | "commandOutput"
-  | "promptSuggestionStore"
-  | "providerEventIngestor"
-  | "layerScope"
-  | "shutdownSignal"
-  | "sessions"
+  "commandOutput" | "providerEventIngestor" | "layerScope" | "shutdownSignal" | "sessions"
 > &
   Pick<ReturnType<typeof makeSessionSubscribers>, "publishToSubscribers" | "recordServices"> &
   Pick<ReturnType<typeof makeProviderSessionRelease>, "logReleaseFailure" | "releaseEntry"> &
@@ -92,31 +81,6 @@ export const makeProviderSessionEventPump = ({
       Stream.interruptWhen(Deferred.await(sessionClosed)),
       Stream.runForEach((event) => {
         if (shutdownSignal.received) return Effect.void;
-        // A query process can exit under a live session, after the run's last event.
-        if (event.type === "background_work.lost") {
-          return writeReleasedWorkNote(recordServices, {
-            threadId: event.threadId,
-            providerSessionId: entry.runtime.providerSessionId,
-            providerThreadId: event.providerThreadId,
-            lostTasks: event.tasks,
-            lostItems: [],
-          }).pipe(Effect.mapError((cause) => eventStreamError(entry.runtime, cause)));
-        }
-        if (event.type === "prompt_suggestion.updated") {
-          return SubscriptionRef.update(promptSuggestionStore, (current) => {
-            const next = new Map(current);
-            next.delete(event.threadId);
-            next.set(event.threadId, {
-              runId: event.runId,
-              text: event.text,
-            });
-            for (const threadId of next.keys()) {
-              if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-              next.delete(threadId);
-            }
-            return next;
-          });
-        }
         const finished = finishedCommandOutput(event);
         const releaseLiveOutput = finished ? commandOutput.finish(finished) : Effect.void;
         // Metadata can change while idle without extending the runtime's lifetime.
@@ -129,7 +93,7 @@ export const makeProviderSessionEventPump = ({
         }
         return observeActivity(
           entry.runtime.providerSessionId,
-          event.type === "turn.terminal" || event.type === "turn.settled"
+          event.type === "turn.settled"
             ? markIdle(entry.runtime.providerSessionId, event.providerThreadId, event.runOrdinal)
             : metadataOnly
               ? Effect.void

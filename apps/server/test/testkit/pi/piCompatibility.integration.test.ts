@@ -340,7 +340,9 @@ describe("Pinned Pi RPC compatibility", () => {
           yield* startTurn(original, "Original question");
           const events = yield* collectTurn(original.runtime);
           expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
-          const settled = events.findLast((event) => event.type === "turn.settled")!;
+          const settled = events.findLast(
+            (event) => event.type === "turn.settled" && event.origin === "native",
+          )!;
           expect(settled.nativeSessionId).toBeDefined();
           expect(settled.nativeEntryId).toBeDefined();
           return {

@@ -80,7 +80,7 @@ try:
         # Drop copied conversations, including V1 tables the server could re-import.
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
         for table in tables:
-            if table.startswith('orchestration_v2_projection_') and table != 'orchestration_v2_projection_metadata':
+            if table.startswith('orchestration_v2_projection_'):
                 db.execute(f'DELETE FROM "{table}"')
             elif table == 'exodus_handoff_evidence':
                 db.execute('DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL')

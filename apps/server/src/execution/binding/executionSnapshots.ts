@@ -1,4 +1,9 @@
-import { BotId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
@@ -16,6 +21,7 @@ import { isManagedSkill } from "@exodus/shared/exodusSkills";
 import type { SqlError } from "effect/sql/SqlError";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
+import { isolatedWorkerAttemptId } from "../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { noPersonaVersions } from "../context/stableContext.ts";
 
 type PersonaVersionError = Error & {
@@ -129,6 +135,39 @@ export const readExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.read")(
   `;
   return row === undefined ? undefined : yield* decodeSnapshot(row.snapshot_json);
 });
+
+export const readAdmittedIsolatedCwd = Effect.fn("ExodusExecutionSnapshots.readIsolatedCwd")(
+  function* (thread: { readonly projectId: ProjectId; readonly worktreePath: string | null }) {
+    if (thread.worktreePath !== null || isolatedWorkerAttemptId(thread.projectId) === undefined) {
+      return undefined;
+    }
+    const snapshotId = yield* DispatchExecutionSnapshot;
+    if (snapshotId === undefined) {
+      return yield* Effect.fail({
+        reason: "missing_record" as const,
+        cause: "Isolated worker snapshot was not admitted.",
+      });
+    }
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isNone(sql)) {
+      return yield* Effect.fail({
+        reason: "snapshot_read" as const,
+        cause: "Sql client unavailable.",
+      });
+    }
+    const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+      Effect.mapError((cause) => ({ reason: "snapshot_read" as const, cause })),
+    );
+    if (snapshot === undefined) {
+      return yield* Effect.fail({
+        reason: "missing_record" as const,
+        cause: "Isolated worker snapshot was not found.",
+      });
+    }
+    return snapshot.workspaceIdentity.cwd;
+  },
+);
 
 export const associateExecutionRun = Effect.fn("ExodusExecutionSnapshots.associateRun")(
   function* (input: {

@@ -20,7 +20,7 @@ import type {
   ProjectionRecordFilter,
   ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -80,7 +80,7 @@ export function makePreparedRunCommands({
 }: {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
+  readonly runtimePolicy: Pick<ExecutionPolicy["Service"], "resolve">;
 }) {
   const emit = (events: CommandDispatchContext["events"], command: OrchestrationV2ServerCommand) =>
     emitCommandEvent(idAllocator, events, command);

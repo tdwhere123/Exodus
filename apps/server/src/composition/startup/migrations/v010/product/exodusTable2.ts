@@ -1,5 +1,14 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusTable2Ddl = [
+  `CREATE TABLE exodus_event_progress (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+      projected_through INTEGER NOT NULL CHECK (projected_through >= 0),
+      prune_mark INTEGER CHECK (prune_mark >= 0),
+      marked_at TEXT,
+      pruned_through INTEGER CHECK (pruned_through >= 0),
+      CHECK ((prune_mark IS NULL) = (marked_at IS NULL))
+    ) STRICT`,
   `CREATE TABLE exodus_domain_events (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       event_id TEXT NOT NULL UNIQUE,

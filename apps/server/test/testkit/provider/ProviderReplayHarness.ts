@@ -59,7 +59,6 @@ import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorke
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import { EventSinkTransactionParticipants } from "../../../src/execution/engine/commit/EventSinkParticipants.ts";
 import { associateExecutionRun } from "../../../src/execution/binding/executionSnapshots.ts";
-import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
@@ -85,7 +84,7 @@ import * as PreviewAgentActivity from "../../../src/workspace/preview/session/Pr
 import * as RunExecutionService from "../../../src/execution/engine/execution/RunExecutionService.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ThreadTitleRegenerationService from "../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
-import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
@@ -189,11 +188,17 @@ export function makeReplayServerConfig(
   });
 }
 
+export interface ReplayPolicyOverride {
+  readonly cwd?: string;
+  readonly approvalPolicy?: unknown;
+  readonly sandboxPolicy?: unknown;
+}
+
 export interface OrchestratorV2ProviderReplayScenario<
   Transcript extends ProviderReplayTranscript = ProviderReplayTranscript,
 > extends OrchestratorV2Scenario {
   readonly transcript: Transcript;
-  readonly runtimePolicyOverride?: RuntimePolicy.RuntimePolicyV2Override;
+  readonly runtimePolicyOverride?: ReplayPolicyOverride;
 }
 
 export interface OrchestratorV2ProviderReplayHarness<
@@ -327,7 +332,7 @@ export function layerWithRegistry<Error>(
       store: ProjectionStore.ProjectionStoreV2Shape,
     ) => ProjectionStore.ProjectionStoreV2Shape;
     /** Replaces project-store policy so a test can fail one lookup and then recover. */
-    readonly runtimePolicyLayer?: Layer.Layer<RuntimePolicy.RuntimePolicyV2>;
+    readonly runtimePolicyLayer?: Layer.Layer<RuntimePolicy.ExecutionPolicy>;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
@@ -445,8 +450,15 @@ export function layerWithRegistry<Error>(
   );
   const layerRuntimeBase =
     options.executionMcp === undefined
-      ? RuntimePolicy.layer
-      : RuntimePolicy.layerFromProjectStore.pipe(
+      ? Layer.succeed(RuntimePolicy.ExecutionPolicy, {
+          resolve: ({ thread }) =>
+            Effect.succeed({
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+              cwd: thread.worktreePath,
+            }),
+        })
+      : RuntimePolicy.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
               layerStores,
@@ -456,20 +468,38 @@ export function layerWithRegistry<Error>(
             ),
           ),
         );
+  const override = scenario.runtimePolicyOverride;
   const layerResolvedRuntime =
-    options.runtimePolicyLayer !== undefined
-      ? options.runtimePolicyLayer
-      : scenario.runtimePolicyOverride === undefined
-        ? layerRuntimeBase
-        : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
-            Layer.provide(layerRuntimeBase),
-          );
+    options.runtimePolicyLayer ??
+    (override === undefined
+      ? layerRuntimeBase
+      : Layer.effect(
+          RuntimePolicy.ExecutionPolicy,
+          Effect.map(RuntimePolicy.ExecutionPolicy, (base) =>
+            RuntimePolicy.ExecutionPolicy.of({
+              resolve: (input) =>
+                base.resolve(input).pipe(
+                  Effect.map((policy) => ({
+                    ...policy,
+                    ...override,
+                    ...(override.cwd === undefined || policy.workspaceResolution === undefined
+                      ? {}
+                      : {
+                          workspaceResolution: {
+                            ...policy.workspaceResolution,
+                            cwdSource: "override" as const,
+                          },
+                        }),
+                  })),
+                ),
+            }),
+          ),
+        ).pipe(Layer.provide(layerRuntimeBase)));
   const layerEventSinkProvided = EventSink.layerFromStores.pipe(
     Layer.provide(
       Layer.mergeAll(
         layerStores,
         layerDatabase,
-        ThreadViewers.layer,
         Layer.succeed(EventSinkTransactionParticipants, {
           onEventApplied: () => Effect.void,
           onCommandExecutionAssociate: (sql, execution) =>
