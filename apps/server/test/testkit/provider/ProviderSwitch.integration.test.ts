@@ -22,7 +22,6 @@ import type {
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import {
@@ -105,8 +104,8 @@ function makeTestAdapter(input: {
   readonly initialContextUsage?: OrchestrationV2ProviderThread["contextUsage"];
   readonly getModelContextWindow?: (selection: ModelSelection) => number | undefined;
   readonly canReuseContextUsage?: ProviderAdapterV2SessionRuntime["canReuseContextUsage"];
-  readonly tokenUsageByRunOrdinal?: Readonly<
-    Record<number, Omit<OrchestrationV2ProviderTurnTokenUsage, "updatedAt">>
+  readonly contextUsageByRunOrdinal?: Readonly<
+    Record<number, { readonly usedTokens: number; readonly maxTokens: number }>
   >;
   readonly failure?: ReturnType<typeof makeProviderFailure>;
   readonly failedRunOrdinals?: ReadonlySet<number>;
@@ -289,27 +288,28 @@ function makeTestAdapter(input: {
               const providerTurnId = ProviderTurnId.make(
                 `provider-turn:${input.driver}:${turnInput.threadId}:${turnInput.runOrdinal}`,
               );
+              const startedAt = yield* DateTime.now;
+              const { nativeThreadRef } = turnInput.providerThread;
+              yield* PubSub.publish(events, {
+                type: "turn.admitted",
+                driver: input.driver,
+                threadId: turnInput.threadId,
+                runId: turnInput.runId,
+                rootNodeId: turnInput.rootNodeId,
+                attemptId: turnInput.attemptId,
+                providerThreadId: turnInput.providerThread.id,
+                providerTurnId,
+                turnId: providerTurnId,
+                providerTurnOrdinal: turnInput.providerTurnOrdinal,
+                startedAt,
+                timestamp: startedAt,
+                ...(nativeThreadRef ? { nativeThreadRef } : {}),
+              });
               if (
                 turnInput.runOrdinal === (input.holdRunOrdinal ?? 1) &&
                 input.holdFirstTurn !== undefined
               ) {
                 if (input.heldRunningToolCall !== undefined) {
-                  const startedAt = yield* DateTime.now;
-                  yield* PubSub.publish(events, {
-                    type: "provider_turn.updated",
-                    driver: input.driver,
-                    providerTurn: {
-                      id: providerTurnId,
-                      providerThreadId: turnInput.providerThread.id,
-                      nodeId: turnInput.rootNodeId,
-                      runAttemptId: turnInput.attemptId,
-                      nativeTurnRef: null,
-                      ordinal: turnInput.runOrdinal,
-                      status: "running",
-                      startedAt,
-                      completedAt: null,
-                    },
-                  });
                   yield* PubSub.publish(events, {
                     type: "turn_item.updated",
                     driver: input.driver,
@@ -350,29 +350,8 @@ function makeTestAdapter(input: {
                 input.responseByThreadId?.[turnInput.threadId]?.[turnInput.runOrdinal] ??
                 input.responseByRunOrdinal[turnInput.runOrdinal] ??
                 `${input.driver} response for run ${turnInput.runOrdinal}`;
+              const contextUsage = input.contextUsageByRunOrdinal?.[turnInput.runOrdinal];
               const providerEvents: ReadonlyArray<ProviderAdapterV2Event> = [
-                {
-                  type: "provider_turn.updated",
-                  driver: input.driver,
-                  providerTurn: {
-                    id: providerTurnId,
-                    providerThreadId: turnInput.providerThread.id,
-                    nodeId: turnInput.rootNodeId,
-                    runAttemptId: turnInput.attemptId,
-                    nativeTurnRef: {
-                      driver: input.driver,
-                      nativeId: `native-turn:${turnInput.threadId}:${turnInput.runOrdinal}`,
-                      strength: "strong",
-                    },
-                    ordinal: turnInput.runOrdinal,
-                    status: terminalStatus,
-                    startedAt: eventTime,
-                    completedAt: eventTime,
-                    ...(input.promptDroppedRunOrdinals?.has(turnInput.runOrdinal)
-                      ? { promptDropped: true as const }
-                      : {}),
-                  },
-                },
                 {
                   type: "turn_item.updated",
                   driver: input.driver,
@@ -403,7 +382,24 @@ function makeTestAdapter(input: {
                 },
                 {
                   type: "turn.settled",
-                  origin: "host" as const,
+                  origin: "native",
+                  turnId: providerTurnId,
+                  timestamp: eventTime,
+                  ...(input.promptDroppedRunOrdinals?.has(turnInput.runOrdinal)
+                    ? { promptDropped: true as const }
+                    : {
+                        nativeEntryId: `native-turn:${turnInput.threadId}:${turnInput.runOrdinal}`,
+                      }),
+                  ...(nativeThreadRef?.nativeId != null
+                    ? { nativeSessionId: nativeThreadRef.nativeId }
+                    : {}),
+                  ...(contextUsage ? { contextUsage } : {}),
+                  providerThread: turnInput.providerThread,
+                  rootNodeId: turnInput.rootNodeId,
+                  attemptId: turnInput.attemptId,
+                  providerTurnOrdinal: turnInput.providerTurnOrdinal,
+                  startedAt,
+                  failureItemOrdinal: turnInput.runOrdinal * 100 + 2,
                   driver: input.driver,
                   providerThreadId: turnInput.providerThread.id,
                   providerTurnId,
@@ -411,7 +407,6 @@ function makeTestAdapter(input: {
                   ...(terminalStatus === "failed"
                     ? {
                         outcome: terminalStatus,
-                        failureItemOrdinal: turnInput.runOrdinal * 100 + 2,
                         failure:
                           input.failure ??
                           makeProviderFailure({
@@ -424,35 +419,8 @@ function makeTestAdapter(input: {
                   threadDisposition: input.brokenRunOrdinals?.has(turnInput.runOrdinal)
                     ? "broken"
                     : "reusable",
-                  ...(input.promptDroppedRunOrdinals?.has(turnInput.runOrdinal)
-                    ? { promptDropped: true as const }
-                    : {}),
                 },
               ];
-              const reportedUsage = input.tokenUsageByRunOrdinal?.[turnInput.runOrdinal];
-              const turnEvent = providerEvents[0];
-              if (reportedUsage && turnEvent?.type === "provider_turn.updated") {
-                yield* PubSub.publish(events, {
-                  ...turnEvent,
-                  providerTurn: {
-                    ...turnEvent.providerTurn,
-                    status: "running",
-                    completedAt: null,
-                    tokenUsage: { ...reportedUsage, updatedAt: DateTime.formatIso(eventTime) },
-                  },
-                });
-              }
-              if (input.brokenRunOrdinals?.has(turnInput.runOrdinal)) {
-                yield* PubSub.publish(events, {
-                  type: "provider_thread.updated",
-                  driver: input.driver,
-                  providerThread: {
-                    ...turnInput.providerThread,
-                    status: "error",
-                    updatedAt: eventTime,
-                  },
-                });
-              }
               for (const event of providerEvents) {
                 yield* PubSub.publish(events, event);
               }
@@ -603,7 +571,7 @@ describe("orchestration v2 provider switching", () => {
           ...(turnUsageScenario
             ? {
                 canReuseContextUsage: canReuseCodexContextUsage,
-                tokenUsageByRunOrdinal: {
+                contextUsageByRunOrdinal: {
                   2: {
                     usedTokens: replaceNative ? 30_000 : 37_321,
                     maxTokens: replaceNative
@@ -2929,38 +2897,6 @@ describe("orchestration v2 provider switching", () => {
         dispatchMode: { type: "start_immediately" },
       });
     });
-    const markClaudeTurnRunning = Effect.gen(function* () {
-      const projectionReads = yield* ProjectionStoreV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const [claudeRun] = (yield* projectionReads.getThreadProjection(threadId)).runs;
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make(`event:steer-provider-switch:${key}:first-turn-running`),
-            type: "provider-turn.updated",
-            threadId,
-            runId: claudeRun!.id,
-            nodeId: claudeRun!.rootNodeId!,
-            driver: PI_DRIVER,
-            providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
-            occurredAt: now,
-            payload: {
-              // The adapter's own turn id, so its completion ends this turn.
-              id: ProviderTurnId.make(`provider-turn:${PI_DRIVER}:${threadId}:1`),
-              providerThreadId: claudeRun!.providerThreadId!,
-              nodeId: claudeRun!.rootNodeId!,
-              runAttemptId: claudeRun!.activeAttemptId!,
-              nativeTurnRef: null,
-              ordinal: 1,
-              status: "running",
-              startedAt: now,
-              completedAt: null,
-            },
-          },
-        ],
-      });
-    });
     const steerToCodex = Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       return yield* orchestrator.dispatch({
@@ -2984,7 +2920,6 @@ describe("orchestration v2 provider switching", () => {
       capturedTurns,
       layer,
       startClaudeTurn,
-      markClaudeTurnRunning,
       steerToCodex,
     };
   });
@@ -3022,7 +2957,19 @@ describe("orchestration v2 provider switching", () => {
           if (phase === "is running") {
             yield* Deferred.await(harness.started);
             yield* worker.drain();
-            yield* harness.markClaudeTurnRunning;
+            yield* (yield* EventSink.EventSinkV2)
+              .stream({
+                threadId: harness.threadId,
+                eventType: "provider-turn.updated",
+                bounded: false,
+              })
+              .pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    event.type === "provider-turn.updated" && event.payload.status === "running",
+                ),
+                Stream.runHead,
+              );
           } else {
             const beforeSession = yield* projectionReads.getThreadProjection(harness.threadId);
             assert.include(["preparing", "starting"], beforeSession.runs[0]?.status);

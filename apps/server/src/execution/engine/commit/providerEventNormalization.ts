@@ -13,6 +13,7 @@ import type {
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
@@ -240,6 +241,26 @@ const normalizeSettledFailure = Effect.fnUntraced(function* (
   ];
 });
 
+function turnIdentity(
+  event: Extract<
+    ProviderAdapterV2Event,
+    { type: "turn.admitted" } | { type: "turn.settled"; origin: "native" }
+  >,
+) {
+  const nativeThreadRef =
+    event.type === "turn.admitted" ? event.nativeThreadRef : event.providerThread.nativeThreadRef;
+  return {
+    id: event.providerTurnId,
+    providerThreadId: event.providerThreadId,
+    nodeId: event.rootNodeId,
+    runAttemptId: event.attemptId,
+    nativeTurnRef: { driver: event.driver, nativeId: event.turnId, strength: "weak" as const },
+    ...(nativeThreadRef ? { nativeThreadRef } : {}),
+    ordinal: event.providerTurnOrdinal,
+    startedAt: event.startedAt,
+  };
+}
+
 const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRuntimeTurnSettled")(
   function* (
     deps: NormalizationDeps,
@@ -268,12 +289,13 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
               : {}),
           }
         : {}),
-      status: "idle" as const,
+      status: event.threadDisposition === "broken" ? ("error" as const) : ("idle" as const),
       updatedAt: event.timestamp,
     };
     const turn = {
-      ...event.providerTurn,
+      ...turnIdentity(event),
       status: event.outcome,
+      ...(event.promptDropped === true ? { promptDropped: true as const } : {}),
       completedAt: event.timestamp,
       ...(event.nativeEntryId
         ? { nativeTurnRef: { driver, nativeId: event.nativeEntryId, strength: "strong" as const } }
@@ -300,7 +322,12 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
             retainedNativeTurnIds: new Set(event.retainedEntryIds),
           })),
       // Preserve native branch reconciliation, interaction dismissal, then settled turn order.
-      ...(yield* deps.dismissNativeUserInputs(input, event.providerTurnId)),
+      ...(yield* deps.dismissNativeUserInputs(
+        input,
+        event.providerTurnId,
+        input.threadId,
+        event.retainedRuntimeRequestIds,
+      )),
       yield* deps.makeDomainEvent(input, {
         type: "provider-turn.updated",
         payload: turn,
@@ -515,6 +542,26 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
 ) {
   const { event } = input;
   switch (event.type) {
+    case "turn.started":
+      // Admission already persisted Stop ownership. A delayed ACK cannot reopen the turn.
+      return [];
+    case "turn.admitted": {
+      const providerTurn: OrchestrationV2ProviderTurn = {
+        ...turnIdentity(event),
+        status: "running",
+        completedAt: null,
+      };
+      return [
+        yield* deps.makeDomainEvent(input, {
+          type: "provider-turn.updated",
+          threadId: event.threadId,
+          runId: event.runId,
+          nodeId: event.rootNodeId,
+          occurredAt: event.timestamp,
+          payload: providerTurn,
+        }),
+      ];
+    }
     case "compaction.started":
     case "compaction.completed":
     case "interaction.requested":
@@ -539,26 +586,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
           payload: event.providerSession,
         }),
       ];
-    case "provider_thread.updated": {
-      const threadId = event.providerThread.appThreadId ?? input.threadId;
-      const updated = yield* deps.makeDomainEvent(input, {
-        type: "provider-thread.updated",
-        threadId,
-        payload: event.providerThread,
-      });
-      return event.retainedNativeTurnIds === undefined
-        ? [updated]
-        : [
-            updated,
-            ...(yield* deps.rollBackRewoundRuns(input, {
-              threadId,
-              providerThreadId: event.providerThread.id,
-              retainedNativeTurnIds: new Set(event.retainedNativeTurnIds),
-            })),
-          ];
-    }
-    case "provider_turn.updated":
-      return yield* normalizeProviderTurn(deps, input, event);
     case "node.updated":
       // Adapters send an unchanged node again with each text delta. Compare with the stored node.
       if (yield* deps.projections.isNodeStored(event.node)) return [];
@@ -608,27 +635,4 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
         ? yield* normalizeRuntimeTurnSettled(deps, input, event)
         : yield* normalizeSettledFailure(deps, input, event);
   }
-});
-
-const normalizeProviderTurn = Effect.fn("ProviderEventIngestor.normalizeProviderTurn")(function* (
-  deps: NormalizationDeps,
-  input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { type: "provider_turn.updated" }>,
-) {
-  return [
-    ...(["completed", "interrupted", "failed", "cancelled"].includes(event.providerTurn.status)
-      ? yield* deps.dismissNativeUserInputs(
-          input,
-          event.providerTurn.id,
-          event.threadId,
-          event.retainedRuntimeRequestIds,
-        )
-      : []),
-    yield* deps.makeDomainEvent(input, {
-      type: "provider-turn.updated",
-      ...(event.threadId === undefined ? {} : { threadId: event.threadId }),
-      payload: event.providerTurn,
-      nodeId: event.providerTurn.nodeId,
-    }),
-  ];
 });

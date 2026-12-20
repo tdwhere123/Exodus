@@ -255,15 +255,13 @@ const runningTurnId = Effect.fn("PiModelEvidenceFixture.runningTurnId")(function
   runtime,
 }: Effect.Success<ReturnType<typeof launch>>) {
   const active = (yield* runtime.events.pipe(
-    Stream.filter(
-      (event) => event.type === "provider_turn.updated" && event.providerTurn.status === "running",
-    ),
+    Stream.filter((event) => event.type === "turn.admitted"),
     Stream.take(1),
     Stream.runCollect,
     Effect.timeout("5 seconds"),
   ))[0];
-  if (active?.type !== "provider_turn.updated") return yield* Effect.die("Expected a running turn");
-  return active.providerTurn.id;
+  if (active?.type !== "turn.admitted") return yield* Effect.die("Expected an admitted turn");
+  return active.providerTurnId;
 });
 
 it.live("submits image-bearing steer evidence when Pi replaces blocked images", () =>

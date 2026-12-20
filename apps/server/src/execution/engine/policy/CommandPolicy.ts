@@ -1,3 +1,4 @@
+import { isScheduledFreshRun } from "./messages/contextBoundary.ts";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
@@ -271,6 +272,17 @@ function resolveDeliveryIntent(
       return { type: "queue_after_active" };
     }
     return { type: "restart_active", targetRunId: activeRun.id };
+  }
+  // Automatic follow-ups belong after a pending context reset, never in the old conversation.
+  if (
+    projection.runs.some(
+      (run) =>
+        run.status === "queued" &&
+        run.freshContext === true &&
+        !isScheduledFreshRun(run, projection.turnItems),
+    )
+  ) {
+    return { type: "queue_after_active" };
   }
   // A run can be active before its provider turn starts or after it finishes.
   // Queue automatic input in those gaps so steering cannot reject the message.

@@ -33,6 +33,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
   scope,
   eventSink,
   writeFinalRunEvents,
+  streamState,
   terminalEvent,
   latestTurnItemOrdinal,
   latestProviderThread,
@@ -61,6 +62,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
   Pick<ReturnType<typeof makeRunTerminalEvents>, "writeFinalRunEvents"> &
   Pick<
     Effect.Success<ReturnType<typeof initializeRunStream>>,
+    | "streamState"
     | "terminalEvent"
     | "latestTurnItemOrdinal"
     | "latestProviderThread"
@@ -198,9 +200,9 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
               return;
             }
             const providerThread = yield* Ref.get(latestProviderThread);
-            // Stop background work too; the failed consumer cannot persist terminal events.
+            // Routing sees a terminal before persistence. Until commit, the turn still needs recovery.
             const abandonedProviderTurn =
-              routing.rootProviderTurnId !== null && !routing.rootTurnEnded
+              routing.rootProviderTurnId !== null && (yield* Ref.get(terminalEvent)) === null
                 ? yield* input.session
                     .interruptTurn({
                       providerThread,
@@ -218,8 +220,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
                         ).pipe(Effect.as(false)),
                       ),
                       // A failed interrupt leaves the stored turn running so the next start
-                      // retries it. The snapshot is cached before it is published, so it may
-                      // not be stored: replay a terminal one as-is.
+                      // retries it. Only committed records can supply the recovery snapshot.
                       Effect.map((interrupted) =>
                         !interrupted || rootProviderTurn === null
                           ? null
@@ -236,8 +237,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
             const latestItemOrdinal = yield* Ref.get(latestTurnItemOrdinal);
             const openSubagents = yield* Ref.get(openRunOwnedSubagents);
             const droppedPrompt =
-              (yield* Ref.get(terminalEvent))?.promptDropped === true ||
-              rootProviderTurn?.promptDropped === true;
+              streamState.promptDropped || rootProviderTurn?.promptDropped === true;
             const recoveredHandoffs =
               droppedPrompt && input.loadDroppedInlineHandoffs !== undefined
                 ? yield* input.loadDroppedInlineHandoffs()

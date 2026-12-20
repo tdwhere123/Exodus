@@ -18,8 +18,6 @@ export interface ProviderEventRoutingState {
   // After root settlement, new children belong to the live run unless their coordinator still holds this run open.
   readonly rootTurnEnded: boolean;
   readonly workflowMemberParents: ReadonlyMap<ThreadId, ThreadId>;
-  readonly ownedProviderThreadIds: ReadonlySet<ProviderThreadId>;
-  readonly ownedProviderTurns: ReadonlyMap<ProviderTurnId, ProviderThreadId>;
   readonly inheritedBackgroundTurnItems: ReadonlyMap<TurnItemId, OrchestrationV2Run["id"]>;
   readonly rootProviderTurnId: ProviderTurnId | null;
 }
@@ -95,20 +93,11 @@ export function makeProviderEventRoutingState(input: {
   readonly inheritedBackgroundTurnItems?: ReadonlyArray<InheritedBackgroundTurnItemRoute>;
   readonly providerTurnId: ProviderTurnId | null;
   readonly relatedThreadIds?: ReadonlyArray<ThreadId>;
-  readonly relatedProviderThreadIds?: ReadonlyArray<ProviderThreadId>;
 }): ProviderEventRoutingState {
   return {
     ownedThreadIds: new Set([input.identity.threadId, ...(input.relatedThreadIds ?? [])]),
     rootTurnEnded: false,
     workflowMemberParents: new Map(),
-    ownedProviderThreadIds: new Set([
-      input.identity.providerThreadId,
-      ...(input.relatedProviderThreadIds ?? []),
-    ]),
-    ownedProviderTurns:
-      input.providerTurnId === null
-        ? new Map()
-        : new Map([[input.providerTurnId, input.identity.providerThreadId]]),
     inheritedBackgroundTurnItems: new Map(
       (input.inheritedBackgroundTurnItems ?? []).map((item) => [item.id, item.runId]),
     ),
@@ -184,13 +173,7 @@ function routeSubagentUpdate(
   ) {
     const ownedThreadIds = new Set(state.ownedThreadIds);
     ownedThreadIds.delete(moved.childThreadId);
-    const ownedProviderThreadIds = new Set(state.ownedProviderThreadIds);
-    if (moved.providerThreadId !== null) ownedProviderThreadIds.delete(moved.providerThreadId);
-    const ownedProviderTurns = new Map(state.ownedProviderTurns);
-    for (const [turnId, threadId] of ownedProviderTurns) {
-      if (threadId === moved.providerThreadId) ownedProviderTurns.delete(turnId);
-    }
-    return [false, { ...state, ownedThreadIds, ownedProviderThreadIds, ownedProviderTurns }];
+    return [false, { ...state, ownedThreadIds }];
   }
   const belongs = ownsRun(event.subagent.runId) || ownsChildThread(event.subagent.threadId);
   const coordinator = event.subagent;
@@ -260,57 +243,35 @@ export function routeProviderEvent(
   state: ProviderEventRoutingState,
 ): readonly [boolean, ProviderEventRoutingState] {
   const ownership = runEventOwnership(input, state);
-  const { ownsRun, ownsChildThread, ownsThread, adoptsEarlierPlan } = ownership;
-  const addProviderThread = (providerThreadId: ProviderThreadId): ProviderEventRoutingState => ({
-    ...state,
-    ownedProviderThreadIds: new Set([...state.ownedProviderThreadIds, providerThreadId]),
-  });
-  const addProviderTurn = (
-    providerTurnId: ProviderTurnId,
-    providerThreadId: ProviderThreadId,
-    root: boolean,
-  ): ProviderEventRoutingState => ({
-    ...state,
-    ownedProviderTurns: new Map(state.ownedProviderTurns).set(providerTurnId, providerThreadId),
-    rootProviderTurnId: root ? providerTurnId : state.rootProviderTurnId,
-  });
-
+  const { ownsRun, ownsChildThread, adoptsEarlierPlan } = ownership;
   switch (event.type) {
+    case "turn.started":
+    case "turn.admitted": {
+      const belongs =
+        event.threadId === input.threadId &&
+        event.runId === input.runId &&
+        event.attemptId === input.attemptId &&
+        event.providerThreadId === input.providerThreadId &&
+        event.turnId === event.providerTurnId &&
+        !state.rootTurnEnded &&
+        (state.rootProviderTurnId === null || state.rootProviderTurnId === event.providerTurnId);
+      if (!belongs) return [false, state];
+      // Only admission establishes ownership. An ACK never reopens a recovered turn.
+      if (event.type === "turn.started")
+        return [state.rootProviderTurnId === event.providerTurnId, state];
+      return [true, { ...state, rootProviderTurnId: event.providerTurnId }];
+    }
     case "provider_session.updated":
       return [false, state];
     case "app_thread.created":
       return routeThreadCreated(event, input, state);
-    case "provider_thread.updated": {
-      const belongs =
-        state.ownedProviderThreadIds.has(event.providerThread.id) ||
-        (event.providerThread.appThreadId !== null && ownsThread(event.providerThread.appThreadId));
-      return belongs ? [true, addProviderThread(event.providerThread.id)] : [false, state];
-    }
-    case "provider_turn.updated": {
-      const isRoot = event.providerTurn.runAttemptId === input.attemptId;
-      const belongs =
-        isRoot ||
-        (event.providerTurn.providerThreadId !== input.providerThreadId &&
-          state.ownedProviderThreadIds.has(event.providerTurn.providerThreadId)) ||
-        state.ownedProviderTurns.has(event.providerTurn.id) ||
-        (event.threadId !== undefined && ownsChildThread(event.threadId));
-      return belongs
-        ? [
-            true,
-            addProviderTurn(event.providerTurn.id, event.providerTurn.providerThreadId, isRoot),
-          ]
-        : [false, state];
-    }
     case "node.updated": {
       const belongs =
         ownsRun(event.node.runId) ||
         ownsChildThread(event.node.threadId) ||
         ((event.node.kind === "todo_list" || event.node.kind === "plan") &&
           adoptsEarlierPlan(event.node.threadId));
-      if (!belongs || event.node.providerThreadId === null) {
-        return [belongs, state];
-      }
-      return [true, addProviderThread(event.node.providerThreadId)];
+      return [belongs, state];
     }
     case "subagent.updated":
       return routeSubagentUpdate(event, input, state, ownership);
@@ -343,7 +304,14 @@ export function routeProviderEvent(
     case "turn_item.updated":
       return routeTurnItemUpdate(event, input, state, ownership);
     case "turn.settled":
-      return event.providerTurnId === state.rootProviderTurnId
+      return !state.rootTurnEnded &&
+        (event.origin === "host" ||
+          (event.attemptId === input.attemptId &&
+            event.providerThread.id === input.providerThreadId &&
+            event.providerThread.appThreadId === input.threadId &&
+            event.turnId === event.providerTurnId)) &&
+        event.providerThreadId === input.providerThreadId &&
+        event.providerTurnId === state.rootProviderTurnId
         ? [true, { ...state, rootTurnEnded: true }]
         : [false, state];
   }

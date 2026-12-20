@@ -1473,22 +1473,26 @@ describe("OrchestratorMcpService thread stop", () => {
               updatedAt: now,
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
-          startTurn: (turn) =>
-            Queue.offer(events, {
-              type: "provider_turn.updated",
+          startTurn: (turn) => {
+            const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+            return Queue.offer(events, {
+              type: "turn.admitted",
               driver,
-              providerTurn: {
-                id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                providerThreadId: turn.providerThread.id,
-                nodeId: turn.rootNodeId,
-                runAttemptId: turn.attemptId,
-                nativeTurnRef: null,
-                ordinal: turn.providerTurnOrdinal,
-                status: "running",
-                startedAt: now,
-                completedAt: null,
-              },
-            }).pipe(Effect.asVoid),
+              threadId: turn.threadId,
+              runId: turn.runId,
+              rootNodeId: turn.rootNodeId,
+              attemptId: turn.attemptId,
+              providerThreadId: turn.providerThread.id,
+              providerTurnId,
+              turnId: providerTurnId,
+              providerTurnOrdinal: turn.providerTurnOrdinal,
+              startedAt: now,
+              timestamp: now,
+              ...(turn.providerThread.nativeThreadRef
+                ? { nativeThreadRef: turn.providerThread.nativeThreadRef }
+                : {}),
+            }).pipe(Effect.asVoid);
+          },
           steerTurn: () => Effect.die("unused"),
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.die("unused"),

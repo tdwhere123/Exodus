@@ -1,8 +1,6 @@
+import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
 import type {
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-} from "@exodus/contracts/execution";
-import type {
+  ProviderTurnId,
   ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
@@ -15,7 +13,7 @@ type Resolution = Extract<AgentRuntimeEvent, { type: "interaction.resolved" }>;
 interface RuntimeTurn {
   readonly threadId: ThreadId;
   readonly providerThread: OrchestrationV2ProviderThread;
-  readonly providerTurn: OrchestrationV2ProviderTurn;
+  readonly providerTurnId: ProviderTurnId;
 }
 
 // One owner per physical runtime. Reopening a logical session must not carry its
@@ -46,28 +44,23 @@ export class RuntimeTurnOwner<
   }
 
   claim(turn: Turn) {
-    if (
-      this.#active ||
-      !this.owns(turn.providerThread) ||
-      turn.threadId !== this.threadId ||
-      turn.providerTurn.providerThreadId !== turn.providerThread.id
-    )
+    if (this.#active || !this.owns(turn.providerThread) || turn.threadId !== this.threadId)
       return false;
     this.#active = turn;
     return true;
   }
 
   current(id: string | undefined) {
-    return this.#active?.providerTurn.id === id ? this.#active : undefined;
+    return this.#active?.providerTurnId === id ? this.#active : undefined;
   }
 
   // An interrupted startup or late terminal must never release the next turn.
   release(turn: Turn) {
     if (this.#active !== turn) return;
-    const { id } = turn.providerTurn;
+    const { providerTurnId } = turn;
     this.#active = undefined;
     for (const [key, entry] of this.#pending) {
-      if (entry.turnId === id) this.#pending.delete(key);
+      if (entry.turnId === providerTurnId) this.#pending.delete(key);
     }
   }
 

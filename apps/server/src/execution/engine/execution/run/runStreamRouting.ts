@@ -10,11 +10,7 @@ import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
-import {
-  committedChildUpdates,
-  detachChildProjection,
-  isTerminalProviderTurnStatus,
-} from "../childRunLifecycle.ts";
+import { committedChildUpdates, detachChildProjection } from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
@@ -33,12 +29,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   routeIdentity,
   eventRouting,
   rootRunFinalized,
-  providerThreadOwnerLost,
-  activeChildProviderTurns,
   activeChildSubagents,
   activeBackgroundTurnItems,
   openRunOwnedSubagents,
-  childSnapshotPendingWork,
   assistantStreaming,
   finalizeRootRun,
   trackChildLifecycle,
@@ -62,12 +55,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     | "routeIdentity"
     | "eventRouting"
     | "rootRunFinalized"
-    | "providerThreadOwnerLost"
-    | "activeChildProviderTurns"
     | "activeChildSubagents"
     | "activeBackgroundTurnItems"
     | "openRunOwnedSubagents"
-    | "childSnapshotPendingWork"
     | "assistantStreaming"
     | "finalizeRootRun"
     | "trackChildLifecycle"
@@ -83,6 +73,13 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   const routeEvent = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
     const previous = yield* Ref.get(eventRouting);
     const [accepted, routing] = routeProviderEvent(event, routeIdentity, previous);
+    if (
+      (event.type === "turn.admitted" ||
+        event.type === "turn.started" ||
+        (event.type === "turn.settled" && event.origin === "native")) &&
+      event.rootNodeId !== input.rootNode.id
+    )
+      return { event, accepted: false };
     yield* Ref.set(eventRouting, routing);
     if (
       event.type === "subagent.updated" &&
@@ -104,14 +101,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
           ),
       );
       yield* Ref.update(
-        activeChildProviderTurns,
-        (current) => new Set([...current].filter((id) => routing.ownedProviderTurns.has(id))),
-      );
-      // Routing now rejects the moved thread's snapshots, so none would clear its entry.
-      for (const id of childSnapshotPendingWork) {
-        if (!routing.ownedProviderThreadIds.has(id)) childSnapshotPendingWork.delete(id);
-      }
-      yield* Ref.update(
         activeBackgroundTurnItems,
         (current) => new Set([...current].filter((id) => !detached.itemIds.has(id))),
       );
@@ -123,10 +112,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     event: ProviderAdapterV2Event,
     deliveredEvent: ProviderAdapterV2Event,
   ) {
-    const rootTerminalAlreadySeen = (yield* Ref.get(terminalEvent)) !== null;
     const isRootProviderThreadUpdate =
-      (event.type === "provider_thread.updated" ||
-        (event.type === "turn.settled" && event.origin === "native")) &&
+      event.type === "turn.settled" &&
+      event.origin === "native" &&
       event.providerThread.id === input.providerThread.id;
     const storedEvents = yield* providerEventIngestor.ingestNormalized({
       providerSessionId: input.providerSessionId,
@@ -136,36 +124,30 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       nodeId: input.rootNode.id,
       event: deliveredEvent,
       ...(isRootProviderThreadUpdate ||
-      (event.type === "interaction.requested" && event.threadId === input.run.threadId)
-        ? isRootProviderThreadUpdate && rootTerminalAlreadySeen
-          ? {
-              writeIfProviderThreadOwner: {
-                providerThreadId: input.providerThread.id,
-                runId: input.run.id,
-                activeAttemptId: input.attempt.id,
-                expectedLastRunOrdinal: input.run.ordinal,
-              },
-            }
-          : {
-              writeIfRunCurrent: {
-                runId: input.run.id,
-                activeAttemptId: input.attempt.id,
-                expectedStatus: "running" as const,
-              },
-            }
+      ((event.type === "interaction.requested" || event.type === "turn.admitted") &&
+        event.threadId === input.run.threadId)
+        ? {
+            writeIfRunCurrent: {
+              runId: input.run.id,
+              activeAttemptId: input.attempt.id,
+              expectedStatus: "running" as const,
+            },
+          }
         : {}),
     });
-    if (isRootProviderThreadUpdate && rootTerminalAlreadySeen && storedEvents.length === 0) {
-      yield* Ref.set(providerThreadOwnerLost, true);
-    }
-    if (event.type === "turn.settled") {
-      for (const { event: committed } of storedEvents) {
-        if (committed.type === "provider-thread.updated") {
-          yield* Ref.set(latestProviderThread, committed.payload);
-          streamState.rootSnapshotPendingWork = false;
-        } else if (committed.type === "provider-turn.updated") {
-          yield* Ref.set(latestRootProviderTurn, committed.payload);
-        }
+    for (const { event: committed } of storedEvents) {
+      if (
+        committed.type === "provider-turn.updated" &&
+        committed.payload.runAttemptId === input.attempt.id &&
+        committed.payload.providerThreadId === input.providerThread.id
+      ) {
+        yield* Ref.set(latestRootProviderTurn, committed.payload);
+      }
+      if (
+        committed.type === "provider-thread.updated" &&
+        committed.payload.id === input.providerThread.id
+      ) {
+        yield* Ref.set(latestProviderThread, committed.payload);
       }
     }
     for (const update of committedChildUpdates(deliveredEvent, storedEvents)) {
@@ -235,28 +217,20 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     accepted: boolean;
   }) {
     if (!accepted) return;
-    if (
-      event.type === "provider_turn.updated" &&
-      event.providerTurn.runAttemptId === input.attempt.id &&
-      event.providerTurn.providerThreadId === input.providerThread.id
-    ) {
-      yield* Ref.set(latestRootProviderTurn, event.providerTurn);
-    }
+    // Recovery still needs the dropped prompt if committing the settlement fails.
+    if (event.type === "turn.settled" && event.promptDropped === true)
+      streamState.promptDropped = true;
     let storedEventCount = 0;
     const deliveredEvent = assistantStreaming.filter(
       event,
       DateTime.toEpochMillis(yield* DateTime.now),
     );
-    const startedRootTurn =
-      event.type === "provider_turn.updated" &&
-      event.providerTurn.runAttemptId === input.attempt.id &&
-      event.providerTurn.providerThreadId === input.providerThread.id &&
-      !isTerminalProviderTurnStatus(event.providerTurn.status) &&
-      !streamState.rootTurnOwnershipChecked
-        ? event.providerTurn
+    const startedRootTurnId =
+      event.type === "turn.admitted" && !streamState.rootTurnOwnershipChecked
+        ? event.providerTurnId
         : undefined;
     const shouldStartProviderTurn = input.shouldStartProviderTurn;
-    if (deliveredEvent && startedRootTurn !== undefined && shouldStartProviderTurn) {
+    if (deliveredEvent && startedRootTurnId !== undefined && shouldStartProviderTurn) {
       const [stored, ownership] = yield* threadCommands.withLock(
         input.run.threadId,
         Effect.gen(function* () {
@@ -273,10 +247,10 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
               .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
               .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
       streamState.rootTurnOwnershipChecked = true;
-      if (!owned)
+      if (!owned || storedEventCount === 0)
         yield* interruptLateTurn(
           input,
-          startedRootTurn.id,
+          startedRootTurnId,
           yield* Ref.get(latestProviderThread),
         ).pipe(Effect.forkIn(scope));
     } else if (deliveredEvent) {
@@ -286,20 +260,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       if (held && !reservedHeldTurnItemIds.has(held.turnItemId)) {
         yield* turnItemPositions.allocate(held);
         reservedHeldTurnItemIds.add(held.turnItemId);
-      }
-    }
-    if (event.type === "provider_thread.updated") {
-      if (event.providerThread.id === input.providerThread.id && storedEventCount > 0) {
-        yield* Ref.set(latestProviderThread, event.providerThread);
-        streamState.rootSnapshotPendingWork =
-          event.pendingBackgroundWork === true ||
-          (event.providerThread.pendingBackgroundTasks?.length ?? 0) > 0;
-      } else if (event.providerThread.id !== input.providerThread.id) {
-        if (event.pendingBackgroundWork === true) {
-          childSnapshotPendingWork.add(event.providerThread.id);
-        } else if (event.pendingBackgroundWork === false) {
-          childSnapshotPendingWork.delete(event.providerThread.id);
-        }
       }
     }
     const ordered =

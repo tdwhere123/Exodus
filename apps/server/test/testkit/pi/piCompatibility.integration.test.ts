@@ -305,11 +305,11 @@ describe("Pinned Pi RPC compatibility", () => {
         );
         const message = events.findLast((event) => event.type === "content.delta");
         expect(message).toMatchObject({ delta: "Active stream", kind: "text" });
-        const active = events.findLast((event) => event.type === "provider_turn.updated");
-        expect(active?.providerTurn.status).toBe("running");
+        const active = events.findLast((event) => event.type === "turn.admitted");
+        expect(active?.type).toBe("turn.admitted");
         yield* session.runtime.interruptTurn({
           providerThread: session.thread,
-          providerTurnId: active!.providerTurn.id,
+          providerTurnId: active!.providerTurnId,
         });
         const interrupted = yield* collectTurn(session.runtime);
         expect(interrupted.at(-1)).toMatchObject({

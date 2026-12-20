@@ -328,7 +328,6 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
         instanceId,
         openInput,
         idAllocator,
-        emit,
         state,
         openUnderlying,
       }),

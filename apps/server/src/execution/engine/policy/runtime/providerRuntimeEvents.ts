@@ -7,6 +7,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  RunAttemptId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -17,9 +18,9 @@ import {
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderRef,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   TurnTokenUsage,
@@ -74,7 +75,10 @@ const NativeSettlement = {
     }),
   ),
   providerThread: OrchestrationV2ProviderThread,
-  providerTurn: OrchestrationV2ProviderTurn,
+  rootNodeId: NodeId,
+  attemptId: RunAttemptId,
+  providerTurnOrdinal: PositiveInt,
+  startedAt: Schema.DateTimeUtc,
   failureItemOrdinal: PositiveInt,
 };
 const TurnSettled = Schema.Union([
@@ -187,7 +191,28 @@ const RuntimeInteractionOwner = {
   }),
 };
 
+const RuntimeTurnStartOwner = {
+  driver: ProviderDriverKind,
+  threadId: ThreadId,
+  runId: RunId,
+  rootNodeId: NodeId,
+  attemptId: RunAttemptId,
+  providerThreadId: ProviderThreadId,
+  providerTurnId: ProviderTurnId,
+  timestamp: Schema.DateTimeUtc,
+  turnId: Schema.String,
+};
+
 export const ProviderAdapterV2Event = Schema.Union([
+  // Admission exposes Stop ownership before dispatch; the native ACK confirms the same turn.
+  Schema.Struct({
+    ...RuntimeTurnStartOwner,
+    type: Schema.Literal("turn.admitted"),
+    providerTurnOrdinal: PositiveInt,
+    startedAt: Schema.DateTimeUtc,
+    nativeThreadRef: Schema.optional(OrchestrationV2ProviderRef),
+  }),
+  Schema.Struct({ ...RuntimeTurnStartOwner, type: Schema.Literal("turn.started") }),
   Schema.Struct({ ...RuntimeCompactionOwner, type: Schema.Literal("compaction.started") }),
   Schema.Struct({
     ...RuntimeCompactionOwner,
@@ -253,24 +278,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     type: Schema.Literal("provider_session.updated"),
     driver: ProviderDriverKind,
     providerSession: OrchestrationV2ProviderSession,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("provider_thread.updated"),
-    driver: ProviderDriverKind,
-    providerThread: OrchestrationV2ProviderThread,
-    /** Work remaining at this point in the event stream, including native continuations. */
-    pendingBackgroundWork: Schema.optional(Schema.Boolean),
-    /** Persist idle background snapshots before a run subscriber exists. */
-    sessionScoped: Schema.optional(Schema.Boolean),
-    retainedNativeTurnIds: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("provider_turn.updated"),
-    driver: ProviderDriverKind,
-    threadId: Schema.optional(ThreadId),
-    providerTurn: OrchestrationV2ProviderTurn,
-    /** Questions kept open after this turn ends; the rest of the turn's are dismissed. */
-    retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   }),
   Schema.Struct({
     type: Schema.Literal("node.updated"),

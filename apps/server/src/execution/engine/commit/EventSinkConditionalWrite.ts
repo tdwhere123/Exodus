@@ -6,13 +6,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type {
-  CommandId,
-  ProviderThreadId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { CommandId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -157,69 +151,6 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
     );
   });
 
-const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
-  input: ConditionalWriteDeps<NE, GE, AE, CE>,
-) =>
-  Effect.fn("orchestrationV2.EventSink.writeIfProviderThreadOwner")(function* (writeInput: {
-    readonly guardPendingRuntimeClosures?: boolean;
-    readonly commandId?: CommandId;
-    readonly providerThreadId: ProviderThreadId;
-    readonly runId: RunId;
-    readonly activeAttemptId: RunAttemptId;
-    readonly expectedLastRunOrdinal: number;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  }) {
-    yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": writeInput.commandId ?? null,
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.provider_thread_id": writeInput.providerThreadId,
-      "orchestration_v2.run_id": writeInput.runId,
-      "orchestration_v2.active_attempt_id": writeInput.activeAttemptId,
-      "orchestration_v2.expected_last_run_ordinal": writeInput.expectedLastRunOrdinal,
-    });
-
-    return yield* input.commitThenPublish(
-      input.projectedThreadIds(writeInput.events),
-      Effect.gen(function* () {
-        const rows = yield* input.sql<{
-          readonly active_attempt_id: string | null;
-          readonly last_run_ordinal: number | null;
-        }>`
-            SELECT
-              json_extract(r.payload_json, '$.activeAttemptId') AS active_attempt_id,
-              p.last_run_ordinal
-            FROM orchestration_v2_projection_provider_threads p
-            JOIN exodus_runs r
-              ON r.run_id = ${writeInput.runId}
-             AND r.thread_id = p.thread_id
-            WHERE p.provider_thread_id = ${writeInput.providerThreadId}
-            LIMIT 1
-          `;
-        const current = rows[0];
-        if (
-          current === undefined ||
-          current.active_attempt_id !== writeInput.activeAttemptId ||
-          current.last_run_ordinal !== writeInput.expectedLastRunOrdinal
-        ) {
-          return {
-            committed: false as const,
-            storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
-          };
-        }
-
-        const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
-          commandId: writeInput.commandId,
-          guardPendingRuntimeClosures: writeInput.guardPendingRuntimeClosures,
-        });
-        return { committed: true as const, storedEvents, outcomes };
-      }),
-      (result) =>
-        result.committed
-          ? input.publishStoredEvents(result.storedEvents, result.outcomes)
-          : Effect.void,
-    );
-  });
-
 const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
   readStoredPayload: Effect.Effect<ReadonlyArray<{ readonly payload_json: string }>, E>,
@@ -325,7 +256,6 @@ export const makeEventSinkConditionalWrite = <NE, GE, AE, CE>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
 ) => ({
   writeIfRunCurrentEffect: writeIfRunCurrentEffect(input),
-  writeIfProviderThreadOwnerEffect: writeIfProviderThreadOwnerEffect(input),
   writeIfProviderThreadUnchangedEffect: writeIfProviderThreadUnchangedEffect(input),
   writeIfTurnItemUnchangedEffect: writeIfTurnItemUnchangedEffect(input),
   writeIfSubagentUnchangedEffect: writeIfSubagentUnchangedEffect(input),

@@ -3,7 +3,6 @@
  * server execution-engine session runtime.
  */
 import { isCompactionCommandMessage } from "@exodus/contracts/execution";
-import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
 import {
   MessageId,
   PositiveInt,
@@ -69,32 +68,20 @@ const finishStoppedRuntime = Effect.fn("AgentRuntimeBridge.finishStoppedRuntime"
 
 const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.startTurn")(function* (turnInput: ProviderAdapterV2TurnInput) {
-    const turnIdStr = idAllocator.derive.providerTurn({
+    const providerTurnId = idAllocator.derive.providerTurn({
       driver,
       nativeTurnId: `${turnInput.runId}:${turnInput.providerTurnOrdinal}`,
     });
-    const t = yield* DateTime.now;
-    const providerTurn: OrchestrationV2ProviderTurn = {
-      id: turnIdStr,
-      providerThreadId: turnInput.providerThread.id,
-      nodeId: turnInput.rootNodeId,
-      runAttemptId: turnInput.attemptId,
-      nativeTurnRef: { driver, nativeId: turnIdStr, strength: "weak" },
-      ...(turnInput.providerThread.nativeThreadRef === null
-        ? {}
-        : { nativeThreadRef: turnInput.providerThread.nativeThreadRef }),
-      ordinal: PositiveInt.make(Math.max(1, turnInput.providerTurnOrdinal)),
-      status: "running",
-      startedAt: t,
-      completedAt: null,
-    };
     const turn: BridgeTurnContext = {
       threadId: turnInput.threadId,
       runId: turnInput.runId,
       runOrdinal: turnInput.runOrdinal,
       rootNodeId: turnInput.rootNodeId,
       providerThread: turnInput.providerThread,
-      providerTurn,
+      providerTurnId,
+      attemptId: turnInput.attemptId,
+      providerTurnOrdinal: PositiveInt.make(turnInput.providerTurnOrdinal),
+      startedAt: yield* DateTime.now,
       toolItems: new Map(),
       contentPositions: new Map(),
       nextItemOrdinal: 1,
@@ -118,22 +105,33 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
     // Stop discovers the provider turn from this event; never wait for Pi's ACK
     // to publish ownership. The run service owns durable startup failure.
     yield* emit({
-      type: "provider_turn.updated",
+      type: "turn.admitted",
       driver,
       threadId: turn.threadId,
-      providerTurn,
+      runId: turn.runId,
+      rootNodeId: turn.rootNodeId,
+      attemptId: turnInput.attemptId,
+      providerThreadId: turn.providerThread.id,
+      providerTurnId: turn.providerTurnId,
+      turnId: turn.providerTurnId,
+      providerTurnOrdinal: turn.providerTurnOrdinal,
+      startedAt: turn.startedAt,
+      timestamp: turn.startedAt,
+      ...(turn.providerThread.nativeThreadRef
+        ? { nativeThreadRef: turn.providerThread.nativeThreadRef }
+        : {}),
     }).pipe(
       Effect.andThen(() => {
         if (
           turn.abortRequested ||
           state.currentRuntime !== runtime ||
-          runtime.owner.current(turnIdStr) !== turn
+          runtime.owner.current(providerTurnId) !== turn
         ) {
           return Effect.fail("Turn cancelled before dispatch.");
         }
         return runtime.session
           .startTurn({
-            turnId: turnIdStr,
+            turnId: providerTurnId,
             prompt: turnInput.message.text,
             attachments: turnInput.message.attachments,
             modelSelection: turnInput.modelSelection,
@@ -146,7 +144,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
           })
           .pipe(
             Effect.flatMap((started) =>
-              started.turnId === turnIdStr
+              started.turnId === providerTurnId
                 ? Effect.void
                 : Effect.fail("The driver acknowledged a different turn."),
             ),

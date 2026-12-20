@@ -249,10 +249,6 @@ export function finishedCommandOutput(event: ProviderAdapterV2Event) {
 
 export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): ThreadId | undefined {
   switch (event.type) {
-    case "provider_thread.updated":
-      return event.sessionScoped === true
-        ? (event.providerThread.appThreadId ?? undefined)
-        : undefined;
     case "interaction.requested":
     case "interaction.resolved":
       return event.providerTurnId === null ? event.threadId : undefined;

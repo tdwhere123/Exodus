@@ -12,7 +12,6 @@ import {
   CommandId,
   type NodeId,
   type ProviderSessionId,
-  type ProviderThreadId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
@@ -88,7 +87,6 @@ export interface RunExecutionServiceV2StartRootRunInput {
     ProjectionStoreV2Error
   >;
   readonly relatedThreadIds?: ReadonlyArray<ThreadId>;
-  readonly relatedProviderThreadIds?: ReadonlyArray<ProviderThreadId>;
   readonly shouldStartProviderTurn?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly shouldFinalizeRun?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;

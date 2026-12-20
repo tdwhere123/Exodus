@@ -35,6 +35,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Pi turn admission now establishes Stop ownership before dispatch. A native
+acknowledgement cannot reopen a settled turn. The commit path builds the
+turn record from the admitted identity and records the native result once.
+Failed settlement writes still interrupt live work and preserve dropped
+input for recovery. Automatic sends queue behind a pending context reset.
+
 Workspace checkpoint records now generate their indexed fields in SQLite.
 Capture, rollback and retention share those records. The release manifest
 rejects profiles that still carry the old projection schema.

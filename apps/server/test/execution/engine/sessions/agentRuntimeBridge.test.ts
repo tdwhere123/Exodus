@@ -382,10 +382,9 @@ describe("AgentRuntimeBridge", () => {
               )!;
               assert.isUndefined(settled.contextUsage);
               assert.strictEqual(settled.tokenUsage?.usageStatus, "partial");
-              assert.isFalse(
-                adapted.some(
-                  (e) => e.type === "provider_turn.updated" && e.providerTurn.status !== "running",
-                ),
+              assert.lengthOf(
+                adapted.filter((event) => event.type === "turn.admitted"),
+                1,
               );
 
               const rolled = yield* runtime.rollbackThread({
@@ -731,12 +730,12 @@ describe("AgentRuntimeBridge", () => {
               ],
             );
             assert.deepEqual(
-              adapted.flatMap((ev) =>
-                ev.type === "provider_turn.updated" && ev.providerTurn.status === "running"
-                  ? [ev.providerTurn.id]
-                  : [],
-              ),
+              adapted.flatMap((ev) => (ev.type === "turn.admitted" ? [ev.providerTurnId] : [])),
               [a, a, b],
+            );
+            assert.deepEqual(
+              adapted.flatMap((ev) => (ev.type === "turn.started" ? [ev.providerTurnId] : [])),
+              [a],
             );
             assert.strictEqual(runtime.providerSession.status, "ready");
           }),
@@ -1028,9 +1027,9 @@ describe("AgentRuntimeBridge", () => {
             });
             const starting = yield* runtime.startTurn(input).pipe(Effect.forkScoped);
             yield* Deferred.await(entered);
-            const ownership = yield* until("provider_turn.updated");
-            if (ownership.type !== "provider_turn.updated") return assert.fail("missing turn");
-            const a = ownership.providerTurn.id;
+            const ownership = yield* until("turn.admitted");
+            if (ownership.type !== "turn.admitted") return assert.fail("missing turn");
+            const a = ownership.providerTurnId;
             assert.strictEqual(a, startedTurns[0]!.turnId);
             assert.isUndefined(starting.pollUnsafe());
             yield* runtime.interruptTurn({ providerThread, providerTurnId: a });
@@ -1049,6 +1048,7 @@ describe("AgentRuntimeBridge", () => {
               runOrdinal: 2,
             });
             const b = ProviderTurnId.make(startedTurns[1]!.turnId);
+            yield* Queue.offer(eventQueue, { type: "turn.started", turnId: a, timestamp });
             yield* Queue.offer(eventQueue, {
               type: "content.delta",
               turnId: b,
@@ -1091,8 +1091,8 @@ describe("AgentRuntimeBridge", () => {
             ]);
             assert.deepEqual(
               seen.flatMap((e) =>
-                e.type === "provider_turn.updated"
-                  ? [[e.providerTurn.id, e.providerTurn.status]]
+                e.type === "turn.admitted"
+                  ? [[e.providerTurnId, "running"]]
                   : e.type === "turn.settled"
                     ? [[e.providerTurnId, e.outcome]]
                     : [],
@@ -1105,6 +1105,7 @@ describe("AgentRuntimeBridge", () => {
               ],
             );
             assert.strictEqual(runtime.providerSession.status, "stopped");
+            assert.isFalse(seen.some((event) => event.type === "turn.started"));
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(input))));
             assert.isTrue(
               Exit.isFailure(

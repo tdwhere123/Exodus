@@ -14,6 +14,7 @@ import {
   CommandId,
   ContextHandoffId,
   ContextTransferId,
+  EventId,
   MessageId,
   NodeId,
   ProviderSessionId,
@@ -1599,7 +1600,23 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
             ingestNormalized: () =>
               Effect.sync(() => {
                 harness.setProjection({ ...harness.projection(), providerTurns: [providerTurn] });
-              }).pipe(Effect.andThen(Deferred.succeed(turnIngested, undefined)), Effect.as([])),
+              }).pipe(
+                Effect.andThen(Deferred.succeed(turnIngested, undefined)),
+                Effect.as([
+                  {
+                    sequence: 1,
+                    commandId: null,
+                    event: {
+                      id: EventId.make("event:old-start-admitted"),
+                      type: "provider-turn.updated" as const,
+                      threadId: run.threadId,
+                      runId: run.id,
+                      occurredAt: projection.updatedAt,
+                      payload: providerTurn,
+                    },
+                  },
+                ]),
+              ),
           }),
           ServerSettings.layerTest(),
         ),
@@ -1620,10 +1637,18 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                 ...input.session,
                 events: Stream.concat(
                   Stream.succeed({
-                    type: "provider_turn.updated" as const,
+                    type: "turn.admitted" as const,
                     driver: input.providerThread.driver,
                     threadId: run.threadId,
-                    providerTurn,
+                    runId: run.id,
+                    rootNodeId: providerTurn.nodeId,
+                    attemptId: providerTurn.runAttemptId,
+                    providerThreadId: providerTurn.providerThreadId,
+                    providerTurnId: providerTurn.id,
+                    turnId: providerTurn.id,
+                    providerTurnOrdinal: providerTurn.ordinal,
+                    startedAt: projection.updatedAt,
+                    timestamp: projection.updatedAt,
                   }),
                   Stream.never,
                 ),
@@ -2523,7 +2548,6 @@ effectIt.effect("leaves delegated children to their own runs when the parent sta
     // owns it ingests every one of the child's later items a second time.
     expect(harness.startRootRun.mock.calls[0]?.[0]).toMatchObject({
       relatedThreadIds: [ThreadId.make("thread:provider_native")],
-      relatedProviderThreadIds: [ProviderThreadId.make("provider-thread:provider_native")],
     });
   }),
 );

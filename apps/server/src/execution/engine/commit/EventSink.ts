@@ -1,6 +1,5 @@
 import {
   CommandId,
-  ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -111,22 +110,6 @@ export interface EventSinkV2Shape {
     };
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects?: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
-  }) => Effect.Effect<
-    {
-      readonly committed: boolean;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
-    },
-    EventSinkV2Error
-  >;
-  /** Commits only if the expected attempt and ordinal still own the provider thread, protecting newer attempts. */
-  readonly writeIfProviderThreadOwner: (input: {
-    readonly guardPendingRuntimeClosures?: boolean;
-    readonly commandId?: CommandId;
-    readonly providerThreadId: ProviderThreadId;
-    readonly runId: RunId;
-    readonly activeAttemptId: RunAttemptId;
-    readonly expectedLastRunOrdinal: number;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   }) => Effect.Effect<
     {
       readonly committed: boolean;
@@ -315,7 +298,6 @@ const layerBase: Layer.Layer<
 
     const {
       writeIfRunCurrentEffect,
-      writeIfProviderThreadOwnerEffect,
       writeIfProviderThreadUnchangedEffect,
       writeIfTurnItemUnchangedEffect,
       writeIfSubagentUnchangedEffect,
@@ -630,10 +612,6 @@ const layerBase: Layer.Layer<
         writeEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
       writeIfRunCurrent: (input) =>
         writeIfRunCurrentEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
-      writeIfProviderThreadOwner: (input) =>
-        writeIfProviderThreadOwnerEffect(input).pipe(
-          mapWriteError(input.events.length, input.commandId),
-        ),
       writeIfProviderThreadUnchanged: (input) =>
         writeIfProviderThreadUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       writeIfTurnItemUnchanged: (input) =>

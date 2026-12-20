@@ -301,9 +301,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
       relatedThreadIds: routableSubagents.flatMap((subagent) =>
         subagent.childThreadId === null ? [] : [subagent.childThreadId],
       ),
-      relatedProviderThreadIds: routableSubagents.flatMap((subagent) =>
-        subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
-      ),
       providerTurnOrdinal:
         Math.max(
           0,

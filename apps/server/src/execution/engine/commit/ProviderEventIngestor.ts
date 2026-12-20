@@ -93,12 +93,6 @@ export interface ProviderEventIngestorV2Shape {
         readonly activeAttemptId: RunAttemptId;
         readonly expectedStatus: OrchestrationV2Run["status"];
       };
-      readonly writeIfProviderThreadOwner?: {
-        readonly providerThreadId: ProviderThreadId;
-        readonly runId: RunId;
-        readonly activeAttemptId: RunAttemptId;
-        readonly expectedLastRunOrdinal: number;
-      };
     },
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, ProviderEventIngestorV2Error>;
 }
@@ -380,17 +374,6 @@ export const layer: Layer.Layer<
                 eventCount: events.length,
                 cause,
               });
-            if (input.writeIfProviderThreadOwner !== undefined) {
-              const ownerResult = yield* eventSink
-                .writeIfProviderThreadOwner({
-                  guardPendingRuntimeClosures: true,
-                  ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-                  ...input.writeIfProviderThreadOwner,
-                  events,
-                })
-                .pipe(retryLockTimeout, Effect.mapError(mapWriteError));
-              return ownerResult.storedEvents;
-            }
             if (input.writeIfRunCurrent === undefined) {
               return yield* eventSink
                 .write({

@@ -1,3 +1,4 @@
+import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -8,7 +9,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
-  ProviderTurnId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
@@ -16,7 +16,6 @@ import { ClaudeProviderCapabilitiesV2 } from "../../../../testkit/execution/test
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProviderAdapterEnsureThreadError } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type { ProviderAdapterV2TurnInput } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -60,7 +59,7 @@ const runDelegation = (input: {
     const cwd = yield* checkpointWorkspace(input.name);
     let armed = false;
     const turns: Array<{
-      readonly turn: ProviderAdapterV2TurnInput;
+      readonly turn: NativeTurn;
       readonly events: Queue.Queue<ProviderAdapterV2Event>;
     }> = [];
     const adapter: ProviderRuntimeEntry = {
@@ -118,22 +117,9 @@ const runDelegation = (input: {
             resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
             startTurn: (turn) =>
               Effect.gen(function* () {
-                turns.push({ turn, events });
-                yield* Queue.offer(events, {
-                  type: "provider_turn.updated",
-                  driver,
-                  providerTurn: {
-                    id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                    providerThreadId: turn.providerThread.id,
-                    nodeId: turn.rootNodeId,
-                    runAttemptId: turn.attemptId,
-                    nativeTurnRef: null,
-                    ordinal: turn.providerTurnOrdinal,
-                    status: "running",
-                    startedAt: now,
-                    completedAt: null,
-                  },
-                });
+                const active = nativeTurn(turn, yield* DateTime.now);
+                turns.push({ turn: active, events });
+                yield* Queue.offer(events, active.admitted);
               }),
             steerTurn: () => Effect.die("unused"),
             interruptTurn: () => Effect.void,
@@ -256,26 +242,8 @@ const runDelegation = (input: {
       }
 
       const endParentTurn = Effect.gen(function* () {
-        const parentTurn = (yield* projectionReads.getThreadProjection(parentThreadId))
-          .providerTurns[0]!;
-        const parentEvents = turns.find((entry) => entry.turn.threadId === parentThreadId)!.events;
-        const now = yield* DateTime.now;
-        yield* Queue.offer(parentEvents, {
-          type: "provider_turn.updated",
-          driver,
-          providerTurn: { ...parentTurn, status: "completed", completedAt: now },
-        });
-        yield* Queue.offer(parentEvents, {
-          type: "turn.settled",
-          origin: "host" as const,
-          driver,
-          providerThreadId: parentTurn.providerThreadId,
-          providerTurnId: parentTurn.id,
-          runOrdinal: parentRun.ordinal,
-          outcome: "completed",
-          failure: null,
-          threadDisposition: "reusable",
-        });
+        const parent = turns.find((entry) => entry.turn.threadId === parentThreadId)!;
+        yield* Queue.offer(parent.events, parent.turn.settle("completed", yield* DateTime.now));
       });
 
       if (input.parentEndsFirst) {
@@ -370,39 +338,12 @@ it.effect("stopping a delegated child with a queued message does not report the 
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("delegated-stop-race");
     const turns: Array<{
-      readonly turn: ProviderAdapterV2TurnInput;
+      readonly turn: NativeTurn;
       readonly events: Queue.Queue<ProviderAdapterV2Event>;
     }> = [];
     const terminal = (entry: (typeof turns)[number], status: "completed" | "interrupted") =>
       Effect.gen(function* () {
-        const now = yield* DateTime.now;
-        const providerTurnId = ProviderTurnId.make(`provider-turn:${entry.turn.attemptId}`);
-        yield* Queue.offer(entry.events, {
-          type: "provider_turn.updated",
-          driver,
-          providerTurn: {
-            id: providerTurnId,
-            providerThreadId: entry.turn.providerThread.id,
-            nodeId: entry.turn.rootNodeId,
-            runAttemptId: entry.turn.attemptId,
-            nativeTurnRef: null,
-            ordinal: entry.turn.providerTurnOrdinal,
-            status,
-            startedAt: now,
-            completedAt: now,
-          },
-        });
-        yield* Queue.offer(entry.events, {
-          type: "turn.settled",
-          origin: "host" as const,
-          driver,
-          providerThreadId: entry.turn.providerThread.id,
-          providerTurnId,
-          runOrdinal: entry.turn.runOrdinal,
-          outcome: status,
-          failure: null,
-          threadDisposition: "reusable",
-        });
+        yield* Queue.offer(entry.events, entry.turn.settle(status, yield* DateTime.now));
       });
     const adapter: ProviderRuntimeEntry = {
       instanceId,
@@ -451,30 +392,15 @@ it.effect("stopping a delegated child with a queued message does not report the 
             resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
             startTurn: (turn) =>
               Effect.gen(function* () {
-                turns.push({ turn, events });
-                yield* Queue.offer(events, {
-                  type: "provider_turn.updated",
-                  driver,
-                  providerTurn: {
-                    id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                    providerThreadId: turn.providerThread.id,
-                    nodeId: turn.rootNodeId,
-                    runAttemptId: turn.attemptId,
-                    nativeTurnRef: null,
-                    ordinal: turn.providerTurnOrdinal,
-                    status: "running",
-                    startedAt: now,
-                    completedAt: null,
-                  },
-                });
+                const active = nativeTurn(turn, yield* DateTime.now);
+                turns.push({ turn: active, events });
+                yield* Queue.offer(events, active.admitted);
               }),
             steerTurn: () => Effect.die("unused"),
             interruptTurn: ({ providerTurnId }) =>
               Effect.gen(function* () {
                 const entry = turns.find(
-                  (candidate) =>
-                    ProviderTurnId.make(`provider-turn:${candidate.turn.attemptId}`) ===
-                    providerTurnId,
+                  (candidate) => candidate.turn.admitted.providerTurnId === providerTurnId,
                 );
                 if (entry !== undefined) yield* terminal(entry, "interrupted");
               }),

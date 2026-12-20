@@ -1,3 +1,4 @@
+import { nativeTurn, type NativeTurn } from "../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -9,7 +10,8 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
-  ProviderTurnId,
+  NodeId,
+  PositiveInt,
   ThreadId,
   TurnItemId,
   type RunId,
@@ -41,10 +43,7 @@ import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplay
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import { ProviderAdapterOpenSessionError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2InterruptInput,
-  ProviderAdapterV2TurnInput,
-} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2InterruptInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 
@@ -76,13 +75,8 @@ const exclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
   },
 };
 
-interface ActiveTurn {
-  readonly input: ProviderAdapterV2TurnInput;
-  readonly providerTurnId: ProviderTurnId;
-}
-
 interface RestartAdapterState {
-  readonly activeTurn: ActiveTurn | null;
+  readonly activeTurn: NativeTurn | null;
   readonly opened: ReadonlyArray<{
     readonly model: string | null;
     readonly cwd: string | null;
@@ -100,6 +94,7 @@ function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
   sessionCapabilities: OrchestrationV2ProviderCapabilities = pooledCapabilities,
   providerInstanceId = initialSelection.instanceId,
+  handoffToolId?: TurnItemId,
 ): ProviderRuntimeEntry {
   return {
     instanceId: providerInstanceId,
@@ -161,41 +156,6 @@ function makeRestartAdapter(
           })),
         );
 
-        const publishTerminal = (active: ActiveTurn, status: "completed" | "interrupted") =>
-          Effect.gen(function* () {
-            const occurredAt = yield* DateTime.now;
-            yield* Queue.offer(events, {
-              type: "provider_turn.updated",
-              driver,
-              providerTurn: {
-                id: active.providerTurnId,
-                providerThreadId: active.input.providerThread.id,
-                nodeId: active.input.rootNodeId,
-                runAttemptId: active.input.attemptId,
-                nativeTurnRef: {
-                  driver,
-                  nativeId: `native:${active.providerTurnId}`,
-                  strength: "strong",
-                },
-                ordinal: active.input.providerTurnOrdinal,
-                status,
-                startedAt: occurredAt,
-                completedAt: occurredAt,
-              },
-            });
-            yield* Queue.offer(events, {
-              type: "turn.settled",
-              origin: "host" as const,
-              driver,
-              providerThreadId: active.input.providerThread.id,
-              providerTurnId: active.providerTurnId,
-              runOrdinal: active.input.runOrdinal,
-              outcome: status,
-              failure: null,
-              threadDisposition: "reusable",
-            });
-          });
-
         return {
           instanceId: providerInstanceId,
           driver,
@@ -230,8 +190,11 @@ function makeRestartAdapter(
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn: (input) =>
             Effect.gen(function* () {
-              yield* Ref.update(state, (current) => ({
+              const active = nativeTurn(input, yield* DateTime.now);
+              const keepRunning = input.modelSelection.model === initialSelection.model;
+              const stateBeforeStart = yield* Ref.getAndUpdate(state, (current) => ({
                 ...current,
+                activeTurn: keepRunning ? active : current.activeTurn,
                 started: [
                   ...current.started,
                   {
@@ -241,52 +204,45 @@ function makeRestartAdapter(
                   },
                 ],
               }));
-              const active = {
-                input,
-                providerTurnId: ProviderTurnId.make(`provider-turn:${input.attemptId}`),
-              } satisfies ActiveTurn;
-              if (input.modelSelection.model === initialSelection.model) {
-                const occurredAt = yield* DateTime.now;
-                yield* Ref.update(state, (current) => ({ ...current, activeTurn: active }));
-                yield* Queue.offer(events, {
-                  type: "provider_turn.updated",
-                  driver,
-                  providerTurn: {
-                    id: active.providerTurnId,
-                    providerThreadId: input.providerThread.id,
-                    nodeId: input.rootNodeId,
-                    runAttemptId: input.attemptId,
-                    nativeTurnRef: {
-                      driver,
-                      nativeId: `native:${active.providerTurnId}`,
-                      strength: "strong",
-                    },
-                    ordinal: input.providerTurnOrdinal,
-                    status: "running",
-                    startedAt: occurredAt,
-                    completedAt: null,
-                  },
-                });
+              yield* Queue.offer(events, active.admitted);
+              if (!keepRunning) {
+                yield* Queue.offer(events, active.settle("completed", yield* DateTime.now));
                 return;
               }
-              yield* publishTerminal(active, "completed");
+              if (handoffToolId !== undefined && stateBeforeStart.started.length === 0) {
+                const now = yield* DateTime.now;
+                yield* Queue.offer(events, {
+                  type: "tool.started",
+                  driver,
+                  threadId: input.threadId,
+                  runId: input.runId,
+                  rootNodeId: input.rootNodeId,
+                  providerThreadId: input.providerThread.id,
+                  providerTurnId: active.admitted.providerTurnId,
+                  turnId: active.admitted.turnId,
+                  itemId: handoffToolId,
+                  nodeId: NodeId.make(`node:${handoffToolId}`),
+                  parentItemId: null,
+                  ordinal: PositiveInt.make(1),
+                  toolCallId: handoffToolId,
+                  toolName: "exodus.exodus_worktree_handoff",
+                  args: {},
+                  startedAt: now,
+                  timestamp: now,
+                  interrupted: false,
+                });
+              }
             }),
           steerTurn: () => Effect.void,
           interruptTurn: () =>
             Effect.gen(function* () {
+              // An exclusive handoff closes its session while the tool is still running.
+              if (handoffToolId !== undefined) {
+                return yield* Effect.die("an exclusive handoff must not interrupt");
+              }
               const active = (yield* Ref.get(state)).activeTurn;
               if (active !== null) {
-                const updatedAt = yield* DateTime.now;
-                yield* Queue.offer(events, {
-                  type: "provider_thread.updated",
-                  driver,
-                  providerThread: {
-                    ...active.input.providerThread,
-                    status: "idle",
-                    updatedAt,
-                  },
-                });
-                yield* publishTerminal(active, "interrupted");
+                yield* Queue.offer(events, active.settle("interrupted", yield* DateTime.now));
                 yield* Ref.update(state, (current) => ({ ...current, activeTurn: null }));
               }
             }),
@@ -514,58 +470,13 @@ it.live.each(["pooled", "exclusive"] as const)(
         closedSessionCount: 0,
         failedReplacementOpen: false,
       });
-      const base = makeRestartAdapter(
+      const handoffToolId = TurnItemId.make(`turn-item:workspace-handoff:${mode}:tool`);
+      const adapter = makeRestartAdapter(
         state,
         mode === "pooled" ? pooledCapabilities : exclusiveCapabilities,
+        initialSelection.instanceId,
+        mode === "exclusive" ? handoffToolId : undefined,
       );
-      const handoffToolId = TurnItemId.make(`turn-item:workspace-handoff:${mode}:tool`);
-      // A session that closes on detach is never asked to interrupt: Claude's cannot answer.
-      // Its turn is inside the handoff's own tool call, which the closed session never ends.
-      const adapter: ProviderRuntimeEntry =
-        mode === "pooled"
-          ? base
-          : {
-              ...base,
-              openSession: (input) =>
-                Effect.gen(function* () {
-                  const session = yield* base.openSession(input);
-                  const toolEvents = yield* Queue.unbounded<ProviderAdapterV2Event>();
-                  return {
-                    ...session,
-                    events: Stream.merge(session.events, Stream.fromQueue(toolEvents)),
-                    startTurn: (turn) =>
-                      Effect.gen(function* () {
-                        yield* session.startTurn(turn);
-                        const now = yield* DateTime.now;
-                        yield* Queue.offer(toolEvents, {
-                          type: "turn_item.updated",
-                          driver,
-                          turnItem: {
-                            id: handoffToolId,
-                            type: "dynamic_tool",
-                            threadId: turn.threadId,
-                            runId: turn.runId,
-                            nodeId: turn.rootNodeId,
-                            providerThreadId: turn.providerThread.id,
-                            providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                            nativeItemRef: null,
-                            parentItemId: null,
-                            ordinal: 1,
-                            status: "running",
-                            title: "exodus_worktree_handoff",
-                            toolName: "exodus.exodus_worktree_handoff",
-                            input: {},
-                            output: null,
-                            startedAt: now,
-                            completedAt: null,
-                            updatedAt: now,
-                          },
-                        });
-                      }),
-                    interruptTurn: () => Effect.die("an exclusive handoff must not interrupt"),
-                  };
-                }),
-            };
       const layerRegistry = ProviderAdapterRegistry.layerSingle(adapter);
 
       const projection = yield* Effect.gen(function* () {
@@ -595,9 +506,10 @@ it.live.each(["pooled", "exclusive"] as const)(
           })
           .pipe(
             Stream.map((stored) => stored.event),
-            Stream.filter(
-              (event) =>
-                event.type === "provider-turn.updated" && event.payload.status === "running",
+            Stream.filter((event) =>
+              mode === "exclusive"
+                ? event.type === "turn-item.updated" && event.payload.id === handoffToolId
+                : event.type === "provider-turn.updated" && event.payload.status === "running",
             ),
             Stream.take(1),
             Stream.runDrain,

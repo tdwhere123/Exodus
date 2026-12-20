@@ -65,7 +65,7 @@ const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(fu
     runId: turn.runId,
     rootNodeId: turn.rootNodeId,
     providerThreadId: thread.id,
-    providerTurnId: turn.providerTurn.id,
+    providerTurnId: turn.providerTurnId,
     ordinal: PositiveInt.make(tracked.ordinal),
     interrupted: turn.abortRequested === true,
   });
@@ -83,7 +83,7 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
     const requestId = yield* idAllocator.allocate
       .runtimeRequest({
         driver,
-        ...(turn ? { providerTurnId: turn.providerTurn.id } : {}),
+        ...(turn ? { providerTurnId: turn.providerTurnId } : {}),
         nativeRequestId: event.requestId,
       })
       .pipe(Effect.orDie);
@@ -97,7 +97,7 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       runId: turn?.runId ?? null,
       rootNodeId: turn?.rootNodeId ?? nodeId,
       providerThreadId: turn?.providerThread.id ?? null,
-      providerTurnId: turn?.providerTurn.id ?? null,
+      providerTurnId: turn?.providerTurnId ?? null,
       providerSessionId: owner.sessionId,
       nodeId,
       itemId: turn ? itemId : null,
@@ -126,7 +126,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
   ) {
     const previous = event.type === "compaction.completed" ? turn.compactionItem : undefined;
     const ordinal = previous?.ordinal ?? turn.nextItemOrdinal++;
-    const nativeId = `${turn.providerTurn.id}:compact:${ordinal}`;
+    const nativeId = `${turn.providerTurnId}:compact:${ordinal}`;
     const info: NonNullable<BridgeTurnContext["compactionItem"]> = previous ?? {
       itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
       nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
@@ -148,7 +148,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       runId: turn.runId,
       rootNodeId: turn.rootNodeId,
       providerThreadId: thread.id,
-      providerTurnId: turn.providerTurn.id,
+      providerTurnId: turn.providerTurnId,
       ordinal: PositiveInt.make(info.ordinal),
     });
   },
@@ -202,9 +202,12 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
       : { outcome, failure: null }),
     driver,
     providerThread: thread,
-    providerTurn: turn.providerTurn,
+    rootNodeId: turn.rootNodeId,
+    attemptId: turn.attemptId,
+    providerTurnOrdinal: turn.providerTurnOrdinal,
+    startedAt: turn.startedAt,
     providerThreadId: thread.id,
-    providerTurnId: turn.providerTurn.id,
+    providerTurnId: turn.providerTurnId,
     runOrdinal: PositiveInt.make(Math.max(1, turn.runOrdinal)),
     failureItemOrdinal: PositiveInt.make(Math.max(1, turn.nextItemOrdinal)),
   });
@@ -266,8 +269,18 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     const thread = turn.providerThread;
     switch (event.type) {
       case "turn.started":
-        // Admission already published this turn for Stop, before the driver call.
-        return;
+        return yield* emit({
+          type: "turn.started",
+          driver,
+          threadId: turn.threadId,
+          runId: turn.runId,
+          rootNodeId: turn.rootNodeId,
+          attemptId: turn.attemptId,
+          providerThreadId: thread.id,
+          providerTurnId: turn.providerTurnId,
+          turnId: event.turnId,
+          timestamp: event.timestamp,
+        });
       case "content.delta":
       case "content.completed": {
         // Share first-appearance order with tools without accumulating content in the session.
@@ -283,7 +296,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
           runId: turn.runId,
           rootNodeId: turn.rootNodeId,
           providerThreadId: thread.id,
-          providerTurnId: turn.providerTurn.id,
+          providerTurnId: turn.providerTurnId,
           ordinal: PositiveInt.make(position.ordinal),
           startedAt: position.startedAt,
         });

@@ -5,13 +5,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type {
-  NodeId,
-  ProviderThreadId,
-  ProviderTurnId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import type { NodeId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,7 +20,6 @@ import {
 } from "../providerEventRouting.ts";
 import {
   type ProviderSettledEvent,
-  isTerminalProviderTurnStatus,
   isSettledSubagentStatus,
   processBoundToolCallTypes,
   isOpenExecutionNodeStatus,
@@ -60,8 +53,8 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     readonly responseStreamingMode: Parameters<typeof makeAssistantStreamingFilter>[0];
   }) {
   const streamState = {
-    rootSnapshotPendingWork: false,
     rootTurnOwnershipChecked: false,
+    promptDropped: false,
     idleFlushClosed: false,
   };
   const terminalEvent = yield* Ref.make<ProviderSettledEvent | null>(null);
@@ -100,14 +93,9 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       inheritedBackgroundTurnItems,
       providerTurnId: input.attempt.providerTurnId,
       ...(input.relatedThreadIds === undefined ? {} : { relatedThreadIds: input.relatedThreadIds }),
-      ...(input.relatedProviderThreadIds === undefined
-        ? {}
-        : { relatedProviderThreadIds: input.relatedProviderThreadIds }),
     }),
   );
   const rootRunFinalized = yield* Ref.make(false);
-  const providerThreadOwnerLost = yield* Ref.make(false);
-  const activeChildProviderTurns = yield* Ref.make<ReadonlySet<ProviderTurnId>>(new Set());
   const activeChildSubagents = yield* Ref.make<ReadonlyMap<NodeId, ThreadId>>(new Map());
   const activeBackgroundTurnItems = yield* Ref.make<ReadonlySet<OrchestrationV2TurnItem["id"]>>(
     new Set(inheritedBackgroundTurnItemsById.keys()),
@@ -115,10 +103,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   const openRunOwnedSubagents = yield* Ref.make(emptyOpenRunOwnedSubagentProjection());
   // Open tool calls on the root thread, to end from their stored rows if the runtime is lost.
   const openRootToolCalls = new Set<TurnItemId>();
-  // The last stored root snapshot still reports background work, by flag or task roster.
-  // Owned child threads whose last snapshot reported pending work, such as a queued native
-  // continuation. Unlike the root's, these must hold the stream past owner loss.
-  const childSnapshotPendingWork = new Set<ProviderThreadId>();
   const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
   // Set when ingestion ends or finalization settles the run's open items, which a later
   // streaming snapshot must not reopen.
@@ -312,22 +296,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     deliverable: boolean,
   ) {
     const routing = yield* Ref.get(eventRouting);
-    if (event.type === "provider_turn.updated") {
-      const isRoot =
-        event.providerTurn.runAttemptId === input.attempt.id ||
-        event.providerTurn.id === routing.rootProviderTurnId;
-      if (!isRoot) {
-        yield* Ref.update(activeChildProviderTurns, (current) => {
-          const next = new Set(current);
-          if (isTerminalProviderTurnStatus(event.providerTurn.status)) {
-            next.delete(event.providerTurn.id);
-          } else {
-            next.add(event.providerTurn.id);
-          }
-          return next;
-        });
-      }
-    }
     if (event.type === "subagent.updated") {
       yield* trackSubagentUpdate(
         event,
@@ -431,21 +399,11 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     if (terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
       return true;
     }
-    const childProviderTurns = yield* Ref.get(activeChildProviderTurns);
-    if (childProviderTurns.size > 0) {
-      return false;
-    }
     const childSubagents = yield* Ref.get(activeChildSubagents);
     return childSubagents.size === 0;
   });
-  // Claude background Bash has no turn-item projection. Use only the
-  // thread-scoped probe: session-wide pending work (siblings, wake
-  // buffers, session subagents) must not pin this root subscription.
+  // Only work on this thread may keep its subscription alive.
   const threadHasPendingBackgroundWork = Effect.gen(function* () {
-    // The live probe reads adapter state, which can be ahead of the events consumed here.
-    if (streamState.rootSnapshotPendingWork) {
-      return true;
-    }
     if (input.session.hasPendingBackgroundWorkForThread === undefined) {
       return false;
     }
@@ -460,22 +418,12 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     const terminal = yield* Ref.get(terminalEvent);
     if (terminal !== null && terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
       // A failed turn can leave background work running in a live provider process.
-      return (
-        terminal.outcome !== "failed" ||
-        (yield* Ref.get(providerThreadOwnerLost)) ||
-        !(yield* threadHasPendingBackgroundWork)
-      );
+      return terminal.outcome !== "failed" || !(yield* threadHasPendingBackgroundWork);
     }
-    // Newly owned items depend on adapters emitting a non-terminal event before the root
-    // terminal. Owner loss (a newer run claimed lastRunOrdinal) must not close this stream
-    // while these sets are non-empty: turn_item.updated writes are not ownership-gated, so
-    // late completions still land.
+    // Background output can outlive root settlement. Drain already owned items.
     const backgroundItems = yield* Ref.get(activeBackgroundTurnItems);
-    if (backgroundItems.size > 0 || childSnapshotPendingWork.size > 0) {
+    if (backgroundItems.size > 0) {
       return false;
-    }
-    if (yield* Ref.get(providerThreadOwnerLost)) {
-      return true;
     }
     return !(yield* threadHasPendingBackgroundWork);
   });
@@ -488,12 +436,9 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     eventSubscription,
     eventRouting,
     rootRunFinalized,
-    providerThreadOwnerLost,
-    activeChildProviderTurns,
     activeChildSubagents,
     activeBackgroundTurnItems,
     openRunOwnedSubagents,
-    childSnapshotPendingWork,
     assistantStreaming,
     workspaceHandedOff,
     finalizeRootRun,

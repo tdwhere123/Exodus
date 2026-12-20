@@ -5,11 +5,12 @@
 import type {
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
 } from "@exodus/contracts/execution";
 import type {
   NodeId,
+  ProviderTurnId,
   ProviderDriverKind,
+  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -51,7 +52,10 @@ export interface BridgeTurnContext {
   readonly runOrdinal: number;
   readonly rootNodeId: NodeId;
   readonly providerThread: OrchestrationV2ProviderThread;
-  readonly providerTurn: OrchestrationV2ProviderTurn;
+  readonly providerTurnId: ProviderTurnId;
+  readonly attemptId: RunAttemptId;
+  readonly providerTurnOrdinal: number;
+  readonly startedAt: DateTime.Utc;
   readonly toolItems: Map<string, TrackedTool>;
   readonly contentPositions: Map<
     number,

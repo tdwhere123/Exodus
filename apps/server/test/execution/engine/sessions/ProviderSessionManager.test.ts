@@ -45,6 +45,7 @@ import { ProviderWorkspaceMissingError } from "../../../../src/execution/provide
 import * as ProviderMcpCredentialsTestkit from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
 import * as SourceAuthorization from "../../../../src/access/disclosure/SourceAuthorization.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as McpProviderSession from "@exodus/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
@@ -2021,18 +2022,31 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
         }
         yield* TestClock.adjust("300 millis");
         const statuses = [{ key: "watch", text: "Watching 3 files" }];
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        const providerTurnId = idAllocator.derive.providerTurn({
+          driver: CODEX_DRIVER,
+          nativeTurnId: "idle-activity",
+        });
+        const startedAt = yield* DateTime.now;
         yield* Queue.offer(
           queue!,
           activity === "provider work"
             ? {
-                type: "provider_thread.updated",
+                type: "turn.admitted",
                 driver: CODEX_DRIVER,
-                providerThread: makeProviderThread({
-                  idAllocator,
-                  threadId,
-                  providerSessionId,
-                  now: yield* DateTime.now,
+                threadId,
+                runId,
+                rootNodeId: idAllocator.derive.rootNode({ runId }),
+                attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+                providerThreadId: idAllocator.derive.providerThread({
+                  driver: CODEX_DRIVER,
+                  nativeThreadId: "idle-activity",
                 }),
+                providerTurnId,
+                turnId: providerTurnId,
+                providerTurnOrdinal: 1,
+                startedAt,
+                timestamp: startedAt,
               }
             : {
                 type: "provider_session.updated",
@@ -4455,15 +4469,6 @@ it.effect(
             sessionScoped: true,
           },
           {
-            type: "provider_thread.updated" as const,
-            driver: CODEX_DRIVER,
-            providerThread: {
-              ...providerThread,
-              pendingBackgroundTasks: [{ taskId: shellId, kind: "command" as const }],
-            },
-            sessionScoped: true,
-          },
-          {
             type: "turn_item.updated" as const,
             driver: CODEX_DRIVER,
             sessionScoped: true,
@@ -4473,12 +4478,6 @@ it.effect(
               output: "retained\nfinished",
               completedAt: now,
             },
-          },
-          {
-            type: "provider_thread.updated" as const,
-            driver: CODEX_DRIVER,
-            providerThread: { ...providerThread, pendingBackgroundTasks: [] },
-            sessionScoped: true,
           },
         ];
         const afterSequence = yield* eventSink.latestSequence({ threadId });
@@ -4501,12 +4500,6 @@ it.effect(
             driver: CODEX_DRIVER,
             sessionScoped: true,
             turnItem: { ...command, threadId: otherThreadId },
-          },
-          {
-            type: "provider_thread.updated",
-            driver: CODEX_DRIVER,
-            providerThread: { ...providerThread, appThreadId: otherThreadId },
-            sessionScoped: true,
           },
           pendingRequest.providerEvent,
         ]);
@@ -4532,11 +4525,6 @@ it.effect(
           status: "completed",
           output: "retained\nfinished",
         });
-        assert.deepEqual(
-          projection.providerThreads.find((item) => item.id === providerThread.id)
-            ?.pendingBackgroundTasks,
-          [],
-        );
         assert.deepInclude(
           projection.turnItems.find((item) => item.id === anchored.id),
           { runId: anchored.runId, output: "retained" },
@@ -5038,7 +5026,7 @@ it.effect(
           });
           yield* resume;
           yield* resume;
-          return { runtime, providerThread, resume };
+          return { runtime, providerThread, resume, threadId };
         });
         const failed = yield* openCachedRuntime(ThreadId.make("idle-failed-runtime"));
         const healthy = yield* openCachedRuntime(ThreadId.make("idle-healthy-runtime"));
@@ -5066,11 +5054,6 @@ it.effect(
           return (yield* Ref.get(state)).resumeCount - before;
         });
         yield* publish({
-          type: "provider_thread.updated",
-          driver: CODEX_DRIVER,
-          providerThread: failed.providerThread,
-        });
-        yield* publish({
           type: "provider_session.updated",
           driver: CODEX_DRIVER,
           providerSession: {
@@ -5084,10 +5067,29 @@ it.effect(
           siblingThread: yield* countRawResumes(sibling),
         };
 
-        yield* publish({
-          type: "provider_thread.updated",
+        const runId = idAllocator.derive.run({ threadId: failed.threadId, ordinal: 1 });
+        const providerTurnId = idAllocator.derive.providerTurn({
           driver: CODEX_DRIVER,
-          providerThread: { ...failed.providerThread, status: "error" },
+          nativeTurnId: "broken-turn",
+        });
+        yield* publish({
+          type: "turn.settled",
+          origin: "native",
+          driver: CODEX_DRIVER,
+          providerThread: failed.providerThread,
+          providerThreadId: failed.providerThread.id,
+          providerTurnId,
+          turnId: providerTurnId,
+          timestamp: now,
+          runOrdinal: 1,
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          providerTurnOrdinal: 1,
+          startedAt: now,
+          threadDisposition: "broken",
+          outcome: "failed",
+          failureItemOrdinal: 1,
+          failure: makeProviderFailure({ message: "Session lost", class: "provider_error" }),
         });
         const afterThreadError = {
           healthyRuntime: yield* countRawResumes(healthy),

@@ -27,14 +27,13 @@ import type {
   ProviderAdapterV2ForkThreadInput,
   ProviderAdapterV2OpenSessionInput,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
-import type { BridgeMutableState, EmitEvent } from "./types.ts";
+import type { BridgeMutableState } from "./types.ts";
 
 interface BridgeThreadOpsCtx {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
   readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly emit: EmitEvent;
   readonly state: BridgeMutableState;
   readonly openUnderlying: (
     threadId: ThreadId,
@@ -46,7 +45,7 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.ensureThread")(function* (
     ensureInput: ProviderAdapterV2EnsureThreadInput,
   ) {
-    const { driver, instanceId, openInput, idAllocator, emit, state, openUnderlying } = ctx;
+    const { driver, instanceId, openInput, idAllocator, state, openUnderlying } = ctx;
     const existingNativeId = ensureInput.existingProviderThread?.nativeThreadRef?.nativeId;
     let session = state.currentRuntime?.session;
     const currentNative = session ? yield* session.nativeSessionId : null;
@@ -102,7 +101,6 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
           createdAt: t,
           updatedAt: t,
         };
-    yield* emit({ type: "provider_thread.updated", driver, providerThread: state.activeThread });
     return state.activeThread;
   });
 
@@ -111,7 +109,7 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
   }) {
-    const { driver, openInput, emit, state, openUnderlying } = ctx;
+    const { driver, openInput, state, openUnderlying } = ctx;
     const nativeId = resumeInput.providerThread.nativeThreadRef?.nativeId;
     const session =
       nativeId && (yield* state.currentRuntime!.session.nativeSessionId) !== nativeId
@@ -139,7 +137,6 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
       status: "idle",
       updatedAt: yield* DateTime.now,
     };
-    yield* emit({ type: "provider_thread.updated", driver, providerThread: state.activeThread });
     return state.activeThread;
   });
 
@@ -147,7 +144,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.forkThread")(function* (
     forkInput: ProviderAdapterV2ForkThreadInput,
   ) {
-    const { driver, instanceId, openInput, emit, state, openUnderlying } = ctx;
+    const { driver, instanceId, openInput, state, openUnderlying } = ctx;
     const sourceSessionId = forkInput.sourceProviderThread.nativeThreadRef?.nativeId ?? undefined;
     const target = forkInput.providerTurnId
       ? forkInput.sourceProviderTurns?.find((turn) => turn.id === forkInput.providerTurnId)
@@ -225,7 +222,6 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
       updatedAt: t,
     };
     state.activeThread = forkedThread;
-    yield* emit({ type: "provider_thread.updated", driver, providerThread: forkedThread });
     return forkedThread;
   });
 

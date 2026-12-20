@@ -107,8 +107,9 @@ export const makeProviderSessionEventPump = ({
           Effect.andThen(
             Effect.gen(function* () {
               if (
-                event.type === "provider_thread.updated" &&
-                event.providerThread.status === "error" &&
+                event.type === "turn.settled" &&
+                event.origin === "native" &&
+                event.threadDisposition === "broken" &&
                 event.providerThread.appThreadId !== null
               ) {
                 yield* forgetProviderThreadLoaded({
@@ -126,9 +127,8 @@ export const makeProviderSessionEventPump = ({
                   );
                   if (
                     current?.runtime !== entry.runtime ||
-                    ((event.type === "provider_thread.updated" ||
-                      (event.type === "turn_item.updated" &&
-                        event.turnItem.type === "command_execution")) &&
+                    (event.type === "turn_item.updated" &&
+                      event.turnItem.type === "command_execution" &&
                       !current.attachedThreadIds.has(threadId))
                   )
                     return;

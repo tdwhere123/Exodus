@@ -1,3 +1,4 @@
+import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -33,10 +34,7 @@ import * as ProviderSessionManager from "../../../../../src/execution/engine/ses
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2InterruptInput,
-  ProviderAdapterV2TurnInput,
-} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2InterruptInput } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 
@@ -64,7 +62,7 @@ const stopEarlierBackgroundWork = ({
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("background-work-stop");
     const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-    const started: ProviderAdapterV2TurnInput[] = [];
+    const started: NativeTurn[] = [];
     const interrupts: ProviderAdapterV2InterruptInput[] = [];
     const interruptCalls = yield* Queue.unbounded<void>();
     const adapter: ProviderRuntimeEntry = {
@@ -129,26 +127,9 @@ const stopEarlierBackgroundWork = ({
             resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
             startTurn: (turn) =>
               Effect.gen(function* () {
-                started.push(turn);
-                yield* Queue.offer(events, {
-                  type: "provider_turn.updated",
-                  driver,
-                  providerTurn: {
-                    id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                    providerThreadId: turn.providerThread.id,
-                    nodeId: turn.rootNodeId,
-                    runAttemptId: turn.attemptId,
-                    nativeTurnRef: {
-                      driver,
-                      nativeId: `native:${turn.attemptId}`,
-                      strength: "strong",
-                    },
-                    ordinal: turn.providerTurnOrdinal,
-                    status: "running",
-                    startedAt: now,
-                    completedAt: null,
-                  },
-                });
+                const active = nativeTurn(turn, yield* DateTime.now);
+                started.push(active);
+                yield* Queue.offer(events, active.admitted);
               }),
             steerTurn: () => Effect.die("unused"),
             interruptTurn: (interrupt) =>
@@ -547,22 +528,7 @@ const stopEarlierBackgroundWork = ({
           event.payload.id === first.runId &&
           event.payload.status === "waiting",
       );
-      yield* Queue.offer(events, {
-        type: "provider_turn.updated",
-        driver,
-        providerTurn: { ...codexTurn, status: "completed", completedAt: now },
-      });
-      yield* Queue.offer(events, {
-        type: "turn.settled",
-        origin: "host" as const,
-        driver,
-        providerThreadId: codexTurn.providerThreadId,
-        providerTurnId: codexTurn.id,
-        runOrdinal: first.runOrdinal,
-        outcome: "completed",
-        failure: null,
-        threadDisposition: "reusable",
-      });
+      yield* Queue.offer(events, first.settle("completed", yield* DateTime.now));
       yield* Fiber.join(settled);
       yield* worker.drain();
 
@@ -943,23 +909,6 @@ const stopEarlierBackgroundWork = ({
             }),
           ],
         });
-        // The older turn reports an empty roster, but the refused run owns the row now.
-        const clear = yield* sink.writeIfProviderThreadOwner({
-          providerThreadId: codexProviderThread.id,
-          runId: reviewerRun.runId,
-          activeAttemptId: RunAttemptId.make("attempt:3"),
-          expectedLastRunOrdinal: 3,
-          events: [
-            {
-              id: EventId.make("dropped-roster-clear"),
-              type: "provider-thread.updated",
-              threadId,
-              occurredAt: now,
-              payload: { ...codexProviderThread, pendingBackgroundTasks: [] },
-            },
-          ],
-        });
-        assert.isFalse(clear.committed);
         const beforeStop = (yield* projectionReads.getThreadProjection(
           threadId,
         )).providerThreads.find((thread) => thread.id === codexProviderThread.id)!;

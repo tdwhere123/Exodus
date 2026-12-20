@@ -33,6 +33,11 @@
 
 ## 工作卡
 
+**K6 原生回合归属（接续 `1ffe9cf77`）。** 删除两类旧适配事件、终态后追写入口及子回合快照缓存。Pi 派发前以 `turn.admitted` 登记可停止的回合，原生确认不重放运行中状态。桥接层不再构造回合投影。提交层从同一身份生成运行和终态记录，保留交互请求与被丢弃的交接信息，拒绝过期尝试、错误线程与重复结算。保留供重放使用的已提交领域事件。服务端源码 +236/−455，测试 +869/−1543。
+
+- Node 26.13.1、pnpm 12.14.0。以下各组前缀为 `pnpm --dir apps/server exec vp test run --maxWorkers 2`。首次切换用例中，自动发送抢在排队的新上下文之前进入旧会话。修复后 `ProviderSessionManager.test ProviderSwitch.integration OrchestratorMcpService.test agentRuntimeBridge.test piCompatibility.integration piModelEvidence.integration --testTimeout 30000` 210 项通过。`SelectionRestart.integration SteeringCompletion.integration DelegatedChildTerminalRetry.test BackgroundWorkStop.integration CommandPolicy.test --testTimeout 20000` 124 项通过。
+- 故障注入首轮有 6 项失败。修复路由先于提交导致跳过中断后，`RunExecutionService.test ProviderTurnStartService.test ProviderEventIngestor.test FoundationPersistence.test BackgroundWorkStop.integration agentRuntimeBridge.test --testTimeout 20000` 252 项通过。补齐迟到事件拒绝断言后 `ProviderEventIngestor.test RunExecutionService.test` 116 项通过。各组有重叠。`pnpm check:structure` 通过。 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37，`pnpm lint` 通过，16 条警告。
+
 **K7 工作区检查点（接续 `ff014fa10`）。** 删除旧检查点与作用域两张表和三条索引。工作区基线从记录生成用于读取、排序和唯一约束的列，拒绝不一致的主键，移除重复字段写入和没有生产者的状态。重放、保留、Fork、回滚和工作区清理共用新记录。开发格式更新为 `1_ExodusV010WorkspaceCheckpoints`，打开写者前拒绝先前清单。源码 +55/−130，测试与目录快照 +96/−68，另重建合成启动库。
 
 - Node 26.13.1、pnpm 12.14.0。`node scripts/fixtures/desktop-launch/rebuild.js` 成功；`python3 scripts/dev/seed-issue-21397.test.py` 4 项通过；`pnpm --dir apps/server exec vp test run --maxWorkers 2 ReleaseBaseline CheckpointRollbackService.test CheckpointCaptureService.test storageCleanup.test FoundationPersistence.test ThreadFork.execution.test projectlessDeAde.integration ProjectionRecovery.test` 匹配 8 文件，344 项通过。未打开个人数据库，未验证原生桌面升级。
