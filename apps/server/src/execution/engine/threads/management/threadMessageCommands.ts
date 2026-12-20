@@ -1,10 +1,10 @@
-import type { InternalCommandWrites } from "../../commands/router/commandWrites.ts";
+import type { InternalCommandWrites } from "../../../kernel/writeAuthority.ts";
 import type { OrchestrationV2Command, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.ts";
-import { DispatchTargetProject } from "../../commands/router/context.ts";
+import { DispatchTargetProject } from "../../../kernel/commandScope.ts";
 import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ThreadWorktreeRestore } from "../../../../workspace/files/leases/restoreMissingWorktree.ts";

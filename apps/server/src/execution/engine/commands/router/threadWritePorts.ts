@@ -1,29 +1,24 @@
+import type { ThreadWriteOwner, WriteFor } from "../../../kernel/writeAuthority.ts";
 import {
   ThreadRetentionWrites,
   makeThreadRetentionWrites,
-  type ThreadRetentionCommand,
   type ThreadRetentionParticipants,
   type ThreadRetentionWriteDeps,
 } from "../thread/retention/ThreadRetention.ts";
-import {
-  ThreadTitleWrites,
-  makeThreadTitleWrites,
-  type CompleteThreadTitleCommand,
-} from "../title/threadTitle.ts";
+import { ThreadTitleWrites, makeThreadTitleWrites } from "../title/threadTitle.ts";
 import * as Context from "effect/Context";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import {
-  ThreadLinkWrites,
-  makeThreadLinkWrites,
-  type ThreadLinkMutationCommand,
-} from "../thread/threadLinks.ts";
+import { ThreadLinkWrites, makeThreadLinkWrites } from "../thread/threadLinks.ts";
 import {
   ThreadOrganizationWrites,
   makeThreadOrganizationWrites,
-  type ThreadOrganizationWrite,
 } from "../thread/threadOrganization.ts";
 
 type ThreadLinkDeps = Parameters<typeof makeThreadLinkWrites>[0];
+export interface ThreadWritePlan {
+  readonly owner: ThreadWriteOwner;
+  readonly plan: Parameters<ThreadLinkDeps["commit"]>[1];
+}
 
 export const withThreadWrites =
   (
@@ -33,19 +28,40 @@ export const withThreadWrites =
       readonly threadDispatch: ThreadRetentionWriteDeps["threadDispatch"];
       readonly retention: ThreadRetentionParticipants;
       readonly commit: (
-        command:
-          | ThreadLinkMutationCommand
-          | ThreadOrganizationWrite
-          | CompleteThreadTitleCommand
-          | ThreadRetentionCommand,
-        plan: Parameters<ThreadLinkDeps["commit"]>[1],
+        command: WriteFor<ThreadWriteOwner>,
+        source: ThreadWritePlan,
       ) => ReturnType<ThreadLinkDeps["commit"]>;
     },
   ) =>
   <R>(context: Context.Context<R>) =>
     context.pipe(
-      Context.add(ThreadLinkWrites, makeThreadLinkWrites(deps)),
-      Context.add(ThreadOrganizationWrites, makeThreadOrganizationWrites(deps)),
-      Context.add(ThreadTitleWrites, makeThreadTitleWrites(deps)),
-      Context.add(ThreadRetentionWrites, makeThreadRetentionWrites({ ...deps, ...deps.retention })),
+      Context.add(
+        ThreadLinkWrites,
+        makeThreadLinkWrites({
+          ...deps,
+          commit: (command, plan) => deps.commit(command, { owner: "links", plan }),
+        }),
+      ),
+      Context.add(
+        ThreadOrganizationWrites,
+        makeThreadOrganizationWrites({
+          ...deps,
+          commit: (command, plan) => deps.commit(command, { owner: "organization", plan }),
+        }),
+      ),
+      Context.add(
+        ThreadTitleWrites,
+        makeThreadTitleWrites({
+          ...deps,
+          commit: (command, plan) => deps.commit(command, { owner: "title", plan }),
+        }),
+      ),
+      Context.add(
+        ThreadRetentionWrites,
+        makeThreadRetentionWrites({
+          ...deps,
+          ...deps.retention,
+          commit: (command, plan) => deps.commit(command, { owner: "retention", plan }),
+        }),
+      ),
     );

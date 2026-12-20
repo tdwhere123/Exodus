@@ -1,7 +1,7 @@
 import {
   AccessRequestWrites,
   InternalCommandWrites,
-} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../src/execution/kernel/writeAuthority.ts";
 import { mcpClientScopes } from "@exodus/contracts/access";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { NodeHttpServer } from "@effect/platform-node";

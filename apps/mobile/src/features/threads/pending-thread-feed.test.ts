@@ -213,7 +213,7 @@ describe("pending timeline messages", () => {
   it("stops showing an acknowledged message once the thread catches up, even when the feed hides it", () => {
     // A rolled-back or cancelled queued run keeps its message in projection.messages
     // while its user_message item leaves the visible feed.
-    const echoed = pending("rolled-back");
+    const echoed = { ...pending("rolled-back"), sequence: 45 };
     // A bounded projection pages an applied message out; it must not come back as pending.
     const pagedOut = { ...pending("paged-out"), sequence: 40 };
     const waiting = { ...pending("waiting"), sequence: 50 };
@@ -221,7 +221,6 @@ describe("pending timeline messages", () => {
       threadKey: "env:thread",
       queuedMessages: [],
       sequence: 45,
-      projectedMessages: [{ id: echoed.messageId }],
     });
     expect(shown).toEqual([waiting]);
     expect(appendPendingThreadMessages([], [], shown).map((entry) => entry.id)).toEqual([

@@ -66,13 +66,13 @@ const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2
     const staleRequests = new Set<RuntimeRequestId>();
     const staleNodes = new Set<NodeId>();
     for (const event of events) {
-      if (
-        event.type !== "runtime-request.updated" ||
-        (event.payload.status !== "cancelled" && event.payload.status !== "expired")
-      )
-        continue;
+      if (event.type !== "runtime-request.updated") continue;
       const current = yield* projectionStore.getRuntimeRequest(event.threadId, event.payload.id);
+      // A native notification may arrive after the host has committed an answer.
+      // Neither a duplicate request nor a late ACK may reopen or replace it.
+      if (event.payload.status === "pending" && current === undefined) continue;
       if (
+        event.payload.status === "pending" ||
         current?.status !== "pending" ||
         current.kind !== event.payload.kind ||
         current.nodeId !== event.payload.nodeId ||
@@ -86,17 +86,13 @@ const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2
     return events.filter((event) => {
       switch (event.type) {
         case "runtime-request.updated":
-          return (
-            (event.payload.status !== "cancelled" && event.payload.status !== "expired") ||
-            !staleRequests.has(event.payload.id)
-          );
+          return !staleRequests.has(event.payload.id);
         case "node.updated":
-          return event.payload.status !== "cancelled" || !staleNodes.has(event.payload.id);
+          return !staleNodes.has(event.payload.id);
         case "turn-item.updated":
           return (
             (event.payload.type !== "user_input_request" &&
               event.payload.type !== "approval_request") ||
-            event.payload.status !== "cancelled" ||
             !staleRequests.has(event.payload.requestId)
           );
         default:

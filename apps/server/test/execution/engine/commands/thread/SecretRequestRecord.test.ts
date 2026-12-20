@@ -1,7 +1,7 @@
 import {
   AccessRequestWrites,
   InternalCommandWrites,
-} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,

@@ -7,8 +7,8 @@ import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.t
 import type {
   InternalCommandWrites,
   DelegatedTaskRequests,
-} from "../../commands/router/commandWrites.ts";
-import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
+} from "../../../kernel/writeAuthority.ts";
+import { DispatchModeLimit } from "../../../kernel/commandScope.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,

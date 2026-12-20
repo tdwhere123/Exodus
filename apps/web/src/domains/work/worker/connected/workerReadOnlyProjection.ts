@@ -1,6 +1,11 @@
+import { isThreadApprovalKind } from "@exodus/client-runtime/execution";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { isUserViewed, selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
+import {
+  isUserViewed,
+  selectCurrentWorkAttempt,
+  workerRequestAction,
+} from "@exodus/client-runtime/work";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type {
   OrchestrationV2RuntimeRequest,
@@ -32,8 +37,6 @@ import type {
 } from "../workerTypes";
 import {
   projectWorkerDelegations,
-  isWorkerApprovalKind,
-  workerQuestionWaitsForBot,
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "./workerDelegationProjection";
@@ -111,6 +114,7 @@ function projectWorkerRequests(input: {
   }
 
   for (const request of runtimeRequests) {
+    const action = workerRequestAction(workItem, request);
     if (request.kind === "user_input") {
       const turnItem = turnItems.find(
         (
@@ -120,10 +124,7 @@ function projectWorkerRequests(input: {
       );
       const questions = turnItem?.questions ?? [];
       const questionSet = { questions, ...(turnItem?.title ? { title: turnItem.title } : {}) };
-      const closed =
-        request.status === "cancelled" ||
-        request.status === "expired" ||
-        (request.status === "pending" && request.responseCapability.type === "not_resumable");
+      const closed = request.status !== "resolved" && action === null;
       const answerText = formatUserInputAnswers(questions, request.answers);
 
       if (request.answeredBy?.kind === "bot") {
@@ -151,7 +152,7 @@ function projectWorkerRequests(input: {
           ? "expired"
           : request.status === "resolved"
             ? "answered"
-            : workerQuestionWaitsForBot(workItem, request)
+            : action === "bot_question"
               ? "awaiting_bot"
               : "awaiting_user";
         requests.push({
@@ -164,15 +165,15 @@ function projectWorkerRequests(input: {
             : {}),
         });
       }
-    } else if (isWorkerApprovalKind(request.kind)) {
+    } else if (isThreadApprovalKind(request.kind)) {
       const turnItem = turnItems.find(
         (candidate): candidate is Extract<OrchestrationV2TurnItem, { type: "approval_request" }> =>
           candidate.type === "approval_request" && candidate.requestId === request.id,
       );
       const approvalStatus =
-        request.status === "pending"
+        action === "approval"
           ? "awaiting_user"
-          : request.status === "expired" || request.status === "cancelled"
+          : request.status !== "resolved"
             ? "expired"
             : request.decision === "decline" || request.decision === "cancel"
               ? "denied"

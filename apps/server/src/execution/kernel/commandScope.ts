@@ -1,10 +1,18 @@
 import {
   isCompactionCommandMessage,
+  isRuntimeModeAbove,
+  type ProviderInteractionMode,
+  type RuntimeMode,
   type OrchestrationV2Command,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
+import { OrchestratorThreadAboveModeLimitError } from "./commandErrors.ts";
 
 export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
@@ -111,3 +119,59 @@ export function isUnobservedAcknowledgement(
     command.observedByRunId === null
   );
 }
+
+export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
+  "@exodus/server/execution/kernel/commandScope/DispatchTargetProject",
+  { defaultValue: () => undefined },
+);
+
+export interface DispatchModes {
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
+export interface DispatchModeRefusal extends DispatchModes {
+  readonly threadId: ThreadId;
+  readonly mode: "runtime" | "interaction";
+}
+
+/** Recheck target modes under the command lock; the user can raise them after preflight. */
+export interface DispatchModeLimitValue extends DispatchModes {
+  readonly refused?: Ref.Ref<DispatchModeRefusal | undefined>;
+}
+
+export const DispatchModeLimit = Context.Reference<DispatchModeLimitValue | undefined>(
+  "@exodus/server/execution/kernel/commandScope/DispatchModeLimit",
+  { defaultValue: () => undefined },
+);
+
+const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
+
+const exceededDispatchModeLimit = (
+  limit: DispatchModes,
+  modes: DispatchModes,
+): "runtime" | "interaction" | undefined =>
+  isRuntimeModeAbove(modes.runtimeMode, limit.runtimeMode)
+    ? "runtime"
+    : interactionModeRank[modes.interactionMode] > interactionModeRank[limit.interactionMode]
+      ? "interaction"
+      : undefined;
+
+export const refuseAboveDispatchModeLimit = Effect.fn(
+  "orchestrationV2.dispatch.refuseAboveModeLimit",
+)(function* (command: OrchestrationV2ServerCommand, threadId: ThreadId, modes: DispatchModes) {
+  const limit = yield* DispatchModeLimit;
+  const exceeded = limit === undefined ? undefined : exceededDispatchModeLimit(limit, modes);
+  if (limit === undefined || exceeded === undefined) return;
+  const refusal = {
+    threadId,
+    mode: exceeded,
+    runtimeMode: modes.runtimeMode,
+    interactionMode: modes.interactionMode,
+  };
+  if (limit.refused !== undefined) yield* Ref.set(limit.refused, refusal);
+  return yield* new OrchestratorThreadAboveModeLimitError({
+    commandId: command.commandId,
+    ...refusal,
+  });
+});

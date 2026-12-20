@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs pinned Pi executable availability synchronously.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";

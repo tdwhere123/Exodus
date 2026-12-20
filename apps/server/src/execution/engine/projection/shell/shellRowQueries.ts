@@ -11,6 +11,13 @@ export type ShellPendingTurnItemRow = PayloadRow & {
   readonly owning_provider_instance_id: string | null;
 };
 
+export type WaitingCardRow = Pick<
+  ShellThreadRow,
+  | "pending_secret_request_payload_json"
+  | "pending_link_request_payload_json"
+  | "latest_user_authored_message_at"
+>;
+
 export type ShellThreadRow = {
   readonly thread_id: string;
   readonly payload_json: string;
@@ -246,6 +253,45 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
       )`;
   };
 
+  const waitingCardColumns = sql`
+              (
+                SELECT secret.payload_json
+                -- Keep runs outermost so completed history is never scanned for a pending secret.
+                FROM exodus_runs r
+                  INDEXED BY exodus_runs_thread_status_idx
+                CROSS JOIN exodus_timeline_items secret
+                  INDEXED BY exodus_timeline_items_thread_run_idx
+                WHERE r.thread_id = t.thread_id
+                  AND r.status IN ('preparing', 'starting', 'running', 'waiting')
+                  AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
+                  AND secret.type = 'secret_request' AND secret.status = 'waiting'
+                ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_secret_request_payload_json,
+              (
+                SELECT link.payload_json
+                FROM exodus_timeline_items link
+                  INDEXED BY exodus_timeline_items_waiting_link_idx
+                WHERE link.thread_id = t.thread_id
+                  AND link.type = 'link_request' AND link.status = 'waiting'
+                ORDER BY link.updated_at DESC, link.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_link_request_payload_json,
+              (
+                SELECT message.updated_at
+                FROM exodus_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'user'
+                  AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                  AND NOT ${isIdleCompactionMessage("message")}
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_user_authored_message_at
+  `;
+  const selectWaitingCards = (threadId: ThreadId) => sql<WaitingCardRow>`
+    SELECT ${waitingCardColumns} FROM exodus_threads t WHERE t.thread_id = ${threadId}
+  `;
+
   const selectShellThreadRows = (
     threadId?: ThreadId,
     {
@@ -361,29 +407,6 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 LIMIT 1
               ) AS pending_request_payload_json,
               (
-                SELECT secret.payload_json
-                -- Keep runs outermost so completed history is never scanned for a pending secret.
-                FROM exodus_runs r
-                  INDEXED BY exodus_runs_thread_status_idx
-                CROSS JOIN exodus_timeline_items secret
-                  INDEXED BY exodus_timeline_items_thread_run_idx
-                WHERE r.thread_id = t.thread_id
-                  AND r.status IN ('preparing', 'starting', 'running', 'waiting')
-                  AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
-                  AND secret.type = 'secret_request' AND secret.status = 'waiting'
-                ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
-                LIMIT 1
-              ) AS pending_secret_request_payload_json,
-              (
-                SELECT link.payload_json
-                FROM exodus_timeline_items link
-                  INDEXED BY exodus_timeline_items_waiting_link_idx
-                WHERE link.thread_id = t.thread_id
-                  AND link.type = 'link_request' AND link.status = 'waiting'
-                ORDER BY link.updated_at DESC, link.turn_item_id DESC
-                LIMIT 1
-              ) AS pending_link_request_payload_json,
-              (
                 SELECT message.updated_at
                 FROM exodus_messages message
                 WHERE message.thread_id = t.thread_id
@@ -392,16 +415,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_message_at,
-              (
-                SELECT message.updated_at
-                FROM exodus_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'user'
-                  AND json_extract(message.payload_json, '$.createdBy') = 'user'
-                  AND NOT ${isIdleCompactionMessage("message")}
-                ORDER BY message.updated_at DESC, message.message_id DESC
-                LIMIT 1
-              ) AS latest_user_authored_message_at
+              ${waitingCardColumns}
             FROM exodus_threads t
             LEFT JOIN exodus_runs active ON active.run_id = (
               SELECT r.run_id
@@ -538,6 +552,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
     isIdleCompactionMessage,
     isSilentShellRun,
     presentedShellRunId,
+    selectWaitingCards,
     selectShellThreadRows,
     selectShellRunRows,
     selectShellRunItemCounts,

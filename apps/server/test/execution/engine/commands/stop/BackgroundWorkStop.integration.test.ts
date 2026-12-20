@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";

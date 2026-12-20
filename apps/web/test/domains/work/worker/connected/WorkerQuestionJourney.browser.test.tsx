@@ -8,6 +8,7 @@ import {
   MessageId,
   NodeId,
   ObservationDeliveryId,
+  ProviderSessionId,
   RequestId,
   RuntimeRequestId,
   ThreadId,
@@ -191,6 +192,14 @@ it("routes Automation and Workflow questions directly to the user; does not pres
     expect(screen.container.querySelector("[data-status='waiting_approval']")).toBeNull();
   }
   await screen.rerender(view(workflow, { ...pending, kind: "permission" }));
+  expect(screen.container.querySelector("[data-approval]")).toBeNull();
+  await screen.rerender(
+    view(workflow, {
+      ...pending,
+      kind: "permission",
+      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+    }),
+  );
   await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
   await screen.rerender(view(workflow, { ...pending, status: "expired" }));
   await expect.element(screen.getByText("Request expired")).toBeVisible();

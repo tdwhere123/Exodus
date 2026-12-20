@@ -3,7 +3,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
   RemoteTaskWrites,
-} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { BindingExecution } from "../../../../../src/execution/kernel/BindingExecution.ts";
 import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { vi } from "vite-plus/test";
@@ -182,12 +182,19 @@ it.effect("record writers reject thread mutations and replay the rejection under
       assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
     }
     assert.equal((yield* projections.getThread(threadId)).title, "Queue receipt replay");
-    yield* orchestrator({
+    const authorized = {
       type: "thread.metadata.update",
       commandId: CommandId.make("rename:internal"),
       threadId,
       title: "Authorized rename",
-    });
+    } as const;
+    yield* orchestrator(authorized);
+    for (const [, write] of writers) {
+      // @ts-expect-error A previously accepted command still belongs to its original writer.
+      const rejected = yield* write(authorized).pipe(Effect.flip);
+      assert.equal(rejected._tag, "OrchestratorDispatchError");
+    }
+    assert.isTrue((yield* orchestrator(authorized)).replayed);
     assert.equal((yield* projections.getThread(threadId)).title, "Authorized rename");
   }).pipe(Effect.provide(layerTest)),
 );

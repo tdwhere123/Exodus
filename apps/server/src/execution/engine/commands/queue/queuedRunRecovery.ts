@@ -36,7 +36,7 @@ import {
   forkTransferSupersededEvent,
   mergeBackClaimEvents,
 } from "../thread/contextTransferState.ts";
-import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/writeAuthority.ts";
 import {
   mapProjectionError,
   type OrchestratorProjectionError,

@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
+import { runtimeToolIdentity } from "../../commit/runtimeToolItem.ts";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -27,7 +28,6 @@ import {
 
 const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(function* (
   driver: ProviderDriverKind,
-  idAllocator: IdAllocator.IdAllocatorV2["Service"],
   turn: BridgeTurnContext,
   thread: OrchestrationV2ProviderThread,
   event: Extract<AgentRuntimeEvent, { readonly type: "tool.started" | "tool.completed" }>,
@@ -36,20 +36,8 @@ const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(fu
   let tracked = turn.toolItems.get(event.toolCallId);
   if (tracked === undefined) {
     tracked = {
-      itemId: idAllocator.derive.turnItemFromProviderItem({
-        driver,
-        nativeItemId: event.toolCallId,
-      }),
-      nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: event.toolCallId }),
       parentToolCallId: event.parentToolCallId,
-      parentItemId: event.parentToolCallId
-        ? idAllocator.derive.turnItemFromProviderItem({
-            driver,
-            nativeItemId: event.parentToolCallId,
-          })
-        : null,
       ordinal: turn.nextItemOrdinal++,
-      toolName: event.toolName,
       args: event.type === "tool.started" ? event.args : {},
       startedAt: event.timestamp,
     };
@@ -87,20 +75,16 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
         nativeRequestId: event.requestId,
       })
       .pipe(Effect.orDie);
-    const nodeId = idAllocator.derive.approvalNode({ requestId });
-    const itemId = idAllocator.derive.approvalTurnItem({ requestId });
     const tracked: TrackedRequest = {
       driver,
       runtimeRequestId: requestId,
       method: event.kind === "status_notice" ? "select" : event.kind,
       threadId: turn?.threadId ?? owner.threadId,
       runId: turn?.runId ?? null,
-      rootNodeId: turn?.rootNodeId ?? nodeId,
+      rootNodeId: turn?.rootNodeId ?? null,
       providerThreadId: turn?.providerThread.id ?? null,
       providerTurnId: turn?.providerTurnId ?? null,
       providerSessionId: owner.sessionId,
-      nodeId,
-      itemId: turn ? itemId : null,
       ordinal: PositiveInt.make(turn?.nextItemOrdinal ?? 1),
       request: event,
     };
@@ -114,7 +98,6 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
 const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompactionEvent")(
   function* (
     driver: ProviderDriverKind,
-    idAllocator: IdAllocator.IdAllocatorV2["Service"],
     turn: BridgeTurnContext,
     thread: OrchestrationV2ProviderThread,
     event: Extract<
@@ -126,20 +109,13 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
   ) {
     const previous = event.type === "compaction.completed" ? turn.compactionItem : undefined;
     const ordinal = previous?.ordinal ?? turn.nextItemOrdinal++;
-    const nativeId = `${turn.providerTurnId}:compact:${ordinal}`;
     const info: NonNullable<BridgeTurnContext["compactionItem"]> = previous ?? {
-      itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
-      nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-      nativeId,
       ordinal,
       startedAt: event.timestamp,
     };
     turn.compactionItem = info;
     if (event.type === "compaction.completed") info.completed = event;
     yield* emit({
-      itemId: info.itemId,
-      nodeId: info.nodeId,
-      nativeId: info.nativeId,
       startedAt: info.startedAt,
       ...event,
       ...(event.type === "compaction.completed" && contextUsage ? { contextUsage } : {}),
@@ -156,7 +132,6 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
 
 const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled")(function* (
   driver: ProviderDriverKind,
-  idAllocator: IdAllocator.IdAllocatorV2["Service"],
   state: BridgeMutableState,
   owner: TurnOwner,
   turn: BridgeTurnContext,
@@ -175,7 +150,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
     ctxUsage?.usedTokens !== undefined &&
     compacted.completed.tokensAfter !== ctxUsage.usedTokens
   ) {
-    yield* translateCompactionEvent(driver, idAllocator, turn, thread, compacted.completed, emit, {
+    yield* translateCompactionEvent(driver, turn, thread, compacted.completed, emit, {
       usedTokens: ctxUsage.usedTokens,
       timestamp: event.timestamp,
     });
@@ -291,7 +266,11 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
         if (item && onCommandOutput) {
           // Append before the next native event can publish a tool or turn terminal.
           yield* onCommandOutput(
-            { threadId: turn.threadId, itemId: item.itemId, chunk: event.delta },
+            {
+              threadId: turn.threadId,
+              itemId: runtimeToolIdentity({ ...event, driver }).itemId,
+              chunk: event.delta,
+            },
             () => state.currentRuntime?.owner === owner && owner.current(event.turnId) === turn,
           );
         }
@@ -299,10 +278,10 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
       }
       case "tool.started":
       case "tool.completed":
-        return yield* translateToolEvent(driver, idAllocator, turn, thread, event, emit);
+        return yield* translateToolEvent(driver, turn, thread, event, emit);
       case "compaction.started":
       case "compaction.completed":
-        return yield* translateCompactionEvent(driver, idAllocator, turn, thread, event, emit);
+        return yield* translateCompactionEvent(driver, turn, thread, event, emit);
       case "steer.updated":
         if (event.messageId)
           yield* emit({
@@ -320,16 +299,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
           });
         return;
       case "turn.settled":
-        return yield* translateTurnSettled(
-          driver,
-          idAllocator,
-          state,
-          owner,
-          turn,
-          thread,
-          event,
-          emit,
-        );
+        return yield* translateTurnSettled(driver, state, owner, turn, thread, event, emit);
     }
   },
 );

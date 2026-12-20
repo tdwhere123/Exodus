@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import {
   ProjectionStoreThreadNotFoundError,

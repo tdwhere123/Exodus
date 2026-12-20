@@ -13,12 +13,12 @@ import {
   requireWorkflowAncestorBotsInTx,
   resolveOriginWorkOrigin,
   resolveParent,
-  resolveWorkerAudience,
   revalidateWorkerTarget,
   verifyWorkerExplicitSources,
   verifyWorkflowStepRunningInTx,
   workerGrantChanged,
 } from "../attempt/workAdmission.ts";
+import { resolveWorkerAudience } from "./workInitialRecords.ts";
 import { requireActiveNonScratchProject } from "../attempt/workerWorkspacePreparation.ts";
 import { createWaitingWorkItemForProjectGrantInTx } from "./workStore.ts";
 

@@ -175,8 +175,6 @@ export function attentionThread(
     id: ThreadId.make(`thread:${kind}`),
     title: kind === "ephemeral_worker" ? m(msg("Build worker")) : m(msg("Conversation")),
     updatedAt: timestamp,
-    hasPendingApprovals: false,
-    hasPendingUserInput: false,
     runtimeRequests,
     approvals: runtimeRequests
       .filter((request) => request.kind === "permission")

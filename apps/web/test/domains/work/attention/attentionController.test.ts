@@ -327,6 +327,26 @@ it("requires a matching grant revision to confirm the exact automation proposal"
   ).toBeNull();
 });
 
+it("does not recreate a question from a stale shell after synchronized detail clears it", () => {
+  const binding = bindingFor("bot_main");
+  const request = runtimeRequest("user_input");
+  const thread = buildAttentionThread(
+    {
+      id: ThreadId.make(binding.threadId),
+      title: "Deploy pipeline",
+      updatedAt: request.createdAt,
+      pendingRuntimeRequest: { id: request.id, kind: request.kind, createdAt: request.createdAt },
+    },
+    { runtimeRequests: [], turnItems: [] },
+  );
+  const projection = projectAttention({
+    domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+    observationState: emptyObservation,
+    threads: [thread],
+  });
+  expect(projection.anchor.pendingCount).toBe(0);
+});
+
 it.each(["secret_request", "link_request"] as const)(
   "projects waiting %s cards into pending attention with a binding-scoped source anchor and clears once answered",
   (cardType) => {
@@ -391,6 +411,7 @@ it.each(["secret_request", "link_request"] as const)(
       emptyDetail,
     );
 
+    expect(thread.runtimeRequests).toEqual([]);
     const projection = projectAttention({
       domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
       observationState: emptyObservation,

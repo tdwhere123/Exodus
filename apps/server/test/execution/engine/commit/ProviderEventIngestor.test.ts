@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
 import {
   CheckpointId,
   CheckpointRef,
@@ -441,8 +442,6 @@ it.effect(
         providerTurnId: ProviderTurnId.make("question-turn"),
         providerSessionId,
         runtimeRequestId: RuntimeRequestId.make(`${threadId}:question`),
-        nodeId: NodeId.make(`${threadId}:question`),
-        itemId: TurnItemId.make(`${threadId}:question`),
         ordinal: PositiveInt.make(1),
         timestamp: now,
         request: {
@@ -494,7 +493,7 @@ it.effect(
       const projection = yield* projectionStore.getThreadProjection(threadId);
       assert.lengthOf(projection.turnItems, 1);
       assert.deepInclude(projection.turnItems[0], {
-        id: event.itemId,
+        id: idAllocator.derive.approvalTurnItem({ requestId: event.runtimeRequestId }),
         type: "user_input_request",
         questions: validEvent.request.askUserQuestions,
       });
@@ -1687,9 +1686,6 @@ layer("ProviderEventIngestorV2", (it) => {
         providerThreadId: ProviderThreadId.make("image-tool-thread"),
         providerTurnId: ProviderTurnId.make("image-tool-turn"),
         turnId: "image-tool-turn",
-        itemId: TurnItemId.make(toolCallId),
-        nodeId: NodeId.make(`${toolCallId}:node`),
-        parentItemId: null,
         ordinal: PositiveInt.make(ordinal),
         toolCallId,
         toolName,
@@ -1729,11 +1725,11 @@ layer("ProviderEventIngestorV2", (it) => {
       const storedJson = JSON.stringify(Array.from(storedEvents, (stored) => stored.event));
       const projectedRead = yield* projectionStore.getTurnItem({
         threadId: threadEvent.threadId,
-        itemId: read.itemId,
+        itemId: runtimeToolIdentity(read).itemId,
       });
       const projectedScreenshot = yield* projectionStore.getTurnItem({
         threadId: threadEvent.threadId,
-        itemId: screenshot.itemId,
+        itemId: runtimeToolIdentity(screenshot).itemId,
       });
 
       assert.equal(storedJson.includes(readBase64), false);
@@ -1853,9 +1849,6 @@ layer("ProviderEventIngestorV2", (it) => {
         providerThreadId: ProviderThreadId.make("file-tool-thread"),
         providerTurnId: ProviderTurnId.make("file-tool-turn"),
         turnId: "file-tool-turn",
-        itemId: TurnItemId.make(toolCallId),
-        nodeId: NodeId.make(`${toolCallId}:node`),
-        parentItemId: null,
         ordinal: PositiveInt.make(ordinal),
         toolCallId,
         toolName: "edit",
@@ -1889,11 +1882,11 @@ layer("ProviderEventIngestorV2", (it) => {
       `;
       const projectedLarge = yield* projectionStore.getTurnItem({
         threadId: threadEvent.threadId,
-        itemId: large.itemId,
+        itemId: runtimeToolIdentity(large).itemId,
       });
       const projectedSmall = yield* projectionStore.getTurnItem({
         threadId: threadEvent.threadId,
-        itemId: small.itemId,
+        itemId: runtimeToolIdentity(small).itemId,
       });
 
       assert.isAbove(largeDiff.length, 2_000_000);
@@ -1905,7 +1898,7 @@ layer("ProviderEventIngestorV2", (it) => {
       assert.isBelow(projectedLarge.diffStr?.length ?? 0, 40_000);
       assert.isTrue(largeDiff.startsWith(projectedLarge.diffStr?.split("\n…")[0] ?? "-"));
       assert.deepInclude(projectedSmall, {
-        id: small.itemId,
+        id: runtimeToolIdentity(small).itemId,
         type: "file_change",
         fileName: "src/generated.ts",
         diffStr: "@@ -1 +1 @@\n-old\n+new\n",
@@ -2159,7 +2152,6 @@ it.effect(
       const thread = yield* threadCreatedEvent(now);
       yield* sink.write({ events: [thread] });
       const driver = ProviderDriverKind.make("pi");
-      const ref = { driver, nativeItemId: "native-command" };
       const owner = {
         driver,
         threadId: thread.threadId,
@@ -2168,10 +2160,7 @@ it.effect(
         providerThreadId: ProviderThreadId.make("native-tool-thread"),
         providerTurnId: ProviderTurnId.make("native-tool-turn"),
         turnId: "native-tool-turn",
-        itemId: ids.derive.turnItemFromProviderItem(ref),
-        nodeId: ids.derive.nodeFromProviderItem(ref),
         parentToolCallId: "parent-tool",
-        parentItemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId: "parent-tool" }),
         ordinal: PositiveInt.make(2),
         toolCallId: "native-command",
         toolName: "bash",
@@ -2213,7 +2202,9 @@ it.effect(
       const inherited = makeProviderEventRoutingState({
         identity,
         providerTurnId: null,
-        inheritedBackgroundTurnItems: [{ id: owner.itemId, runId: owner.runId }],
+        inheritedBackgroundTurnItems: [
+          { id: runtimeToolIdentity(owner).itemId, runId: owner.runId },
+        ],
       });
       const child = { ...terminal, threadId: ThreadId.make("native-tool-child") };
       assert.isFalse(routeProviderEvent(child, identity, inherited)[0]);
@@ -2226,9 +2217,9 @@ it.effect(
       assert.lengthOf(restored.nodes, 1);
       assert.lengthOf(restored.turnItems, 1);
       assert.deepInclude(restored.turnItems[0], {
-        id: owner.itemId,
+        id: runtimeToolIdentity(owner).itemId,
         runId: owner.runId,
-        parentItemId: owner.parentItemId,
+        parentItemId: runtimeToolIdentity(owner).parentItemId,
         type: "command_execution",
         status: "failed",
         input: "echo hi",
@@ -2274,8 +2265,6 @@ it.effect(
           toolName: fixture.toolName,
           args: fixture.args,
           toolCallId: nativeItemId,
-          itemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId }),
-          nodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId }),
           ordinal: PositiveInt.make(3),
           isError: false,
           outputText: "hi",
@@ -2284,7 +2273,7 @@ it.effect(
         yield* ingestor.ingestNormalized({ ...input, event });
         const current = yield* projections.getThreadProjection(thread.threadId);
         assert.deepInclude(
-          current.turnItems.find((item) => item.id === event.itemId),
+          current.turnItems.find((item) => item.id === runtimeToolIdentity(event).itemId),
           {
             ...fixture.expected,
             status: "completed",
@@ -2301,9 +2290,9 @@ it.effect(
     ),
 );
 
-it.effect(
-  "commits native interaction records together and preserves host responses and runtime expiry",
-  () =>
+it.effect.each(["accept", "decline"] as const)(
+  "derives interaction identity at commit and preserves host %s against late resolution and expiry",
+  (decision) =>
     Effect.gen(function* () {
       const timestamp = yield* DateTime.now;
       const sink = yield* EventSink.EventSinkV2;
@@ -2324,8 +2313,6 @@ it.effect(
         providerTurnId: ProviderTurnId.make("native-interaction-turn"),
         providerSessionId: ProviderSessionId.make("native-interaction-session"),
         runtimeRequestId,
-        nodeId: ids.derive.approvalNode({ requestId: runtimeRequestId }),
-        itemId: ids.derive.approvalTurnItem({ requestId: runtimeRequestId }),
         ordinal: PositiveInt.make(2),
         timestamp,
         request: {
@@ -2366,6 +2353,13 @@ it.effect(
       const request = pending.runtimeRequests[0]!;
       const node = pending.nodes[0]!;
       const item = pending.turnItems[0]!;
+      assert.strictEqual(node.id, ids.derive.approvalNode({ requestId: runtimeRequestId }));
+      assert.strictEqual(item.id, ids.derive.approvalTurnItem({ requestId: runtimeRequestId }));
+      assert.strictEqual(request.nodeId, node.id);
+      assert.strictEqual(item.nodeId, node.id);
+      assert.strictEqual(node.parentNodeId, requested.rootNodeId);
+      assert.strictEqual(node.rootNodeId, requested.rootNodeId);
+      const responseStatus = decision === "decline" ? "cancelled" : "completed";
       const reply: OrchestrationV2DomainEvent[] = [];
       for (const update of [
         {
@@ -2373,19 +2367,19 @@ it.effect(
           payload: {
             ...request,
             status: "resolved" as const,
-            decision: "accept" as const,
+            decision,
             resolvedAt: timestamp,
           },
         },
         {
           type: "node.updated" as const,
-          payload: { ...node, status: "completed" as const, completedAt: timestamp },
+          payload: { ...node, status: responseStatus, completedAt: timestamp },
         },
         {
           type: "turn-item.updated" as const,
-          payload: { ...item, status: "completed" as const, completedAt: timestamp },
+          payload: { ...item, status: responseStatus, completedAt: timestamp },
         },
-      ])
+      ] as const)
         reply.push({
           id: yield* ids.allocate.event({ threadId: thread.threadId }),
           threadId: thread.threadId,
@@ -2393,6 +2387,18 @@ it.effect(
           ...update,
         });
       yield* sink.write({ events: reply });
+      assert.isEmpty(yield* ingestor.ingestNormalized(input));
+      assert.isEmpty(
+        yield* ingestor.ingestNormalized({
+          ...input,
+          event: {
+            ...requested,
+            type: "interaction.resolved",
+            origin: "runtime",
+            status: "responded",
+          },
+        }),
+      );
       assert.isEmpty(
         yield* ingestor.ingestNormalized({
           ...input,
@@ -2412,12 +2418,12 @@ it.effect(
           }),
         );
         const id = RuntimeRequestId.make("pending-" + status);
+        const liveNodeId = ids.derive.approvalNode({ requestId: id });
+        const liveItemId = ids.derive.approvalTurnItem({ requestId: id });
         const live = {
           ...requested,
           runtimeRequestId: id,
           request: { ...requested.request, requestId: String(id) },
-          nodeId: ids.derive.approvalNode({ requestId: id }),
-          itemId: ids.derive.approvalTurnItem({ requestId: id }),
         };
         yield* ingestor.ingestNormalized({ ...input, event: live });
         yield* ingestor.ingestNormalized({
@@ -2427,21 +2433,24 @@ it.effect(
         const restored = yield* projections.getThreadProjection(thread.threadId);
         assert.strictEqual(restored.runtimeRequests.find((row) => row.id === id)?.status, status);
         assert.strictEqual(
-          restored.nodes.find((row) => row.id === live.nodeId)?.status,
+          restored.nodes.find((row) => row.id === liveNodeId)?.status,
           "cancelled",
         );
         assert.strictEqual(
-          restored.turnItems.find((row) => row.id === live.itemId)?.status,
+          restored.turnItems.find((row) => row.id === liveItemId)?.status,
           "cancelled",
         );
         assert.strictEqual(
           restored.runtimeRequests.find((row) => row.id === runtimeRequestId)?.decision,
-          "accept",
+          decision,
         );
-        assert.strictEqual(restored.nodes.find((row) => row.id === node.id)?.status, "completed");
+        assert.strictEqual(
+          restored.nodes.find((row) => row.id === node.id)?.status,
+          responseStatus,
+        );
         assert.deepInclude(
           restored.turnItems.find((row) => row.id === item.id),
-          { status: "completed", ordinal: 1 },
+          { status: responseStatus, ordinal: 1 },
         );
       }
       const replayed = yield* eventStore
@@ -2485,17 +2494,50 @@ it.effect(
       const sessionRequest = {
         ...requested,
         runtimeRequestId: RuntimeRequestId.make("session-interaction"),
-        nodeId: NodeId.make("session-interaction-node"),
+        rootNodeId: null,
         runId: null,
         providerTurnId: null,
         providerThreadId: null,
-        itemId: null,
       };
       const sessionRecords = yield* ingestor.ingestNormalized({ ...input, event: sessionRequest });
       assert.deepEqual(
         sessionRecords.map(({ event }) => event.type),
         ["runtime-request.updated", "node.updated"],
       );
+      const sessionNodeId = ids.derive.approvalNode({ requestId: sessionRequest.runtimeRequestId });
+      const sessionNode = (yield* projections.getThreadProjection(thread.threadId)).nodes.find(
+        (row) => row.id === sessionNodeId,
+      );
+      assert.deepInclude(sessionNode, {
+        runId: null,
+        parentNodeId: null,
+        rootNodeId: sessionNodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+      });
+      assert.isTrue(sessionRecords.every(({ event }) => event.nodeId === sessionNodeId));
+      const sessionClosed = yield* ingestor.ingestNormalized({
+        ...input,
+        event: {
+          ...sessionRequest,
+          type: "interaction.resolved",
+          origin: "runtime",
+          status: "expired",
+        },
+      });
+      assert.deepEqual(
+        sessionClosed.map(({ event }) => event.type),
+        ["runtime-request.updated", "node.updated"],
+      );
+      const closedProjection = yield* projections.getThreadProjection(thread.threadId);
+      assert.deepInclude(
+        closedProjection.nodes.find((row) => row.id === sessionNodeId),
+        {
+          status: "cancelled",
+          rootNodeId: sessionNodeId,
+        },
+      );
+      assert.isFalse(closedProjection.turnItems.some((row) => row.nodeId === sessionNodeId));
     }).pipe(
       Effect.provide(
         layerFailingWrites([constraintFailure], (events) =>
@@ -2527,9 +2569,6 @@ it.effect(
         rootNodeId: NodeId.make("native-compaction-root"),
         providerThreadId: ProviderThreadId.make("native-compaction-thread"),
         providerTurnId: ProviderTurnId.make("native-compaction-turn"),
-        nativeId,
-        itemId: ids.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
-        nodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
         ordinal: PositiveInt.make(3),
         startedAt: timestamp,
         timestamp,
@@ -2575,7 +2614,7 @@ it.effect(
       const restored = yield* projections.getThreadProjection(thread.threadId);
       assert.lengthOf(restored.turnItems, 1);
       assert.deepInclude(restored.turnItems[0], {
-        id: started.itemId,
+        id: ids.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
         ordinal: 1,
         status: "completed",
         beforeTokenCount: 100,

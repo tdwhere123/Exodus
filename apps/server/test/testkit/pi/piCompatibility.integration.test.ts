@@ -244,14 +244,13 @@ describe("Pinned Pi RPC compatibility", () => {
         const pair = tools.filter((event) => event.toolCallId === id);
         expect(pair.map((event) => event.type)).toEqual(["tool.started", "tool.completed"]);
         expect(pair[1]).toMatchObject({
-          itemId: pair[0]?.itemId,
+          toolCallId: id,
           isError: false,
           interrupted: false,
         });
       }
-      const parent = tools.find((event) => event.toolCallId === "call_nested");
       const nested = tools.findLast((event) => event.toolCallId === "call_nested/1");
-      expect(nested).toMatchObject({ toolName: "read", parentItemId: parent?.itemId });
+      expect(nested).toMatchObject({ toolName: "read", parentToolCallId: "call_nested" });
       expect(harness.endpoint.requestCount).toBe(3);
       expect(harness.endpoint.requests[0]?.body).toMatchObject({
         tools: expect.arrayContaining([

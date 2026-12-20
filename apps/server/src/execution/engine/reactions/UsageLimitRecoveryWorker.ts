@@ -1,4 +1,4 @@
-import { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../kernel/writeAuthority.ts";
 import { CommandId, MessageId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2Command,

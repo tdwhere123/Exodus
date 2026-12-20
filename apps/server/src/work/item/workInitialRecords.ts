@@ -6,6 +6,7 @@ import {
   type NodeId,
   type PositiveInt,
   type ProjectId,
+  type RoomId,
   type RunId,
   type ThreadId,
   type WorkAttemptId,
@@ -14,6 +15,7 @@ import {
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type {
   RemoteRunLocator,
+  StartWorkerPayload,
   WorkAttempt,
   WorkCompletionWake,
   WorkLaunchMode,
@@ -23,6 +25,17 @@ import type {
 } from "@exodus/contracts/work";
 
 export const INITIAL_VERSION = EntityVersion.make(1);
+
+export function resolveWorkerAudience(
+  origin: { readonly botId: BotId; readonly roomId: RoomId | null } | null,
+  payload: StartWorkerPayload,
+): WorkOrigin["audience"] {
+  return origin === null || payload.origin.conversationId === null
+    ? payload.origin.audience
+    : origin.roomId === null
+      ? { kind: "bot_private", botId: origin.botId }
+      : { kind: "room", roomId: origin.roomId };
+}
 
 interface AttemptRecordInput {
   readonly attemptId: WorkAttemptId;

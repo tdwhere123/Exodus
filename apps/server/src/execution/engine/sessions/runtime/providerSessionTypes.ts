@@ -26,6 +26,7 @@ import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePol
 import * as Pool from "../idleSessionPool.ts";
 import type { CompactIdleThread } from "../IdleCompactionSession.ts";
 import { ProviderSessionReleaseReason } from "../sessionReleaseReconciliation.ts";
+import { runtimeToolIdentity } from "../../commit/runtimeToolItem.ts";
 
 export const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 /** Past adapters' own 10 s stop fallbacks, so they settle first when the provider answers at all. */
@@ -222,7 +223,7 @@ export const mapReleaseError = (
 
 export function finishedCommandOutput(event: RuntimeSessionEvent) {
   if (event.type === "tool.completed") {
-    return { threadId: event.threadId, itemId: event.itemId };
+    return { threadId: event.threadId, itemId: runtimeToolIdentity(event).itemId };
   }
   return undefined;
 }

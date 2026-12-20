@@ -1,5 +1,4 @@
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -10,9 +9,13 @@ import {
   delegatedTaskRuns,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { makeCommandRouter } from "../router/commandRouter.ts";
+import type { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
+import type { makeCompletionCohort } from "./completionCohort.ts";
+import type { makeDelegatedDeliveryOffers } from "./delegationRequests.ts";
+import type { makeSubagentFinalization } from "./subagentFinalization.ts";
 import { OrchestratorProjectionError } from "../../../kernel/commandErrors.ts";
 import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
+import { makeDelegationRecords } from "./delegationRecords.ts";
 import { delegatedTaskTerminalStatus } from "./subagentFinalization.ts";
 import { localWorkerResultPending, readWorkerCompletions } from "./workerCompletionEvidence.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
@@ -22,7 +25,7 @@ import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 const makeWorkerRecovery = (
   sql: SqlClient.SqlClient | undefined,
   locks: ThreadCommandExecutor["Service"],
-  reserve: ReturnType<typeof makeCommandRouter>["reserveWorkerCompletions"],
+  reserve: ReturnType<typeof makeCompletionCohort>["reserveWorkerCompletions"],
 ) =>
   Effect.fn("Execution.recoverWorkers")(function* (childThreadId?: ThreadId) {
     const pending = yield* readWorkerCompletions(
@@ -38,32 +41,31 @@ interface RecoveryDependencies {
   readonly executionSql?: SqlClient.SqlClient;
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
-  readonly router: Pick<
-    ReturnType<typeof makeCommandRouter>,
-    | "finalizeAppOwnedSubagent"
-    | "finalizeDelegatedCompletionDelivery"
-    | "offerDelegatedCompletionDelivery"
-    | "offerChildTaskDeliveries"
-    | "childAwaitsRestartContinuation"
-    | "requeueUnreadSteers"
-    | "reserveWorkerCompletions"
+  readonly settlement: Pick<
+    ReturnType<typeof makeSubagentFinalization>,
+    "finalizeAppOwnedSubagent" | "childAwaitsRestartContinuation"
   >;
+  readonly completions: Pick<
+    ReturnType<typeof makeCompletionCohort>,
+    "finalizeDelegatedCompletionDelivery" | "reserveWorkerCompletions"
+  >;
+  readonly offers: Pick<
+    ReturnType<typeof makeDelegatedDeliveryOffers>,
+    "offerDelegatedCompletionDelivery" | "offerChildTaskDeliveries"
+  >;
+  readonly requeueUnreadSteers: ReturnType<typeof makeQueuedRunRecovery>["requeueUnreadSteers"];
 }
 
 export function makeDelegationRecovery({
   executionSql,
   projectionStore,
   threadDispatch,
-  router: {
-    finalizeAppOwnedSubagent,
-    finalizeDelegatedCompletionDelivery,
-    offerDelegatedCompletionDelivery,
-    offerChildTaskDeliveries,
-    childAwaitsRestartContinuation,
-    requeueUnreadSteers,
-    reserveWorkerCompletions,
-  },
+  settlement: { finalizeAppOwnedSubagent, childAwaitsRestartContinuation },
+  completions: { finalizeDelegatedCompletionDelivery, reserveWorkerCompletions },
+  offers: { offerDelegatedCompletionDelivery, offerChildTaskDeliveries },
+  requeueUnreadSteers,
 }: RecoveryDependencies) {
+  const { readDelegatedChildControls } = makeDelegationRecords(projectionStore);
   const recoverWorkers = makeWorkerRecovery(executionSql, threadDispatch, reserveWorkerCompletions);
   const recoverDelegatedTasks = Effect.gen(function* () {
     yield* recoverWorkers().pipe(
@@ -199,10 +201,9 @@ export function makeDelegationRecovery({
       // Missing durable ownership is unknown, never permission to reconstruct a Worker from cards.
       if (thread.forkedFrom?.type === "node" && isWorkerDelegationId(thread.forkedFrom.nodeId))
         return true;
-      const child = yield* projectionStore.getThreadRecords(
+      const { controls: child, progress } = yield* readDelegatedChildControls(
         childThreadId,
-        ["runs", "messages", "subagents", "providerThreads", "providerTurns", "attempts"],
-        { messageRoles: ["user"] },
+        taskId === undefined ? [] : [taskId],
       );
       if (taskId !== undefined) {
         const runs = delegatedTaskRuns(child, taskId);
@@ -215,7 +216,6 @@ export function makeDelegationRecovery({
           return true;
         return yield* childAwaitsRestartContinuation(runs, run);
       }
-      const progress = delegatedTaskProgress(child);
       if (progress.state !== "result_available") return true;
       if (progress.resultRun === undefined) return false;
       return yield* childAwaitsRestartContinuation(child.runs, progress.resultRun);

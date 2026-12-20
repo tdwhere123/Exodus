@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";

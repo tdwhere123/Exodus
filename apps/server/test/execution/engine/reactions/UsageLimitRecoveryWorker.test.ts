@@ -1,4 +1,4 @@
-import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@exodus/contracts/protocol/identity";

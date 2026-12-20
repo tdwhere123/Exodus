@@ -1,7 +1,7 @@
 import {
   DelegatedTaskRequests,
   InternalCommandWrites,
-} from "../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { liveCommittedEvents } from "../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -45,7 +45,7 @@ import type {
 
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
-import { DispatchTargetProject } from "../../../src/execution/engine/commands/router/context.ts";
+import { DispatchTargetProject } from "../../../src/execution/kernel/commandScope.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";

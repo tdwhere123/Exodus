@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs the pinned Pi artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";

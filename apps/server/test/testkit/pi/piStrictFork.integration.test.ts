@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
 import * as NodeFS from "node:fs";
 import { vi } from "vite-plus/test";

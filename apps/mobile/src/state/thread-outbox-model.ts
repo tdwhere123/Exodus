@@ -332,6 +332,6 @@ export function resolveThreadOutboxFailureAction(input: {
 }
 
 export type AcknowledgedThreadMessage = QueuedThreadMessage & {
-  /** The server sequence that committed the message; older servers do not report it. */
-  readonly sequence?: number;
+  /** The server sequence that committed the message. */
+  readonly sequence: number;
 };

@@ -265,11 +265,8 @@ export function useThreadComposerState(input: {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- prunes the app-wide acknowledged atom when the mounted thread catches up
   useEffect(() => {
     if (selectedThreadKey === null || acknowledgedMessages.length === 0) return;
-    pruneCaughtUpAcknowledgedThreadMessages(selectedThreadKey, {
-      sequence: selectedThreadSequence,
-      messages: selectedThreadMessages,
-    });
-  }, [acknowledgedMessages, selectedThreadKey, selectedThreadSequence, selectedThreadMessages]);
+    pruneCaughtUpAcknowledgedThreadMessages(selectedThreadKey, selectedThreadSequence);
+  }, [acknowledgedMessages, selectedThreadKey, selectedThreadSequence]);
   const checkpointSummaries = useAtomValue(
     selectedThreadDetailRef === null
       ? EMPTY_CHECKPOINT_SUMMARIES_ATOM
@@ -300,7 +297,6 @@ export function useThreadComposerState(input: {
       threadKey: selectedThreadKey,
       queuedMessages: selectedThreadQueuedMessages,
       sequence: selectedThreadSequence,
-      projectedMessages: selectedThreadMessages,
     });
     return appendAcceptedThreadMessages(
       feed,

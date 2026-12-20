@@ -422,10 +422,7 @@ describe("thread outbox drain delivery cleanup", () => {
 
         pruneCaughtUpAcknowledgedThreadMessages(
           scopedThreadKey(message.environmentId, message.threadId),
-          {
-            sequence: 6,
-            messages: [],
-          },
+          6,
         );
         expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([
           { ...message, sequence: 7 },
@@ -433,10 +430,7 @@ describe("thread outbox drain delivery cleanup", () => {
 
         pruneCaughtUpAcknowledgedThreadMessages(
           scopedThreadKey(message.environmentId, message.threadId),
-          {
-            sequence: 7,
-            messages: [],
-          },
+          7,
         );
         expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([]);
       }),
@@ -457,7 +451,7 @@ describe("thread outbox drain delivery cleanup", () => {
         yield* completeQueuedMessageDelivery(
           message,
           harness.manager.revisionOf(message.messageId),
-          undefined,
+          7,
         ),
       ).toBe("removed");
       expect(remainingMessages()).toEqual([]);
@@ -497,7 +491,7 @@ describe("thread outbox drain delivery cleanup", () => {
         if (cleared) {
           yield* Effect.promise(() => harness.manager.clearEnvironment(message.environmentId));
         }
-        expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, undefined)).toBe(
+        expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, 7)).toBe(
           cleared ? "edited" : "removed",
         );
 
@@ -524,9 +518,7 @@ describe("thread outbox drain delivery cleanup", () => {
         ]),
       );
       yield* Effect.promise(() => harness.manager.clearEnvironment(message.environmentId));
-      expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, undefined)).toBe(
-        "edited",
-      );
+      expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, 7)).toBe("edited");
       yield* Effect.promise(() => composerDrafts.restoreCloudComposerDrafts("account-a"));
       expect(remainingMessages()).toEqual([edited]);
     }),
@@ -567,9 +559,7 @@ describe("thread outbox drain delivery cleanup", () => {
         const edited = { ...message, text: "edited while the turn delivered" };
         yield* Effect.promise(() => harness.manager.update(edited));
 
-        expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, undefined)).toBe(
-          "edited",
-        );
+        expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, 7)).toBe("edited");
 
         expect(remainingMessages()).toEqual([edited]);
         expect(harness.removePersistedFile).not.toHaveBeenCalled();
@@ -582,12 +572,12 @@ describe("thread outbox drain delivery cleanup", () => {
       yield* Effect.promise(() => harness.manager.enqueue(message));
       const deliveryRevision = harness.manager.revisionOf(message.messageId);
 
-      expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, undefined)).toBe(
-        "removed",
-      );
+      expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, 7)).toBe("removed");
 
       expect(remainingMessages()).toEqual([]);
-      expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([message]);
+      expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([
+        { ...message, sequence: 7 },
+      ]);
     }),
   );
 
@@ -608,7 +598,7 @@ describe("thread outbox drain delivery cleanup", () => {
       const deliveryRevision = harness.manager.revisionOf(message.messageId);
 
       const cleanup = yield* Effect.forkChild(
-        completeQueuedMessageDelivery(message, deliveryRevision, undefined),
+        completeQueuedMessageDelivery(message, deliveryRevision, 7),
         { startImmediately: true },
       );
       yield* Effect.promise(() => removeStarted.promise);

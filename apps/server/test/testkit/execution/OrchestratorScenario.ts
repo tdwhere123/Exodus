@@ -1,7 +1,7 @@
 import {
   DelegatedTaskRequests,
   InternalCommandWrites,
-} from "../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../src/execution/kernel/writeAuthority.ts";
 import type { WorkspaceThreadSnapshot } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   ThreadRetentionWrites,

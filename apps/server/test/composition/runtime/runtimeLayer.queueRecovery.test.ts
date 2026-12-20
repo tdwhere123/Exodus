@@ -1,7 +1,7 @@
 import {
   InternalCommandWrites,
   QueueRecoveryWrites,
-} from "../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import { assert, it } from "@effect/vitest";

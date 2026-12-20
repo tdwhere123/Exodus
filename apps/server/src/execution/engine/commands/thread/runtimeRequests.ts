@@ -36,7 +36,7 @@ import {
 import { questionWakeMessageId } from "../../../binding/systemWakeSnapshot.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
-import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../kernel/commandScope.ts";
 import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
@@ -450,9 +450,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
           cause: `Runtime request ${command.requestId} was not found.`,
         });
       }
-      const thread = yield* projectionStore
-        .getThread(command.threadId)
-        .pipe(mapProjectionError(command.threadId));
+      const thread = context.thread;
       const requestNode = context.node;
       const answeredBy = yield* resolveRuntimeResponseActor(
         projectionStore,

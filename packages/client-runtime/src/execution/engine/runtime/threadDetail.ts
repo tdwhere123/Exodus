@@ -576,7 +576,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
       null;
     let value: PendingThreadRequests | null = null;
     return Atom.make((get) => {
-      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
+      const state = get(threadStateValueAtomFamily(key));
+      const projection = state.status === "live" ? Option.getOrNull(state.data) : null;
       if (projection === null) {
         previous = null;
         value = null;

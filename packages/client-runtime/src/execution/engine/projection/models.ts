@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
+import { isThreadApprovalKind } from "../../interaction.ts";
 import { formatSubagentDisplayTitle } from "../subagents/subagentDisplay.ts";
 
 export type { EnvironmentProject } from "../../../workspace/project/projectModel.ts";
@@ -326,8 +327,7 @@ export function presentThreadShell(
       : { latestUserAuthoredMessageAt: nullableIso(thread.latestUserAuthoredMessageAt) }),
     hasPendingApprovals:
       thread.pendingRuntimeRequest !== null &&
-      thread.pendingRuntimeRequest.kind !== "user_input" &&
-      thread.pendingRuntimeRequest.kind !== "auth_refresh",
+      isThreadApprovalKind(thread.pendingRuntimeRequest.kind),
     // Async questions count too, so a thread with any open question leaves Working.
     hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input",
     pendingUserInputAt:

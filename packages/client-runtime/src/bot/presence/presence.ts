@@ -162,6 +162,9 @@ export interface BotPresenceSummary {
 }
 
 export interface BotPresenceThreadInput extends ThreadAttentionInput {
+  readonly hasPendingApprovals: boolean;
+  readonly hasPendingUserInput: boolean;
+  readonly pendingSubagentRequest?: unknown | null;
   readonly queuePause?: OrchestrationV2QueuePause;
   readonly runs?: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
   readonly latestRun?:

@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
+import { makeDelegationRecords } from "./delegationRecords.ts";
 import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -58,7 +59,10 @@ const requireSupportedRemoteParent = Effect.fn("orchestrationV2.requireSupported
   ) {
     yield* rejectUnsupportedRemoteWorker(command);
     const parentProjection = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["runs", "providerTurns", "attempts", "subagents"])
+      .getThreadRecords(command.parentThreadId, ["runs", "subagents"], {
+        runStatuses: ["preparing", "starting", "running", "waiting"],
+        includeLatestExecutedRun: true,
+      })
       .pipe(mapProjectionError(command.parentThreadId));
     yield* rejectUnsupportedRemoteWorker(command, parentProjection.subagents);
     return parentProjection;
@@ -84,6 +88,7 @@ export function makeRemoteDelegationCommands({
   stopReachedRun,
   planDelegatedCompletionDelivery,
 }: RemoteDelegationDeps) {
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
   const emitRemoteStopOwed = Effect.fn("orchestrationV2.dispatch.remoteStopOwed")(function* (
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     command: Extract<
@@ -165,6 +170,9 @@ export function makeRemoteDelegationCommands({
       ...(command.title === undefined ? {} : { title: command.title }),
       ordinal: (yield* subagentCount(projectionStore, command.parentThreadId)) + 1,
     });
+    const providerRecords = yield* projectionStore
+      .getRunProviderRecords(command.parentThreadId, parentRun.id, command.parentNodeId)
+      .pipe(mapProjectionError(command.parentThreadId));
     yield* emitAppOwnedTaskCreation({
       idAllocator,
       command,
@@ -175,7 +183,7 @@ export function makeRemoteDelegationCommands({
       rootNodeId: parentRun.rootNodeId,
       nodeProviderThreadId: null,
       itemProviderThreadId: parentRun.providerThreadId,
-      providerTurnId: providerTurnForRun(parentProjection, parentRun)?.id ?? null,
+      providerTurnId: providerTurnForRun(providerRecords, parentRun)?.id ?? null,
       ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, parentProjection),
       title: command.title ?? taskTitle,
       prompt: command.task,
@@ -200,17 +208,10 @@ export function makeRemoteDelegationCommands({
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    const parentProjection = yield* projectionStore
-      .getThreadRecords(
-        command.parentThreadId,
-        ["runs", "messages", "subagents", "providerTurns"],
-        {
-          messageRoles: ["user"],
-          omitSettledSubagents: { except: [command.taskId] },
-        },
-      )
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
       .pipe(mapProjectionError(command.parentThreadId));
-    const task = parentProjection.subagents.find(
+    const task = subagents.find(
       (candidate) =>
         candidate.id === command.taskId &&
         candidate.origin === "app_owned" &&
@@ -274,10 +275,10 @@ export function makeRemoteDelegationCommands({
       completedAt: now,
       updatedAt: now,
     };
-    const parentRun =
-      task.runId === null
-        ? undefined
-        : parentProjection.runs.find((candidate) => candidate.id === task.runId);
+    const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
+      command.parentThreadId,
+      task,
+    ).pipe(mapProjectionError(command.parentThreadId));
     const plan = yield* planDelegatedCompletionDelivery({
       parentProjection,
       parentRun,
@@ -320,7 +321,7 @@ export function makeRemoteDelegationCommands({
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const { subagents } = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["subagents"])
+      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
       .pipe(mapProjectionError(command.parentThreadId));
     const task = subagents.find(
       (candidate) =>

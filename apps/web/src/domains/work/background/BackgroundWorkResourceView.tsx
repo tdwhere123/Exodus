@@ -79,10 +79,6 @@ export interface BackgroundWorkWorkspaceProps {
     | Pick<PhysicalResourceAdmissionProjectionSnapshotSchema, "operations">
     | null
     | undefined;
-  readonly pendingHumanRequestByThreadId?:
-    | Readonly<Record<string, boolean>>
-    | ReadonlySet<string>
-    | undefined;
   readonly threadDetailsByThreadId?:
     | Readonly<Record<string, WorkerThreadDetailInput | undefined>>
     | undefined;
@@ -136,9 +132,6 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     domainState: props.domainState,
     physicalResourceWait: props.physicalResourceWait,
     physicalResourceAdmission: props.physicalResourceAdmission,
-    ...(props.pendingHumanRequestByThreadId === undefined
-      ? {}
-      : { pendingHumanRequestByThreadId: props.pendingHumanRequestByThreadId }),
     ...(props.threadDetailsByThreadId === undefined
       ? {}
       : { threadDetailsByThreadId: props.threadDetailsByThreadId }),

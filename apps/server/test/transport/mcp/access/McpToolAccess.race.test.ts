@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import { DispatchModeLimit } from "../../../../src/execution/engine/policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../../src/execution/kernel/commandScope.ts";
 
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";

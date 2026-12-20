@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";

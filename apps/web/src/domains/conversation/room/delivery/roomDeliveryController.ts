@@ -8,6 +8,7 @@ import {
   selectRoomCoordinator,
   selectRoomTimelineMessages,
 } from "@exodus/client-runtime/conversation";
+import { threadRequestAction } from "@exodus/client-runtime/execution";
 import {
   roomMemberKey,
   type DomainProjectionState,
@@ -139,15 +140,7 @@ export function projectRoomDeliveryRuns(
   const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
   const waiting = new Map<OrchestrationV2Run["id"], RuntimeRequestId[]>();
   for (const request of projection.runtimeRequests) {
-    if (
-      request.status !== "pending" ||
-      request.responseCapability.type !== "live" ||
-      request.kind === "auth_refresh" ||
-      request.kind === "dynamic_tool_call" ||
-      request.kind === "user_input" ||
-      request.providerTurnId === null
-    )
-      continue;
+    if (threadRequestAction(request) !== "approval" || request.providerTurnId === null) continue;
     const node = nodes.get(request.nodeId);
     const turn = turns.get(request.providerTurnId);
     if (

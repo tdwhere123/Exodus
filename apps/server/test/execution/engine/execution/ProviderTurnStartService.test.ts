@@ -1,5 +1,5 @@
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
-import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { SnapshotPersonaVersions } from "../../../../src/execution/binding/executionSnapshots.ts";
 import * as ProviderMcpCredentialsTestkit from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
 import {

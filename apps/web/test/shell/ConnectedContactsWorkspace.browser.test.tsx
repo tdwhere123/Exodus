@@ -53,19 +53,28 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
   const connections = Atom.family((id: string) =>
     Atom.make(AsyncResult.success([{ phase: "connected" }, Option.some({ id })] as const)),
   );
+  return {
+    ...actual,
+    environmentSessionGenerationAtom: (_runtime: unknown, id: string) => generations(id),
+    environmentConnectionAtom: (_runtime: unknown, id: string) => connections(id),
+  };
+});
+vi.mock("@exodus/client-runtime/observation", async (original) => {
+  const actual = await original<typeof import("@exodus/client-runtime/observation")>();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
   const unarchived = Atom.make(
-    AsyncResult.success({ kind: "visible" as const, entries: [], nextCursor: null }),
+    AsyncResult.success({
+      kind: "visible" as const,
+      entries: [],
+      nextCursor: null,
+      unverified: new Set(),
+    }),
   );
   return {
     ...actual,
-    createEnvironmentQueryAtomFamily: (
-      ...args: Parameters<typeof actual.createEnvironmentQueryAtomFamily>
-    ) =>
-      args[1].label === "observation:inbox-archive"
-        ? () => unarchived
-        : actual.createEnvironmentQueryAtomFamily(...args),
-    environmentSessionGenerationAtom: (_runtime: unknown, id: string) => generations(id),
-    environmentConnectionAtom: (_runtime: unknown, id: string) => connections(id),
+    createInboxArchiveQueries: (
+      runtime: Parameters<typeof actual.createInboxArchiveQueries>[0],
+    ) => ({ ...actual.createInboxArchiveQueries(runtime), archiveList: () => unarchived }),
   };
 });
 vi.mock("~/environments/primaryEnvironment", async (original) => {

@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -15,7 +15,7 @@ import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCa
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import { DispatchTargetProject } from "../../../src/execution/engine/commands/router/context.ts";
+import { DispatchTargetProject } from "../../../src/execution/kernel/commandScope.ts";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 

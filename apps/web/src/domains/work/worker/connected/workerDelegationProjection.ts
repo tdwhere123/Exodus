@@ -6,6 +6,7 @@ import {
   selectCurrentWorkAttempt,
   selectLatestWorkDeliveryForItem,
   selectWorkDelegationRowsL1,
+  workerRequestAction,
 } from "@exodus/client-runtime/work";
 import type {
   OrchestrationV2Run,
@@ -13,8 +14,6 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import { ProviderRequestKind } from "@exodus/contracts/execution";
-import * as Schema from "effect/Schema";
 import type { PhysicalResourceOperationProjection } from "@exodus/contracts/host";
 import type {
   BindingId,
@@ -69,10 +68,6 @@ export interface ProjectWorkerDelegationsInput {
   readonly physicalResourceAdmission?:
     | Pick<PhysicalResourceAdmissionProjectionSnapshotSchema, "operations">
     | null
-    | undefined;
-  readonly pendingHumanRequestByThreadId?:
-    | Readonly<Record<string, boolean>>
-    | ReadonlySet<string>
     | undefined;
   readonly threadDetailsByThreadId?:
     | Readonly<Record<string, WorkerThreadDetailInput | undefined>>
@@ -210,16 +205,6 @@ function formatWaitingResourceNotice(input: {
   return parts.join(" · ");
 }
 
-// The host accepts approval decisions only for provider approval kinds, never internal requests.
-export const isWorkerApprovalKind = Schema.is(ProviderRequestKind);
-
-export function workerQuestionWaitsForBot(
-  workItem: WorkItemProjection,
-  request: OrchestrationV2RuntimeRequest,
-): boolean {
-  return workItem.origin.initiator.kind === "bot" && request.escalatedToUserAt == null;
-}
-
 function deriveWorkerStatus(input: {
   readonly workItem: WorkItemProjection;
   readonly currentAttempt: WorkAttemptProjection | null;
@@ -229,13 +214,10 @@ function deriveWorkerStatus(input: {
   readonly hasPendingHumanRequest: boolean;
 }): WorkerStatus {
   const { workItem, currentAttempt, waitingOperation, threadDetail } = input;
-  const pendingRequests =
-    threadDetail?.runtimeRequests?.filter((request) => request.status === "pending") ?? [];
-  const hasPendingApproval = pendingRequests.some((request) => isWorkerApprovalKind(request.kind));
-  const hasPendingQuestion = pendingRequests.some(
-    (request) => request.kind === "user_input" && !workerQuestionWaitsForBot(workItem, request),
-  );
-
+  const requests = threadDetail?.runtimeRequests ?? [];
+  const hasPendingApproval =
+    input.hasPendingHumanRequest &&
+    requests.some((request) => workerRequestAction(workItem, request) === "approval");
   if (workItem.status === "completed") return "completed";
   if (workItem.status === "cancelled") return "cancelled";
   if (workItem.status === "rejected") return "failed";
@@ -263,7 +245,7 @@ function deriveWorkerStatus(input: {
     return "waiting_resource";
   }
   if (hasPendingApproval) return "waiting_approval";
-  if (hasPendingQuestion || input.hasPendingHumanRequest) return "waiting_question";
+  if (input.hasPendingHumanRequest) return "waiting_question";
   // Accepting a WorkItem is not evidence that its Worker has a native Run.
   if (!currentAttempt?.runId || currentAttempt.phase === "accepted") return "queued";
   return "running";
@@ -364,9 +346,9 @@ export function projectWorkerDelegations(
   const rows = selectWorkDelegationRowsL1(input.domainState, {
     ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
     ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
-    ...(input.pendingHumanRequestByThreadId === undefined
+    ...(input.threadDetailsByThreadId === undefined
       ? {}
-      : { pendingHumanRequestByThreadId: input.pendingHumanRequestByThreadId }),
+      : { threadDetailsByThreadId: input.threadDetailsByThreadId }),
   });
 
   return rows.flatMap((row): ProjectedWorkerDelegation[] => {

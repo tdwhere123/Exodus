@@ -3,7 +3,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
   RemoteTaskWrites,
-} from "../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../src/execution/recovery/DelegationRecovery.ts";
 import {
   BindingExecution,
@@ -48,7 +48,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import type { OrchestratorV2DispatchResult } from "../../src/execution/kernel/commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../src/execution/kernel/writeAuthority.ts";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";

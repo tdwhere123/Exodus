@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";

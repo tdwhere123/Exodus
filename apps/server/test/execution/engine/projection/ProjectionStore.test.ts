@@ -3411,10 +3411,10 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           userMessageId: MessageId.make(`message:pending-request-window:${turn}`),
           rootNodeId: nodeId,
           activeAttemptId: null,
-          status: "completed",
+          status: turn === 1 ? "running" : "completed",
           requestedAt: now,
           startedAt: now,
-          completedAt: now,
+          completedAt: turn === 1 ? null : now,
           checkpointId: null,
           contextHandoffId: null,
         },
@@ -3439,6 +3439,25 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           options: [{ label: "All", description: "Everything" }],
         };
         items.push(
+          {
+            ...itemBase(runId, nodeId, "secret:pending"),
+            status: "waiting",
+            completedAt: null,
+            type: "secret_request",
+            label: "Key",
+            reason: "Connect account",
+            secretStatus: "pending",
+          },
+          {
+            ...itemBase(runId, nodeId, "link:pending"),
+            status: "waiting",
+            completedAt: null,
+            type: "link_request",
+            label: "Link",
+            reason: "Connect account",
+            url: "https://example.com",
+            linkStatus: "pending",
+          },
           {
             ...itemBase(runId, nodeId, "question:pending"),
             status: "running",
@@ -3496,6 +3515,8 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
     }
 
     const pendingCardIds = [
+      TurnItemId.make("item:pending-request-window:secret:pending"),
+      TurnItemId.make("item:pending-request-window:link:pending"),
       TurnItemId.make("item:pending-request-window:question:pending"),
       TurnItemId.make("item:pending-request-window:approval:pending"),
     ];

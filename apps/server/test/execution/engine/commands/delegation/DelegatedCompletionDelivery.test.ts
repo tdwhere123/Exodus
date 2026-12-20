@@ -2,7 +2,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
   QueueRecoveryWrites,
-} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../../src/execution/recovery/DelegationRecovery.ts";
 import { waitForExodusCommit } from "../../../../testkit/execution/waitForExodusCommit.testkit.ts";
 import * as Exit from "effect/Exit";

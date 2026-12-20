@@ -1,3 +1,5 @@
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import { threadRequestAction } from "../../execution/interaction.ts";
 import type { BindingId, ConversationId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import {
   deriveWorkDelegationRowL1,
@@ -122,13 +124,17 @@ export function isObservedByParentRun(
   );
 }
 
-function hasPendingHumanRequestForThread(
-  pendingByThread: Readonly<Record<string, boolean>> | ReadonlySet<string> | undefined,
-  childThreadId: string | undefined,
-): boolean {
-  if (pendingByThread === undefined || childThreadId === undefined) return false;
-  if (pendingByThread instanceof Set) return pendingByThread.has(childThreadId);
-  return (pendingByThread as Readonly<Record<string, boolean>>)[childThreadId] === true;
+export function workerRequestAction(
+  workItem: WorkItemProjection,
+  request: OrchestrationV2RuntimeRequest,
+): "approval" | "question" | "bot_question" | null {
+  if (workItem.status !== "running" && workItem.status !== "waiting") return null;
+  const action = threadRequestAction(request);
+  return action === "question" &&
+    workItem.origin.initiator.kind === "bot" &&
+    request.escalatedToUserAt == null
+    ? "bot_question"
+    : action;
 }
 
 export function selectWorkDelegationRowsL1(
@@ -136,9 +142,15 @@ export function selectWorkDelegationRowsL1(
   options?: {
     readonly conversationId?: ConversationId;
     readonly bindingId?: BindingId;
-    readonly pendingHumanRequestByThreadId?:
-      | Readonly<Record<string, boolean>>
-      | ReadonlySet<string>;
+    readonly threadDetailsByThreadId?: Readonly<
+      Record<
+        string,
+        | {
+            readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
+          }
+        | undefined
+      >
+    >;
   },
 ): ReadonlyArray<WorkDelegationRowL1> {
   const items = Object.values(state.workItems)
@@ -153,13 +165,17 @@ export function selectWorkDelegationRowsL1(
   return items.map((workItem) => {
     const currentAttempt = selectCurrentWorkAttempt(state, workItem.workItemId);
     const latestDelivery = selectLatestWorkDeliveryForItem(state, workItem.workItemId);
+    const requests = currentAttempt
+      ? options?.threadDetailsByThreadId?.[currentAttempt.childThreadId]?.runtimeRequests
+      : undefined;
     return deriveWorkDelegationRowL1({
       workItem,
       latestDelivery,
-      hasPendingHumanRequest: hasPendingHumanRequestForThread(
-        options?.pendingHumanRequestByThreadId,
-        currentAttempt?.childThreadId,
-      ),
+      hasPendingHumanRequest:
+        requests?.some((request) => {
+          const action = workerRequestAction(workItem, request);
+          return action === "approval" || action === "question";
+        }) ?? false,
     });
   });
 }

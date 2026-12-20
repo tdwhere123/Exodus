@@ -14,6 +14,7 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
+  RuntimeRequestId,
   WorkAttemptId,
   WorkItemId,
   DeliveryId,
@@ -30,6 +31,7 @@ import {
   ObservationSubscription,
 } from "@exodus/contracts/observation";
 import { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -226,9 +228,13 @@ describe("client-runtime Exodus attention and activity feed selectors", () => {
       {
         id: threadMain,
         title: "Main session",
-        hasPendingApprovals: true,
-        hasPendingUserInput: true,
-        pendingUserInputAt: t2,
+        source: {
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("approval"),
+            kind: "permission",
+            createdAt: DateTime.makeUnsafe(t2),
+          },
+        },
         updatedAt: t2,
       },
     ];
@@ -240,17 +246,17 @@ describe("client-runtime Exodus attention and activity feed selectors", () => {
     });
     expect(pending.map((item) => item.kind)).toEqual([
       "runtime_approval",
-      "runtime_user_input",
       "automation_approval",
       "work_waiting",
     ]);
+    expect(pending[0]?.runtimeRequestId).toBe("approval");
     expect(pending[0]?.target).toEqual({
       kind: "conversation",
       conversationId: convMain,
       presentation: "timeline",
     });
-    expect(pending[2]?.target).toEqual({ kind: "automation", ruleId });
-    expect(pending[3]?.target).toEqual({
+    expect(pending[1]?.target).toEqual({ kind: "automation", ruleId });
+    expect(pending[2]?.target).toEqual({
       kind: "background-work",
       filter: { workItemId: workWaitingId },
     });
@@ -342,8 +348,7 @@ describe("client-runtime Exodus attention and activity feed selectors", () => {
       threads: [
         {
           id: threadMain,
-          hasPendingApprovals: false,
-          hasPendingUserInput: false,
+          runtimeRequests: [],
           updatedAt: t2,
         },
       ],

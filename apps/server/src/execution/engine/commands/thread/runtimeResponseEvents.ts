@@ -236,14 +236,10 @@ export const makeRuntimeResponseDeliveryFailure = ({
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    const thread = yield* projectionStore
-      .getThread(command.threadId)
-      .pipe(mapDispatchError(command));
-    if (thread.deletedAt !== null) return;
-    const node = (yield* projectionStore
+    const { thread, node } = yield* projectionStore
       .getRuntimeResponseContext(command.threadId, command.requestId)
-      .pipe(mapDispatchError(command))).node;
-    if (node === undefined) return;
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null || node === undefined) return;
     const now = yield* DateTime.now;
     yield* emitCommandEvent(
       idAllocator,

@@ -35,8 +35,6 @@ import {
   forkTransferSupersededEvent,
   isHandoffSourceRun,
   pendingForkTransferForThread,
-  sessionsReleasedByFreshContext,
-  uniqueSessions,
 } from "../thread/contextTransferState.ts";
 import {
   refuseMultipleMergeBackSources,
@@ -48,6 +46,7 @@ import type { AdmittedMessage } from "../dispatch/messageAdmission.ts";
 import { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
 import { makeMessageDirectStart } from "./messageDirectStart.ts";
 import { userTurnItemForRun } from "../../../kernel/queue/queueClaim.ts";
+import { makeProviderStart } from "../../../kernel/queue/providerStart.ts";
 
 export function makeMessageRunStart(
   dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
@@ -82,6 +81,10 @@ export function makeMessageRunStart(
     wakeWorkStartedAt,
     freshContextDetachReason,
   } = dependencies;
+  const planProviderStart = makeProviderStart({
+    plan: (input) => providerSwitchService.plan(input),
+    sessionHasBackgroundWork,
+  });
   const prepareHandoffStart = makeMessageHandoffStart(dependencies);
   const prepareDirectStart = makeMessageDirectStart(dependencies);
 
@@ -156,57 +159,17 @@ export function makeMessageRunStart(
 
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
-    const isProviderSwitch =
-      activeProviderThread !== undefined &&
-      activeProviderThread.providerInstanceId !== modelSelection.instanceId;
-    // Account overlays share native history. Selection commands may already
-    // have updated the app thread, so classify against the native thread's owner.
-    const providerSwitchPlan = isProviderSwitch
-      ? yield* providerSwitchService
-          .plan({
-            projection: {
-              ...projection,
-              thread: {
-                ...projection.thread,
-                modelSelection: {
-                  ...projection.thread.modelSelection,
-                  instanceId: activeProviderThread.providerInstanceId,
-                },
-              },
-            },
-            targetModelSelection: modelSelection,
-          })
-          .pipe(mapDispatchError(command))
-      : null;
-    const canResumeAcrossInstances =
-      !freshContext &&
-      isProviderSwitch &&
-      activeProviderThread.nativeThreadRef !== null &&
-      providerSwitchPlan?.transition.type === "restart_and_resume";
-    const releasableSessions = uniqueSessions([
-      ...projection.providerSessions.filter(
-        (session) =>
-          providerSwitchPlan?.releaseProviderSessionIds.includes(session.id) &&
-          session.status !== "stopped" &&
-          session.status !== "error",
-      ),
-      ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
-    ]);
-    const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
-    for (const detaching of releasableSessions) {
-      if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
-        // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
-        if (freshContext && command.scheduledTaskId !== undefined) continue;
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: freshContext
-            ? "The current session is still running background agents or commands, and a fresh session would end them. Wait for them to finish, or press Stop, then send the message again."
-            : "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again.",
-        });
-      }
-      sessionsToDetach.push(detaching);
-    }
+    const { isProviderSwitch, canResumeAcrossInstances, sessionsToDetach } =
+      yield* planProviderStart({
+        commandId: command.commandId,
+        projection,
+        modelSelection,
+        activeProviderThread,
+        freshContext,
+        delivery: "direct",
+        followsCurrent: true,
+        scheduled: command.scheduledTaskId !== undefined,
+      });
 
     const startInput = {
       command,

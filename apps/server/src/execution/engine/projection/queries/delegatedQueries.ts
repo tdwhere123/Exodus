@@ -129,6 +129,18 @@ export type ThreadRecordLookup = <K extends ProjectionRecordField>(
   filter?: ProjectionRecordFilter,
 ) => Effect.Effect<ProjectionRecords<K>, ProjectionStoreV2Error>;
 
+const readInteraction = Effect.fn("ProjectionStore.readInteraction")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+) {
+  const [row] = yield* sql<PayloadRow>`
+      SELECT payload_json FROM exodus_runtime_interactions
+      WHERE thread_id = ${threadId} AND runtime_request_id = ${requestId}
+    `;
+  return row === undefined ? undefined : yield* decodeRuntimeRequestPayload(row.payload_json);
+});
+
 export function makeDelegatedQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: ReturnType<typeof makeControlQueries>["getThread"];
@@ -323,13 +335,7 @@ export function makeDelegatedQueries(deps: {
       .withTransaction(
         Effect.gen(function* () {
           yield* requireThread(threadId);
-          const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM exodus_runtime_interactions
-          WHERE thread_id = ${threadId} AND runtime_request_id = ${requestId}
-        `;
-          return rows[0] === undefined
-            ? undefined
-            : yield* decodeRuntimeRequestPayload(rows[0].payload_json);
+          return yield* readInteraction(sql, threadId, requestId);
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
@@ -338,10 +344,13 @@ export function makeDelegatedQueries(deps: {
     sql
       .withTransaction(
         Effect.gen(function* () {
-          yield* requireThread(threadId);
-          const request = yield* getRuntimeRequest(threadId, requestId);
+          const thread = yield* getThread(threadId);
+          const request =
+            thread.deletedAt === null
+              ? yield* readInteraction(sql, threadId, requestId)
+              : undefined;
           if (request === undefined)
-            return { request, node: undefined, item: undefined, session: undefined };
+            return { thread, request, node: undefined, item: undefined, session: undefined };
           const nodeRows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
           WHERE thread_id = ${threadId} AND node_id = ${request.nodeId}`;
           const itemRows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_timeline_items
@@ -357,6 +366,7 @@ export function makeDelegatedQueries(deps: {
             ON binding.provider_session_id = session.provider_session_id
           WHERE binding.thread_id = ${threadId} AND session.provider_session_id = ${request.responseCapability.providerSessionId}`;
           return {
+            thread,
             request,
             node:
               nodeRows[0] === undefined

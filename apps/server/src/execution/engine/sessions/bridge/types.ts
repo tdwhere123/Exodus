@@ -12,7 +12,6 @@ import type {
   RunAttemptId,
   RunId,
   ThreadId,
-  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -31,11 +30,7 @@ import {
 
 export interface TrackedTool {
   readonly parentToolCallId?: string | undefined;
-  readonly itemId: TurnItemId;
-  readonly nodeId: NodeId;
-  readonly parentItemId: TurnItemId | null;
   readonly ordinal: number;
-  readonly toolName: string;
   readonly args: unknown;
   readonly startedAt: DateTime.Utc;
 }
@@ -64,11 +59,8 @@ export interface BridgeTurnContext {
   abortRequested?: boolean | undefined;
   compactionItem?:
     | {
-        readonly itemId: TurnItemId;
-        readonly nodeId: NodeId;
         readonly ordinal: number;
         readonly startedAt: DateTime.Utc;
-        readonly nativeId: string;
         completed?: Extract<AgentRuntimeEvent, { type: "compaction.completed" }> | undefined;
       }
     | undefined;

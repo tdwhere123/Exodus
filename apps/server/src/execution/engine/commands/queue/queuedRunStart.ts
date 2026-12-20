@@ -1,16 +1,11 @@
 import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import { makeBindingQueue } from "../../../kernel/queue/queueProgress.ts";
+import { makeProviderStart } from "../../../kernel/queue/providerStart.ts";
+import { runStartFailureEvents } from "../../../kernel/queue/startFailure.ts";
 import type { readQueuedRunClaim } from "../../../kernel/queue/queueClaim.ts";
-import {
-  type CommandId,
-  type MessageId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  ModelSelection,
   OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
@@ -18,7 +13,6 @@ import type {
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
-import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -36,8 +30,6 @@ import {
   pendingForkTransferForThread,
   providerThreadPredatesBoundary,
   rootProviderThreadsForProvider,
-  sessionsReleasedByFreshContext,
-  uniqueSessions,
 } from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
@@ -188,65 +180,29 @@ export function makeQueuedRunStart({
       code: handoffUnsupported ? "context_handoff_unsupported" : "queued_start_failed",
       class: handoffUnsupported ? "validation_error" : "unknown",
     });
-    const scope = {
-      threadId,
-      runId: queuedRun.id,
-      ...(rootNode === undefined ? {} : { nodeId: rootNode.id }),
-      providerInstanceId: queuedRun.providerInstanceId,
-      occurredAt: now,
-    };
-    const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = retainedUserItems.map((item) => ({
-      ...scope,
-      type: "turn-item.updated",
-      payload: { ...item, status: "failed", completedAt: now, updatedAt: now },
-    }));
-    if (attempt !== undefined && rootNode !== undefined) {
-      events.push({
-        ...scope,
-        type: "run-attempt.updated",
-        payload: { ...attempt, status: "failed", completedAt: now },
-      });
-    }
-    if (rootNode !== undefined) {
-      events.push({
-        ...scope,
-        type: "node.updated",
-        payload: { ...rootNode, status: "failed", completedAt: now },
-      });
-      if (providerThread !== undefined) {
-        events.push({
-          ...scope,
-          type: "turn-item.updated",
-          payload: {
-            id: idAllocator.derive.turnItemFromProviderItem({
-              driver: providerThread.driver,
-              nativeItemId: `queued-start-failure:${queuedRun.id}`,
-            }),
-            threadId,
-            runId: queuedRun.id,
-            nodeId: rootNode.id,
-            providerThreadId: providerThread.id,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: yield* nextTurnItemOrdinal(projection),
-            status: "failed",
-            title: "Queued provider could not start",
-            startedAt: now,
-            completedAt: now,
-            updatedAt: now,
-            type: "error",
-            failure,
-          },
-        });
-      }
-    }
-    events.push(...mergeBackReleaseEvents(projection, queuedRun, now), {
-      ...scope,
-      type: "run.updated",
-      payload: { ...queuedRun, status: "failed", queuePosition: null, completedAt: now },
-    });
-    yield* writeSystemEvents(events);
+    yield* writeSystemEvents(
+      runStartFailureEvents({
+        run: queuedRun,
+        attempt,
+        rootNode,
+        providerThread,
+        now,
+        items: retainedUserItems,
+        error:
+          rootNode === undefined || providerThread === undefined
+            ? undefined
+            : {
+                id: idAllocator.derive.turnItemFromProviderItem({
+                  driver: providerThread.driver,
+                  nativeItemId: `queued-start-failure:${queuedRun.id}`,
+                }),
+                ordinal: yield* nextTurnItemOrdinal(projection),
+                title: "Queued provider could not start",
+                failure,
+              },
+        releaseEvents: mergeBackReleaseEvents(projection, queuedRun, now),
+      }),
+    );
   });
 
   const isStaleQuestionWake = Effect.fn("Orchestrator.isStaleQuestionWake")(function* (
@@ -299,44 +255,10 @@ export function makeQueuedRunStart({
     yield* writeSystemEvents(events);
   });
 
-  const planQueuedProviderSwitch = Effect.fn("Orchestrator.planQueuedProviderSwitch")(function* (
-    projection: OrchestrationV2ThreadProjection,
-    modelSelection: ModelSelection,
-    activeProviderThread: OrchestrationV2ProviderThread | undefined,
-    followsCurrent: boolean,
-    commandId: CommandId,
-  ) {
-    const mapStartError = mapDispatchError({ commandId, type: "message.dispatch" });
-    const selectionChanged = !modelSelectionsEqual(
-      projection.thread.modelSelection,
-      modelSelection,
-    );
-    // The picker may already have moved ahead of the native conversation.
-    const switchFromActiveProvider =
-      followsCurrent &&
-      activeProviderThread !== undefined &&
-      activeProviderThread.providerInstanceId !== modelSelection.instanceId;
-    const switchPlan =
-      selectionChanged || switchFromActiveProvider
-        ? yield* providerSwitchService
-            .plan({
-              projection: switchFromActiveProvider
-                ? {
-                    ...projection,
-                    thread: {
-                      ...projection.thread,
-                      modelSelection: {
-                        ...projection.thread.modelSelection,
-                        instanceId: activeProviderThread.providerInstanceId,
-                      },
-                    },
-                  }
-                : projection,
-              targetModelSelection: modelSelection,
-            })
-            .pipe(mapStartError)
-        : null;
-    return { selectionChanged, switchPlan };
+  const planProviderStart = makeProviderStart({
+    plan: (input) => providerSwitchService.plan(input),
+    sessionHasBackgroundWork: (session, threads) =>
+      sessionHasBackgroundWork(providerSessions, session, threads),
   });
 
   const planQueuedProvider = Effect.fn("Orchestrator.planQueuedProvider")(function* (
@@ -384,45 +306,20 @@ export function makeQueuedRunStart({
         now,
         freshReservation: freshContext,
       });
-    const { selectionChanged, switchPlan } = yield* planQueuedProviderSwitch(
-      projection,
-      queuedRun.modelSelection,
-      activeProviderThread,
-      followsCurrent,
-      commandId,
-    );
-    const releasableSessions = uniqueSessions([
-      ...projection.providerSessions.filter(
-        (session) =>
-          switchPlan?.releaseProviderSessionIds.includes(session.id) &&
-          session.status !== "stopped" &&
-          session.status !== "error",
-      ),
-      ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
-    ]);
-    const busySessions = yield* Effect.filter(releasableSessions, (session) =>
-      sessionHasBackgroundWork(providerSessions, session, projection.providerThreads),
-    );
-    const busySessionIds = new Set(busySessions.map((session) => session.id));
-    // Nobody waits on a queued start to refuse it. A handoff runs in its own session, so a
-    // busy one stays up; a restart resumes the busy session's native thread, so wait instead.
-    // A fresh run resumes nothing, so it never waits.
-    if (
-      busySessionIds.size > 0 &&
-      !freshContext &&
-      switchPlan?.transition.type === "restart_and_resume"
-    ) {
-      yield* Effect.logInfo(
-        "Holding the queue: the replaced provider session still runs background work",
-        { threadId, runId: queuedRun.id, providerSessionIds: Array.from(busySessionIds) },
-      );
-      return;
-    }
+    const { selectionChanged, switchPlan, sessionsToDetach, blocked, canResumeAcrossInstances } =
+      yield* planProviderStart({
+        commandId,
+        projection,
+        modelSelection: queuedRun.modelSelection,
+        activeProviderThread,
+        freshContext,
+        delivery: "queued",
+        followsCurrent,
+        scheduled: queuedMessage.scheduledTaskId !== undefined,
+      });
+    if (blocked) return;
     const resumedProviderThread =
-      !freshContext &&
-      switchPlan?.instanceChanged === true &&
-      switchPlan.transition.type === "restart_and_resume" &&
-      activeProviderThread?.nativeThreadRef != null
+      canResumeAcrossInstances && switchPlan?.instanceChanged === true
         ? activeProviderThread
         : undefined;
     return {
@@ -441,7 +338,7 @@ export function makeQueuedRunStart({
       supersededForkTransfer,
       contextBoundary,
       resumesAcrossInstances: resumedProviderThread !== undefined,
-      sessionsToDetach: releasableSessions.filter((session) => !busySessionIds.has(session.id)),
+      sessionsToDetach,
     };
   });
 

@@ -157,6 +157,7 @@ export type ProjectionThreadProviderContext = Pick<
   "thread" | "providerSessions" | "providerThreads"
 >;
 export interface ProjectionRuntimeResponseContext {
+  readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | undefined;
   readonly node: OrchestrationV2ThreadProjection["nodes"][number] | undefined;
   readonly item: OrchestrationV2ThreadProjection["turnItems"][number] | undefined;
@@ -515,6 +516,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       presentedShellRunId: shellRows.presentedShellRunId,
     });
     const threadSnapshots = makeThreadSnapshotQueries({
+      selectWaitingCards: shellRows.selectWaitingCards,
       sql,
       schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
       retainedWindowRows,

@@ -34,11 +34,7 @@ export interface ContactsProjectLike {
 }
 
 export interface ContactsThreadInput extends BotPresenceThreadInput {
-  readonly latestVisibleMessage?: {
-    readonly text: string;
-    readonly updatedAt?: unknown;
-  } | null;
-  readonly source?: {
+  readonly source?: NonNullable<BotPresenceThreadInput["source"]> & {
     readonly latestVisibleMessage?: {
       readonly text: string;
       readonly updatedAt?: unknown;
@@ -180,7 +176,7 @@ function deriveMainMessagePreviews(
       continue;
     }
     const thread = threadById.get(binding.threadId);
-    const message = thread?.latestVisibleMessage ?? thread?.source?.latestVisibleMessage;
+    const message = thread?.source?.latestVisibleMessage;
     const text = message?.text.replace(/\s+/g, " ").trim();
     if (!text) continue;
     if (currentIds.has(binding.bindingId)) {

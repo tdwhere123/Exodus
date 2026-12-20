@@ -10,6 +10,7 @@ import {
   MessageId,
   NodeId,
   RunId,
+  RuntimeRequestId,
   TurnItemId,
   EntityVersion,
 } from "@exodus/contracts/protocol/identity";
@@ -145,6 +146,57 @@ describe("sameThreadStructure", () => {
   it("sees changes outside the turn items", () => {
     expect(sameThreadStructure(before, { ...before, runs: [] })).toBe(false);
   });
+});
+
+it("only exposes approvals from live detail and clears them after replayed resolution", () => {
+  const request = {
+    id: RuntimeRequestId.make("approval"),
+    nodeId: NodeId.make("node"),
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "command",
+    status: "pending",
+    responseCapability: { type: "not_resumable", reason: "disconnected" },
+    createdAt: v2Now,
+    resolvedAt: null,
+  } as const;
+  const projection: OrchestrationV2ThreadProjection = {
+    ...v2Projection,
+    runtimeRequests: [request],
+  };
+  const state = Atom.make(
+    AsyncResult.success({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      data: Option.some(projection),
+    }),
+  );
+  const details = createEnvironmentThreadDetailAtoms(
+    () => state,
+    () => emptyDomainAtom,
+  );
+  const pending = details.pendingRequestsAtom({
+    environmentId: EnvironmentId.make("env"),
+    threadId: v2ThreadId,
+  });
+  const registry = AtomRegistry.make();
+  registry.mount(pending);
+  const publish = (status: "cached" | "live" | "synchronizing", data = projection) =>
+    registry.set(
+      state,
+      AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, status, data: Option.some(data) }),
+    );
+  publish("cached");
+  expect(registry.get(pending)).toBeNull();
+  publish("live");
+  expect(registry.get(pending)?.approvals[0]?.requestId).toBe(request.id);
+  publish("synchronizing");
+  expect(registry.get(pending)).toBeNull();
+  publish("live", {
+    ...projection,
+    runtimeRequests: [{ ...request, status: "resolved", resolvedAt: later }],
+  });
+  expect(registry.get(pending)?.approvals).toEqual([]);
+  registry.dispose();
 });
 
 describe("lastVisitedAtAtom", () => {

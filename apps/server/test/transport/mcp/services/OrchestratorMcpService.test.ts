@@ -1,7 +1,7 @@
 import {
   DelegatedTaskRequests,
   InternalCommandWrites,
-} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../src/execution/kernel/writeAuthority.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { StartWorkerPayload } from "../../work/item/work.ts";
 import {
   BindingId,
   ConversationId,
@@ -43,7 +44,12 @@ export const WorkLocationRequest = Schema.Union([
     conversationId: ConversationId,
     expectedVersion: EntityVersion,
     target: Schema.Union([
-      Schema.Struct({ ...WorkLocationTarget.fields, action: Schema.Literal("worker") }),
+      Schema.Struct({
+        ...location,
+        action: Schema.Literal("worker"),
+        runId: RunId,
+        payload: StartWorkerPayload,
+      }),
       Schema.Struct({
         ...location,
         action: Schema.Literal("write"),

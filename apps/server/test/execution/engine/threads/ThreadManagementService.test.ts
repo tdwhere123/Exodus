@@ -3,7 +3,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
   RemoteTaskWrites,
-} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";

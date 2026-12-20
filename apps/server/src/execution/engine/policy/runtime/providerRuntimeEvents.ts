@@ -9,7 +9,6 @@ import type {
   RunAttemptId,
   RuntimeRequestId,
   ThreadId,
-  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ProviderFailure,
@@ -44,13 +43,11 @@ interface Interaction {
   readonly driver: ProviderDriverKind;
   readonly threadId: ThreadId;
   readonly runId: RunId | null;
-  readonly rootNodeId: NodeId;
+  readonly rootNodeId: NodeId | null;
   readonly providerThreadId: ProviderThreadId | null;
   readonly providerTurnId: ProviderTurnId | null;
   readonly providerSessionId: ProviderSessionId;
   readonly runtimeRequestId: RuntimeRequestId;
-  readonly itemId: TurnItemId | null;
-  readonly nodeId: NodeId;
   readonly ordinal: number;
   readonly request: Native<"interaction.requested">;
 }
@@ -107,17 +104,11 @@ export type RuntimeRunEvent =
   | (Positioned & Native<"content.delta" | "content.completed">)
   | (Positioned &
       Native<"tool.started" | "tool.completed"> & {
-        readonly itemId: TurnItemId;
-        readonly nodeId: NodeId;
-        readonly parentItemId: TurnItemId | null;
         readonly args: unknown;
         readonly interrupted: boolean;
       })
-  | (Positioned & {
-      readonly itemId: TurnItemId;
-      readonly nodeId: NodeId;
-      readonly nativeId: string;
-    } & (
+  | (Positioned &
+      (
         | Native<"compaction.started">
         | (Native<"compaction.completed"> & {
             readonly contextUsage?:

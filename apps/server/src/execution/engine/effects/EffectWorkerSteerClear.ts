@@ -1,7 +1,7 @@
 import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
 import * as Effect from "effect/Effect";
 
-import type { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
+import type { QueueRecoveryWrites } from "../../kernel/writeAuthority.ts";
 import type { ExecutionEffect } from "../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 

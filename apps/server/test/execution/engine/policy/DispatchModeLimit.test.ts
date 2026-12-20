@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
-import { DispatchModeLimit } from "../../../../src/execution/engine/policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../../src/execution/kernel/commandScope.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";

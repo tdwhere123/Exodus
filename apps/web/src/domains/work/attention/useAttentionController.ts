@@ -2,17 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import {
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
-import {
-  IsoDateTime,
-  RuntimeRequestId,
-  type EnvironmentId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -72,85 +63,29 @@ export function buildAttentionThread(
 ): AttentionThread {
   const { approvals, userInputs } = derivePendingThreadRequests(detail);
   const sourceItemIds = new Map<string, string>();
-  let pendingTurnCard:
-    | Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" | "link_request" }>
-    | undefined;
-  const closedTurnCardIds = new Set<string>();
-
+  const summary = shellThread.pendingRuntimeRequest;
+  let pendingCard = null;
   for (const item of detail.turnItems) {
     if (item.type === "approval_request" || item.type === "user_input_request") {
       sourceItemIds.set(item.requestId, item.id);
-    } else if (item.type === "secret_request") {
-      const requestId = RuntimeRequestId.make(item.id);
-      if (item.secretStatus === "pending") {
-        sourceItemIds.set(requestId, item.id);
-        if (shellThread.pendingRuntimeRequest?.id === requestId) {
-          pendingTurnCard = item;
-        }
-      } else {
-        closedTurnCardIds.add(requestId);
-      }
-    } else if (item.type === "link_request") {
-      const requestId = RuntimeRequestId.make(item.id);
-      if (item.linkStatus === "pending") {
-        sourceItemIds.set(requestId, item.id);
-        if (shellThread.pendingRuntimeRequest?.id === requestId) {
-          pendingTurnCard = item;
-        }
-      } else {
-        closedTurnCardIds.add(requestId);
-      }
-    }
-  }
-
-  const pendingReq = shellThread.pendingRuntimeRequest;
-  const hasMatchingRuntimeRequest =
-    pendingReq !== null &&
-    detail.runtimeRequests.some((candidate) => candidate.id === pendingReq.id);
-
-  let runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined =
-    detail.runtimeRequests;
-  let hasPendingUserInput = false;
-  let pendingUserInputAt: string | null = null;
-
-  if (
-    pendingReq !== null &&
-    pendingReq.kind === "user_input" &&
-    !hasMatchingRuntimeRequest &&
-    !closedTurnCardIds.has(pendingReq.id)
-  ) {
-    const createdIso = IsoDateTime.make(DateTime.formatIso(pendingReq.createdAt));
-    if (pendingTurnCard !== undefined && pendingTurnCard.nodeId !== null) {
-      runtimeRequests = [
-        ...detail.runtimeRequests,
-        {
-          id: pendingReq.id,
-          nodeId: pendingTurnCard.nodeId,
-          providerTurnId: pendingTurnCard.providerTurnId,
-          nativeRequestRef: null,
-          kind: "user_input",
-          status: "pending",
-          responseCapability: { type: "message" },
-          createdAt: pendingReq.createdAt,
-          resolvedAt: null,
-          ...(pendingReq.userOnly ? { escalatedToUserAt: createdIso } : {}),
-        },
-      ];
-    } else if (detail.runtimeRequests.length === 0) {
-      runtimeRequests = undefined;
-      hasPendingUserInput = true;
-      pendingUserInputAt = createdIso;
+    } else if (
+      summary?.userOnly &&
+      String(summary.id) === item.id &&
+      item.nodeId !== null &&
+      ((item.type === "secret_request" && item.secretStatus === "pending") ||
+        (item.type === "link_request" && item.linkStatus === "pending"))
+    ) {
+      pendingCard = summary;
+      sourceItemIds.set(summary.id, item.id);
     }
   }
 
   return {
     id: shellThread.id,
     title: shellThread.title,
-    hasPendingApprovals: false,
-    hasPendingUserInput,
-    pendingUserInputAt,
     updatedAt: DateTime.formatIso(shellThread.updatedAt),
-    ...(runtimeRequests === undefined ? {} : { runtimeRequests }),
+    source: { pendingRuntimeRequest: pendingCard },
+    runtimeRequests: detail.runtimeRequests,
     approvals,
     userInputs,
     sourceItemIds,

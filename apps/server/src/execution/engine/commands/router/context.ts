@@ -4,16 +4,12 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
-  ProviderInteractionMode,
-  RuntimeMode,
 } from "@exodus/contracts/execution";
-import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import { DispatchModeLimit, exceededDispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -25,13 +21,7 @@ import {
   mapDispatchError,
   mapProjectionError,
   type OrchestratorProjectionError,
-  OrchestratorThreadAboveModeLimitError,
 } from "../../../kernel/commandErrors.ts";
-
-export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
-  "@exodus/server/execution/engine/commands/router/context/DispatchTargetProject",
-  { defaultValue: () => undefined },
-);
 
 export const makeCommandEvent =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -171,29 +161,3 @@ export const getProjectionWithPendingCommandEvents =
     }
     return projection;
   });
-
-export const refuseAboveDispatchModeLimit = Effect.fn(
-  "orchestrationV2.dispatch.refuseAboveModeLimit",
-)(function* (
-  command: OrchestrationV2ServerCommand,
-  threadId: ThreadId,
-  modes: {
-    readonly runtimeMode: RuntimeMode;
-    readonly interactionMode: ProviderInteractionMode;
-  },
-) {
-  const limit = yield* DispatchModeLimit;
-  const exceeded = limit === undefined ? undefined : exceededDispatchModeLimit(limit, modes);
-  if (limit === undefined || exceeded === undefined) return;
-  const refusal = {
-    threadId,
-    mode: exceeded,
-    runtimeMode: modes.runtimeMode,
-    interactionMode: modes.interactionMode,
-  };
-  if (limit.refused !== undefined) yield* Ref.set(limit.refused, refusal);
-  return yield* new OrchestratorThreadAboveModeLimitError({
-    commandId: command.commandId,
-    ...refusal,
-  });
-});

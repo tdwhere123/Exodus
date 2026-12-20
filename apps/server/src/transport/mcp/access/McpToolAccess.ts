@@ -22,7 +22,7 @@ import type { Tool, Toolkit } from "effect/ai";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
-} from "../../../execution/engine/policy/DispatchModeLimit.ts";
+} from "../../../execution/kernel/commandScope.ts";
 import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
 import { authorizeTarget } from "../../../access/session/McpAccess.ts";
 import {

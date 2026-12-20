@@ -24,7 +24,7 @@ import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failur
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
-import { buildToolTurnItem } from "./runtimeToolItem.ts";
+import { buildToolTurnItem, runtimeToolIdentity } from "./runtimeToolItem.ts";
 import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
 import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -431,8 +431,9 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
       : "completed"
     : "running";
   const completedAt = completed ? event.timestamp : null;
+  const ids = runtimeToolIdentity(event);
   const node: OrchestrationV2ExecutionNode = {
-    id: event.nodeId,
+    id: ids.nodeId,
     threadId: event.threadId,
     runId: event.runId,
     parentNodeId: event.parentToolCallId
@@ -457,7 +458,13 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
     startedAt: event.startedAt,
     completedAt,
   };
-  const item = buildToolTurnItem({ ...event, status, completedAt, updatedAt: event.timestamp });
+  const item = buildToolTurnItem({
+    ...event,
+    ...ids,
+    status,
+    completedAt,
+    updatedAt: event.timestamp,
+  });
   const append = (
     type: OrchestrationV2DomainEvent["type"],
     payload: OrchestrationV2DomainEvent["payload"],
@@ -467,7 +474,7 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
       payload,
       threadId: event.threadId,
       runId: event.runId,
-      nodeId: event.nodeId,
+      nodeId: ids.nodeId,
       occurredAt: event.timestamp,
     });
   return [
@@ -493,7 +500,6 @@ function normalizeRuntimeActivity(
       ...record,
       threadId: event.threadId,
       runId: event.runId,
-      nodeId: event.nodeId,
       occurredAt,
     }),
   );

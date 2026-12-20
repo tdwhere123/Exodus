@@ -26,7 +26,7 @@ import * as ConnectionWakeups from "../../../../host/connection/supervisor/wakeu
 import * as Persistence from "../../../../host/connection/storage/persistence.ts";
 import { runCachePersistence } from "../../shell/cache/cachePersistence.ts";
 import * as ManagedRelay from "../../../../host/connection/relay/managedRelay.ts";
-import { applyOrchestrationV2ProjectionEvent } from "../orchestrationV2Projection.ts";
+import { applyThreadStreamItem, type ThreadStreamState } from "../../../threadStream.ts";
 import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "../threadSnapshotHttp.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -300,15 +300,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         },
   );
 
-  const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
+  const forgetDeletedThread = Effect.fn("EnvironmentThreadState.forgetDeletedThread")(function* () {
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.update(state, (current) => ({
-      data: Option.none(),
-      status: "deleted" as const,
-      error: Option.none(),
-      history: EMPTY_THREAD_HISTORY_META,
-      sequence: current.sequence,
-    }));
     yield* remember;
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
     yield* cache.removeThread(environmentId, threadId).pipe(
@@ -324,7 +317,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
-  type EventItem = Extract<OrchestrationV2ThreadStreamItem, { kind: "event" }>;
   type SequencedItem = Extract<
     OrchestrationV2ThreadStreamItem,
     { kind: "event" | "unknown-event" }
@@ -336,15 +328,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     live: boolean,
   ) {
     const appliedSequence = (yield* SubscriptionRef.get(state)).sequence;
-    let sequence = appliedSequence;
-    const fresh: EventItem[] = [];
-    for (const item of items) {
-      if (item.sequence <= sequence) continue;
-      sequence = item.sequence;
-      if (item.kind === "event") {
-        fresh.push(item);
-        continue;
-      }
+    const fresh = items.filter((item) => item.sequence > appliedSequence);
+    if (fresh.length === 0) return;
+    if (fresh.some((item, index) => index > 0 && item.sequence < fresh[index - 1]!.sequence))
+      fresh.sort((left, right) => left.sequence - right.sequence);
+    for (const item of fresh) {
+      if (item.kind === "event") continue;
       yield* Effect.logDebug("Skipped a thread event type this client does not know.").pipe(
         Effect.annotateLogs({
           environmentId,
@@ -354,11 +343,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }),
       );
     }
-    if (sequence === appliedSequence) return;
 
     if (live) {
       const receivedAtMs = yield* Clock.currentTimeMillis;
       for (const item of fresh) {
+        if (item.kind !== "event") continue;
         observeServerTime(
           environmentId,
           DateTime.toEpochMillis(item.event.occurredAt),
@@ -368,96 +357,76 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }
 
     const waiting = yield* Ref.get(awaitingCompletion);
-    // Apply against the latest projection/history in one update so a concurrent
-    // loadEarlier merge (or history-meta patch) cannot be clobbered by a stale
-    // get-then-set rebuild.
-    type EventApplyResult =
-      | { readonly _tag: "noop" }
-      | { readonly _tag: "delete" }
-      | {
-          readonly _tag: "applied";
-          readonly projection: OrchestrationV2ThreadProjection;
-          readonly history: ThreadHistoryMeta;
-        };
-
-    const applyEvent = (
-      current: EnvironmentThreadState,
-      item: EventItem,
-    ): readonly [EventApplyResult, EnvironmentThreadState] => {
-      if (current.status === "deleted") {
-        return [{ _tag: "noop" }, current];
-      }
-      if (Option.isNone(current.data)) {
-        return [
-          item.event.type === "thread.deleted" ? { _tag: "delete" } : { _tag: "noop" },
-          current,
-        ];
-      }
-      if (item.event.type === "thread.deleted") {
-        return [{ _tag: "delete" }, current];
-      }
-
-      // Incomplete progressive windows only (hasMore or open cursor). Do not
-      // use expanded: it remains true after the last page as a cache marker.
-      const partial =
-        current.history.hasMoreHistory || current.history.historyCursor !== null
-          ? {
-              partialTimeline: true as const,
-              latestLocalTurnOrdinal: current.history.latestLocalTurnOrdinal,
-            }
-          : undefined;
-      const next = applyOrchestrationV2ProjectionEvent(current.data.value, item.event, partial);
-      if (next === null || next === current.data.value) {
-        return [{ _tag: "noop" }, current];
-      }
-
-      let history = current.history;
-      if (partial !== undefined && item.event.type === "turn-item.updated") {
-        const ordinal = item.event.payload.ordinal;
-        const watermark = history.latestLocalTurnOrdinal;
-        if (watermark === null || ordinal > watermark) {
-          history = { ...history, latestLocalTurnOrdinal: ordinal };
-        }
-      }
-
-      const updated: EnvironmentThreadState = {
-        ...current,
-        data: Option.some(next),
-        status: waiting ? "synchronizing" : "live",
-        error: Option.none(),
-        history,
-      };
-      return [{ _tag: "applied", projection: next, history: updated.history }, updated];
-    };
-
+    // Fold against the current window under the history lock. Publish the projection
+    // and its cursor together, including cursors for filtered and unknown events.
     const result = yield* SubscriptionRef.modify(
       state,
-      (current): readonly [EventApplyResult, EnvironmentThreadState] => {
-        let result: EventApplyResult = { _tag: "noop" };
-        for (const item of fresh) {
-          const [applied, next] = applyEvent(current, item);
-          current = next;
-          if (applied._tag !== "noop") result = applied;
-          if (applied._tag === "delete") break;
-        }
-        // Even an unknown or filtered event advances replay. Commit its cursor with
-        // the data so reconnect, command acknowledgements and cache share one owner.
-        return [result, { ...current, sequence }];
+      (
+        current,
+      ): readonly [
+        "delete" | OrchestrationV2ThreadDetailSnapshot | null,
+        EnvironmentThreadState,
+      ] => {
+        const { history } = current;
+        const projection = Option.getOrNull(current.data);
+        const initial: ThreadStreamState = {
+          projection,
+          sequence: current.sequence,
+          historyCursor: history.historyCursor,
+          partial:
+            history.hasMoreHistory || history.historyCursor !== null
+              ? { latestLocalTurnOrdinal: history.latestLocalTurnOrdinal }
+              : null,
+        };
+        const next = fresh.reduce<ThreadStreamState>(applyThreadStreamItem, initial);
+        const advanced = { ...current, sequence: next.sequence };
+        if (
+          next.projection === null &&
+          current.status !== "deleted" &&
+          fresh.some(
+            (item) =>
+              item.kind === "event" &&
+              item.event.type === "thread.deleted" &&
+              item.event.threadId === threadId,
+          )
+        )
+          return [
+            "delete",
+            {
+              data: Option.none(),
+              status: "deleted",
+              error: Option.none(),
+              history: EMPTY_THREAD_HISTORY_META,
+              sequence: next.sequence,
+            },
+          ];
+        if (next.projection === null || next.projection === projection) return [null, advanced];
+        const updated: EnvironmentThreadState = {
+          ...advanced,
+          data: Option.some(next.projection),
+          status: waiting ? "synchronizing" : "live",
+          error: Option.none(),
+          history:
+            next.partial && next.partial.latestLocalTurnOrdinal !== history.latestLocalTurnOrdinal
+              ? { ...history, latestLocalTurnOrdinal: next.partial.latestLocalTurnOrdinal }
+              : history,
+        };
+        return [
+          shouldPersistThread(next.projection, updated.history)
+            ? snapshotToPersist(next.sequence, next.projection, updated.history)
+            : null,
+          updated,
+        ];
       },
     );
 
-    if (result._tag === "delete") {
-      yield* setDeleted();
-      return;
-    }
-    if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
-      yield* queuePersist(snapshotToPersist(sequence, result.projection, result.history));
-    }
+    if (result === "delete") yield* forgetDeletedThread();
+    else if (result) yield* queuePersist(result);
   });
 
   const forceSnapshot = yield* Ref.make(false);
   const applyItemLocked = Effect.fn("EnvironmentThreadState.applyItemLocked")(function* (
-    item: OrchestrationV2ThreadStreamItem,
+    item: Exclude<OrchestrationV2ThreadStreamItem, SequencedItem>,
   ) {
     if (item.kind === "synchronized") {
       yield* Ref.set(awaitingCompletion, false);
@@ -472,13 +441,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return;
     }
 
-    if (item.kind === "snapshot") {
-      yield* Ref.set(forceSnapshot, false);
-      yield* setThread(boundedSnapshotProjection(item), item);
-      return;
-    }
-
-    yield* applyEventsLocked([item], false);
+    yield* Ref.set(forceSnapshot, false);
+    yield* setThread(boundedSnapshotProjection(item), item);
   });
 
   // Items held until the completion marker apply together, so a replay-only resume renders once.
@@ -519,10 +483,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         let live = !(yield* Ref.get(awaitingCompletion));
         let events: SequencedItem[] = [];
         for (const item of items) {
-          if (
-            item.kind === "unknown-event" ||
-            (item.kind === "event" && item.event.type !== "thread.deleted")
-          ) {
+          if (item.kind === "unknown-event" || item.kind === "event") {
             events.push(item);
             continue;
           }

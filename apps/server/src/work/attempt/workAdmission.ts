@@ -1,4 +1,5 @@
-import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
+import { checkWorkerWorkLocationInTx } from "../../workspace/location/workLocationPolicy.ts";
+import { resolveWorkerAudience } from "../item/workInitialRecords.ts";
 import {
   PositiveInt,
   ProjectId,
@@ -236,17 +237,6 @@ export const hasWorkerGrant = Effect.fn("WorkerAdmission.hasGrant")(function* (
 export type OriginContext = Effect.Success<ReturnType<typeof readWorkerOrigin>>;
 export type ParentContext = Effect.Success<ReturnType<typeof resolveParent>>;
 
-export function resolveWorkerAudience(
-  origin: OriginContext | null,
-  payload: StartWorkerPayload,
-): WorkOrigin["audience"] {
-  return origin === null || payload.origin.conversationId === null
-    ? payload.origin.audience
-    : origin.roomId === null
-      ? { kind: "bot_private", botId: origin.botId }
-      : { kind: "room", roomId: origin.roomId };
-}
-
 export const verifyWorkerExplicitSources = Effect.fn("WorkerAdmission.verifyExplicitSources")(
   function* (resolvedAudience: WorkOrigin["audience"], payload: StartWorkerPayload) {
     if (resolvedAudience.kind !== "room" && resolvedAudience.kind !== "project") return;
@@ -296,8 +286,11 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     origin: OriginContext | null,
     parent: ParentContext,
   ) {
-    if (!(yield* allowsAutonomousWorkerInTx(payload.origin.conversationId)))
-      return yield* Effect.fail(denied);
+    yield* checkWorkerWorkLocationInTx(
+      payload.origin.conversationId,
+      actor.kind === "bot" ? actor.runId : undefined,
+      payload,
+    );
     yield* verifyWorkerExplicitSources(resolveWorkerAudience(origin, payload), payload);
     const botParticipant = yield* WorkBotParticipant;
     const bot = yield* botParticipant.readBotById(
@@ -607,8 +600,12 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   input: PreparedWorkerAdmissionInput,
 ) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
-  if (!(yield* allowsAutonomousWorkerInTx(payload.origin.conversationId)))
-    return yield* Effect.fail(denied);
+  yield* checkWorkerWorkLocationInTx(
+    payload.origin.conversationId,
+    actor.kind === "bot" ? actor.runId : undefined,
+    payload,
+    { attemptId: prepared.attemptId, cwd: prepared.cwd },
+  );
   const automation =
     actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
   yield* verifyWorkflowStepRunningInTx(actor);

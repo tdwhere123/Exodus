@@ -1,5 +1,5 @@
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
-import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";

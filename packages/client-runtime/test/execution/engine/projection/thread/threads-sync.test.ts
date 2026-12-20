@@ -629,10 +629,9 @@ describe("EnvironmentThreads", () => {
       const applying = yield* Deferred.make<void>();
       const update = titleUpdated("Not applied", 8);
       if (update.kind !== "event") return yield* Effect.die("Expected an event");
-      let sequenceReads = 0;
       Object.defineProperty(update, "sequence", {
         get: () => {
-          if (++sequenceReads === 2) Deferred.doneUnsafe(applying, Exit.void);
+          Deferred.doneUnsafe(applying, Exit.void);
           return 8;
         },
       });
@@ -2589,6 +2588,7 @@ describe("EnvironmentThreads", () => {
 
       // Answered on another device while this client was away.
       yield* Queue.offerAll(harness.inputs, [
+        titleUpdated("Later update", CACHED_SNAPSHOT_SEQUENCE + 2),
         questionResolved(CACHED_SNAPSHOT_SEQUENCE + 1),
         synchronized(),
       ]);

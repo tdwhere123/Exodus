@@ -9,7 +9,6 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
@@ -461,24 +460,6 @@ export function providerThreadPredatesBoundary(
     boundary > 0 &&
     (providerThread.firstRunOrdinal === null || providerThread.firstRunOrdinal < boundary)
   );
-}
-
-/** Release the active session so a fresh context cannot retain the old conversation. */
-export function sessionsReleasedByFreshContext(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerSessions">,
-  activeProviderThread: OrchestrationV2ProviderThread | undefined,
-): ReadonlyArray<OrchestrationV2ProviderSession> {
-  const sessionId = activeProviderThread?.providerSessionId ?? null;
-  return projection.providerSessions.filter(
-    (session) =>
-      session.id === sessionId && session.status !== "stopped" && session.status !== "error",
-  );
-}
-
-export function uniqueSessions(
-  sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
-): ReadonlyArray<OrchestrationV2ProviderSession> {
-  return Array.from(new Map(sessions.map((session) => [session.id, session])).values());
 }
 
 export function rootProviderThreadsForProvider(

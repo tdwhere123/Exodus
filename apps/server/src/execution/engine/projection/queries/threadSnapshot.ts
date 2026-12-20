@@ -1,3 +1,5 @@
+import { decodeWaitingCards } from "../shell/shellQueries.ts";
+import type { makeShellRowQueries } from "../shell/shellRowQueries.ts";
 import { ThreadId, TurnItemId, type RunId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
@@ -54,7 +56,45 @@ const snapshotReadError = (threadId: ThreadId) => (cause: unknown) =>
     ? cause
     : new ProjectionStoreReadError({ threadId, cause });
 
+const includeWaitingCards = Effect.fn("ProjectionStore.includeWaitingCards")(function* (
+  projection: OrchestrationV2ThreadProjection,
+  sql: SqlClient.SqlClient,
+  selectWaitingCards: ReturnType<typeof makeShellRowQueries>["selectWaitingCards"],
+) {
+  const threadId = projection.thread.id;
+  // Pending requests outlive their turn's window; clients read their prompt from the card.
+  const retainedIds = new Set(projection.turnItems.map((item) => item.id));
+  const [waitingRow] = yield* selectWaitingCards(threadId);
+  const waiting = waitingRow ? (yield* decodeWaitingCards(waitingRow)).waitingCards : [];
+  const pendingCards = (yield* decodeRows(
+    decodeTurnItemPayload,
+    threadId,
+  )(
+    yield* sql<PayloadRow>`
+              SELECT item.payload_json
+              FROM exodus_runtime_interactions AS request
+              CROSS JOIN exodus_timeline_items AS item
+                ON item.node_id = request.node_id
+                AND item.type IN ('approval_request', 'user_input_request')
+                AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
+              WHERE request.thread_id = ${threadId} AND request.status = 'pending'
+                AND item.thread_id = ${threadId}
+            `,
+  ))
+    .concat(waiting)
+    .filter((item) => !retainedIds.has(item.id));
+  return pendingCards.length === 0
+    ? projection
+    : {
+        ...projection,
+        turnItems: [...projection.turnItems, ...pendingCards].toSorted(
+          (left, right) => left.ordinal - right.ordinal || left.id.localeCompare(right.id),
+        ),
+      };
+});
+
 export function makeThreadSnapshotQueries(deps: {
+  readonly selectWaitingCards: ReturnType<typeof makeShellRowQueries>["selectWaitingCards"];
   readonly sql: SqlClient.SqlClient;
   readonly schemaVersion: number;
   readonly retainedWindowRows: ReturnType<typeof makeRetainedHistory>["retainedWindowRows"];
@@ -298,33 +338,11 @@ export function makeThreadSnapshotQueries(deps: {
             ...(historyAnchor?.threadId === threadId ? { anchorItemId: historyAnchor.itemId } : {}),
             ...(historyAnchor === undefined ? {} : { historyAnchor }),
           });
-          // Pending requests outlive their turn's window; clients read their prompt from the card.
-          const retainedIds = new Set(projection.turnItems.map((item) => item.id));
-          const pendingCards = (yield* decodeRows(
-            decodeTurnItemPayload,
-            threadId,
-          )(
-            yield* sql<PayloadRow>`
-              SELECT item.payload_json
-              FROM exodus_runtime_interactions AS request
-              CROSS JOIN exodus_timeline_items AS item
-                ON item.node_id = request.node_id
-                AND item.type IN ('approval_request', 'user_input_request')
-                AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
-              WHERE request.thread_id = ${threadId} AND request.status = 'pending'
-                AND item.thread_id = ${threadId}
-            `,
-          )).filter((item) => !retainedIds.has(item.id));
-          const windowProjection =
-            pendingCards.length === 0
-              ? projection
-              : {
-                  ...projection,
-                  turnItems: [...projection.turnItems, ...pendingCards].toSorted(
-                    (left, right) =>
-                      left.ordinal - right.ordinal || left.id.localeCompare(right.id),
-                  ),
-                };
+          const windowProjection = yield* includeWaitingCards(
+            projection,
+            sql,
+            deps.selectWaitingCards,
+          );
           const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
             SELECT MAX(sequence) AS snapshot_sequence
             FROM exodus_domain_events

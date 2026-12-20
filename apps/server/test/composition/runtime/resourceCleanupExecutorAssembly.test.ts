@@ -1,4 +1,4 @@
-import { QueueRecoveryWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";

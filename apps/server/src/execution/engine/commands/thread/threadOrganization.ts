@@ -21,10 +21,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 
-import type {
-  CommandDispatchPlan,
-  OrchestratorV2DispatchResult,
-} from "../../../kernel/commandPlan.ts";
+import type { CommandDispatchPlan } from "../../../kernel/commandPlan.ts";
+import {
+  isWriteFor,
+  type WriteFor,
+  type OrchestratorV2DispatchResult,
+} from "../../../kernel/writeAuthority.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -38,25 +40,10 @@ import {
 } from "../../../kernel/commandErrors.ts";
 import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "./threadMetadata.ts";
 
-const organizationWriteKinds = [
-  "thread.visit",
-  "thread.pin",
-  "thread.unpin",
-  "thread.pin.reorder",
-  "thread.active.reorder",
-  "thread.tag.set",
-  "thread.mark-unread",
-] as const satisfies ReadonlyArray<OrchestrationV2ServerCommand["type"]>;
-const organizationWriteKindSet: ReadonlySet<string> = new Set(organizationWriteKinds);
-
-export type ThreadOrganizationWrite = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: (typeof organizationWriteKinds)[number] }
->;
-
+export type ThreadOrganizationWrite = WriteFor<"organization">;
 export const isThreadOrganizationWrite = (
   command: OrchestrationV2ServerCommand,
-): command is ThreadOrganizationWrite => organizationWriteKindSet.has(command.type);
+): command is ThreadOrganizationWrite => isWriteFor(command, "organization");
 
 export class ThreadOrganizationWrites extends Context.Service<
   ThreadOrganizationWrites,

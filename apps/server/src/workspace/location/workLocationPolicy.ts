@@ -1,5 +1,9 @@
 import type { BindingId, ConversationId } from "@exodus/contracts/protocol/identity";
 import type { WorkLocationTarget } from "@exodus/contracts/workspace";
+import { StartWorkerPayload, type WorkItem, type WorkAttempt } from "@exodus/contracts/work";
+import { RunId, type WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import * as Schema from "effect/Schema";
+import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +13,141 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const denied = { _tag: "permission_denied" } as const;
+
+const workerOperationSchema = Schema.fromJsonString(
+  Schema.Struct({ runId: RunId, payload: StartWorkerPayload }),
+);
+
+/** Human approval describes the entire proposed delegation. Live grants are pinned in
+ * the operation identity; the originating binding remains the authority for the run. */
+export const inspectWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.inspectWorker")(
+  function* (conversationId: ConversationId, runId: RunId, payload: StartWorkerPayload) {
+    if (
+      payload.origin.conversationId !== conversationId ||
+      payload.origin.bindingId === null ||
+      payload.origin.initiator.kind !== "bot" ||
+      payload.projectId === null ||
+      (payload.parentRunId !== undefined && payload.parentRunId !== runId) ||
+      (payload.targetEnvironmentId !== undefined && payload.targetEnvironmentId !== "local") ||
+      payload.remoteProjectId != null ||
+      (payload.workspaceStrategy !== undefined && payload.workspaceStrategy !== "project_root")
+    )
+      return yield* Effect.fail(denied);
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      bindingId: BindingId;
+      bindingVersion: WorkLocationTarget["bindingVersion"];
+      environmentId: string;
+      cwd: string;
+      grantRevision: number;
+      originGrantRevision: number | null;
+    }>`SELECT b.binding_id AS bindingId, b.version AS bindingVersion,
+      b.environment_id AS environmentId, p.workspace_root AS cwd,
+      g.revision AS grantRevision, og.revision AS originGrantRevision
+      FROM exodus_execution_bindings b
+      JOIN exodus_runs r ON r.thread_id = b.thread_id AND r.run_id = ${runId}
+        AND r.status IN ('preparing','starting','running','waiting')
+      JOIN exodus_bots origin_bot ON origin_bot.bot_id = b.bot_id AND origin_bot.lifecycle = 'active' AND origin_bot.deletion_barrier_at IS NULL
+      JOIN exodus_bots worker_bot ON worker_bot.bot_id = ${payload.responsibleBotId} AND worker_bot.lifecycle = 'active' AND worker_bot.deletion_barrier_at IS NULL
+      JOIN exodus_projects p ON p.project_id = ${payload.projectId} AND p.archived_at IS NULL AND p.deleted_at IS NULL
+      JOIN exodus_bot_project_grants g ON g.bot_id = worker_bot.bot_id AND g.project_id = p.project_id
+        AND g.status = 'active' AND g.access = 'work'
+      LEFT JOIN exodus_bot_project_grants og ON og.bot_id = b.bot_id AND og.project_id = b.project_id
+        AND og.status = 'active' AND og.access = 'work'
+      WHERE b.binding_id = ${payload.origin.bindingId} AND b.conversation_id = ${conversationId}
+        AND b.bot_id = ${payload.origin.initiator.botId} AND b.status = 'valid'
+        AND (b.project_id IS NULL OR og.revision IS NOT NULL)`;
+    if (!row) return yield* Effect.fail(denied);
+    if (row.environmentId !== "local") return yield* Effect.fail(unavailable);
+    const canonicalCwd = yield* canonicalLocalWorkLocation(row.cwd);
+    return {
+      bindingId: row.bindingId,
+      bindingVersion: row.bindingVersion,
+      environmentId: "local",
+      cwd: canonicalCwd,
+      canonicalCwd,
+      action: "worker" as const,
+      operationId: canonicalJsonDigest([
+        runId,
+        payload,
+        row.grantRevision,
+        row.originGrantRevision,
+      ]),
+      operation: yield* Schema.encodeEffect(workerOperationSchema)({ runId, payload }).pipe(
+        Effect.mapError(() => denied),
+      ),
+      grantRevision: row.grantRevision,
+    };
+  },
+);
+
+export const checkWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.checkWorker")(function* (
+  conversationId: ConversationId | null,
+  runId: RunId | undefined,
+  payload: StartWorkerPayload,
+  admission?: { readonly attemptId: WorkAttemptId; readonly cwd: string },
+) {
+  if (conversationId === null) return;
+  const policy = yield* readWorkLocationPolicyInTx(conversationId);
+  if (policy.locked === 0) return;
+  if (runId === undefined) return yield* Effect.fail(denied);
+  const target = yield* inspectWorkerWorkLocationInTx(conversationId, runId, payload);
+  if (admission && (yield* canonicalLocalWorkLocation(admission.cwd)) !== target.canonicalCwd)
+    return yield* Effect.fail(denied);
+  yield* checkWorkLocationOperationInTx(
+    conversationId,
+    target,
+    admission
+      ? { phase: "worker_admit", resourceId: admission.attemptId }
+      : { phase: "worker_preview", resourceId: "" },
+  );
+});
+
+/** The consumed row is the authority for this attempt, including after restart. */
+export const verifyWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.verifyWorker")(function* (
+  work: WorkItem,
+  attempt: WorkAttempt,
+) {
+  if (work.origin.conversationId === null) return;
+  const policy = yield* readWorkLocationPolicyInTx(work.origin.conversationId);
+  const sql = yield* SqlClient.SqlClient;
+  const [approval] = yield* sql<{ operation: string; lockVersion: number; cwd: string }>`
+      SELECT c.operation, c.lock_version AS lockVersion, b.cwd
+      FROM exodus_work_location_confirmations c
+      JOIN exodus_work_attempts a ON a.attempt_id = c.resource_id
+      JOIN exodus_work_items w ON w.work_item_id = a.work_item_id AND w.current_attempt_id = a.attempt_id
+      JOIN exodus_execution_bindings b ON b.binding_id = a.binding_id AND b.status = 'valid'
+      WHERE c.resource_id = ${attempt.attemptId} AND c.action = 'worker' AND c.consumed_at IS NOT NULL
+        AND c.conversation_id = ${work.origin.conversationId}
+        AND w.status != 'cancelled' AND w.responsible_bot_id = ${work.responsibleBotId}
+        AND w.project_id = ${work.projectId} AND b.bot_id = w.responsible_bot_id
+        AND b.project_id = w.project_id AND b.environment_id = 'local'
+        AND a.binding_id = ${attempt.bindingId} AND a.parent_run_id = ${attempt.parentRunId}
+        AND a.execution_snapshot_id = ${attempt.executionSnapshotId}`;
+  if (!approval) {
+    if (policy.locked !== 0) return yield* Effect.fail(denied);
+    return;
+  }
+  if (policy.version !== approval.lockVersion || policy.locked !== 1)
+    return yield* Effect.fail(denied);
+  const { runId, payload } = yield* Schema.decodeEffect(workerOperationSchema)(
+    approval.operation,
+  ).pipe(Effect.mapError(() => denied));
+  if (
+    runId !== attempt.parentRunId ||
+    payload.projectId !== work.projectId ||
+    payload.responsibleBotId !== work.responsibleBotId ||
+    payload.origin.bindingId !== work.origin.bindingId
+  )
+    return yield* Effect.fail(denied);
+  const target = yield* inspectWorkerWorkLocationInTx(work.origin.conversationId, runId, payload);
+  if ((yield* canonicalLocalWorkLocation(approval.cwd)) !== target.canonicalCwd)
+    return yield* Effect.fail(denied);
+  yield* checkWorkLocationOperationInTx(work.origin.conversationId, target, {
+    phase: "worker_verify",
+    resourceId: attempt.attemptId,
+  });
+});
 
 interface PolicyRow {
   readonly version: number;
@@ -82,6 +221,21 @@ export const checkWorkLocationSwitchInTx = Effect.fn("WorkLocationPolicy.switch"
 /** Target comes from a trusted execution adapter, never from a model's approval claim. */
 export const inspectWorkLocationTargetInTx = Effect.fn("WorkLocationPolicy.inspectTarget")(
   function* (conversationId: ConversationId, target: WorkLocationTarget) {
+    if (target.action === "worker") {
+      const { runId, payload } = yield* Schema.decodeEffect(workerOperationSchema)(
+        target.operation,
+      ).pipe(Effect.mapError(() => denied));
+      const resolved = yield* inspectWorkerWorkLocationInTx(conversationId, runId, payload);
+      if (
+        target.bindingId !== resolved.bindingId ||
+        target.bindingVersion !== resolved.bindingVersion ||
+        target.environmentId !== resolved.environmentId ||
+        target.operationId !== resolved.operationId ||
+        (yield* canonicalLocalWorkLocation(target.cwd)) !== resolved.canonicalCwd
+      )
+        return yield* Effect.fail(denied);
+      return resolved;
+    }
     const sql = yield* SqlClient.SqlClient;
     const [binding] = yield* sql<{
       version: number;
@@ -139,7 +293,17 @@ export function fileOperation(
 // The launcher confirms before releasing the process. The file adapter consumes
 // before O_CREAT and checks that same open again before truncation.
 type ManagedAdmission = {
-  readonly phase: "reserve" | "launch" | "confirm" | "renew" | "preview" | "open" | "verify";
+  readonly phase:
+    | "reserve"
+    | "launch"
+    | "confirm"
+    | "renew"
+    | "preview"
+    | "open"
+    | "verify"
+    | "worker_preview"
+    | "worker_admit"
+    | "worker_verify";
   readonly resourceId: string;
 };
 
@@ -166,15 +330,21 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
     const managed = typeof approval === "string" ? undefined : approval;
     if (managed) {
       const file = ["preview", "open", "verify"].includes(managed.phase);
-      if (target.action !== (file ? "write" : "execute")) return yield* Effect.fail(denied);
+      const worker = ["worker_preview", "worker_admit", "worker_verify"].includes(managed.phase);
+      if (target.action !== (worker ? "worker" : file ? "write" : "execute"))
+        return yield* Effect.fail(denied);
     }
     const scope = sql`conversation_id = ${conversationId}
       AND lock_version = ${policy.version} AND binding_id = ${target.bindingId}
       AND binding_version = ${target.bindingVersion} AND grant_revision IS ${resolved.grantRevision}
       AND environment_id = ${target.environmentId} AND canonical_cwd = ${resolved.canonicalCwd}
       AND action = ${target.action} AND operation_id = ${target.operationId}
-      AND operation = ${target.operation}`;
-    if (managed?.phase === "renew" || managed?.phase === "verify") {
+      ${target.action === "worker" ? sql`` : sql`AND operation = ${target.operation}`}`;
+    if (
+      managed?.phase === "renew" ||
+      managed?.phase === "verify" ||
+      managed?.phase === "worker_verify"
+    ) {
       // Expiry bounds admission. No other process or file handle can use the receipt.
       const [running] = yield* sql`SELECT 1 FROM exodus_work_location_confirmations
         WHERE ${scope} AND consumed_at IS NOT NULL AND resource_id = ${managed.resourceId}`;
@@ -187,7 +357,13 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
       AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
       ORDER BY rowid LIMIT 1`;
     if (!match) return yield* Effect.fail(denied);
-    if (managed && managed.phase !== "confirm" && managed.phase !== "open") return;
+    if (
+      managed &&
+      managed.phase !== "confirm" &&
+      managed.phase !== "open" &&
+      managed.phase !== "worker_admit"
+    )
+      return;
     const [consumed] = yield* sql`
       UPDATE exodus_work_location_confirmations
       SET consumed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), resource_id = ${managed?.resourceId ?? null}

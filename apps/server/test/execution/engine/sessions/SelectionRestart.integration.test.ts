@@ -1,4 +1,5 @@
-import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { nativeTurn, type NativeTurn } from "../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
@@ -11,10 +12,8 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
-  NodeId,
   PositiveInt,
   ThreadId,
-  TurnItemId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
 import type {
@@ -91,7 +90,7 @@ function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
   sessionCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2,
   providerInstanceId = initialSelection.instanceId,
-  handoffToolId?: TurnItemId,
+  handoffCallId?: string,
 ): ProviderRuntimeEntry {
   return {
     instanceId: providerInstanceId,
@@ -208,7 +207,7 @@ function makeRestartAdapter(
                 yield* Queue.offer(events, active.settle("completed", yield* DateTime.now));
                 return;
               }
-              if (handoffToolId !== undefined && stateBeforeStart.started.length === 0) {
+              if (handoffCallId !== undefined && stateBeforeStart.started.length === 0) {
                 const now = yield* DateTime.now;
                 yield* Queue.offer(events, {
                   type: "tool.started",
@@ -219,11 +218,8 @@ function makeRestartAdapter(
                   providerThreadId: input.providerThread.id,
                   providerTurnId: active.admitted.providerTurnId,
                   turnId: active.admitted.turnId,
-                  itemId: handoffToolId,
-                  nodeId: NodeId.make(`node:${handoffToolId}`),
-                  parentItemId: null,
                   ordinal: PositiveInt.make(1),
-                  toolCallId: handoffToolId,
+                  toolCallId: handoffCallId,
                   toolName: "exodus.exodus_worktree_handoff",
                   args: {},
                   startedAt: now,
@@ -236,7 +232,7 @@ function makeRestartAdapter(
           interruptTurn: () =>
             Effect.gen(function* () {
               // An exclusive handoff closes its session while the tool is still running.
-              if (handoffToolId !== undefined) {
+              if (handoffCallId !== undefined) {
                 return yield* Effect.die("an exclusive handoff must not interrupt");
               }
               const active = (yield* Ref.get(state)).activeTurn;
@@ -470,12 +466,13 @@ it.live.each(["turn", "tool"] as const)(
         closedSessionCount: 0,
         failedReplacementOpen: false,
       });
-      const handoffToolId = TurnItemId.make(`turn-item:workspace-handoff:${mode}:tool`);
+      const handoffCallId = `turn-item:workspace-handoff:${mode}:tool`;
+      const { itemId: handoffToolId } = runtimeToolIdentity({ driver, toolCallId: handoffCallId });
       const adapter = makeRestartAdapter(
         state,
         exclusiveCapabilities,
         initialSelection.instanceId,
-        mode === "tool" ? handoffToolId : undefined,
+        mode === "tool" ? handoffCallId : undefined,
       );
       const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([adapter]);
 

@@ -1,4 +1,9 @@
-import { NonNegativeInt, PositiveInt } from "@exodus/contracts/protocol/identity";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  type NodeId,
+  type TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import type { OrchestrationV2ProviderTurnTokenUsage } from "@exodus/contracts/execution";
 import type {
@@ -10,6 +15,7 @@ import type {
   ProviderRequestKind,
 } from "@exodus/contracts/execution";
 import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
 
 type RuntimeActivity = Extract<
   RuntimeRunEvent,
@@ -22,16 +28,44 @@ type RuntimeActivity = Extract<
   }
 >;
 type ActivityRecord = Pick<OrchestrationV2DomainEvent, "type" | "payload">;
+type CommittedInteraction = Extract<
+  RuntimeActivity,
+  { type: "interaction.requested" | "interaction.resolved" }
+> & {
+  readonly nodeId: NodeId;
+  readonly itemId: TurnItemId | null;
+  readonly rootNodeId: NodeId;
+};
 
 // Commit owns compatibility records; the bridge carries native data and ownership only.
-export function runtimeActivityRecords(event: RuntimeActivity): ReadonlyArray<ActivityRecord> {
-  return event.type === "compaction.started" || event.type === "compaction.completed"
-    ? compactionRecords(event)
-    : interactionRecords(event);
+export function runtimeActivityRecords(event: RuntimeActivity) {
+  if (event.type === "compaction.started" || event.type === "compaction.completed") {
+    const nativeId = `${event.providerTurnId}:compact:${event.ordinal}`;
+    const ref = { driver: event.driver, nativeItemId: nativeId };
+    const nodeId = derive.nodeFromProviderItem(ref);
+    return compactionRecords({
+      ...event,
+      nativeId,
+      nodeId,
+      itemId: derive.turnItemFromProviderItem(ref),
+    }).map((record) => ({ ...record, nodeId }));
+  }
+  const ref = { requestId: event.runtimeRequestId };
+  const nodeId = derive.approvalNode(ref);
+  return interactionRecords({
+    ...event,
+    nodeId,
+    itemId: event.runId === null ? null : derive.approvalTurnItem(ref),
+    rootNodeId: event.rootNodeId ?? nodeId,
+  }).map((record) => ({ ...record, nodeId }));
 }
 
 function compactionRecords(
-  event: Extract<RuntimeActivity, { type: "compaction.started" | "compaction.completed" }>,
+  event: Extract<RuntimeActivity, { type: "compaction.started" | "compaction.completed" }> & {
+    readonly nodeId: NodeId;
+    readonly itemId: TurnItemId;
+    readonly nativeId: string;
+  },
 ): ReadonlyArray<ActivityRecord> {
   const status =
     event.type === "compaction.started"
@@ -105,9 +139,7 @@ function compactionRecords(
       ];
 }
 
-function interactionRecords(
-  event: Extract<RuntimeActivity, { type: "interaction.requested" | "interaction.resolved" }>,
-): ReadonlyArray<ActivityRecord> {
+function interactionRecords(event: CommittedInteraction): ReadonlyArray<ActivityRecord> {
   if (event.type === "interaction.resolved" && event.origin === "response") return [];
 
   const request = event.request;
@@ -162,7 +194,7 @@ function interactionRecords(
 }
 
 function interactionTurnItem(
-  input: Extract<RuntimeActivity, { type: "interaction.requested" | "interaction.resolved" }>,
+  input: CommittedInteraction,
   approvalRequestKind: ProviderRequestKind,
   status: "waiting" | "completed" | "cancelled",
 ): OrchestrationV2TurnItem | undefined {

@@ -13,6 +13,7 @@ import type {
   ProviderApprovalDecision,
   ProviderRequestKind,
 } from "@exodus/contracts/execution";
+import { isThreadApprovalKind, threadRequestAction } from "../../interaction.ts";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "../../../protocol/identity/entities.ts";
 import { getProjectionArrayReplacementIndex } from "../projection/orchestrationV2Projection.ts";
@@ -281,7 +282,7 @@ export function derivePendingThreadRequests(
       continue;
     }
 
-    if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
+    if (!isThreadApprovalKind(request.kind)) continue;
     const item = projection.turnItems.findLast(
       (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
     );
@@ -299,7 +300,7 @@ export function derivePendingThreadRequests(
       ...(item?.type === "approval_request" && item.options !== undefined
         ? { options: item.options }
         : {}),
-      responseCapability: responseCapability === "live" ? "live" : "not_resumable",
+      responseCapability: threadRequestAction(request) === "approval" ? "live" : "not_resumable",
       ...(request.responseCapability.type === "live" && request.responseCapability.supportsFeedback
         ? { supportsFeedback: true }
         : {}),

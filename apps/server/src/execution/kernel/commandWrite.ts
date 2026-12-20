@@ -29,10 +29,14 @@ import {
   validateDispatchPlan,
   validateThreadCommandReceipt,
   type CommandDispatchPlan,
+} from "./commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "./writeAuthority.ts";
+import {
+  validateWriteCommand,
+  type ThreadWriteOwner,
   type WriteFor,
   type WriteOwner,
-  type OrchestratorV2DispatchResult,
-} from "./commandPlan.ts";
+} from "./writeAuthority.ts";
 import { queueResultProof } from "./queue/queueReceipts.ts";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -136,9 +140,8 @@ interface PreparedCommand {
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
 
-// The caller holds the kernel writer for replay, authorization, planning and commit.
-// Planning adapters cannot accept a command or independently advance its queue.
-export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(function* (input: {
+interface CommandWriteInput {
+  readonly owner: WriteOwner | ThreadWriteOwner;
   readonly command: OrchestrationV2ServerCommand;
   readonly journal: CommandJournal;
   readonly receipts: CommandReceipts["Service"];
@@ -151,7 +154,13 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   readonly catchUpBeforeSend: (threadId: ThreadId) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly offerDeliveries: (threadId: ThreadId) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly advanceAfterSteer: (threadId: ThreadId) => Effect.Effect<unknown, OrchestratorV2Error>;
-}): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
+}
+
+// The caller holds the kernel writer for replay, authorization, planning and commit.
+// Planning adapters cannot accept a command or independently advance its queue.
+export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(function* (
+  input: CommandWriteInput,
+): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
   const { journal, receipts } = input;
   const replay = Effect.fn("ExecutionKernel.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
@@ -173,6 +182,15 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   const existing = yield* receipts
     .getByCommandId(input.command.commandId)
     .pipe(mapDispatchError(input.command));
+  if (!(Option.isSome(existing) && existing.value.status === "rejected")) {
+    yield* validateWriteCommand(input.command, input.owner).pipe(
+      Effect.catch((cause) =>
+        Option.isSome(existing)
+          ? Effect.fail(cause)
+          : recordDispatchPlanRejection(journal, input.command, cause),
+      ),
+    );
+  }
   if (Option.isSome(existing)) return yield* replay(input.command, existing.value);
 
   const prepared = yield* input.prepare;

@@ -3,7 +3,7 @@ import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../kernel/commandScope.ts";
 import type {
   ThreadLaunchWorkspaceStrategy,
   ThreadLaunchInput,

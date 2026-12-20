@@ -37,6 +37,8 @@ import type {
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -238,6 +240,15 @@ const make = Effect.gen(function* () {
   const threads = yield* BindingExecution;
   const authorization = yield* SourceAuthorization;
   const workBotParticipant = yield* WorkBotParticipant;
+  const locationFs = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const locationPath = yield* Effect.serviceOption(Path.Path);
+  const provideWorkLocation = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    if (Option.isSome(locationFs))
+      effect = Effect.provideService(effect, FileSystem.FileSystem, locationFs.value);
+    if (Option.isSome(locationPath))
+      effect = Effect.provideService(effect, Path.Path, locationPath.value);
+    return effect;
+  };
   const provideBotParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
 
@@ -478,6 +489,7 @@ const make = Effect.gen(function* () {
       }
       return decoded;
     },
+    provideWorkLocation,
   );
 
   const answer = (envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>) =>
@@ -741,7 +753,7 @@ const make = Effect.gen(function* () {
         actor: pendingPayload.actor,
         prepared,
       };
-    });
+    }, provideWorkLocation);
 
   const admitResumedWorkerInTx: WorkService["Service"]["admitResumedWorkerInTx"] = Effect.fn(
     "WorkService.admitResumedWorkerInTx",
@@ -767,13 +779,13 @@ const make = Effect.gen(function* () {
       provideBotParticipant,
       Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
     );
-  });
+  }, provideWorkLocation);
 
   function dispatch<K extends WorkCommandTag>(
     envelope: CommandEnvelope<K>,
   ): Effect.Effect<CommandReceipt<K>, CommandError>;
   function dispatch(envelope: CommandEnvelope<WorkCommandTag>) {
-    return dispatchImpl(envelope).pipe(provideBotParticipant);
+    return dispatchImpl(envelope).pipe(provideBotParticipant, provideWorkLocation);
   }
 
   return WorkService.of({

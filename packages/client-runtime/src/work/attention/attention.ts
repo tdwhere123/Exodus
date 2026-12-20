@@ -1,7 +1,10 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import * as DateTime from "effect/DateTime";
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import type {
   ProjectId,
   ThreadId,
@@ -20,6 +23,8 @@ import type {
 import type { ResourceRef, ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
+import { isThreadApprovalKind, threadRequestAction } from "../../execution/interaction.ts";
+import { workerRequestAction } from "../item/selectors.ts";
 import { readWorkflowQuestion } from "../../workflow/run/workflows.ts";
 
 import { selectPendingProjectGrantRequests } from "../../access/project-grants/selectors.ts";
@@ -42,10 +47,7 @@ import type { DomainProjectionState } from "../../protocol/projection/projection
 export interface ThreadAttentionInput {
   readonly id: ThreadId;
   readonly title?: string;
-  readonly hasPendingApprovals: boolean;
-  readonly hasPendingUserInput: boolean;
-  readonly pendingUserInputAt?: string | null;
-  readonly pendingSubagentRequest?: unknown | null;
+  readonly source?: Partial<Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest">>;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly updatedAt: string;
   readonly runtime?: {
@@ -173,82 +175,53 @@ function collectThreadAttentionItems(
     const botId = binding?.botId ?? null;
     const projectId = binding?.projectId ?? null;
     const target = resourceRefForThread(binding);
-    if (thread.runtimeRequests !== undefined) {
-      const workItem = binding?.workItemId ? domainState.workItems[binding.workItemId] : undefined;
-      const isWorker = binding?.bindingKind === "ephemeral_worker";
-      if (
-        isWorker &&
-        ((workItem?.status !== "running" && workItem?.status !== "waiting") ||
-          workItem.currentAttemptId !== binding.attemptId)
-      )
-        continue;
-      for (const request of thread.runtimeRequests) {
-        if (
-          request.status !== "pending" ||
-          request.responseCapability.type === "not_resumable" ||
-          request.kind === "dynamic_tool_call" ||
-          request.kind === "auth_refresh"
-        )
-          continue;
-        const isQuestion = request.kind === "user_input";
-        if (
-          isQuestion &&
-          workItem?.origin.initiator.kind === "bot" &&
-          request.escalatedToUserAt == null
-        )
-          continue;
-        const kind = isQuestion ? "runtime_user_input" : "runtime_approval";
-        const candidate: PendingAttentionItem = {
-          id: `${kind}:${thread.id}:${request.id}`,
-          kind,
-          botId,
-          projectId,
-          workItemId: binding?.workItemId ?? null,
-          ruleId: null,
-          threadId: thread.id,
-          runtimeRequestId: request.id,
-          waitingReason: null,
-          title:
-            thread.title ??
-            (isQuestion ? resolve(msg("Input requested")) : resolve(msg("Approval requested"))),
-          detail: null,
-          occurredAt: request.escalatedToUserAt ?? DateTime.formatIso(request.createdAt),
-          target,
-        };
-        if (matchesScope(candidate, filter)) items.push(candidate);
-      }
+    const workItem = binding?.workItemId ? domainState.workItems[binding.workItemId] : undefined;
+    const isWorker = binding?.bindingKind === "ephemeral_worker";
+    if (
+      isWorker &&
+      ((workItem?.status !== "running" && workItem?.status !== "waiting") ||
+        workItem.currentAttemptId !== binding.attemptId)
+    )
       continue;
-    }
-    if (thread.hasPendingApprovals) {
+    // Shells carry one identified hint. With detail, only user-only cards live outside
+    // runtimeRequests, and the caller must confirm their pending state in the timeline.
+    const summary = thread.source?.pendingRuntimeRequest;
+    const requests = thread.runtimeRequests ?? [];
+    const includeSummary =
+      summary !== undefined &&
+      summary !== null &&
+      (thread.runtimeRequests === undefined ||
+        (summary.kind === "user_input" &&
+          summary.userOnly === true &&
+          !requests.some((request) => request.id === summary.id)));
+    for (const request of includeSummary ? [...requests, summary] : requests) {
+      const isQuestion = request.kind === "user_input";
+      if ("status" in request) {
+        const action = workItem
+          ? workerRequestAction(workItem, request)
+          : threadRequestAction(request);
+        if (action === null || action === "bot_question") continue;
+      } else if (isQuestion) {
+        if (workItem?.origin.initiator.kind === "bot" && !request.userOnly) continue;
+      } else if (!isThreadApprovalKind(request.kind)) continue;
+      const kind = isQuestion ? "runtime_user_input" : "runtime_approval";
       const candidate: PendingAttentionItem = {
-        id: `runtime-approval:${thread.id}`,
-        kind: "runtime_approval",
+        id: `${kind}:${thread.id}:${request.id}`,
+        kind,
         botId,
         projectId,
         workItemId: binding?.workItemId ?? null,
         ruleId: null,
         threadId: thread.id,
+        runtimeRequestId: request.id,
         waitingReason: null,
-        title: thread.title ?? resolve(msg("Approval requested")),
+        title:
+          thread.title ??
+          (isQuestion ? resolve(msg("Input requested")) : resolve(msg("Approval requested"))),
         detail: null,
-        occurredAt: thread.updatedAt,
-        target,
-      };
-      if (matchesScope(candidate, filter)) items.push(candidate);
-    }
-    if (thread.hasPendingUserInput && binding?.bindingKind !== "ephemeral_worker") {
-      const candidate: PendingAttentionItem = {
-        id: `runtime-user-input:${thread.id}`,
-        kind: "runtime_user_input",
-        botId,
-        projectId,
-        workItemId: binding?.workItemId ?? null,
-        ruleId: null,
-        threadId: thread.id,
-        waitingReason: null,
-        title: thread.title ?? resolve(msg("Input requested")),
-        detail: null,
-        occurredAt: thread.pendingUserInputAt ?? thread.updatedAt,
+        occurredAt:
+          ("status" in request ? request.escalatedToUserAt : null) ??
+          DateTime.formatIso(request.createdAt),
         target,
       };
       if (matchesScope(candidate, filter)) items.push(candidate);

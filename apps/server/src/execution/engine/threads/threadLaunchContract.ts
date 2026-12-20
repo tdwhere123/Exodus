@@ -26,7 +26,7 @@ import type { TaskFolderError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { OrchestratorV2DispatchResult } from "../../kernel/commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../kernel/writeAuthority.ts";
 import type * as CommandErrors from "../../kernel/commandErrors.ts";
 import type * as ThreadManagement from "./ThreadManagementService.ts";
 

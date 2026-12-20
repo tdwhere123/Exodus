@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import type { InternalCommandWrites } from "../../commands/router/commandWrites.ts";
+import type { InternalCommandWrites } from "../../../kernel/writeAuthority.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
 import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";

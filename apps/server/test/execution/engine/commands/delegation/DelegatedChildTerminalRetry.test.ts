@@ -1,7 +1,7 @@
 import {
   DelegatedTaskRequests,
   InternalCommandWrites,
-} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";

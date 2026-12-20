@@ -55,6 +55,8 @@ export function applyThreadStreamItem(
   }
   if (item.kind === "synchronized" || item.sequence <= state.sequence) return state;
   if (item.kind === "unknown-event") return { ...state, sequence: item.sequence };
+  if (item.event.type === "thread.deleted" && item.event.threadId === state.projection?.thread.id)
+    return { ...initialThreadStreamState, sequence: item.sequence };
   const projection =
     applyOrchestrationV2ProjectionEvent(
       state.projection,
@@ -68,6 +70,7 @@ export function applyThreadStreamItem(
     projection,
     sequence: item.sequence,
     partial:
+      projection !== state.projection &&
       state.partial !== null &&
       turnItem !== null &&
       (watermark === null || turnItem.ordinal > watermark)
@@ -113,5 +116,6 @@ export function prependThreadHistory(
       history.subagents,
     ),
     historyCursor: nextCursor,
+    partial: nextCursor === null ? null : state.partial,
   };
 }

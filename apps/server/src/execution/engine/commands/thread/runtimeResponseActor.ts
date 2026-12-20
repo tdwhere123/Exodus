@@ -16,7 +16,7 @@ import {
   workerQuestionEscalation,
   workerResponseDispatchModel,
 } from "../../../binding/executionDispatch.ts";
-import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../kernel/commandScope.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
   mapProjectionError,

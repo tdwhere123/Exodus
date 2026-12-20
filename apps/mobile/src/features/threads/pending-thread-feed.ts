@@ -1,7 +1,6 @@
 import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { threadHasCaughtUpTo } from "@exodus/client-runtime/execution";
 import { resolveUserMessageGrouping } from "@exodus/client-runtime/conversation";
 import { msg } from "gt-react-native";
 
@@ -24,17 +23,13 @@ export function selectPendingAcknowledgedMessages(
     readonly threadKey: string | null;
     readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
     readonly sequence: number;
-    readonly projectedMessages: ReadonlyArray<{ readonly id: string }> | undefined;
   },
 ): ReadonlyArray<AcknowledgedThreadMessage> {
   return acknowledged.filter(
     (message) =>
       scopedThreadKey(message.environmentId, message.threadId) === thread.threadKey &&
       !thread.queuedMessages.some((queued) => queued.messageId === message.messageId) &&
-      !threadHasCaughtUpTo(message, {
-        sequence: thread.sequence,
-        messages: thread.projectedMessages,
-      }),
+      message.sequence > thread.sequence,
   );
 }
 

@@ -20,10 +20,12 @@ import {
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
-import type {
-  CommandDispatchPlan,
-  OrchestratorV2DispatchResult,
-} from "../../../kernel/commandPlan.ts";
+import type { CommandDispatchPlan } from "../../../kernel/commandPlan.ts";
+import {
+  isWriteFor,
+  type WriteFor,
+  type OrchestratorV2DispatchResult,
+} from "../../../kernel/writeAuthority.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import {
@@ -34,26 +36,10 @@ import {
 } from "../../../kernel/commandErrors.ts";
 import { threadPullRequestLinksEqual, withLegacyLinkedPullRequest } from "./pullRequestLinks.ts";
 
-const linkKinds = [
-  "thread.pull-request.link",
-  "thread.pull-request.unlink",
-  "thread.pull-request-link.sync",
-  "thread.issue.link",
-  "thread.issue.unlink",
-  "thread.pull-request.sync",
-] as const satisfies ReadonlyArray<OrchestrationV2ServerCommand["type"]>;
-const linkKindSet: ReadonlySet<string> = new Set(linkKinds);
-
-export type ThreadLinkMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: (typeof linkKinds)[number] }
->;
-
-export function isThreadLinkMutation(
+export type ThreadLinkMutationCommand = WriteFor<"links">;
+export const isThreadLinkMutation = (
   command: OrchestrationV2ServerCommand,
-): command is ThreadLinkMutationCommand {
-  return linkKindSet.has(command.type);
-}
+): command is ThreadLinkMutationCommand => isWriteFor(command, "links");
 
 export class ThreadLinkWrites extends Context.Service<
   ThreadLinkWrites,

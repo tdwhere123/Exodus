@@ -19,7 +19,6 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2ContextTransfer,
   OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
@@ -49,8 +48,6 @@ import {
   reportRunsRead,
   rootProviderThreadsForProvider,
   runForSourcePoint,
-  sessionsReleasedByFreshContext,
-  uniqueSessions,
 } from "../../../../../src/execution/engine/commands/thread/contextTransferState.ts";
 
 const threadId = ThreadId.make("thread:state-test");
@@ -377,16 +374,6 @@ describe("commands/contextTransferState", () => {
       rootProviderThreadsForProvider(projection, instanceId).map((item) => item.id),
       [ptScheduled.id, ptFresh.id],
     );
-
-    const session = {
-      id: ProviderSessionId.make("session:1"),
-      status: "ready",
-    } as unknown as OrchestrationV2ProviderSession;
-    assert.equal(
-      sessionsReleasedByFreshContext({ providerSessions: [session] }, ptFresh).length,
-      1,
-    );
-    assert.equal(uniqueSessions([session, session]).length, 1);
 
     const cancelledBeforeStart = makeRun("run:cancel-q", 4, {
       status: "cancelled",

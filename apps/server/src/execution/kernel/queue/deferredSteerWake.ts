@@ -4,7 +4,7 @@ import type { KeyedLock, KeyedRunner } from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { PlannedWriteCommand } from "../commandPlan.ts";
+import type { PlannedWriteCommand } from "../writeAuthority.ts";
 import type { OrchestratorV2Error } from "../commandErrors.ts";
 import { queuedRunsInDeliveryOrder } from "./queueOrder.ts";
 

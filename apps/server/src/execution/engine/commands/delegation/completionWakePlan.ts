@@ -221,11 +221,9 @@ export const makeCompletionWakePlan = (
         delivery: { ...delivery, taskIds },
       };
       if (deliveryRun?.status === "queued" && deliveryRun.userMessageId === delivery.messageId) {
-        const allTaskIds = contributingTaskIds(
-          input.parentProjection.runs,
-          delivery.messageId,
-          taskIds,
-        );
+        const allTaskIds = contributingTaskIds(input.parentProjection.runs, delivery.messageId, [
+          ...new Set([...taskIds, ...(message?.delegatedCompletion?.taskIds ?? [])]),
+        ]);
         return claimed(
           nextCohort,
           message === undefined

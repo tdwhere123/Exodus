@@ -1,5 +1,5 @@
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
-import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { GitCommandError } from "@exodus/contracts/workspace";

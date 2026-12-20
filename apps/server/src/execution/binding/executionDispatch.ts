@@ -356,6 +356,22 @@ const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegated
   },
 );
 
+export const provideDispatchContext =
+  (
+    command: OrchestrationV2ServerCommand,
+    sql: Option.Option<SqlClient.SqlClient>,
+    snapshotId: typeof DispatchExecutionSnapshot.Service,
+  ) =>
+  <A, E>(dispatch: Effect.Effect<A, E>) => {
+    const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
+    return (command.type === "thread.stop" ||
+      command.type === "runtime-request.respond" ||
+      command.type === "thread.user-input.dismiss") &&
+      Option.isSome(sql)
+      ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
+      : withSnapshot;
+  };
+
 export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispatch")(function* (
   command: OrchestrationV2ServerCommand,
   sql: SqlClient.SqlClient | undefined,

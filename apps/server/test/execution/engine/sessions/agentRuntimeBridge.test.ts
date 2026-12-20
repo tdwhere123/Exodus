@@ -2,6 +2,7 @@ import {
   finishedCommandOutput,
   isSessionInteraction,
 } from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
+import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
@@ -429,6 +430,9 @@ describe("AgentRuntimeBridge", () => {
               )!;
               assert.isTrue(isSessionInteraction(preReq));
               assert.strictEqual(preReq.threadId, threadId);
+              assert.isNull(preReq.rootNodeId);
+              assert.notProperty(preReq, "nodeId");
+              assert.notProperty(preReq, "itemId");
               yield* runtime.respondToRuntimeRequest({
                 requestId: preReq.runtimeRequestId,
                 decision: "accept",
@@ -507,12 +511,19 @@ describe("AgentRuntimeBridge", () => {
                 ),
               );
               for (const id of ["host-deny", "runtime-cancel", "runtime-expire", "host-cancel"]) {
-                const requests = adapted.filter(
-                  (ev) =>
-                    (ev.type === "interaction.requested" || ev.type === "interaction.resolved") &&
-                    ev.request.requestId === id,
-                );
+                const requests = adapted
+                  .filter(
+                    (ev) =>
+                      ev.type === "interaction.requested" || ev.type === "interaction.resolved",
+                  )
+                  .filter((ev) => ev.request.requestId === id);
                 const terminal = expectedSystemClosures.get(id);
+                for (const request of requests) {
+                  assert.strictEqual(request.runId, runId);
+                  assert.strictEqual(request.rootNodeId, rootNodeId);
+                  assert.notProperty(request, "nodeId");
+                  assert.notProperty(request, "itemId");
+                }
                 assert.deepEqual(
                   requests.map((ev) =>
                     ev.type === "interaction.resolved" ? ev.status : "pending",
@@ -614,8 +625,11 @@ describe("AgentRuntimeBridge", () => {
                 ? ["compaction.started", "compaction.completed"]
                 : ["compaction.started", "compaction.completed", "compaction.completed"],
             );
-            assert.isDefined(items[0]?.nativeId);
-            assert.deepEqual(items[0]?.nativeId, items[1]?.nativeId);
+            assert.isDefined(items[0]?.ordinal);
+            assert.deepEqual(items[0]?.ordinal, items[1]?.ordinal);
+            assert.notProperty(items[0], "itemId");
+            assert.notProperty(items[0], "nodeId");
+            assert.notProperty(items[0], "nativeId");
             assert.isTrue(items[1]?.type === "compaction.completed");
             const completed = items[1];
             assert.isUndefined(
@@ -623,7 +637,7 @@ describe("AgentRuntimeBridge", () => {
             );
             if (usedTokens !== undefined) {
               const enriched = items[2];
-              assert.strictEqual(enriched?.itemId, completed?.itemId);
+              assert.strictEqual(enriched?.ordinal, completed?.ordinal);
               assert.deepEqual(enriched?.timestamp, completed?.timestamp);
               assert.strictEqual(
                 enriched?.type === "compaction.completed"
@@ -891,16 +905,22 @@ describe("AgentRuntimeBridge", () => {
               }
               if (event.type === "tool.started") assert.isUndefined(finishedCommandOutput(event));
               if (event.type === "tool.completed" && !event.isError) {
-                assert.deepEqual(finishedCommandOutput(event), { threadId, itemId: event.itemId });
+                assert.notProperty(event, "itemId");
+                assert.notProperty(event, "nodeId");
+                assert.notProperty(event, "parentItemId");
+                assert.deepEqual(finishedCommandOutput(event), {
+                  threadId,
+                  itemId: runtimeToolIdentity(event).itemId,
+                });
                 assert.deepEqual(
                   finishedCommandOutput({ ...event, isError: true, interrupted: true }),
                   {
                     threadId,
-                    itemId: event.itemId,
+                    itemId: runtimeToolIdentity(event).itemId,
                   },
                 );
                 return Queue.offer(completed, {
-                  id: event.itemId,
+                  id: runtimeToolIdentity(event).itemId,
                   output: event.outputText ?? "",
                 });
               }

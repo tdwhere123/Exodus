@@ -308,7 +308,19 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
 
       const onItem = (item: OrchestrationV2ThreadStreamItem) => {
         let thread = applyThreadStreamItem(view.thread, item);
-        if (item.kind !== "snapshot") return show({ thread, error: null });
+        if (item.kind !== "snapshot") {
+          if (thread.projection !== null || view.thread.projection === null)
+            return show({ thread, error: null });
+          snapshotWindow = null;
+          requested = false;
+          Queue.offerUnsafe(requests, null);
+          return show({
+            thread,
+            error: null,
+            loadedHistory: null,
+            history: { loading: false, failed: false },
+          });
+        }
 
         const kept = view.thread.projection === null ? previous : view;
         previous = null;

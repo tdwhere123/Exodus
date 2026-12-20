@@ -1,7 +1,7 @@
 import {
   DelegatedTaskRequests,
   InternalCommandWrites,
-} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";

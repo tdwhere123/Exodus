@@ -1,7 +1,7 @@
 import {
   InternalCommandWrites,
   RemoteTaskWrites,
-} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadRetentionWrites } from "../../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -28,6 +28,9 @@ import * as Ref from "effect/Ref";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { makeDelegationRecords } from "../../../../../src/execution/engine/commands/delegation/delegationRecords.ts";
+import { makeCompletionWakePlan } from "../../../../../src/execution/engine/commands/delegation/completionWakePlan.ts";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
@@ -61,6 +64,7 @@ const layerOffers = Layer.effect(
 );
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
+  IdAllocator.layer,
   layerDatabase,
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
@@ -200,6 +204,119 @@ const remoteChild = {
 };
 
 it.layer(layerTest)("a delegated task in a linked environment", (it) => {
+  it.effect(
+    "reads only the owning run and current delivery contributors after remote completion",
+    () =>
+      Effect.gen(function* () {
+        const parent = yield* seedLiveParent("completion-records");
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const write = yield* RemoteTaskWrites;
+        const taskIds: Array<NodeId> = [];
+        for (const key of ["first", "second"]) {
+          const requested = yield* write({
+            type: "delegated_task.remote.request",
+            commandId: CommandId.make(`command:completion-records:${key}`),
+            parentThreadId: parent.threadId,
+            parentRunId: parent.runId,
+            parentNodeId: parent.rootNodeId,
+            task: key,
+            driver: ProviderDriverKind.make("remote"),
+            modelSelection,
+            remoteChild: { ...remoteChild, threadId: ThreadId.make(`thread:remote:${key}`) },
+            completionWake: "always",
+          });
+          const task = requested.storedEvents.flatMap(({ event }) =>
+            event.type === "subagent.updated" ? [event.payload] : [],
+          )[0]!;
+          taskIds.push(task.id);
+          yield* write({
+            type: "delegated_task.remote.complete",
+            commandId: CommandId.make(`command:completion-records:result:${key}`),
+            parentThreadId: parent.threadId,
+            taskId: task.id,
+            status: "completed",
+            result: `Result ${key}`,
+            stoppedThere: "ran-out",
+          });
+        }
+        const task = (yield* projections.getThreadRecords(parent.threadId, ["subagents"], {
+          subagentIds: [taskIds[1]!],
+        })).subagents[0]!;
+        let reads = 0;
+        const records = makeDelegationRecords({
+          ...projections,
+          getThreadRecords: (threadId, fields, filter) => {
+            reads++;
+            if (fields.some((field) => field === "runs")) assert.isDefined(filter?.runIds);
+            if (fields.some((field) => field === "messages")) assert.isDefined(filter?.messageIds);
+            if (fields.some((field) => field === "subagents"))
+              assert.isDefined(filter?.subagentIds);
+            assert.isFalse(fields.some((field) => field === "providerTurns"));
+            assert.isFalse(fields.some((field) => field === "attempts"));
+            return projections.getThreadRecords(threadId, fields, filter);
+          },
+        });
+        const read = yield* records.readDelegatedCompletionPlanRecords(parent.threadId, task);
+        assert.equal(read.parentRun?.id, parent.runId);
+        assert.sameMembers([...read.parentRun!.delegatedCompletion!.delivery!.taskIds], taskIds);
+        assert.sameMembers(
+          read.subagents.map((row) => row.id),
+          taskIds,
+        );
+        assert.lengthOf(read.messages, 0);
+        assert.equal(reads, 3);
+
+        const delivery = read.parentRun!.delegatedCompletion!.delivery!;
+        yield* (yield* InternalCommandWrites)({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:completion-records:wake"),
+          threadId: parent.threadId,
+          messageId: delivery.messageId,
+          text: "Completed tasks",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+          delegatedCompletion: {
+            parentRunId: parent.runId,
+            generation: delivery.generation,
+            taskIds,
+          },
+        });
+        const queued = yield* records.readDelegatedCompletionPlanRecords(parent.threadId, task);
+        assert.lengthOf(queued.messages, 1);
+        assert.equal(queued.runs[0]?.userMessageId, delivery.messageId);
+        // A shared FIFO wake is itself durable evidence of contributors from other cohorts.
+        const otherTaskId = NodeId.make("task:another-completion-cohort");
+        const message = queued.messages[0]!;
+        const plan = yield* makeCompletionWakePlan(
+          yield* IdAllocator.IdAllocatorV2,
+          projections,
+        )({
+          parentProjection: {
+            ...queued,
+            messages: [
+              {
+                ...message,
+                delegatedCompletion: {
+                  ...message.delegatedCompletion!,
+                  taskIds: [...taskIds, otherTaskId],
+                },
+              },
+            ],
+          },
+          parentRun: queued.parentRun,
+          task,
+          updatedTask: task,
+          now: yield* DateTime.now,
+        });
+        assert.sameMembers(
+          [...plan.message!.delegatedCompletion!.taskIds],
+          [...taskIds, otherTaskId],
+        );
+      }),
+  );
+
   it.effect("is recorded on its parent without a child thread here, once", () =>
     Effect.gen(function* () {
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;

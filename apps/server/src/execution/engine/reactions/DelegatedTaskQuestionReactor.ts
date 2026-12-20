@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../kernel/writeAuthority.ts";
 import {
   CommandId,
   type RunId,

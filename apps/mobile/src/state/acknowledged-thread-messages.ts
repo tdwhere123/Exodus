@@ -2,7 +2,6 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
-import { threadHasCaughtUpTo } from "@exodus/client-runtime/execution";
 import type { AcknowledgedThreadMessage, QueuedThreadMessage } from "./thread-outbox-model";
 import { environmentThreadDetails } from "./threads";
 
@@ -23,11 +22,7 @@ function isEchoedInMountedThread(message: AcknowledgedThreadMessage): boolean {
   const loaded: Option.Option<Atom.Type<typeof stateAtom>> = node.valueOption();
   return Option.match(loaded, {
     onNone: () => false,
-    onSome: (thread) =>
-      threadHasCaughtUpTo(message, {
-        sequence: thread.sequence,
-        messages: Option.getOrUndefined(thread.data)?.messages,
-      }),
+    onSome: (thread) => thread.sequence >= message.sequence,
   });
 }
 
@@ -54,15 +49,12 @@ export function retainAcknowledgedThreadMessage(message: AcknowledgedThreadMessa
 
 // A bounded window later pages the message out and a remount restarts at sequence 0, so
 // rows must leave as soon as their thread has caught up, not at the next write.
-export function pruneCaughtUpAcknowledgedThreadMessages(
-  threadKey: string,
-  thread: Parameters<typeof threadHasCaughtUpTo>[1],
-) {
+export function pruneCaughtUpAcknowledgedThreadMessages(threadKey: string, sequence: number) {
   writeAcknowledgedThreadMessages((current) =>
     current.filter(
       (entry) =>
         scopedThreadKey(entry.environmentId, entry.threadId) !== threadKey ||
-        !threadHasCaughtUpTo(entry, thread),
+        entry.sequence > sequence,
     ),
   );
 }

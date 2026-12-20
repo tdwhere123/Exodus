@@ -10,6 +10,8 @@ import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -175,6 +177,8 @@ const make = Effect.gen(function* () {
   const events = yield* OrchestrationEventStore;
   const originNotices = yield* WorkOriginNoticeWrites;
   const execution = yield* BindingExecution;
+  const locationFs = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const locationPath = yield* Effect.serviceOption(Path.Path);
   const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
@@ -608,7 +612,14 @@ const make = Effect.gen(function* () {
         "Worker execution permission changed before dispatch.",
       );
     }
-    const causalRejection = yield* commit(reserveWorkerCausalityInTx(work, attempt, nowIso));
+    let locationCheck = reserveWorkerCausalityInTx(work, attempt, nowIso);
+    if (Option.isSome(locationFs))
+      locationCheck = locationCheck.pipe(
+        Effect.provideService(FileSystem.FileSystem, locationFs.value),
+      );
+    if (Option.isSome(locationPath))
+      locationCheck = locationCheck.pipe(Effect.provideService(Path.Path, locationPath.value));
+    const causalRejection = yield* commit(locationCheck);
     if (causalRejection !== undefined) {
       return yield* failedDispatch(attempt, "failed", causalRejection);
     }

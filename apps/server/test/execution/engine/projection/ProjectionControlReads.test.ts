@@ -259,6 +259,7 @@ it.effect.each(storageCases)(
         [providerThreadId],
       );
       const responseContext = yield* store.getRuntimeResponseContext(threadId, requestId);
+      assert.equal(responseContext.thread.id, threadId);
       assert.equal(responseContext.request?.id, requestId);
       const target = { providerThreadId, providerTurnId, attemptId, messageId };
       const context = yield* store.getProviderControlContext(threadId, target);

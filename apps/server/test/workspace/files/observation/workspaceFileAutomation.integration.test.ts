@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 import { ObservationProcessGeneration } from "../../../../src/observation/truth/observationStore.ts";
 import { DocumentExecutor } from "../../../../src/observation/documentExtensions.ts";

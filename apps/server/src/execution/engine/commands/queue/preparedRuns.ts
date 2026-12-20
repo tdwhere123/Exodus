@@ -14,6 +14,7 @@ import * as Ref from "effect/Ref";
 
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
+import { runStartFailureEvents } from "../../../kernel/queue/startFailure.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
@@ -234,83 +235,32 @@ export function makePreparedRunCommands({
       });
     }
     const now = yield* DateTime.now;
-    const emitEvent = emit(events, command);
-    yield* emitEvent({
-      type: "run-attempt.updated",
-      threadId: command.threadId,
-      runId: state.run.id,
-      nodeId: state.rootNode.id,
-      providerInstanceId: state.run.providerInstanceId,
-      occurredAt: now,
-      payload: { ...state.attempt, status: "failed", completedAt: now },
-    });
-    yield* emitEvent({
-      type: "node.updated",
-      threadId: command.threadId,
-      runId: state.run.id,
-      nodeId: state.rootNode.id,
-      providerInstanceId: state.run.providerInstanceId,
-      occurredAt: now,
-      payload: { ...state.rootNode, status: "failed", completedAt: now },
-    });
-    yield* emitEvent({
-      type: "turn-item.updated",
-      threadId: command.threadId,
-      runId: state.run.id,
-      nodeId: state.rootNode.id,
-      providerInstanceId: state.run.providerInstanceId,
-      occurredAt: now,
-      payload: {
-        ...state.preparationItem,
-        status: "failed",
-        title: "Workspace preparation failed",
-        output: command.failure.message,
-        exitCode: 1,
-        completedAt: now,
-        updatedAt: now,
-      },
-    });
-    yield* emitEvent({
-      type: "turn-item.updated",
-      threadId: command.threadId,
-      runId: state.run.id,
-      nodeId: state.rootNode.id,
-      providerInstanceId: state.run.providerInstanceId,
-      occurredAt: now,
-      payload: {
+    const failureEvents = runStartFailureEvents({
+      ...state,
+      now,
+      items: [
+        {
+          ...state.preparationItem,
+          title: "Workspace preparation failed",
+          output: command.failure.message,
+          exitCode: 1,
+        },
+      ],
+      error: {
         id: idAllocator.derive.turnItemFromProviderItem({
           driver: state.providerThread.driver,
           nativeItemId: `workspace-preparation-failure:${state.run.id}`,
         }),
-        threadId: command.threadId,
-        runId: state.run.id,
-        nodeId: state.rootNode.id,
-        providerThreadId: state.providerThread.id,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
         ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, projection),
-        status: "failed",
         title: "Workspace preparation failed",
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-        type: "error",
         failure: {
           ...command.failure,
           code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
         },
       },
     });
-    yield* emitEvent({
-      type: "run.updated",
-      threadId: command.threadId,
-      runId: state.run.id,
-      nodeId: state.rootNode.id,
-      providerInstanceId: state.run.providerInstanceId,
-      occurredAt: now,
-      payload: { ...state.run, status: "failed", completedAt: now },
-    });
+    const emitEvent = emit(events, command);
+    for (const event of failureEvents) yield* emitEvent(event);
   });
 
   const dispatchPreparedRunRetry = Effect.fn("Orchestrator.dispatchPreparedRunRetry")(function* (

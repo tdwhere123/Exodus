@@ -17,6 +17,7 @@ import {
   canonicalLocalWorkLocation,
   fileOperation,
   inspectWorkLocationTargetInTx,
+  inspectWorkerWorkLocationInTx,
   readWorkLocationPolicyInTx,
   shellOperation,
 } from "../../workspace/location/workLocationPolicy.ts";
@@ -24,6 +25,44 @@ import {
 const denied = { _tag: "permission_denied" } as const;
 const invalid = { _tag: "target_invalidated" } as const;
 const decode = Schema.decodeUnknownEffect(WorkLocationRequest, { onExcessProperty: "error" });
+
+const inspectConfirmationTargetInTx = Effect.fn("WorkLocationCommands.inspectConfirmation")(
+  function* (request: Extract<WorkLocationRequest, { action: "confirm" }>, lockVersion: number) {
+    const sql = yield* SqlClient.SqlClient;
+    const input = request.target;
+    const target =
+      input.action === "worker"
+        ? yield* inspectWorkerWorkLocationInTx(request.conversationId, input.runId, input.payload)
+        : yield* inspectWorkLocationTargetInTx(
+            request.conversationId,
+            input.action === "execute"
+              ? { ...input, ...shellOperation(input.runId, input.toolCallId, input.command) }
+              : {
+                  ...input,
+                  ...fileOperation(input.runId, input.toolCallId, input.tool, input.inputSha256),
+                },
+          );
+    if (
+      input.action === "worker" &&
+      (input.bindingId !== target.bindingId ||
+        input.bindingVersion !== target.bindingVersion ||
+        input.environmentId !== target.environmentId ||
+        (yield* canonicalLocalWorkLocation(input.cwd)) !== target.canonicalCwd)
+    )
+      return yield* Effect.fail(denied);
+    if (Buffer.byteLength(target.operation) > 16384) return yield* Effect.fail(invalid);
+    const [prior] = yield* sql`SELECT 1 FROM exodus_work_location_confirmations
+      WHERE conversation_id = ${request.conversationId}
+        AND action = ${input.action} AND operation_id = ${target.operationId}
+        AND (
+          (lock_version = ${lockVersion}
+            AND (consumed_at IS NOT NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')))
+          OR (action = 'worker' AND consumed_at IS NOT NULL)
+        )`;
+    if (prior) return yield* Effect.fail(invalid);
+    return target;
+  },
+);
 
 export const makeWorkLocationCommands = Effect.fn("WorkLocationCommands.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -67,26 +106,7 @@ export const makeWorkLocationCommands = Effect.fn("WorkLocationCommands.make")(f
       return { value, changes: [], effects: [] };
     }
     if (policy.locked === 0) return yield* Effect.fail(invalid);
-    const input = request.target;
-    const target = yield* inspectWorkLocationTargetInTx(
-      request.conversationId,
-      input.action === "execute"
-        ? { ...input, ...shellOperation(input.runId, input.toolCallId, input.command) }
-        : input.action === "write"
-          ? {
-              ...input,
-              ...fileOperation(input.runId, input.toolCallId, input.tool, input.inputSha256),
-            }
-          : input,
-    );
-    if (input.action !== "worker") {
-      if (Buffer.byteLength(target.operation) > 16384) return yield* Effect.fail(invalid);
-      const [prior] = yield* sql`SELECT 1 FROM exodus_work_location_confirmations
-        WHERE conversation_id = ${request.conversationId} AND lock_version = ${policy.version}
-          AND action = ${input.action} AND operation_id = ${target.operationId}
-          AND (consumed_at IS NOT NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
-      if (prior) return yield* Effect.fail(invalid);
-    }
+    const target = yield* inspectConfirmationTargetInTx(request, policy.version);
     const confirmationId = uuidV4Unsafe();
     yield* sql`
       INSERT INTO exodus_work_location_confirmations

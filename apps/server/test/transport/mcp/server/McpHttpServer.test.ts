@@ -3,7 +3,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
   RemoteTaskWrites,
-} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+} from "../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";

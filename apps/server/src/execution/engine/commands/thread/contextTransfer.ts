@@ -21,11 +21,8 @@ import {
   visibleDeltaRunOrdinals,
 } from "../../continuity/ContextHandoffService.ts";
 import { forkProviderTurns, type ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
-import {
-  emitCommandEvent,
-  getProjectionWithPendingCommandEvents,
-  refuseAboveDispatchModeLimit,
-} from "../router/context.ts";
+import { emitCommandEvent, getProjectionWithPendingCommandEvents } from "../router/context.ts";
+import { refuseAboveDispatchModeLimit } from "../../../kernel/commandScope.ts";
 import {
   appendContextHandoffId,
   contextSourcePointForRun,

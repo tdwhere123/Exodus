@@ -37,8 +37,8 @@ import {
   threadCreateInitialMessage,
   validateDispatchPlan,
   validateThreadCommandReceipt,
-  validatePlannedWriteCommand,
 } from "../../../src/execution/kernel/commandPlan.ts";
+import { validateWriteCommand } from "../../../src/execution/kernel/writeAuthority.ts";
 import {
   normalizeRejectedDispatchError,
   OrchestratorDispatchError,
@@ -72,12 +72,12 @@ const baseMessageCommand: Extract<
 describe("kernel/commandPlan", () => {
   it.effect("admits shared writes and rejects unknown runtime command tags", () =>
     Effect.gen(function* () {
-      const admitted = yield* validatePlannedWriteCommand(baseMessageCommand, "internal");
+      const admitted = yield* validateWriteCommand(baseMessageCommand, "internal");
       assert.strictEqual(admitted, baseMessageCommand);
       // Simulate an untyped caller without changing the valid command fixture.
       const invalid = { ...baseMessageCommand };
       Reflect.set(invalid, "type", "command.unknown");
-      const denied = yield* validatePlannedWriteCommand(invalid, "internal").pipe(Effect.flip);
+      const denied = yield* validateWriteCommand(invalid, "internal").pipe(Effect.flip);
       assert.equal(denied._tag, "OrchestratorDispatchError");
       assert.equal(denied.commandId, commandId);
       assert.equal(denied.commandType, "command.unknown");

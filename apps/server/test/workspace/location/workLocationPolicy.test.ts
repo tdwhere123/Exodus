@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { WorkLocationTarget } from "@exodus/contracts/workspace";
+import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -35,6 +36,7 @@ import { makeWorkLocationCommands } from "../../../src/conversation/location/wor
 import { checkNativeToolWorkLocation } from "../../../src/workspace/location/nativeToolWorkLocation.ts";
 import {
   checkWorkLocationOperationInTx,
+  inspectWorkerWorkLocationInTx,
   readWorkLocationPolicyInTx,
 } from "../../../src/workspace/location/workLocationPolicy.ts";
 
@@ -85,15 +87,28 @@ const seed = Effect.fn("WorkLocationTest.seed")(function* (root: string) {
   } as const;
   const receipt = yield* commands(lock, operatorPrincipal);
   assert("outcome" in receipt && receipt.outcome.kind === "success");
-  const target: WorkLocationTarget = {
-    bindingId: b.bindingId,
-    bindingVersion: b.version,
-    environmentId: "local",
-    cwd: b.cwd,
-    action: "worker",
-    operationId: "report-worker",
-    operation: "dispatch report preparation",
+  const runId = RunId.make("run:worker-location");
+  yield* sql`INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+    VALUES (${runId}, ${b.threadId}, 1, 'pi', 'running', '2026-12-20', '{"rootNodeId":"worker-root"}')`;
+  const payload: StartWorkerPayload = {
+    origin: {
+      conversationId,
+      bindingId: b.bindingId,
+      messageId: null,
+      initiator: { kind: "bot", botId },
+      audience: { kind: "bot_private", botId },
+    },
+    responsibleBotId: botId,
+    projectId: projectB,
+    goal: "Prepare a report",
+    completionCondition: "Report delivered",
+    prompt: "Prepare the reviewed report.",
   };
+  const target: WorkLocationTarget = yield* inspectWorkerWorkLocationInTx(
+    conversationId,
+    runId,
+    payload,
+  );
   const approve = (id: string, value = target, expectedVersion = EntityVersion.make(2)) =>
     commands(
       {
@@ -101,7 +116,18 @@ const seed = Effect.fn("WorkLocationTest.seed")(function* (root: string) {
         requestId: RequestId.make(id),
         conversationId,
         expectedVersion,
-        target: value,
+        target:
+          value.action === "worker"
+            ? {
+                action: "worker",
+                bindingId: value.bindingId,
+                bindingVersion: value.bindingVersion,
+                environmentId: value.environmentId,
+                cwd: value.cwd,
+                runId,
+                payload,
+              }
+            : value,
       },
       operatorPrincipal,
     ).pipe(
@@ -110,7 +136,7 @@ const seed = Effect.fn("WorkLocationTest.seed")(function* (root: string) {
         return confirmation(reply.outcome.value).confirmationId;
       }),
     );
-  return { a, b, commands, lock, target, approve };
+  return { a, b, commands, lock, target, approve, payload, runId };
 });
 
 it.effect(
@@ -270,7 +296,7 @@ it.effect("resolves aliases before checking the scope and cannot approve a symli
     const root = yield* fs.makeTempDirectoryScoped();
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { a, b, target, commands } = yield* seed(root);
+      const { a, b, target, commands, payload, runId } = yield* seed(root);
       yield* fs.symlink(b.cwd, `${a.cwd}/alias`);
       const escaped = { ...target, bindingId: a.bindingId, cwd: `${a.cwd}/alias/new-file` };
       assert(
@@ -286,7 +312,15 @@ it.effect("resolves aliases before checking the scope and cannot approve a symli
           requestId: RequestId.make("escape"),
           conversationId,
           expectedVersion: EntityVersion.make(2),
-          target: escaped,
+          target: {
+            action: "worker",
+            bindingId: escaped.bindingId,
+            bindingVersion: escaped.bindingVersion,
+            environmentId: escaped.environmentId,
+            cwd: escaped.cwd,
+            runId,
+            payload,
+          },
         },
         operatorPrincipal,
       );

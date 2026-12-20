@@ -1,5 +1,5 @@
 import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
-import { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
+import { QueueRecoveryWrites } from "../../kernel/writeAuthority.ts";
 import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

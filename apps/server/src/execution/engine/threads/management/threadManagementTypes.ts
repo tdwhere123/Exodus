@@ -3,7 +3,7 @@ import type {
   DelegatedTaskRequests,
   RemoteTaskWrites,
   AccessRequestWrites,
-} from "../../commands/router/commandWrites.ts";
+} from "../../../kernel/writeAuthority.ts";
 import type { TerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
@@ -45,7 +45,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/writeAuthority.ts";
 import type * as CommandErrors from "../../../kernel/commandErrors.ts";
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 

@@ -35,6 +35,7 @@ import {
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { DisposeSystemWake } from "../../../binding/systemWakeSnapshot.ts";
 import { completionCohortsForMessage, remainingWakeOwnership } from "./delegatedWakeOwnership.ts";
+import { makeDelegationRecords } from "./delegationRecords.ts";
 import {
   hasWorkerCompletionOwner,
   readWorkerCompletionParent,
@@ -371,6 +372,7 @@ function makeDeliveryRelease({
 
 export function makeCompletionCohort(deps: CompletionCohortDeps) {
   const { projectionStore, idAllocator, writeSystemEvents } = deps;
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
   const reserveWorkerCompletions = makeWorkerReservations(deps);
   const releaseDelivery = makeDeliveryRelease(deps);
   const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
@@ -550,11 +552,8 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
     // A late wait can arrive after finalization held the result for its still-live spawning run.
     if (isUnobservedAcknowledgement(command)) {
       if (!canOfferAfterUnobservedWait(task, parentRun)) return undefined;
-      const records = yield* loadCommandProjection(
-        projectionStore,
-        command,
-        ["runs", "subagents", "messages", "providerTurns"],
-        { messageRoles: ["user"] },
+      const records = yield* readDelegatedCompletionPlanRecords(command.parentThreadId, task).pipe(
+        mapDispatchError(command),
       );
       const plan = yield* planDelegatedCompletionDelivery({
         parentProjection: records,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   ProjectId,
+  NodeId,
+  RuntimeRequestId,
+  ProviderSessionId,
   RunId,
   ThreadId,
   BindingId,
@@ -19,6 +22,7 @@ import {
   WorkDeliveryProjection,
   WorkItemProjection,
 } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
@@ -289,8 +293,23 @@ describe("Work client-runtime selectors", () => {
     expect(isObservedByParentRun(observedDelivery)).toBe(true);
     expect(isObservedByParentRun(null)).toBe(false);
 
+    const approval = {
+      id: RuntimeRequestId.make("approval"),
+      nodeId: NodeId.make("approval-node"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "permission",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: ProviderSessionId.make("session") },
+      createdAt: DateTime.makeUnsafe(t2),
+      resolvedAt: null,
+    } as const;
     const rows = selectWorkDelegationRowsL1(state, {
-      pendingHumanRequestByThreadId: { [childThread1]: true },
+      threadDetailsByThreadId: {
+        [childThread1]: { runtimeRequests: [approval] },
+        // A stale live request cannot put completed work back into pending attention.
+        [childThread2]: { runtimeRequests: [{ ...approval, id: RuntimeRequestId.make("old") }] },
+      },
     });
     expect(rows).toEqual([
       {

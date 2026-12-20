@@ -1,4 +1,4 @@
-import { InternalCommandWrites } from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { InternalCommandWrites } from "../../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -37,7 +37,7 @@ import { EventSinkV2 } from "../../../../../src/execution/engine/commit/EventSin
 import { ProviderAdapterRegistryV2 } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { layerWithRegistry } from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import type { PendingExecutionEffect } from "../../../../../src/execution/outbox/EffectOutbox.ts";
-import { DispatchModeLimit } from "../../../../../src/execution/engine/policy/DispatchModeLimit.ts";
+import { DispatchModeLimit } from "../../../../../src/execution/kernel/commandScope.ts";
 import {
   makeRuntimeRequestCommands,
   RuntimeRequestActor,
@@ -205,10 +205,10 @@ describe("commands/runtimeRequests", () => {
         } as OrchestrationV2ExecutionNode;
 
         const projectionStore = {
-          getThread: () => Effect.succeed(baseThread),
           getNextTurnItemOrdinal: () => Effect.succeed(5),
           getRuntimeResponseContext: () =>
             Effect.succeed({
+              thread: baseThread,
               request,
               session,
               node,
@@ -360,10 +360,10 @@ describe("commands/runtimeRequests", () => {
         let followups = 0;
 
         const projectionStore = {
-          getThread: () => Effect.succeed(baseThread),
           getNextTurnItemOrdinal: () => Effect.succeed(2),
           getRuntimeResponseContext: () =>
             Effect.succeed({
+              thread: baseThread,
               request,
               session: undefined,
               node: undefined,
@@ -526,7 +526,6 @@ describe("commands/runtimeRequests", () => {
         } as OrchestrationV2ExecutionNode;
 
         const projectionStore = {
-          getThread: () => Effect.succeed(workerThread),
           getNextTurnItemOrdinal: () => Effect.succeed(2),
           getThreadRecords: (id: ThreadId) =>
             id === parentThreadId
@@ -543,6 +542,7 @@ describe("commands/runtimeRequests", () => {
               : Effect.succeed({ runs: [{ id: runId, delegatedTaskId: workerTaskId }] }),
           getRuntimeResponseContext: () =>
             Effect.succeed({
+              thread: workerThread,
               request: currentRequest,
               session,
               node,
@@ -756,10 +756,15 @@ describe("commands/runtimeRequests", () => {
         } as OrchestrationV2ExecutionNode;
         const commands = makeRuntimeRequestCommands({
           projectionStore: {
-            getThread: () => Effect.succeed({ ...baseThread, snoozedUntil: null, snoozedAt: null }),
             getNextTurnItemOrdinal: () => Effect.succeed(1),
             getRuntimeResponseContext: () =>
-              Effect.succeed({ request, session, node, item: undefined }),
+              Effect.succeed({
+                thread: { ...baseThread, snoozedUntil: null, snoozedAt: null },
+                request,
+                session,
+                node,
+                item: undefined,
+              }),
           } as never,
           idAllocator: makeIdAllocator(),
           providerSessions: { get: () => Effect.succeedNone } as never,

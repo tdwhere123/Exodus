@@ -21,7 +21,6 @@ import * as Projections from "../../../src/execution/engine/projection/Projectio
 import * as Receipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import type { CommandJournal } from "../../../src/execution/kernel/commandJournal.ts";
 import { executeCommand } from "../../../src/execution/kernel/commandWrite.ts";
-import { validatePlannedWriteCommand } from "../../../src/execution/kernel/commandPlan.ts";
 
 const now = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
 const message = {
@@ -53,47 +52,66 @@ const queueEvent = {
   payload: { version: 1, hold: null },
 };
 const noFollowUps = {
+  owner: "internal" as const,
   catchUpBeforeSend: () => Effect.die("no queue catch-up expected"),
   offerDeliveries: () => Effect.die("no delivery expected"),
   advanceAfterSteer: () => Effect.die("no advancement expected"),
   startAcceptedQueue: () => Effect.void,
 };
 
-it.effect("rejects a dedicated writer command in shared planning and replays its denial", () =>
+it.effect("rejects a misrouted send before queue catch-up or planning", () =>
   Effect.gen(function* () {
     const receipts = yield* Receipts.CommandReceipts;
     const journal = yield* EventSink.EventSinkV2;
-    const input = { command: visit, journal, receipts, ...noFollowUps };
     const denied = yield* executeCommand({
-      ...input,
+      ...noFollowUps,
+      owner: "access",
+      command: message,
+      journal,
+      receipts,
       prepare: Effect.succeed({
-        command: visit,
+        command: message,
         opening: false,
         snapshotId: undefined,
-        plan: validatePlannedWriteCommand(visit, "internal").pipe(
-          Effect.flatMap(() => Effect.die("dedicated writes cannot reach shared planning")),
-        ),
-        beforeCommit: () => Effect.die("a rejected plan cannot commit"),
+        plan: Effect.die("access writer cannot dispatch messages"),
+        beforeCommit: () => Effect.die("no commit expected"),
       }),
     }).pipe(Effect.flip);
     assert.equal(denied._tag, "OrchestratorDispatchError");
-    const receipt = yield* receipts.getByCommandId(visit.commandId);
-    assert.isTrue(Option.isSome(receipt));
-    if (Option.isSome(receipt)) {
-      assert.equal(receipt.value.status, "rejected");
-      assert.equal(receipt.value.commandType, visit.type);
-      assert.equal(receipt.value.threadId, visit.threadId);
-    }
-    const replay = yield* executeCommand({
-      ...input,
-      prepare: Effect.die("a recorded denial must replay before planning"),
-    }).pipe(Effect.flip);
-    assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
-    const events = yield* journal
-      .readByCommandId({ commandId: visit.commandId })
-      .pipe(Stream.runCollect);
-    assert.equal(Array.from(events).length, 0);
+    const receipt = yield* receipts.getByCommandId(message.commandId);
+    assert.equal(Option.getOrThrow(receipt).status, "rejected");
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "rejects a dedicated writer command before shared preparation and replays its denial",
+  () =>
+    Effect.gen(function* () {
+      const receipts = yield* Receipts.CommandReceipts;
+      const journal = yield* EventSink.EventSinkV2;
+      const input = { command: visit, journal, receipts, ...noFollowUps };
+      const denied = yield* executeCommand({
+        ...input,
+        prepare: Effect.die("dedicated writes cannot reach shared preparation"),
+      }).pipe(Effect.flip);
+      assert.equal(denied._tag, "OrchestratorDispatchError");
+      const receipt = yield* receipts.getByCommandId(visit.commandId);
+      assert.isTrue(Option.isSome(receipt));
+      if (Option.isSome(receipt)) {
+        assert.equal(receipt.value.status, "rejected");
+        assert.equal(receipt.value.commandType, visit.type);
+        assert.equal(receipt.value.threadId, visit.threadId);
+      }
+      const replay = yield* executeCommand({
+        ...input,
+        prepare: Effect.die("a recorded denial must replay before planning"),
+      }).pipe(Effect.flip);
+      assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
+      const events = yield* journal
+        .readByCommandId({ commandId: visit.commandId })
+        .pipe(Stream.runCollect);
+      assert.equal(Array.from(events).length, 0);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -102,7 +120,13 @@ it.effect(
     Effect.gen(function* () {
       const receipts = yield* Receipts.CommandReceipts;
       const journal = yield* EventSink.EventSinkV2;
-      const input = { command: visit, journal, receipts, ...noFollowUps };
+      const input = {
+        command: visit,
+        journal,
+        receipts,
+        ...noFollowUps,
+        owner: "organization" as const,
+      };
       const first = yield* executeCommand({
         ...input,
         prepare: Effect.succeed({
@@ -116,6 +140,12 @@ it.effect(
       assert.deepEqual(first.storedEvents, []);
       const receipt = yield* receipts.getByCommandId(visit.commandId);
       assert.isTrue(Option.isSome(receipt));
+      const refused = yield* executeCommand({
+        ...input,
+        owner: "retention",
+        prepare: Effect.die("another thread writer must not prepare or replay the visit"),
+      }).pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorDispatchError");
       const replay = yield* executeCommand({ ...input, prepare: Effect.die("must replay first") });
       assert.equal(replay.replayed, true);
       assert.equal(replay.sequence, first.sequence);

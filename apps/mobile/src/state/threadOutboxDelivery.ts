@@ -332,7 +332,7 @@ const forgetCloudQueuedMessage = (queuedMessage: QueuedThreadMessage) =>
 export const completeQueuedMessageDelivery = Effect.fn("ThreadOutbox.completeDelivery")(function* (
   queuedMessage: QueuedThreadMessage,
   deliveryRevision: number,
-  sequence?: number,
+  sequence: number,
 ) {
   clearThreadComposerError(
     scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId),
@@ -341,9 +341,7 @@ export const completeQueuedMessageDelivery = Effect.fn("ThreadOutbox.completeDel
   yield* forgetCloudQueuedMessage(queuedMessage);
   // Editors can acquire entries during startTurn without bumping revisions; CAS alone would lose unsaved edits.
   if (isEditingQueuedMessage(queuedMessage.messageId)) return "edited" as const;
-  retainAcknowledgedThreadMessage(
-    sequence === undefined ? queuedMessage : { ...queuedMessage, sequence },
-  );
+  retainAcknowledgedThreadMessage({ ...queuedMessage, sequence });
   const removed = yield* storage("remove-delivered", queuedMessage.messageId, () =>
     removeThreadOutboxMessage(
       queuedMessage,
@@ -706,12 +704,6 @@ const settledCreationOutcomeKeysAtom = Atom.make((get): ReadonlyArray<string> =>
   );
 }).pipe(Atom.withLabel("mobile:thread-outbox:settled-creation-outcomes"));
 
-function deliveredSequence(
-  result: AtomCommandResult<{ readonly sequence?: number }, unknown>,
-): number | undefined {
-  return AsyncResult.isSuccess(result) ? result.value.sequence : undefined;
-}
-
 const deliveryCommand = <W, A, E>(
   command: AtomCommand<W, A, E>,
   input: W,
@@ -1032,11 +1024,12 @@ export function createThreadOutboxDelivery(): {
     if (failure?.action === "restore") {
       return yield* restoreQueuedMessage(persistedMessage, failure.message);
     }
+    if (!AsyncResult.isSuccess(deliveryResult)) return;
     acknowledgedExistingThreadMessageIds.add(persistedMessage.messageId);
     const outcome = yield* completeQueuedMessageDelivery(
       persistedMessage,
       deliveryRevision,
-      deliveredSequence(deliveryResult),
+      deliveryResult.value.sequence,
     );
     if (outcome !== "removed") return yield* retryDelivery;
     acknowledgedExistingThreadMessageIds.delete(persistedMessage.messageId);
@@ -1201,11 +1194,12 @@ export function createThreadOutboxDelivery(): {
     if (failure?.action === "restore") {
       return yield* restoreQueuedMessage(persistedMessage, failure.message);
     }
+    if (!AsyncResult.isSuccess(deliveryResult)) return;
     recordPendingThreadCreationOutcome({ kind: "delivered", message: persistedMessage });
     const outcome = yield* completeQueuedMessageDelivery(
       persistedMessage,
       deliveryRevision,
-      deliveredSequence(deliveryResult),
+      deliveryResult.value.sequence,
     );
     if (outcome === "edited") {
       if (isEditingQueuedMessage(queuedMessage.messageId)) return;

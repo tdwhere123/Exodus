@@ -1,3 +1,4 @@
+import { runtimeToolIdentity } from "../commit/runtimeToolItem.ts";
 import { processBoundToolCallTypes } from "../policy/runtime/providerRuntimeEvents.ts";
 import {
   isOrchestrationV2WorkActive,
@@ -42,7 +43,7 @@ function isSettledRunEligibleForInheritedBackground(status: OrchestrationV2Run["
   return status === "interrupted" || status === "failed" || status === "cancelled";
 }
 
-/** Use durable provider-thread lineage; sessions can host multiple threads. */
+/** Follow durable provider-thread lineage across session replacement. */
 export function selectInheritedBackgroundTurnItems(input: {
   readonly threadId: ThreadId;
   readonly currentProviderThreadId: ProviderThreadId;
@@ -125,14 +126,15 @@ export function routeProviderEvent(
     case "tool.started":
     case "tool.completed": {
       if (event.threadId === input.threadId && ownsRun(event.runId)) return [true, state];
+      const { itemId } = runtimeToolIdentity(event);
       if (
         event.threadId !== input.threadId ||
-        state.inheritedBackgroundTurnItems.get(event.itemId) !== event.runId
+        state.inheritedBackgroundTurnItems.get(itemId) !== event.runId
       )
         return [false, state];
       if (event.type === "tool.started") return [true, state];
       const inheritedBackgroundTurnItems = new Map(state.inheritedBackgroundTurnItems);
-      inheritedBackgroundTurnItems.delete(event.itemId);
+      inheritedBackgroundTurnItems.delete(itemId);
       return [true, { ...state, inheritedBackgroundTurnItems }];
     }
     case "interaction.requested":

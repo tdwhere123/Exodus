@@ -1,4 +1,5 @@
-import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { runtimeToolIdentity } from "../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { liveCommittedEvents } from "../execution/liveDomainEventFixture.ts";
 import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
@@ -6,7 +7,6 @@ import {
   CommandId,
   EventId,
   MessageId,
-  NodeId,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -122,7 +122,7 @@ function makeTestAdapter(input: {
   readonly holdOpenSession?: Deferred.Deferred<void>;
   /** A tool call the held turn reports running before it holds. */
   readonly heldRunningToolCall?: {
-    readonly id: TurnItemId;
+    readonly id: string;
     readonly toolName: string;
   };
   readonly backgroundWork?: Ref.Ref<boolean>;
@@ -315,9 +315,6 @@ function makeTestAdapter(input: {
                     providerThreadId: turnInput.providerThread.id,
                     providerTurnId,
                     turnId: providerTurnId,
-                    itemId: input.heldRunningToolCall.id,
-                    nodeId: NodeId.make(`node:${input.heldRunningToolCall.id}`),
-                    parentItemId: null,
                     ordinal: turnInput.runOrdinal * 100 + 1,
                     toolCallId: input.heldRunningToolCall.id,
                     toolName: input.heldRunningToolCall.toolName,
@@ -2422,7 +2419,8 @@ describe("orchestration v2 provider switching", () => {
       const worktreePath = yield* checkpointWorkspace(key);
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
-      const toolCallId = TurnItemId.make(`turn-item:${key}`);
+      const toolCallId = `call:${key}`;
+      const { itemId } = runtimeToolIdentity({ driver: PI_DRIVER, toolCallId });
       const scenarioThreadId = ThreadId.make(`thread:${key}`);
       const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
@@ -2475,7 +2473,7 @@ describe("orchestration v2 provider switching", () => {
         const toolCallRunning = yield* awaitEvent(
           (event) =>
             event.type === "turn-item.updated" &&
-            event.payload.id === toolCallId &&
+            event.payload.id === itemId &&
             event.payload.status === "running",
         );
         yield* orchestrator({
@@ -2534,7 +2532,7 @@ describe("orchestration v2 provider switching", () => {
 
         const projection = yield* projectionReads.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
-        const toolCall = projection.turnItems.find((item) => item.id === toolCallId);
+        const toolCall = projection.turnItems.find((item) => item.id === itemId);
         assert.equal(toolCall?.status, "interrupted");
         assert.isNotNull(toolCall?.completedAt);
         assert.deepEqual(

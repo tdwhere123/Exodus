@@ -132,6 +132,8 @@ export function mergeOlderHistoryIntoProjection(
         if (
           (currentItem.type !== "run_interrupt_request" &&
             currentItem.type !== "approval_request" &&
+            currentItem.type !== "secret_request" &&
+            currentItem.type !== "link_request" &&
             currentItem.type !== "user_input_request") ||
           !isOrchestrationV2TurnItemVisible({
             item: currentItem,

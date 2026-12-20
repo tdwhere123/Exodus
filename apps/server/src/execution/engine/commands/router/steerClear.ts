@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/writeAuthority.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,

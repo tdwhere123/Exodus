@@ -7,7 +7,7 @@ import {
   DelegatedTaskRequests,
   RemoteTaskWrites,
   AccessRequestWrites,
-} from "../commands/router/commandWrites.ts";
+} from "../../kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";

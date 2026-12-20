@@ -49,6 +49,7 @@ import {
   type makeCompletionCohort,
   subagentUpdatedEvent,
 } from "./completionCohort.ts";
+import { makeDelegationRecords } from "./delegationRecords.ts";
 import { pendingFollowupAttempt } from "./followupAttempt.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 
@@ -188,7 +189,8 @@ export const appOwnedSubagentParentThreadId = Effect.fn(
   const lineage = childThread.lineage;
   return lineage.relationshipToParent === "subagent" &&
     lineage.parentThreadId !== null &&
-    childThread.forkedFrom?.type === "node"
+    childThread.forkedFrom?.type === "node" &&
+    !isWorkerDelegationId(childThread.forkedFrom.nodeId)
     ? lineage.parentThreadId
     : undefined;
 });
@@ -238,6 +240,7 @@ export function makeDelegationRequestCommands({
   dispatchMessage,
   planDelegatedCompletionDelivery,
 }: DelegationRequestDeps) {
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
   type Delegation = Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>;
 
   const resolveDelegation = Effect.fn("Execution.resolveDelegation")(function* (
@@ -585,15 +588,10 @@ export function makeDelegationRequestCommands({
     command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.wake-policy" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    // Delivery planning reads only this task and the undelivered tasks of the queued delivery.
-    const parentProjection = yield* projectionStore
-      .getThreadRecords(
-        command.parentThreadId,
-        ["subagents", "runs", "messages", "providerTurns"],
-        { omitSettledSubagents: { except: [command.taskId] } },
-      )
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
       .pipe(mapProjectionError(command.parentThreadId));
-    const task = parentProjection.subagents.find(
+    const task = subagents.find(
       (candidate) => candidate.id === command.taskId && candidate.origin === "app_owned",
     );
     if (task === undefined) {
@@ -617,10 +615,10 @@ export function makeDelegationRequestCommands({
       updatedAt: now,
     };
     // Finalization already offered for ended parent runs; another offer would duplicate the wake.
-    const parentRun =
-      task.runId === null
-        ? undefined
-        : parentProjection.runs.find((candidate) => candidate.id === task.runId);
+    const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
+      command.parentThreadId,
+      updatedTask,
+    ).pipe(mapProjectionError(command.parentThreadId));
     const completionPlan =
       command.completionWake === "always" &&
       isTerminalDelegatedTaskStatus(task.status) &&

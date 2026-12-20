@@ -30,6 +30,7 @@ import type {
   ShellRunItemCountRow,
   ShellRunRow,
   ShellThreadRow,
+  WaitingCardRow,
 } from "./shellRowQueries.ts";
 import {
   activeProviderGoalForShell,
@@ -45,6 +46,26 @@ import {
   type ShellSnapshotOptions,
   type ShellThreadState,
 } from "./shellState.ts";
+
+export const decodeWaitingCards = Effect.fn("ProjectionStore.decodeWaitingCards")(function* (
+  row: WaitingCardRow,
+) {
+  const latestUserAuthoredMessageAt = decodeNullableTimestamp(row.latest_user_authored_message_at);
+  const waitingCards = [
+    row.pending_secret_request_payload_json === null
+      ? null
+      : yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
+    row.pending_link_request_payload_json === null
+      ? null
+      : yield* decodeTurnItemPayload(row.pending_link_request_payload_json),
+  ]
+    .filter((item) => item !== null)
+    .filter(
+      (item) =>
+        item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt),
+    );
+  return { waitingCards, latestUserAuthoredMessageAt };
+});
 
 export const shellSnapshotReadError = (cause: unknown) =>
   new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
@@ -171,22 +192,7 @@ export function makeShellQueries(deps: {
         pendingTurnItemsByThreadId,
       } = input;
       const thread = yield* decodeThreadPayload(row.payload_json);
-      const latestUserAuthoredMessageAt = decodeNullableTimestamp(
-        row.latest_user_authored_message_at,
-      );
-      const waitingCards = [
-        row.pending_secret_request_payload_json === null
-          ? null
-          : yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
-        row.pending_link_request_payload_json === null
-          ? null
-          : yield* decodeTurnItemPayload(row.pending_link_request_payload_json),
-      ]
-        .filter((item) => item !== null)
-        .filter(
-          (item) =>
-            item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt),
-        );
+      const { waitingCards, latestUserAuthoredMessageAt } = yield* decodeWaitingCards(row);
       const pendingRuntimeRequest = mergeWaitingCardPendingInput(
         row.pending_request_payload_json !== null
           ? pendingRuntimeRequestSummary(

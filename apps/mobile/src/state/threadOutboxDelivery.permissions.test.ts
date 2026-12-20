@@ -249,7 +249,7 @@ beforeEach(() => {
   ]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   }
-  state.start.mockResolvedValue(AsyncResult.success({}));
+  state.start.mockResolvedValue(AsyncResult.success({ sequence: 7 }));
   state.prepare.mockReset().mockImplementation(({ attachments }) =>
     Effect.succeed({
       status: "ready",
@@ -456,7 +456,7 @@ describe("queued task operation access", () => {
       await state.manager.enqueue(queued);
       const started = Promise.withResolvers<void>();
       const delivery =
-        Promise.withResolvers<AsyncResult.AsyncResult<{ readonly sequence?: number }, Error>>();
+        Promise.withResolvers<AsyncResult.AsyncResult<{ readonly sequence: number }, Error>>();
       state.start.mockImplementationOnce(() => {
         started.resolve();
         return delivery.promise;
@@ -466,7 +466,7 @@ describe("queued task operation access", () => {
       setOperateGrant("secondary", false);
       delivery.resolve(
         accepted
-          ? AsyncResult.success({})
+          ? AsyncResult.success({ sequence: 7 })
           : AsyncResult.failure(Cause.fail(new Error("This connection cannot control this task."))),
       );
       await drained;
@@ -651,7 +651,7 @@ describe("compaction before a queued send", () => {
     const queued = message({ compactBeforeSend: true, dispatchMode: "queue" });
     await state.manager.enqueue(queued);
     state.start
-      .mockResolvedValueOnce(AsyncResult.success({}))
+      .mockResolvedValueOnce(AsyncResult.success({ sequence: 7 }))
       .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Socket is not connected"))));
     await runDrain();
     expect(remaining()).toEqual([queued]);
@@ -720,7 +720,7 @@ describe("queued delivery timing", () => {
     // The next message waits; only the interrupted send is still marked as sending.
     expect(sendingMessageIds()).toEqual(["message"]);
     expect(state.start).toHaveBeenCalledOnce();
-    finishFirst.resolve(AsyncResult.success({}));
+    finishFirst.resolve(AsyncResult.success({ sequence: 7 }));
     await allDelivered.promise.finally(release);
     expect(state.start).toHaveBeenCalledTimes(2);
   });
@@ -732,7 +732,7 @@ describe("queued delivery timing", () => {
     const slowStarted = Promise.withResolvers<void>();
     const finishSlow = Promise.withResolvers<AsyncResult.AsyncResult<object, never>>();
     state.start.mockImplementation(async ({ input }: { input: { threadId: string } }) => {
-      if (input.threadId !== "thread") return AsyncResult.success({});
+      if (input.threadId !== "thread") return AsyncResult.success({ sequence: 7 });
       slowStarted.resolve();
       return finishSlow.promise;
     });
@@ -763,7 +763,7 @@ describe("queued delivery timing", () => {
     );
     await otherDelivered;
     const allDelivered = queuedBecomes([]);
-    finishSlow.resolve(AsyncResult.success({}));
+    finishSlow.resolve(AsyncResult.success({ sequence: 7 }));
     await allDelivered;
     expect(state.start).toHaveBeenCalledTimes(2);
   });

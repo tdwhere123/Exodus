@@ -9,10 +9,6 @@ export interface ThreadSortInput {
   readonly updatedAt: string;
   readonly latestUserMessageAt?: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
-  readonly messages?: ReadonlyArray<{
-    readonly createdAt: string;
-    readonly role: string;
-  }>;
 }
 
 export function toSortableTimestamp(iso: string | undefined): number | null {
@@ -94,16 +90,7 @@ export function getThreadSortTimestamp(
       ) ?? Number.NEGATIVE_INFINITY
     );
   }
-  let latestMessageAt: number | null = null;
-  for (const message of thread.messages ?? []) {
-    if (message.role !== "user") continue;
-    const ms = toSortableTimestamp(message.createdAt);
-    if (ms !== null && (latestMessageAt === null || ms > latestMessageAt)) {
-      latestMessageAt = ms;
-    }
-  }
   return (
-    latestMessageAt ??
     getFirstSortableTimestamp(thread.latestUserMessageAt, thread.updatedAt, thread.createdAt) ??
     Number.NEGATIVE_INFINITY
   );

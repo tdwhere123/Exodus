@@ -26,8 +26,12 @@ import {
   createCommandDispatchContext,
   finalizeCommandDispatchPlan,
   type CommandDispatchPlan,
-  type OrchestratorV2DispatchResult,
 } from "../../../../kernel/commandPlan.ts";
+import {
+  isWriteFor,
+  type WriteFor,
+  type OrchestratorV2DispatchResult,
+} from "../../../../kernel/writeAuthority.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -40,21 +44,14 @@ import { mergeBackReleaseEvents } from "../contextTransferState.ts";
 import { hasRunningDelegatedTasks, WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";
 import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "../threadMetadata.ts";
 
-const retentionKinds = ["thread.archive", "thread.unarchive", "thread.delete"] as const;
-export type ThreadRetentionCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: (typeof retentionKinds)[number] }
->;
+export type ThreadRetentionCommand = WriteFor<"retention">;
 type ThreadLifecycleMutationCommand = Exclude<
   ThreadRetentionCommand,
   { readonly type: "thread.delete" }
 >;
 export const isThreadRetentionCommand = (
   command: OrchestrationV2ServerCommand,
-): command is ThreadRetentionCommand =>
-  command.type === "thread.archive" ||
-  command.type === "thread.unarchive" ||
-  command.type === "thread.delete";
+): command is ThreadRetentionCommand => isWriteFor(command, "retention");
 
 export class ThreadRetentionWrites extends Context.Service<
   ThreadRetentionWrites,

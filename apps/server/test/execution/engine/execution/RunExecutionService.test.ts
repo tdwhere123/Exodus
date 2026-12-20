@@ -75,7 +75,10 @@ import type {
 import { ProviderMcpCredentialPort } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { McpSessionRegistry } from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { buildToolTurnItem } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import {
+  buildToolTurnItem,
+  runtimeToolIdentity,
+} from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
@@ -238,9 +241,6 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       rootNodeId: first.rootNodeId,
       providerThreadId: first.providerThreadId,
       providerTurnId: firstTurnId,
-      itemId: TurnItemId.make("compact-item"),
-      nodeId: NodeId.make("compact-node"),
-      nativeId: "compact",
       ordinal: 2,
       reason: "manual",
       timestamp: now,
@@ -322,7 +322,7 @@ it("routes only exact same-thread background items inherited from settled runs",
   const otherThreadId = ThreadId.make("thread:inherited-background-routing:other");
   const priorRunId = RunId.make("run:inherited-background-routing:prior");
   const currentRunId = RunId.make("run:inherited-background-routing:current");
-  const itemId = TurnItemId.make("turn-item:inherited-background-routing");
+  const ids = backgroundScenarioIds("inherited-background-routing");
   const identity: RunExecutionService.ProviderEventRouteIdentity = {
     rootNodeId: NodeId.make("node:inherited-background-routing:current"),
     threadId,
@@ -332,15 +332,13 @@ it("routes only exact same-thread background items inherited from settled runs",
   };
   const initial = RunExecutionService.makeProviderEventRoutingState({
     identity,
-    inheritedBackgroundTurnItems: [{ id: itemId, runId: priorRunId }],
+    inheritedBackgroundTurnItems: [{ id: ids.itemId, runId: priorRunId }],
     providerTurnId: null,
   });
-  const ids = backgroundScenarioIds("inherited-background-routing");
   const inheritedRunning = {
     ...backgroundTurnItemEvent(ids, "command_execution", "running", 1),
     threadId,
     runId: priorRunId,
-    itemId,
   };
   const inheritedTerminal: RuntimeSessionEvent = {
     ...inheritedRunning,
@@ -357,7 +355,7 @@ it("routes only exact same-thread background items inherited from settled runs",
     );
     assert.isFalse(
       RunExecutionService.routeProviderEvent(
-        { ...event, itemId: TurnItemId.make("turn-item:inherited-background-routing:unrelated") },
+        { ...event, toolCallId: "unrelated" },
         identity,
         initial,
       )[0],
@@ -1196,7 +1194,7 @@ it.effect("seeds inherited background items before their next update", () =>
       ],
       {
         loadInheritedBackgroundTurnItems: () =>
-          Effect.succeed([{ id: TurnItemId.make(`turn-item:${key}`), runId: priorRunId }]),
+          Effect.succeed([{ id: backgroundScenarioIds(key).itemId, runId: priorRunId }]),
       },
     );
 
@@ -1820,17 +1818,17 @@ it.effect("keeps a running root command open when a write fails under a live pro
   Effect.gen(function* () {
     const key = "write-error-running-command";
     const ids = backgroundScenarioIds(key);
-    const secondItemId = TurnItemId.make(`${ids.itemId}:second`);
+    const secondCallId = `${ids.toolCallId}:second`;
     const { written, observed } = yield* captureRootRunTermination({
       key,
       shouldFinalizeRun: () => Effect.succeed(true),
       events: () =>
         Stream.make(
           backgroundTurnItemEvent(ids, "command_execution", "running", 1),
-          backgroundTurnItemEvent(ids, "command_execution", "running", 2, secondItemId),
+          backgroundTurnItemEvent(ids, "command_execution", "running", 2, secondCallId),
         ),
       ingestNormalized: ({ event }) =>
-        event.type === "tool.started" && event.itemId === secondItemId
+        event.type === "tool.started" && event.toolCallId === secondCallId
           ? Effect.fail(
               new ProviderEventIngestor.ProviderEventPublishError({
                 providerSessionId: ProviderSessionId.make(`session:${key}`),
@@ -2447,6 +2445,7 @@ interface BackgroundScenarioIds {
   readonly rootProviderTurnId: ProviderTurnId;
   readonly rootNodeId: NodeId;
   readonly itemId: TurnItemId;
+  readonly toolCallId: string;
 }
 
 function backgroundScenarioIds(key: string): BackgroundScenarioIds {
@@ -2457,7 +2456,8 @@ function backgroundScenarioIds(key: string): BackgroundScenarioIds {
     providerThreadId: ProviderThreadId.make(`provider-thread:${key}`),
     rootProviderTurnId: ProviderTurnId.make(`provider-turn:${key}`),
     rootNodeId: NodeId.make(`node:${key}`),
-    itemId: TurnItemId.make(`turn-item:${key}`),
+    toolCallId: key,
+    itemId: runtimeToolIdentity({ driver: ProviderDriverKind.make("pi"), toolCallId: key }).itemId,
   };
 }
 
@@ -2466,7 +2466,7 @@ function backgroundTurnItemEvent(
   type: "command_execution" | "dynamic_tool",
   status: "running" | "completed",
   ordinal: number,
-  itemId: TurnItemId = ids.itemId,
+  toolCallId = ids.toolCallId,
 ): Extract<RuntimeSessionEvent, { type: "tool.started" | "tool.completed" }> {
   const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
   const owner = {
@@ -2477,11 +2477,8 @@ function backgroundTurnItemEvent(
     providerThreadId: ids.providerThreadId,
     providerTurnId: ids.rootProviderTurnId,
     turnId: ids.rootProviderTurnId,
-    itemId,
-    nodeId: NodeId.make(`${itemId}:node`),
-    parentItemId: null,
     ordinal: PositiveInt.make(ordinal),
-    toolCallId: itemId,
+    toolCallId,
     toolName: type === "command_execution" ? "bash" : "read",
     args: type === "command_execution" ? { command: "sleep 300" } : { path: "README.md" },
     startedAt: now,
@@ -2497,6 +2494,7 @@ function committedToolEvents(
   event: ProviderEventIngestor.ProviderEventIngestInput["event"],
 ): ReadonlyArray<OrchestrationV2StoredEvent> {
   if (event.type !== "tool.started" && event.type !== "tool.completed") return [];
+  const identity = runtimeToolIdentity(event);
   const completed = event.type === "tool.completed";
   const status = completed
     ? event.isError
@@ -2508,14 +2506,15 @@ function committedToolEvents(
   return [
     {
       event: {
-        id: EventId.make(`event:${event.itemId}:${event.type}:${event.ordinal}`),
+        id: EventId.make(`event:${identity.itemId}:${event.type}:${event.ordinal}`),
         type: "turn-item.updated",
         threadId: event.threadId,
         runId: event.runId,
-        nodeId: event.nodeId,
+        nodeId: identity.nodeId,
         occurredAt: event.timestamp,
         payload: buildToolTurnItem({
           ...event,
+          ...identity,
           status,
           completedAt: completed ? event.timestamp : null,
           updatedAt: event.timestamp,

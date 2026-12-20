@@ -128,6 +128,38 @@ it.effect("keeps the thread a view showed while its reopened stream has read not
   }).pipe(Effect.scoped),
 );
 
+it.effect("drops the linked window on deletion and ignores a late update", () =>
+  Effect.gen(function* () {
+    const deleted: OrchestrationV2ThreadStreamItem = {
+      kind: "event",
+      sequence: 3,
+      event: {
+        id: EventId.make("deleted"),
+        type: "thread.deleted",
+        threadId: v2Projection.thread.id,
+        occurredAt: v2Now,
+        payload: { ...v2Projection.thread, deletedAt: v2Now },
+      },
+    };
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: Stream.make(snapshot(1, "cursor"), deleted, retitled(2, "late")).pipe(
+        Stream.concat(Stream.never),
+      ),
+      historyPage: () => Effect.die("deleted history must not load"),
+    }).pipe(
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+    const first = yield* Queue.take(views);
+    const removed = yield* Queue.take(views);
+    expect(removed.thread.projection).toBeNull();
+    expect(removed.thread.historyCursor).toBeNull();
+    first.loadEarlier();
+    expect((yield* Queue.take(views)).thread).toBe(removed.thread);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("loads the turns before a snapshot's window once per request", () =>
   Effect.gen(function* () {
     const asked: string[] = [];
@@ -158,6 +190,7 @@ it.effect("loads the turns before a snapshot's window once per request", () =>
     expect((yield* Queue.take(views)).history).toEqual({ loading: true, failed: false });
     const loaded = yield* Queue.take(views);
     expect([loaded.history.loading, loaded.thread.historyCursor]).toEqual([false, null]);
+    expect(loaded.thread.partial).toBeNull();
     // Nothing is left to load.
     loaded.loadEarlier();
     expect(asked).toEqual(["cursor-1"]);

@@ -8,6 +8,7 @@ export * from "./provider/providerSubProviders.ts";
 export * from "./provider/providerUpdateRequiredModels.ts";
 export * from "./provider/providerInstanceDisplay.ts";
 export * from "./context/contextWindow.ts";
+export { isThreadApprovalKind, threadRequestAction } from "./interaction.ts";
 export * from "./recovery/recovery.ts";
 export * from "./usage/selectors.ts";
 export * from "./usage/usage.ts";

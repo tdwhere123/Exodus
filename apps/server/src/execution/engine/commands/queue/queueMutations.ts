@@ -1,3 +1,4 @@
+import type { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import { completionCohortsForMessage } from "../delegation/completionCohort.ts";
 import type { makeSteerClear } from "../router/steerClear.ts";
@@ -6,7 +7,6 @@ import {
   queuedMessageForSteer,
   type ModelSelection,
   type OrchestrationV2Command,
-  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2QueuePause,
@@ -24,11 +24,7 @@ import * as Ref from "effect/Ref";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { isActiveRun, queuedRunsInDeliveryOrder } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
-import type {
-  ProjectionRecordField,
-  ProjectionRecords,
-  ProjectionStoreV2,
-} from "../../projection/ProjectionStore.ts";
+import type { ProjectionRecordField, ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
   queueDispositionBlockReason,
   pendingUnreadSteer,
@@ -194,14 +190,7 @@ interface QueueMutationCommandDeps {
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
-  readonly steerQueuedMessage: (
-    input: CommandDispatchContext & {
-      readonly command: PromoteToSteer;
-      readonly projection: ProjectionRecords<(typeof steerProjectionFields)[number]>;
-      readonly modelSelection: ModelSelection;
-      readonly message: OrchestrationV2ConversationMessage;
-    },
-  ) => Effect.Effect<void, OrchestratorV2Error>;
+  readonly dispatchSteerIntoRun: ReturnType<typeof makeSteerDispatch>;
   readonly disposeDelegatedCompletionCohort: (input: {
     readonly command: OrchestrationV2ServerCommand;
     readonly events: CommandDispatchContext["events"];
@@ -291,7 +280,7 @@ export function makeQueueMutationCommands({
   queuedRunModelSelection,
   reconcileSteerClear,
   stopReachedRun,
-  steerQueuedMessage,
+  dispatchSteerIntoRun,
   disposeDelegatedCompletionCohort,
   emitQueuedRunCancellation,
 }: QueueMutationCommandDeps) {
@@ -333,13 +322,15 @@ export function makeQueueMutationCommands({
     ) {
       return yield* reject(command, "The queued message cannot steer the active run.");
     }
-    yield* steerQueuedMessage({
+    yield* dispatchSteerIntoRun({
+      ...queuedMessage,
       command,
       events,
       effects,
       projection,
       modelSelection: target.modelSelection,
-      message: queuedMessage,
+      targetRunId: command.targetRunId,
+      messageId: queuedMessage.id,
     });
     const now = yield* DateTime.now;
     for (const event of queuedRunCancellationEvents(projection, queuedRun, now)) {

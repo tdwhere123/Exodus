@@ -1,7 +1,6 @@
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -11,20 +10,18 @@ import * as Effect from "effect/Effect";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
-import type {
-  CommandDispatchPlan,
-  OrchestratorV2DispatchResult,
-} from "../../../kernel/commandPlan.ts";
+import type { CommandDispatchPlan } from "../../../kernel/commandPlan.ts";
+import {
+  type WriteFor,
+  type OrchestratorV2DispatchResult,
+} from "../../../kernel/writeAuthority.ts";
 import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
 } from "../../../kernel/commandErrors.ts";
 
-export type CompleteThreadTitleCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: "thread.title.regeneration.complete" }
->;
+export type CompleteThreadTitleCommand = WriteFor<"title">;
 
 export class ThreadTitleWrites extends Context.Service<
   ThreadTitleWrites,
