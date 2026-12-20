@@ -101,32 +101,6 @@ export const engineTable1Ddl = [
       payload_json TEXT NOT NULL,
       inline_work_output INTEGER NOT NULL DEFAULT 0
     )`,
-  `CREATE TABLE orchestration_v2_projection_checkpoint_scopes (
-      scope_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      run_id TEXT,
-      node_id TEXT NOT NULL,
-      parent_scope_id TEXT,
-      provider_thread_id TEXT,
-      kind TEXT NOT NULL,
-      ordinal_within_parent INTEGER NOT NULL,
-      advances_app_run_count INTEGER NOT NULL,
-      created_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL
-    )`,
-  `CREATE TABLE orchestration_v2_projection_checkpoints (
-      checkpoint_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      scope_id TEXT NOT NULL,
-      run_id TEXT,
-      node_id TEXT NOT NULL,
-      parent_checkpoint_id TEXT,
-      ordinal_within_scope INTEGER NOT NULL,
-      app_run_ordinal INTEGER,
-      status TEXT NOT NULL,
-      captured_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL
-    )`,
   `CREATE TABLE orchestration_v2_projection_subagents (
       subagent_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,

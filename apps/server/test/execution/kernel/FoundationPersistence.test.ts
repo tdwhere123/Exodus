@@ -1534,7 +1534,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         );
         const checkpointRows = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count
-        FROM orchestration_v2_projection_checkpoints
+        FROM exodus_checkpoints
         WHERE thread_id = ${threadId}
       `;
         assert.equal(checkpointRows[0]?.count, 0);

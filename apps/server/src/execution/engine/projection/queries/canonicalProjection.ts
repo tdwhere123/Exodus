@@ -315,7 +315,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("checkpointScopes")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
+            SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId}
               AND (run_id IN (SELECT value FROM json_each(${cohorts.runIds}))
                 OR node_id IN (SELECT value FROM json_each(${cohorts.nodeIds}))
@@ -327,13 +327,12 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("checkpoints")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_checkpoints
+            SELECT payload_json FROM exodus_checkpoints
             WHERE thread_id = ${threadId}
-              AND (status IN ('pending','capturing')
-                OR (run_id IS NULL AND ordinal_within_scope = 0 AND status = 'ready')
+              AND ((run_id IS NULL AND ordinal_within_scope = 0 AND status = 'ready')
                 -- The diff of the last finished turn stays in reach while a long run is at work.
                 OR checkpoint_id = (
-                  SELECT checkpoint_id FROM orchestration_v2_projection_checkpoints
+                  SELECT checkpoint_id FROM exodus_checkpoints
                   WHERE thread_id = ${threadId} AND status = 'ready'
                     AND app_run_ordinal IS NOT NULL
                   ORDER BY app_run_ordinal DESC LIMIT 1

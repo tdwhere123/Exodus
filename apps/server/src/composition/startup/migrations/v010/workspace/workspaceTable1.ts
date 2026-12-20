@@ -1,5 +1,25 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const workspaceTable1Ddl = [
+  `CREATE TABLE exodus_checkpoint_scopes (
+      scope_id TEXT PRIMARY KEY NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS scope_id),
+      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.threadId')) STORED NOT NULL,
+      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,
+      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,
+      kind TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.kind')) STORED NOT NULL,
+      ordinal_within_parent INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinalWithinParent')) STORED NOT NULL
+    )`,
+  `CREATE TABLE exodus_checkpoints (
+      checkpoint_id TEXT PRIMARY KEY NOT NULL,
+      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS checkpoint_id),
+      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.threadId')) STORED NOT NULL,
+      scope_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.scopeId')) STORED NOT NULL,
+      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,
+      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,
+      ordinal_within_scope INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinalWithinScope')) STORED NOT NULL,
+      app_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.appRunOrdinal')) STORED,
+      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL
+    )`,
   `CREATE TABLE exodus_projects (
       project_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,

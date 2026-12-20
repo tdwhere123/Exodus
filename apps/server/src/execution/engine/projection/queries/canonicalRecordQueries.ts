@@ -563,7 +563,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_checkpoint_scopes
+            FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId}
             ORDER BY ordinal_within_parent ASC, scope_id ASC
           `,
@@ -571,7 +571,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_checkpoints
+            FROM exodus_checkpoints
             WHERE thread_id = ${threadId}
             ORDER BY scope_id ASC, ordinal_within_scope ASC
           `,

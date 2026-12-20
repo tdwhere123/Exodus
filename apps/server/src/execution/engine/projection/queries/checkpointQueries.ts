@@ -156,12 +156,12 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
       decode: (payload) => decodeTurnItemPayload(payload),
     },
     {
-      name: "orchestration_v2_projection_checkpoint_scopes",
+      name: "exodus_checkpoint_scopes",
       id: "scope_id",
       decode: (payload) => decodeCheckpointScopePayload(payload),
     },
     {
-      name: "orchestration_v2_projection_checkpoints",
+      name: "exodus_checkpoints",
       id: "checkpoint_id",
       decode: (payload) => decodeCheckpointPayload(payload),
     },
@@ -289,7 +289,7 @@ export function makeCheckpointQueries(deps: {
                 json_extract(payload_json, '$.cwd') AS cwd,
                 json_extract(payload_json, '$.label') AS label,
                 json_extract(payload_json, '$.repositoryPath') AS "repositoryPath"
-              FROM orchestration_v2_projection_checkpoint_scopes
+              FROM exodus_checkpoint_scopes
               WHERE thread_id = ${threadId}
               ORDER BY ordinal_within_parent ASC, scope_id ASC
             `,
@@ -298,7 +298,7 @@ export function makeCheckpointQueries(deps: {
                 ordinal_within_scope AS "ordinalWithinScope",
                 app_run_ordinal AS "appRunOrdinal", status,
                 json_extract(payload_json, '$.ref') AS ref
-              FROM orchestration_v2_projection_checkpoints
+              FROM exodus_checkpoints
               WHERE thread_id = ${threadId}
               ORDER BY scope_id ASC, ordinal_within_scope ASC
             `,
@@ -349,7 +349,7 @@ export function makeCheckpointQueries(deps: {
           ] = yield* Effect.all([
             sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
             WHERE thread_id = ${threadId} AND node_id = ${run?.rootNodeId ?? null}`,
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
+            sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId} AND scope_id = ${target.scopeId}`,
             sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_threads
             WHERE provider_thread_id = ${run?.providerThreadId ?? null}
@@ -357,16 +357,16 @@ export function makeCheckpointQueries(deps: {
                 OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
                 OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}))`,
             sql<{ readonly ordinal: number }>`SELECT ordinal_within_scope AS ordinal
-            FROM orchestration_v2_projection_checkpoints
+            FROM exodus_checkpoints
             WHERE thread_id = ${threadId} AND scope_id = ${target.scopeId}
               AND ${preservedCheckpoint}`,
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
+            sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId} AND kind = 'manual' ORDER BY scope_id ASC`,
             sql<{ readonly scope_id: CheckpointScopeId }>`SELECT scope_id
-            FROM orchestration_v2_projection_checkpoints
+            FROM exodus_checkpoints
             WHERE thread_id = ${threadId}
               AND ordinal_within_scope = ${Math.max(0, (run?.ordinal ?? 0) - 1)}
-              AND scope_id IN (SELECT scope_id FROM orchestration_v2_projection_checkpoint_scopes
+              AND scope_id IN (SELECT scope_id FROM exodus_checkpoint_scopes
                 WHERE thread_id = ${threadId} AND kind = 'manual')
               AND ${preservedCheckpoint}`,
           ]);
@@ -418,9 +418,9 @@ export function makeCheckpointQueries(deps: {
               AND (thread_id = ${threadId}
                 OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
                 OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}))`,
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoints
+            sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoints
             WHERE thread_id = ${threadId} AND checkpoint_id = ${target.checkpointId}`,
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
+            sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId} AND scope_id = ${target.scopeId}`,
           ]);
           const providerThread =
@@ -484,12 +484,12 @@ export function makeCheckpointQueries(deps: {
             JOIN exodus_runs AS run ON run.run_id = attempt.run_id
             WHERE run.thread_id = ${threadId} AND run.status = 'rolled_back'
               AND attempt.thread_id = ${threadId}`,
-              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoints
+              sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoints
             WHERE thread_id = ${threadId} AND status = 'ready'
               AND ((scope_id = ${scope.id} AND app_run_ordinal > ${targetOrdinal})
                 -- Repository checkpoints carry no app run ordinal; theirs is the run's ordinal.
                 OR (ordinal_within_scope > ${targetOrdinal} AND scope_id IN (
-                  SELECT scope_id FROM orchestration_v2_projection_checkpoint_scopes
+                  SELECT scope_id FROM exodus_checkpoint_scopes
                   WHERE thread_id = ${threadId} AND kind = 'manual')))
             ORDER BY scope_id = ${scope.id} DESC, scope_id ASC, ordinal_within_scope ASC`,
             ]);

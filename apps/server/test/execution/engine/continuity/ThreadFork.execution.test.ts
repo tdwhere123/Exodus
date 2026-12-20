@@ -1022,7 +1022,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
     assert.isEmpty(
       reads.filter(
         (query) =>
-          query.includes("FROM orchestration_v2_projection_checkpoints") ||
+          query.includes("FROM exodus_checkpoints") ||
           query.includes("FROM exodus_handoff_evidence"),
       ),
     );

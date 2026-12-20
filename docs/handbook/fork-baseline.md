@@ -35,6 +35,10 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Workspace checkpoint records now generate their indexed fields in SQLite.
+Capture, rollback and retention share those records. The release manifest
+rejects profiles that still carry the old projection schema.
+
 Pi steers a running turn directly. Explicit restart stops that turn and queues
 a new Run. The synthetic restart effect, its second attempt and its waiting
 protocol are gone. Queued and immediate account changes preserve one native

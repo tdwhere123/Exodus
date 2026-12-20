@@ -651,7 +651,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
 
           const scopeRows = yield* sql<{ readonly scopeId: string }>`
             SELECT scope_id AS scopeId
-            FROM orchestration_v2_projection_checkpoint_scopes
+            FROM exodus_checkpoint_scopes
             WHERE run_id = ${mainRunId}
             LIMIT 1
           `;

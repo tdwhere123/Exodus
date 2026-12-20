@@ -735,15 +735,18 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
       }),
     })}`;
     if (!options.legacyOnly)
-      yield* sql`INSERT INTO orchestration_v2_projection_checkpoint_scopes ${sql.insert({
+      yield* sql`INSERT INTO exodus_checkpoint_scopes ${sql.insert({
         scope_id: scopeId,
-        thread_id: id,
-        node_id: `node:${id}`,
-        kind: "root_run",
-        ordinal_within_parent: 0,
-        advances_app_run_count: 1,
-        created_at: timestamp,
-        payload_json: JSON.stringify({ cwd: worktree }),
+        payload_json: JSON.stringify({
+          id: scopeId,
+          threadId: id,
+          nodeId: `node:${id}`,
+          kind: "root_run",
+          ordinalWithinParent: 0,
+          advancesAppRunCount: true,
+          createdAt: timestamp,
+          cwd: worktree,
+        }),
       })}`;
     const refs: string[] = options.legacyOnly
       ? [legacyCheckpointRef(id, 0)]

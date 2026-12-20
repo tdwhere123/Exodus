@@ -1586,7 +1586,7 @@
       "apps/server/src/execution/engine/execution/turn-start/submitProviderTurn.ts#submitProviderTurn": 324,
       "apps/server/src/execution/engine/execution/turn-start/turnStartPermit.ts#prepareTurnStartPermit": 403,
       "apps/server/src/execution/engine/projection/apply/inMemoryApplier.ts#applyToProjection": 197,
-      "apps/server/src/execution/engine/projection/apply/sqliteEventApplier.ts#makeSqliteEventApplier": 309,
+      "apps/server/src/execution/engine/projection/apply/sqliteEventApplier.ts#makeSqliteEventApplier": 243,
       "apps/server/src/execution/engine/projection/apply/sqliteRunWriter.ts#makeSqliteRunWriter": 428,
       "apps/server/src/execution/engine/projection/queries/ThreadFind.ts#makeThreadFind": 340,
       "apps/server/src/execution/engine/projection/queries/ThreadFind.ts#searchThreadStream": 126,

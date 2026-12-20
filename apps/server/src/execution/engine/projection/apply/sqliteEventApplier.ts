@@ -17,7 +17,6 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
 import {
-  booleanInt,
   encodeCheckpointPayload,
   encodeCheckpointScopePayload,
   encodeContextHandoffPayload,
@@ -257,89 +256,23 @@ export function makeSqliteEventApplier(deps: {
     `;
   });
 
-  const upsertCheckpointScopeRow = Effect.fnUntraced(function* (
+  const upsertCheckpointScopeRow = Effect.fn("WorkspaceCheckpoints.writeScope")(function* (
     scope: OrchestrationV2CheckpointScope,
   ) {
-    const payloadJson = yield* encodeCheckpointScopePayload(scope);
-    const payload = parseEncodedPayload(payloadJson);
+    const payload = yield* encodeCheckpointScopePayload(scope);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_checkpoint_scopes (
-        scope_id,
-        thread_id,
-        run_id,
-        node_id,
-        provider_thread_id,
-        kind,
-        ordinal_within_parent,
-        advances_app_run_count,
-        created_at,
-        payload_json
-      )
-      VALUES (
-        ${scope.id},
-        ${scope.threadId},
-        ${scope.runId},
-        ${scope.nodeId},
-        ${scope.providerThreadId},
-        ${scope.kind},
-        ${scope.ordinalWithinParent},
-        ${booleanInt(scope.advancesAppRunCount)},
-        ${stringField(payload, "createdAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(scope_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        node_id = excluded.node_id,
-        provider_thread_id = excluded.provider_thread_id,
-        kind = excluded.kind,
-        ordinal_within_parent = excluded.ordinal_within_parent,
-        advances_app_run_count = excluded.advances_app_run_count,
-        created_at = excluded.created_at,
-        payload_json = excluded.payload_json
+      INSERT INTO exodus_checkpoint_scopes (scope_id, payload_json) VALUES (${scope.id}, ${payload})
+      ON CONFLICT(scope_id) DO UPDATE SET payload_json = excluded.payload_json
     `;
   });
 
-  const upsertCheckpointRow = Effect.fnUntraced(function* (checkpoint: OrchestrationV2Checkpoint) {
-    const payloadJson = yield* encodeCheckpointPayload(checkpoint);
-    const payload = parseEncodedPayload(payloadJson);
+  const upsertCheckpointRow = Effect.fn("WorkspaceCheckpoints.writeCheckpoint")(function* (
+    checkpoint: OrchestrationV2Checkpoint,
+  ) {
+    const payload = yield* encodeCheckpointPayload(checkpoint);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_checkpoints (
-        checkpoint_id,
-        thread_id,
-        scope_id,
-        run_id,
-        node_id,
-        ordinal_within_scope,
-        app_run_ordinal,
-        status,
-        captured_at,
-        payload_json
-      )
-      VALUES (
-        ${checkpoint.id},
-        ${checkpoint.threadId},
-        ${checkpoint.scopeId},
-        ${checkpoint.runId},
-        ${checkpoint.nodeId},
-        ${checkpoint.ordinalWithinScope},
-        ${checkpoint.appRunOrdinal},
-        ${checkpoint.status},
-        ${stringField(payload, "capturedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(checkpoint_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        scope_id = excluded.scope_id,
-        run_id = excluded.run_id,
-        node_id = excluded.node_id,
-        ordinal_within_scope = excluded.ordinal_within_scope,
-        app_run_ordinal = excluded.app_run_ordinal,
-        status = excluded.status,
-        captured_at = excluded.captured_at,
-        payload_json = excluded.payload_json
+      INSERT INTO exodus_checkpoints (checkpoint_id, payload_json) VALUES (${checkpoint.id}, ${payload})
+      ON CONFLICT(checkpoint_id) DO UPDATE SET payload_json = excluded.payload_json
     `;
   });
 

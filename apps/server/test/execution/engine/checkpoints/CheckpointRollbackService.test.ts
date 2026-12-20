@@ -948,7 +948,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
           SET payload_json = '{"obsolete":"run"}' WHERE run_id = ${runId(1)}`;
         yield* sql`UPDATE orchestration_v2_projection_nodes
           SET payload_json = '{"obsolete":"node"}' WHERE node_id = ${nodeId(1)}`;
-        yield* sql`UPDATE orchestration_v2_projection_checkpoints
+        yield* sql`UPDATE exodus_checkpoints
           SET payload_json = json_set(payload_json, '$.files', 'obsolete file summary')
           WHERE checkpoint_id IN (${checkpointId(0)}, ${checkpointId(1)}, ${checkpointId(7)}, ${checkpointId(8)})`;
         assert.equal(
@@ -984,7 +984,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
           runs.map((run) => run.status),
         );
         const checkpoints = yield* sql<{ status: string }>`
-          SELECT status FROM orchestration_v2_projection_checkpoints
+          SELECT status FROM exodus_checkpoints
           WHERE thread_id = ${threadId} AND scope_id != ${history.repositoryScopeId}
           ORDER BY ordinal_within_scope`;
         assert.deepEqual(
@@ -994,7 +994,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
         // The repository keeps its state at the target and loses what the discarded runs recorded,
         // including the snapshots that have no record.
         const repositoryCheckpoints = yield* sql<{ status: string }>`
-          SELECT status FROM orchestration_v2_projection_checkpoints
+          SELECT status FROM exodus_checkpoints
           WHERE scope_id = ${history.repositoryScopeId} ORDER BY ordinal_within_scope`;
         assert.deepEqual(
           repositoryCheckpoints.map((checkpoint) => checkpoint.status),
@@ -1008,8 +1008,8 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
       Effect.gen(function* () {
         const history = yield* seedRollbackHistory;
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE orchestration_v2_projection_checkpoints
-          SET status = 'error', payload_json = json_set(payload_json, '$.status', 'error')
+        yield* sql`UPDATE exodus_checkpoints
+          SET payload_json = json_set(payload_json, '$.status', 'error')
           WHERE checkpoint_id = ${history.checkpointId(2)}`;
 
         yield* history.rollback(2, false);

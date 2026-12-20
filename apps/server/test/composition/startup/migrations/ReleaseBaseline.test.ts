@@ -78,6 +78,32 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
     }),
   );
 
+  it.effect("indexes checkpoint state from the record and rejects mismatched identities", () =>
+    Effect.gen(function* () {
+      const sql = yield* Sql.SqlClient;
+      const payload = JSON.stringify({
+        id: "snapshot",
+        scopeId: "repo",
+        threadId: "thread",
+        nodeId: "root",
+        runId: null,
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+        status: "ready",
+      });
+      const insert = (id: string) => sql`
+        INSERT INTO exodus_checkpoints (checkpoint_id, payload_json) VALUES (${id}, ${payload})
+      `;
+      yield* insert("snapshot");
+      yield* sql`UPDATE exodus_checkpoints SET payload_json = json_set(payload_json, '$.status', 'stale') WHERE checkpoint_id = 'snapshot'`;
+      expect(
+        yield* sql`SELECT status, run_id FROM exodus_checkpoints WHERE thread_id = 'thread' AND scope_id = 'repo' AND ordinal_within_scope = 0`,
+      ).toEqual([{ status: "stale", run_id: null }]);
+      yield* sql`DELETE FROM exodus_checkpoints WHERE checkpoint_id = 'snapshot'`;
+      expect((yield* Effect.exit(insert("other")))._tag).toBe("Failure");
+    }),
+  );
+
   it.effect(
     "indexes message text without parsing JSON or cascading writes on turn item batches",
     () =>
@@ -98,6 +124,8 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
             AND name IN (
               'orchestration_v2_projection_metadata',
               'orchestration_v2_projection_plans',
+              'orchestration_v2_projection_checkpoint_scopes',
+              'orchestration_v2_projection_checkpoints',
               'projection_projects',
               'orchestration_v2_turn_item_positions',
               'orchestration_v2_projection_context_handoffs',
@@ -188,6 +216,9 @@ it.effect(
           "ExodusV010DomainEvents",
           "ExodusV010CommandReceipts",
           "ExodusV010EffectOutbox",
+          "ExodusV010HandoffEvidence",
+          "ExodusV010EventProgress",
+          "ExodusV010ExecutionRecords",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");
@@ -202,13 +233,7 @@ it.effect(
                 open.exec("PRAGMA journal_mode=WAL;");
               if (name === "EX01")
                 open.exec(`PRAGMA application_id=${SUPERSEDED_RELEASE_APPLICATION_ID}`);
-              if (
-                name === "closed EX02 unknown #" ||
-                name === "ExodusV010" ||
-                name === "ExodusV010DomainEvents" ||
-                name === "ExodusV010CommandReceipts" ||
-                name === "ExodusV010EffectOutbox"
-              )
+              if (name === "closed EX02 unknown #" || name.startsWith("ExodusV010"))
                 open.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
               open.exec(
                 "CREATE TABLE ordinary_note(body TEXT); INSERT INTO ordinary_note VALUES('ordinary fixture');",

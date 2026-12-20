@@ -43,7 +43,7 @@ export const makeCleanCheckpointRefs = (input: {
         json_extract(s.payload_json, '$.cwd') AS cwd
       FROM orchestration_v2_projection_threads t
       LEFT JOIN exodus_projects p ON p.project_id = t.project_id
-      LEFT JOIN orchestration_v2_projection_checkpoint_scopes s ON s.thread_id = t.thread_id
+      LEFT JOIN exodus_checkpoint_scopes s ON s.thread_id = t.thread_id
       WHERE t.deleted_at IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM retained_checkpoint_threads WHERE thread_id = t.thread_id)
         AND NOT EXISTS (

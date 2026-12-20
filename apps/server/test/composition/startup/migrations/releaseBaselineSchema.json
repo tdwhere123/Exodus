@@ -49,6 +49,24 @@
   },
   {
     "type": "index",
+    "name": "exodus_checkpoint_scopes_thread_idx",
+    "tbl_name": "exodus_checkpoint_scopes",
+    "sql": "CREATE INDEX exodus_checkpoint_scopes_thread_idx ON exodus_checkpoint_scopes(thread_id, ordinal_within_parent, scope_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_checkpoints_scope_ordinal_idx",
+    "tbl_name": "exodus_checkpoints",
+    "sql": "CREATE UNIQUE INDEX exodus_checkpoints_scope_ordinal_idx ON exodus_checkpoints(scope_id, ordinal_within_scope)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_checkpoints_thread_idx",
+    "tbl_name": "exodus_checkpoints",
+    "sql": "CREATE INDEX exodus_checkpoints_thread_idx ON exodus_checkpoints(thread_id, scope_id, ordinal_within_scope)"
+  },
+  {
+    "type": "index",
     "name": "exodus_command_receipts_attempt_idx",
     "tbl_name": "exodus_command_receipts",
     "sql": "CREATE INDEX exodus_command_receipts_attempt_idx\n    ON exodus_command_receipts (attempt_id) WHERE attempt_id IS NOT NULL\n  "
@@ -661,24 +679,6 @@
   },
   {
     "type": "index",
-    "name": "orchestration_v2_projection_checkpoint_scopes_thread_idx",
-    "tbl_name": "orchestration_v2_projection_checkpoint_scopes",
-    "sql": "CREATE INDEX orchestration_v2_projection_checkpoint_scopes_thread_idx ON orchestration_v2_projection_checkpoint_scopes(thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_checkpoints_scope_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_checkpoints",
-    "sql": "CREATE UNIQUE INDEX orchestration_v2_projection_checkpoints_scope_ordinal_idx ON orchestration_v2_projection_checkpoints(scope_id, ordinal_within_scope)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_checkpoints_thread_idx",
-    "tbl_name": "orchestration_v2_projection_checkpoints",
-    "sql": "CREATE INDEX orchestration_v2_projection_checkpoints_thread_idx ON orchestration_v2_projection_checkpoints(thread_id)"
-  },
-  {
-    "type": "index",
     "name": "orchestration_v2_projection_nodes_live_idx",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": "CREATE INDEX orchestration_v2_projection_nodes_live_idx\n    ON orchestration_v2_projection_nodes(thread_id)\n    WHERE status IN ('pending', 'starting', 'running', 'waiting')\n  "
@@ -1047,6 +1047,18 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_chapter_anchors_1",
     "tbl_name": "exodus_chapter_anchors",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_checkpoint_scopes_1",
+    "tbl_name": "exodus_checkpoint_scopes",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_checkpoints_1",
+    "tbl_name": "exodus_checkpoints",
     "sql": null
   },
   {
@@ -1711,18 +1723,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_checkpoint_scopes_1",
-    "tbl_name": "orchestration_v2_projection_checkpoint_scopes",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_checkpoints_1",
-    "tbl_name": "orchestration_v2_projection_checkpoints",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_nodes_1",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": null
@@ -2002,6 +2002,18 @@
     "name": "exodus_chapter_anchors",
     "tbl_name": "exodus_chapter_anchors",
     "sql": "CREATE TABLE exodus_chapter_anchors (\n      anchor_id TEXT PRIMARY KEY CHECK (length(trim(anchor_id)) > 0),\n      conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),\n      binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n      thread_id TEXT NOT NULL CHECK (length(trim(thread_id)) > 0),\n      turn_item_id TEXT CHECK (turn_item_id IS NULL OR length(trim(turn_item_id)) > 0),\n      kind TEXT NOT NULL CHECK (\n        kind IN ('user_mark', 'project_switch', 'date_boundary', 'compaction_hint')\n      ),\n      title TEXT NOT NULL CHECK (length(trim(title)) > 0),\n      project_id TEXT CHECK (project_id IS NULL OR length(project_id) > 0),\n      display_order INTEGER NOT NULL CHECK (display_order >= 0),\n      anchored_at TEXT NOT NULL CHECK (length(trim(anchored_at)) > 0),\n      metadata_json TEXT NOT NULL DEFAULT '{}' CHECK (\n        json_valid(metadata_json) AND json_type(metadata_json) = 'object'\n      ),\n      deleted_at TEXT CHECK (deleted_at IS NULL OR length(trim(deleted_at)) > 0),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_checkpoint_scopes",
+    "tbl_name": "exodus_checkpoint_scopes",
+    "sql": "CREATE TABLE exodus_checkpoint_scopes (\n      scope_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS scope_id),\n      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.threadId')) STORED NOT NULL,\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,\n      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,\n      kind TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.kind')) STORED NOT NULL,\n      ordinal_within_parent INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinalWithinParent')) STORED NOT NULL\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_checkpoints",
+    "tbl_name": "exodus_checkpoints",
+    "sql": "CREATE TABLE exodus_checkpoints (\n      checkpoint_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS checkpoint_id),\n      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.threadId')) STORED NOT NULL,\n      scope_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.scopeId')) STORED NOT NULL,\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,\n      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED NOT NULL,\n      ordinal_within_scope INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinalWithinScope')) STORED NOT NULL,\n      app_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.appRunOrdinal')) STORED,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL\n    )"
   },
   {
     "type": "table",
@@ -2524,18 +2536,6 @@
     "name": "issue_tracker_bindings",
     "tbl_name": "issue_tracker_bindings",
     "sql": "CREATE TABLE issue_tracker_bindings (\n      project_id TEXT PRIMARY KEY,\n      tracker TEXT NOT NULL,\n      scope TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      additional_scopes TEXT NOT NULL DEFAULT '[]',\n      account_id TEXT\n    ) WITHOUT ROWID\n  "
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_checkpoint_scopes",
-    "tbl_name": "orchestration_v2_projection_checkpoint_scopes",
-    "sql": "CREATE TABLE orchestration_v2_projection_checkpoint_scopes (\n      scope_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT NOT NULL,\n      parent_scope_id TEXT,\n      provider_thread_id TEXT,\n      kind TEXT NOT NULL,\n      ordinal_within_parent INTEGER NOT NULL,\n      advances_app_run_count INTEGER NOT NULL,\n      created_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_checkpoints",
-    "tbl_name": "orchestration_v2_projection_checkpoints",
-    "sql": "CREATE TABLE orchestration_v2_projection_checkpoints (\n      checkpoint_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      scope_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT NOT NULL,\n      parent_checkpoint_id TEXT,\n      ordinal_within_scope INTEGER NOT NULL,\n      app_run_ordinal INTEGER,\n      status TEXT NOT NULL,\n      captured_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL\n    )"
   },
   {
     "type": "table",

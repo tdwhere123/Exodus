@@ -101,8 +101,8 @@ export const layer: Layer.Layer<
         Effect.gen(function* () {
           const throughSequence = yield* eventStore.latestAgentSequence();
           yield* sql`DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL`;
-          yield* sql`DELETE FROM orchestration_v2_projection_checkpoints`;
-          yield* sql`DELETE FROM orchestration_v2_projection_checkpoint_scopes`;
+          yield* sql`DELETE FROM exodus_checkpoints`;
+          yield* sql`DELETE FROM exodus_checkpoint_scopes`;
           yield* sql`DELETE FROM orchestration_v2_projection_turn_items`;
           yield* sql`DELETE FROM exodus_messages`;
           yield* sql`DELETE FROM exodus_runtime_interactions`;

@@ -33,6 +33,10 @@
 
 ## 工作卡
 
+**K7 工作区检查点（接续 `ff014fa10`）。** 删除旧检查点与作用域两张表和三条索引。工作区基线从记录生成用于读取、排序和唯一约束的列，拒绝不一致的主键，移除重复字段写入和没有生产者的状态。重放、保留、Fork、回滚和工作区清理共用新记录。开发格式更新为 `1_ExodusV010WorkspaceCheckpoints`，打开写者前拒绝先前清单。源码 +55/−130，测试与目录快照 +96/−68，另重建合成启动库。
+
+- Node 26.13.1、pnpm 12.14.0。`node scripts/fixtures/desktop-launch/rebuild.js` 成功；`python3 scripts/dev/seed-issue-21397.test.py` 4 项通过；`pnpm --dir apps/server exec vp test run --maxWorkers 2 ReleaseBaseline CheckpointRollbackService.test CheckpointCaptureService.test storageCleanup.test FoundationPersistence.test ThreadFork.execution.test projectlessDeAde.integration ProjectionRecovery.test` 匹配 8 文件，344 项通过。未打开个人数据库，未验证原生桌面升级。
+
 **K4、K6、K7 原生插话（接续 `767ec9dad`）。** 移除旧 `provider-turn.restart`、模拟插话中断、替代 Attempt、等待旧终态和相关交付分支。Pi 直接插话，不能接收的附件在写入前拒绝。用户主动重启按 Stop 和队首新 Run 处理。已交付的提示词即使后来重试也不再补发。直接启动、交接、排队和认领使用同一个待绑定线程构造函数。兼容账号在队列接续时沿用原生线程 ID，不兼容账号仍走交接。删除未消费的运行时能力、客户端错误来源字段及重复扫描。源码 +232/−1343，测试 +323/−1401。
 
 - 服务端执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 SelectionRestart.integration SteeringCompletion.integration SecretRequestRecord.test ProviderTurnControlService.test ProviderTurnStartService.test RunTerminalAuthority.test CommandPolicy.test EffectWorker.test ProviderRuntimeRecoveryService.test ThreadLaunchService.test dispatchPlan.test --testTimeout 20000` 初跑 337/340。修正重复线程身份、独占会话测试与续跑断言后追加 `ThreadManagementService.test QueuedRunStart ThreadStop.test ProviderSwitch.integration DelegatedCompletionDelivery.test ProjectionStore.test RestartBackgroundNote.test PeerLinkRequests.test OrchestratorMcpService.activity.test`，实际匹配 19 文件，681 项通过。合并待绑定线程构造后同参数跑 `messageDirectStart.test dispatchPlan.test SelectionRestart.integration messageMergeBack.test SteeringCompletion.integration QueuedRunOrder.test QueuedRunExecutability.test DelegatedCompletionDelivery.test`，161 项通过。

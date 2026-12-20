@@ -276,7 +276,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             parent_item_id, ordinal, type, status, updated_at, payload_json)
           VALUES ('obsolete-history', ${threadId}, ${runId}, ${rootNodeId}, NULL, NULL,
             NULL, 1, 'assistant_message', 'completed', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
-        yield* sql`UPDATE orchestration_v2_projection_checkpoints
+        yield* sql`UPDATE exodus_checkpoints
           SET payload_json = json_set(payload_json, '$.files', 'obsolete file summary')
           WHERE checkpoint_id = ${readyBaseline.id}`;
         assert.equal(
