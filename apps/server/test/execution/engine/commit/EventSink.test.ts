@@ -3,6 +3,9 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
   ProjectId,
   ProviderInstanceId,
   RunAttemptId,
@@ -106,6 +109,93 @@ it.effect("takes a fresh live watermark for every domain subscription without a 
     assert.deepEqual(yield* Stream.runCollect(events), [event]);
     assert.deepEqual(subscriptions, [{ afterSequence: 20 }, { afterSequence: 40 }]);
   }),
+);
+
+it.effect("rejects a planned answer and its delivery when native expiry wins the commit", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("approval-race");
+    const requestId = RuntimeRequestId.make("approval");
+    const commandId = CommandId.make("answer-expired");
+    const providerSessionId = ProviderSessionId.make("session");
+    const pending = {
+      id: requestId,
+      nodeId: NodeId.make("approval-node"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId },
+      createdAt: now,
+      resolvedAt: null,
+    } as const;
+    const event = {
+      type: "runtime-request.updated",
+      threadId,
+      occurredAt: now,
+      nodeId: pending.nodeId,
+    } as const;
+    yield* sink.write({
+      events: [
+        threadCreatedEvent({ id: threadId, thread: makeThread(threadId, now), now }),
+        { ...event, id: EventId.make("pending"), payload: pending },
+      ],
+    });
+    const answer = {
+      commandId,
+      threadId,
+      commandType: "runtime-request.respond",
+      acceptedAt: now,
+      events: [
+        {
+          ...event,
+          id: EventId.make("answer"),
+          payload: { ...pending, status: "resolved", decision: "accept", resolvedAt: now },
+        },
+      ],
+      effects: [
+        {
+          id: "deliver-answer",
+          commandId,
+          threadId,
+          request: {
+            type: "runtime-request.respond",
+            requestId,
+            providerSessionId,
+            decision: "accept",
+          },
+        },
+      ],
+    } as const;
+    yield* sink.write({
+      runtimeActor: "provider",
+      events: [
+        {
+          ...event,
+          id: EventId.make("expired"),
+          payload: { ...pending, status: "expired", resolvedAt: now },
+        },
+      ],
+    });
+    const last = yield* sink.latestSequence();
+    const result = yield* sink.commitCommand(answer);
+    assert.equal(result.receipt.status, "rejected");
+    assert.isFalse(result.committed);
+    assert.deepEqual((yield* sink.commitCommand(answer)).receipt, result.receipt);
+    assert.equal(yield* sink.latestSequence(), last);
+    assert.equal((yield* projections.getRuntimeRequest(threadId, requestId))?.status, "expired");
+    assert.isEmpty(yield* sql`SELECT 1 FROM exodus_effect_outbox WHERE command_id = ${commandId}`);
+  }).pipe(
+    Effect.provide(
+      EventSink.layer.pipe(
+        Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
+  ),
 );
 
 it.effect("inserts only the final native receipt and keeps its first committed owner", () =>

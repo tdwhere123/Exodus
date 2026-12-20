@@ -33,6 +33,22 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Command ownership and runtime acknowledgements
+
+The kernel checks the writer before it replays a successful command receipt,
+reads events or advances a queue. The same ownership tables determine which
+commands each writer accepts. Direct and queued starts share the provider
+switch decision and session release checks. A scheduled fresh start leaves
+busy sessions running. A queued native resume waits for exclusive use.
+
+The Pi bridge supplies native tool, compaction and interaction data. The
+commit layer derives node and timeline identities. A duplicate request or
+late acknowledgement cannot replace a recorded answer. If native expiry
+wins first, the receipt transaction rejects the stale response before any
+delivery can enter the outbox. Thread history and
+the shell use the same pending access request selection. Worker settlement
+and recovery read the relevant attempt and delivery cohort together.
+
 ### Bounded subscriptions and single-thread Pi sessions
 
 Orchestration protocol 4 requires a bounded thread window and client history
@@ -55,7 +71,11 @@ binding and grant revision. Only that process can renew its lease. A managed
 file approval covers one canonical target and the exact write content or
 ordered edits. The adapter consumes it before opening and rechecks the
 same operation before truncation. It cannot create parent directories
-outside the lock. Locked autonomous Worker dispatch remains denied.
+outside the lock. A locked local project Worker needs confirmation for its
+exact parent run and payload. Admission consumes it in the attempt transaction.
+Dispatch rechecks that attempt, location, lock version and grants. Only an
+already admitted attempt can resume after normal parent completion. Remote
+dispatch under a location lock still requires host proof and stays disabled.
 
 ### Admission, replay and history
 

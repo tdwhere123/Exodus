@@ -21,7 +21,12 @@ const workerOperationSchema = Schema.fromJsonString(
 /** Human approval describes the entire proposed delegation. Live grants are pinned in
  * the operation identity; the originating binding remains the authority for the run. */
 export const inspectWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.inspectWorker")(
-  function* (conversationId: ConversationId, runId: RunId, payload: StartWorkerPayload) {
+  function* (
+    conversationId: ConversationId,
+    runId: RunId,
+    payload: StartWorkerPayload,
+    phase: "admission" | "dispatch" = "admission",
+  ) {
     if (
       payload.origin.conversationId !== conversationId ||
       payload.origin.bindingId === null ||
@@ -46,7 +51,8 @@ export const inspectWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.inspe
       g.revision AS grantRevision, og.revision AS originGrantRevision
       FROM exodus_execution_bindings b
       JOIN exodus_runs r ON r.thread_id = b.thread_id AND r.run_id = ${runId}
-        AND r.status IN ('preparing','starting','running','waiting')
+        AND (r.status IN ('preparing','starting','running','waiting')
+          OR (${phase} = 'dispatch' AND r.status = 'completed'))
       JOIN exodus_bots origin_bot ON origin_bot.bot_id = b.bot_id AND origin_bot.lifecycle = 'active' AND origin_bot.deletion_barrier_at IS NULL
       JOIN exodus_bots worker_bot ON worker_bot.bot_id = ${payload.responsibleBotId} AND worker_bot.lifecycle = 'active' AND worker_bot.deletion_barrier_at IS NULL
       JOIN exodus_projects p ON p.project_id = ${payload.projectId} AND p.archived_at IS NULL AND p.deleted_at IS NULL
@@ -94,8 +100,9 @@ export const checkWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.checkWo
   const target = yield* inspectWorkerWorkLocationInTx(conversationId, runId, payload);
   if (admission && (yield* canonicalLocalWorkLocation(admission.cwd)) !== target.canonicalCwd)
     return yield* Effect.fail(denied);
-  yield* checkWorkLocationOperationInTx(
+  yield* checkResolvedOperationInTx(
     conversationId,
+    policy,
     target,
     admission
       ? { phase: "worker_admit", resourceId: admission.attemptId }
@@ -140,10 +147,16 @@ export const verifyWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.verify
     payload.origin.bindingId !== work.origin.bindingId
   )
     return yield* Effect.fail(denied);
-  const target = yield* inspectWorkerWorkLocationInTx(work.origin.conversationId, runId, payload);
+  // Only this consumed attempt can outlive its normally completed parent.
+  const target = yield* inspectWorkerWorkLocationInTx(
+    work.origin.conversationId,
+    runId,
+    payload,
+    "dispatch",
+  );
   if ((yield* canonicalLocalWorkLocation(approval.cwd)) !== target.canonicalCwd)
     return yield* Effect.fail(denied);
-  yield* checkWorkLocationOperationInTx(work.origin.conversationId, target, {
+  yield* checkResolvedOperationInTx(work.origin.conversationId, policy, target, {
     phase: "worker_verify",
     resourceId: attempt.attemptId,
   });
@@ -317,10 +330,24 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
   ) {
     const policy = yield* readWorkLocationPolicyInTx(conversationId);
     const resolved = yield* inspectWorkLocationTargetInTx(conversationId, target);
+    yield* checkResolvedOperationInTx(conversationId, policy, resolved, approval);
+  },
+);
+
+const checkResolvedOperationInTx = Effect.fn("WorkLocationPolicy.checkResolvedOperation")(
+  function* (
+    conversationId: ConversationId,
+    policy: PolicyRow,
+    target: WorkLocationTarget & {
+      readonly canonicalCwd: string;
+      readonly grantRevision: number | null;
+    },
+    approval?: string | ManagedAdmission,
+  ) {
     if (policy.locked === 0) return;
     const path = yield* Effect.serviceOption(Path.Path);
     if (Option.isNone(path)) return yield* Effect.fail(unavailable);
-    const within = isPathWithin(path.value, policy.canonicalCwd!, resolved.canonicalCwd);
+    const within = isPathWithin(path.value, policy.canonicalCwd!, target.canonicalCwd);
     // A shell's cwd does not bound its effects; a Worker also needs its inherited lock checked.
     // Only a concrete file write whose actual path is within scope can proceed without confirmation.
     if (policy.environmentId === target.environmentId && within && target.action === "write")
@@ -336,8 +363,8 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
     }
     const scope = sql`conversation_id = ${conversationId}
       AND lock_version = ${policy.version} AND binding_id = ${target.bindingId}
-      AND binding_version = ${target.bindingVersion} AND grant_revision IS ${resolved.grantRevision}
-      AND environment_id = ${target.environmentId} AND canonical_cwd = ${resolved.canonicalCwd}
+      AND binding_version = ${target.bindingVersion} AND grant_revision IS ${target.grantRevision}
+      AND environment_id = ${target.environmentId} AND canonical_cwd = ${target.canonicalCwd}
       AND action = ${target.action} AND operation_id = ${target.operationId}
       ${target.action === "worker" ? sql`` : sql`AND operation = ${target.operation}`}`;
     if (

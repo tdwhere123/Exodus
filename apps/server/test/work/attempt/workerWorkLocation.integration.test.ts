@@ -273,6 +273,21 @@ it.effect(
         assert(attempt);
         const work = yield* readWorkItemInTx(attempt.workItemId);
         assert(work);
+        // Dispatch may resume from the outbox after a normal parent completion.
+        yield* sql`UPDATE exodus_runs SET status = 'completed' WHERE run_id = ${runId}`;
+        yield* verifyWorkerWorkLocationInTx(work, attempt);
+        assert(
+          Result.isFailure(
+            yield* Effect.result(checkWorkerWorkLocationInTx(conversationId, runId, payload)),
+          ),
+        );
+        for (const status of ["cancelled", "failed"]) {
+          yield* sql`UPDATE exodus_runs SET status = ${status} WHERE run_id = ${runId}`;
+          assert(
+            Result.isFailure(yield* Effect.result(verifyWorkerWorkLocationInTx(work, attempt))),
+          );
+        }
+        yield* sql`UPDATE exodus_runs SET status = 'completed' WHERE run_id = ${runId}`;
         assert.equal(
           (yield* sql.withTransaction(reserveWorkerCausalityInTx(work, attempt, now))).value,
           undefined,

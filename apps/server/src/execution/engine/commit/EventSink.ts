@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationV2DomainEvent,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2StoredEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
@@ -17,6 +18,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EventSinkTransactionParticipants } from "./EventSinkParticipants.ts";
@@ -46,6 +49,20 @@ import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
+
+const sameInteraction = Schema.toEquivalence(
+  OrchestrationV2RuntimeRequest.mapFields(
+    Struct.pick([
+      "id",
+      "nodeId",
+      "providerTurnId",
+      "nativeRequestRef",
+      "kind",
+      "responseCapability",
+      "createdAt",
+    ]),
+  ),
+);
 
 export interface EventSinkV2Shape extends CommandJournal {
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
@@ -256,20 +273,36 @@ const layerBase: Layer.Layer<
       return receipt;
     });
 
-    // Planning does not lock the source. Recheck inside the receipt transaction:
-    // once deletion commits, maintenance can remove the source's checkpoints.
-    const hasMissingForkSource = Effect.fnUntraced(function* (
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    // A native closure or source deletion can win after planning. Check inside
+    // the receipt transaction before associating a snapshot or queuing effects.
+    const commandConflict = Effect.fn("EventSink.commandConflict")(function* (
+      input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
     ) {
-      for (const event of events) {
-        if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
-        const source = yield* sql`
-          SELECT 1 FROM exodus_threads
-          WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
-        `;
-        if (source.length === 0) return true;
+      if (input.commandType === "thread.fork") {
+        for (const event of input.events) {
+          if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
+          const source = yield* sql`
+            SELECT 1 FROM exodus_threads
+            WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
+          `;
+          if (source.length === 0) return "Cannot fork a missing or deleted thread.";
+        }
       }
-      return false;
+      if (
+        input.commandType === "runtime-request.respond" ||
+        input.commandType === "thread.user-input.dismiss"
+      ) {
+        for (const event of input.events) {
+          if (event.type !== "runtime-request.updated") continue;
+          const current = yield* projectionStore.getRuntimeRequest(
+            event.threadId,
+            event.payload.id,
+          );
+          if (current?.status !== "pending" || !sameInteraction(current, event.payload))
+            return "The runtime request changed before the response was committed.";
+        }
+      }
+      return null;
     });
 
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
@@ -305,23 +338,13 @@ const layerBase: Layer.Layer<
             commandType: input.commandType,
             acceptedAt: input.acceptedAt,
           };
-          if (
-            input.execution !== undefined &&
-            !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
-          ) {
-            return yield* new EventSinkWriteError({
-              commandId: input.commandId,
-              eventCount: input.events.length,
-              cause: "The frozen execution cannot be associated with this Run.",
-            });
-          }
-
-          if (input.commandType === "thread.fork" && (yield* hasMissingForkSource(input.events))) {
+          const conflict = yield* commandConflict(input);
+          if (conflict !== null) {
             const receipt = yield* insertFinalReceipt({
               ...receiptIdentity,
               resultSequence: yield* eventStore.latestAgentSequence(input.threadId),
               status: "rejected",
-              error: "Cannot fork a missing or deleted thread.",
+              error: conflict,
               resultProof: null,
             });
             return {
@@ -332,6 +355,16 @@ const layerBase: Layer.Layer<
             };
           }
 
+          if (
+            input.execution !== undefined &&
+            !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
+          ) {
+            return yield* new EventSinkWriteError({
+              commandId: input.commandId,
+              eventCount: input.events.length,
+              cause: "The frozen execution cannot be associated with this Run.",
+            });
+          }
           const runId = input.updateDelegatedCompletionOnlyRunId;
           const normalized = yield* normalizeEvents(
             runId === undefined
