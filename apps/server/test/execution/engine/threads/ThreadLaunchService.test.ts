@@ -2572,7 +2572,7 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("shared intake preserves durable attachment bytes after a lost launch result", () => {
+it.effect("shared intake preserves attachment bytes when the committed shell read fails", () => {
   const harness = makeHarness();
   const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "t3-message-intake-" }).pipe(
     Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
@@ -2580,7 +2580,6 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
   return Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const pendingId = createPendingAttachmentId();
     assert.isNotNull(pendingId);
@@ -2621,27 +2620,15 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         attachments: [attachment],
       },
     };
+    const readFailure = new CommandErrors.OrchestratorProjectionError({ threadId: input.threadId });
+    const shell = vi.spyOn(threads, "getThreadShell").mockReturnValueOnce(Effect.fail(readFailure));
     const failed = yield* ThreadMessageIntake.launchThread(input).pipe(
-      Effect.provideService(ThreadLaunch.ThreadLaunchService, {
-        launch: (request) =>
-          launches.launch(request).pipe(
-            Effect.andThen(
-              new ThreadLaunch.ThreadLaunchError({
-                operation: "create-thread",
-                commandId: request.commandId,
-                projectId,
-                cause: "lost result after acceptance",
-              }),
-            ),
-          ),
-        checkWorktreeBase: launches.checkWorktreeBase,
-        isNonGitProject: launches.isNonGitProject,
-        retryPreparation: launches.retryPreparation,
-        prepareRun: launches.prepareRun,
-      }),
+      Effect.ensuring(Effect.sync(() => shell.mockRestore())),
       Effect.flip,
     );
-    assert.equal(failed._tag, "ThreadLaunchError");
+    assert.ok(failed._tag === "ThreadLaunchError");
+    assert.equal(failed.cause, readFailure);
+    assert.equal(failed.operation, "read-committed-launch");
     const accepted = yield* threads.getThreadRecords(input.threadId, ["messages", "turnItems"]);
     const stored = accepted.messages.find(
       (message) => message.id === input.initialMessage.messageId,

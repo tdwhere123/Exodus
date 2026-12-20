@@ -229,7 +229,7 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
         if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
         }
-        // Project/receipt reads precede dispatch; create-thread errors can wrap post-message reads and prove nothing alone.
+        // A failed read of an already committed launch cannot release its attachments.
         const notAccepted =
           error.operation === "resolve-project" ||
           error.operation === "read-receipt" ||
