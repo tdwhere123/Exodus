@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.ts";
-import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type {
+  InternalCommandWrites,
+  DelegatedTaskRequests,
+} from "../../commands/router/commandWrites.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import {
@@ -15,15 +18,14 @@ import {
 } from "./threadManagementTypes.ts";
 
 export const makeThreadDispatch = ({
-  orchestrator,
+  writeCommand,
+  delegateTask,
   getThreadRecords,
   receipts,
   serverSettings,
 }: {
-  readonly orchestrator: Pick<
-    Orchestrator.OrchestratorV2["Service"],
-    "dispatch" | "requestDelegatedTask"
-  >;
+  readonly writeCommand: InternalCommandWrites["Service"];
+  readonly delegateTask: DelegatedTaskRequests["Service"];
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
   readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
@@ -114,11 +116,11 @@ export const makeThreadDispatch = ({
           instanceId: command.modelSelection.instanceId,
         }),
       ),
-      Effect.andThen(orchestrator.requestDelegatedTask(command, snapshotId)),
+      Effect.andThen(delegateTask(command, snapshotId)),
     );
 
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
-    assertDispatchTargetEnabled(command).pipe(Effect.andThen(orchestrator.dispatch(command)));
+    assertDispatchTargetEnabled(command).pipe(Effect.andThen(writeCommand(command)));
 
   return {
     assertProviderInstanceEnabled,

@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import type { WorkspaceThreadSnapshot } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   ThreadRetentionWrites,
@@ -37,7 +41,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import {
   ThreadLinkWrites,
   isThreadLinkMutation,
@@ -282,8 +286,9 @@ export function runOrchestratorV2Scenario(
   } = {},
 ): Effect.Effect<
   OrchestratorV2ScenarioResult,
-  Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
-  | Orchestrator.OrchestratorV2
+  CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+  | InternalCommandWrites
+  | DelegatedTaskRequests
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites
@@ -293,7 +298,7 @@ export function runOrchestratorV2Scenario(
 > {
   return Effect.scoped(
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const readThreadProjection = (threadId: ThreadId) =>
         projectionReads.getThreadProjection(threadId).pipe(mapProjectionError(threadId));
@@ -319,7 +324,7 @@ export function runOrchestratorV2Scenario(
       );
       const backgroundDispatches = new Map<
         string,
-        Fiber.Fiber<ReadonlyArray<OrchestrationV2StoredEvent>, Orchestrator.OrchestratorV2Error>
+        Fiber.Fiber<ReadonlyArray<OrchestrationV2StoredEvent>, CommandErrors.OrchestratorV2Error>
       >();
       const capturedShellSnapshots = new Map<string, WorkspaceThreadSnapshot>();
       let anonymousBackgroundDispatchIndex = 0;
@@ -343,7 +348,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         OrchestrationV2RuntimeRequest,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -369,7 +374,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -403,7 +408,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -430,7 +435,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -463,7 +468,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -498,7 +503,7 @@ export function runOrchestratorV2Scenario(
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -539,7 +544,7 @@ export function runOrchestratorV2Scenario(
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -582,7 +587,7 @@ export function runOrchestratorV2Scenario(
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
       ): Effect.Effect<
         void,
-        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
         Effect.gen(function* () {
@@ -674,7 +679,7 @@ export function runOrchestratorV2Scenario(
           case "dispatch": {
             const dispatch =
               step.command.type === "delegated_task.request"
-                ? orchestrator.requestDelegatedTask(step.command)
+                ? (yield* DelegatedTaskRequests)(step.command)
                 : isThreadLinkMutation(step.command)
                   ? (yield* ThreadLinkWrites)(step.command)
                   : isThreadOrganizationWrite(step.command)
@@ -683,7 +688,7 @@ export function runOrchestratorV2Scenario(
                       ? (yield* ThreadTitleWrites)(step.command)
                       : isThreadRetentionCommand(step.command)
                         ? (yield* ThreadRetentionWrites)(step.command)
-                        : orchestrator.dispatch(step.command);
+                        : orchestrator(step.command);
             if (step.await ?? true) {
               const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);
@@ -777,7 +782,7 @@ export function runOrchestratorV2Scenario(
                   .pipe(Effect.mapError(shellProjectionError)),
               );
             }
-            const result = yield* orchestrator.dispatch({
+            const result = yield* orchestrator({
               type: "runtime-request.respond",
               commandId: step.commandId,
               threadId: step.threadId,

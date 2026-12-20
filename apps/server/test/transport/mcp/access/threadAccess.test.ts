@@ -17,7 +17,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   OrchestratorProviderSelectionBusyError,
-} from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+} from "../../../../src/execution/kernel/commandErrors.ts";
 import {
   assertTargetWithinLimits,
   dispatchFailure,

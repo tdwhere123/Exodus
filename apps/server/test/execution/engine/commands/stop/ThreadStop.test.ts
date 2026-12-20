@@ -1,3 +1,8 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../../../src/execution/recovery/DelegationRecovery.ts";
 import { assert, it } from "@effect/vitest";
 import {
   BotId,
@@ -49,7 +54,6 @@ import * as ServerSettings from "../../../../../src/host/settings/serverSettings
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
 import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import { ExecutionEffectRequest } from "../../../../../src/execution/outbox/EffectOutbox.ts";
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -90,8 +94,8 @@ const encodeEffectRequest = Schema.encodeSync(Schema.fromJsonString(ExecutionEff
 
 const createTestThread = (threadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make(`create:${threadId}`),
       threadId,
@@ -109,8 +113,8 @@ const createTestThread = (threadId: ThreadId) =>
 
 const send = (threadId: ThreadId, text: string, type: "start_immediately" | "queue_after_active") =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${threadId}:${text}`),
       threadId,
@@ -125,10 +129,9 @@ const send = (threadId: ThreadId, text: string, type: "start_immediately" | "que
 
 const delegate = (parentThreadId: ThreadId, task: string) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.at(-1)!;
-    yield* orchestrator.requestDelegatedTask({
+    yield* (yield* DelegatedTaskRequests)({
       type: "delegated_task.request",
       commandId: CommandId.make(`delegate:${task}`),
       parentThreadId,
@@ -184,7 +187,7 @@ it.effect.each([
   "Stop clears an orphaned follow-up when its child is finished; its own Stop does unless a run is bound (%s via %s)",
   ([childState, type]) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const parentThreadId = ThreadId.make(`thread:orphan-parent:${childState}`);
       yield* createTestThread(parentThreadId);
@@ -397,7 +400,7 @@ it.effect.each([
         commandId: CommandId.make(`stop-orphan:${childState}`),
         threadId: parentThreadId,
       };
-      yield* orchestrator.dispatch(
+      yield* orchestrator(
         type === "subagent.stop"
           ? { ...stop, type, runId: original.runId!, subagentId: taskId }
           : { ...stop, type },
@@ -429,8 +432,8 @@ it.effect.each([
           ).filter((task) => task.kind === "subagent"),
           0,
         );
-        yield* orchestrator.recoverDelegatedTasks;
-        yield* orchestrator.dispatch({
+        yield* (yield* DelegationRecovery).recoverDelegatedTasks;
+        yield* orchestrator({
           type: "thread.stop",
           commandId: CommandId.make(`stop-orphan-again:${childState}`),
           threadId: parentThreadId,
@@ -444,7 +447,7 @@ it.effect.each([
           // shows the task as running. Its Stop gets the ended task back.
           const eventStore = yield* EventStore.OrchestrationEventStore;
           const afterSequence = yield* eventStore.latestAgentSequence(parentThreadId);
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             ...stop,
             commandId: CommandId.make(`stop-orphan-stale-client:${childState}`),
             type,
@@ -467,7 +470,7 @@ it.effect.each([
 
 it.effect("Stop still stops the thread when a delegated child cannot be read", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const parentThreadId = ThreadId.make("thread:unreadable-child-parent");
@@ -479,7 +482,7 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
       SET payload_json = '{"obsolete":true}'
       WHERE thread_id = ${childThreadId}
     `;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "run.interrupt",
       commandId: CommandId.make("stop:unreadable-child"),
       threadId: parentThreadId,
@@ -491,13 +494,13 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
 
 it.effect("writer takeover stops a run whose queue is already paused and keeps that pause", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:writer-takeover-paused");
     yield* createTestThread(threadId);
     yield* send(threadId, "start", "start_immediately");
     const run = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "run.interrupt",
       commandId: CommandId.make("stop:writer-takeover-first"),
       threadId,
@@ -510,24 +513,20 @@ it.effect("writer takeover stops a run whose queue is already paused and keeps t
       ["interrupted"],
     );
     const version = paused.thread.queuePause?.version;
-    const ordinary = yield* orchestrator
-      .dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("stop:writer-takeover-second"),
-        threadId,
-        runId: run.id,
-      })
-      .pipe(Effect.exit);
+    const ordinary = yield* orchestrator({
+      type: "run.interrupt",
+      commandId: CommandId.make("stop:writer-takeover-second"),
+      threadId,
+      runId: run.id,
+    }).pipe(Effect.exit);
     assert.equal(ordinary._tag, "Failure");
-    const takeover = yield* orchestrator
-      .dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("stop:writer-takeover-third"),
-        threadId,
-        runId: run.id,
-        reason: "writer-takeover",
-      })
-      .pipe(Effect.exit);
+    const takeover = yield* orchestrator({
+      type: "run.interrupt",
+      commandId: CommandId.make("stop:writer-takeover-third"),
+      threadId,
+      runId: run.id,
+      reason: "writer-takeover",
+    }).pipe(Effect.exit);
     assert.equal(
       takeover._tag,
       "Success",
@@ -579,7 +578,7 @@ const pausedTakeoverLayer = ResourceWriterLease.layer.pipe(
 
 it.effect("writer takeover of a paused running queue stops the run and releases the lease", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const leases = yield* ResourceWriterLease.ResourceWriterLease;
     const threadId = ThreadId.make("thread:writer-takeover-live");
@@ -630,21 +629,18 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
         },
       },
       (target) =>
-        orchestrator
-          .dispatch({
-            type: "run.interrupt",
-            commandId: CommandId.make("stop:writer-takeover-live"),
-            threadId,
-            runId: target.runId,
-            reason: "writer-takeover",
-            expectedVersion: target.expectedVersion,
-          })
-          .pipe(
-            Effect.mapError(
-              () =>
-                new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
-            ),
+        orchestrator({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop:writer-takeover-live"),
+          threadId,
+          runId: target.runId,
+          reason: "writer-takeover",
+          expectedVersion: target.expectedVersion,
+        }).pipe(
+          Effect.mapError(
+            () => new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
           ),
+        ),
     );
     assert.equal(stopped.released, true);
     const after = yield* projections.getThreadProjection(threadId);
@@ -660,7 +656,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
 
 it.effect("a writer takeover that cannot stop the running queue keeps the lease", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const leases = yield* ResourceWriterLease.ResourceWriterLease;
     const threadId = ThreadId.make("thread:writer-takeover-unstops");
@@ -707,21 +703,19 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
           },
         },
         (target) =>
-          orchestrator
-            .dispatch({
-              type: "run.interrupt",
-              commandId: CommandId.make("stop:writer-takeover-unstops"),
-              threadId,
-              runId: target.runId,
-              reason: "writer-takeover",
-              expectedVersion: target.expectedVersion,
-            })
-            .pipe(
-              Effect.mapError(
-                () =>
-                  new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
-              ),
+          orchestrator({
+            type: "run.interrupt",
+            commandId: CommandId.make("stop:writer-takeover-unstops"),
+            threadId,
+            runId: target.runId,
+            reason: "writer-takeover",
+            expectedVersion: target.expectedVersion,
+          }).pipe(
+            Effect.mapError(
+              () =>
+                new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
             ),
+          ),
       )
       .pipe(Effect.exit);
     assert.equal(Exit.isFailure(failed), true);
@@ -742,7 +736,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
   "%s applies stop effects only within its declared scope",
   (type) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threads = yield* ThreadManagementService.ThreadManagementService;
       const sql = yield* SqlClient.SqlClient;
@@ -767,7 +761,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       const secondRun = (yield* threads.getThreadProjection(parentThreadId)).runs.at(-1)!;
 
       const stopCommandId = CommandId.make("stop-parent");
-      yield* orchestrator.dispatch(
+      yield* orchestrator(
         type === "thread.stop"
           ? { type, commandId: stopCommandId, threadId: parentThreadId }
           : {
@@ -817,7 +811,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
 
 it.effect("a repeated Stop that changes nothing still stops the delegated tasks", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const parentThreadId = ThreadId.make("thread:stop-again");
@@ -834,7 +828,7 @@ it.effect("a repeated Stop that changes nothing still stops the delegated tasks"
       occurredAt: now,
       payload: { ...run, status: "completed", completedAt: now },
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-again:first"),
       threadId: parentThreadId,
@@ -842,7 +836,7 @@ it.effect("a repeated Stop that changes nothing still stops the delegated tasks"
 
     // The first Stop already disposed the delivery, so this one writes no
     // events, like Stop on a thread an older server stopped without stopping its children.
-    const again = yield* orchestrator.dispatch({
+    const again = yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-again:second"),
       threadId: parentThreadId,
@@ -863,14 +857,14 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
   "%s persists a pause and keeps buffered wakes outside targeted cleanup",
   (type) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`thread:stop-buffered:${type}`);
       yield* createTestThread(threadId);
       yield* send(threadId, "active", "start_immediately");
       yield* send(threadId, "user follow-up", "queue_after_active");
       for (const creationSource of ["provider", "server"] as const) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`notification:${type}:${creationSource}`),
           threadId,
@@ -894,7 +888,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         ),
       )!;
       const stop = { commandId: CommandId.make(`stop:${type}`), threadId };
-      yield* orchestrator.dispatch(
+      yield* orchestrator(
         type === "run.interrupt" ? { ...stop, type, runId: before.runs[0]!.id } : { ...stop, type },
       );
       const stopped = yield* projectionReads.getThreadProjection(threadId);
@@ -918,7 +912,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
 
 it.effect("rejects an agent's auto send while the thread is paused", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const threadId = ThreadId.make("thread:stop-mcp-send");
@@ -979,7 +973,7 @@ it.effect("rejects an agent's auto send while the thread is paused", () =>
       },
     });
     yield* send(threadId, "queued before the stop", "queue_after_active");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-mcp-send"),
       threadId,
@@ -1006,18 +1000,18 @@ it.effect("rejects an agent's auto send while the thread is paused", () =>
 
 it.effect("thread.stop accepts an idle thread with nothing to stop", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const threadId = ThreadId.make("thread:stop-idle");
     yield* createTestThread(threadId);
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-idle"),
       threadId,
     });
     assert.deepEqual(yield* threadState(threadId), { runs: [] });
 
-    const again = yield* orchestrator.dispatch({
+    const again = yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-idle-again"),
       threadId,
@@ -1035,7 +1029,7 @@ it.effect.each([
   "thread.stop interrupts active runs and pauses the queue for a %s binding",
   ([kind, conversationKind]) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`thread:watch-binding:${kind}`);
       const conversationId = ConversationId.make(`conversation:watch-binding:${kind}`);
@@ -1056,7 +1050,7 @@ it.effect.each([
         projectId: null,
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.stop",
         commandId: CommandId.make(`stop-binding:${kind}`),
         threadId,
@@ -1071,7 +1065,7 @@ it.effect.each([
 
 it.effect("Stop on a completed run records latestRunStopRequested until the next send", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:stop-completed-requested");
     yield* createTestThread(threadId);
@@ -1094,7 +1088,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
     });
     assert.isFalse((yield* projections.getThreadShell(threadId))?.latestRunStopRequested);
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-completed-check"),
       threadId,
@@ -1113,7 +1107,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
     }
 
     const pause = (yield* projections.getThreadProjection(threadId)).thread.queuePause!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "queue.resume",
       commandId: CommandId.make("resume:completed-stop-check"),
       threadId,
@@ -1126,7 +1120,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
 
 it.effect("a run Stop reached cannot delegate, even after it ends", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:stop-barrier");
     yield* createTestThread(threadId);
@@ -1143,7 +1137,7 @@ it.effect("a run Stop reached cannot delegate, even after it ends", () =>
     });
     yield* send(threadId, "queued", "queue_after_active");
     const queued = (yield* projections.getThreadProjection(threadId)).runs.at(-1)!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "queued-run.cancel",
       expectedRevision: 0,
       commandId: CommandId.make("cancel-queued"),
@@ -1194,7 +1188,7 @@ it.effect("a run Stop reached cannot delegate, even after it ends", () =>
 
 it.effect("thread.stop keeps a restart continuation of the stopped run from starting", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const threadId = ThreadId.make("thread:stop-restart");
@@ -1223,12 +1217,12 @@ it.effect("thread.stop keeps a restart continuation of the stopped run from star
       )
     `;
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-restart"),
       threadId,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("restart-continuation"),
       threadId,
@@ -1248,7 +1242,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
   "a successful %s blocks a newer restart continuation when completion timestamps tie",
   (stopType) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("thread:stop-resumed-queue");
@@ -1294,7 +1288,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
           'pending', 0, ${at}, ${at}, ${at}
         )
       `;
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "queue.resume",
         commandId: CommandId.make("resume-older-queue"),
         threadId,
@@ -1304,7 +1298,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
           ?.status,
         "starting",
       );
-      yield* orchestrator.dispatch(
+      yield* orchestrator(
         stopType === "thread.stop"
           ? { type: "thread.stop", commandId: CommandId.make("stop-resumed-queue"), threadId }
           : {
@@ -1318,20 +1312,18 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       const interrupted = stopped.runs.find((run) => run.id === queued!.id)!;
       assert.equal(interrupted.status, "interrupted");
       assert.equal(DateTime.toEpochMillis(interrupted.completedAt!), DateTime.toEpochMillis(now));
-      const restart = yield* orchestrator
-        .dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("restart-after-stop"),
-          threadId,
-          messageId: MessageId.make("message:restart-after-stop"),
-          text: "Continue.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "agent",
-          creationSource: "server",
-          restartContinuationOfRunId: source.id,
-        })
-        .pipe(Effect.result);
+      const restart = yield* orchestrator({
+        type: "message.dispatch",
+        commandId: CommandId.make("restart-after-stop"),
+        threadId,
+        messageId: MessageId.make("message:restart-after-stop"),
+        text: "Continue.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "server",
+        restartContinuationOfRunId: source.id,
+      }).pipe(Effect.result);
       assert.equal(restart._tag, "Success");
       assert.isFalse(
         (yield* projections.getThreadProjection(threadId)).runs.some(
@@ -1350,7 +1342,7 @@ it.effect.each([
   "a $ending delegated task leaves its async question $question",
   ({ ending, question }) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const parentThreadId = ThreadId.make(`thread:stop-question-parent:${ending}`);
       yield* createTestThread(parentThreadId);
@@ -1387,10 +1379,12 @@ it.effect.each([
         (projection) => projection.runtimeRequests[0],
       );
 
-      yield* orchestrator.recoverDelegatedTask(childThreadId, { sourceRunId: childRun.id });
+      yield* (yield* DelegationRecovery).recoverDelegatedTask(childThreadId, {
+        sourceRunId: childRun.id,
+      });
       assert.equal((yield* request)?.status, "pending");
       if (ending === "interrupted") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.stop",
           commandId: CommandId.make("stop-question-child"),
           threadId: childThreadId,
@@ -1405,7 +1399,9 @@ it.effect.each([
           payload: { ...childRun, status: ending, startedAt: now, completedAt: now },
         });
       }
-      yield* orchestrator.recoverDelegatedTask(childThreadId, { sourceRunId: childRun.id });
+      yield* (yield* DelegationRecovery).recoverDelegatedTask(childThreadId, {
+        sourceRunId: childRun.id,
+      });
       assert.equal((yield* request)?.status, question);
       assert.equal((yield* request)?.decision, question === "resolved" ? "cancel" : undefined);
     }).pipe(Effect.provide(layerTest)),
@@ -1449,7 +1445,7 @@ it.effect("a delegated task that cannot be stopped fails the walk after its sibl
 
 it.effect("an unanswered Stop is flagged until background settlement confirms interruption", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:unresponsive-stop");
     yield* createTestThread(threadId);
@@ -1521,7 +1517,7 @@ it.effect("an unanswered Stop is flagged until background settlement confirms in
       projection.turnItems.find((item) => item.type === "run_interrupt_request"),
     );
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       ...target,
       type: "thread.interrupt.unresponsive",
       commandId: CommandId.make("unresponsive-stop:unresponsive"),
@@ -1532,7 +1528,7 @@ it.effect("an unanswered Stop is flagged until background settlement confirms in
     );
     assert.deepEqual((yield* threadState(threadId)).runs, ["running"]);
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       ...target,
       type: "thread.background-work.settle",
       commandId: CommandId.make("unresponsive-stop:settle"),
@@ -1550,29 +1546,27 @@ it.effect("an unanswered Stop is flagged until background settlement confirms in
     );
 
     // A provider confirming late changes nothing once the run has ended.
-    const late = yield* orchestrator.dispatch({
+    const late = yield* orchestrator({
       ...target,
       type: "thread.interrupt.unresponsive",
       commandId: CommandId.make("unresponsive-stop:late-unresponsive"),
     });
     assert.lengthOf(late.storedEvents, 0);
     // Ordinary user interrupts still reject a run that has already settled.
-    const ordinary = yield* orchestrator
-      .dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("late-user-stop"),
-        threadId,
-        runId: run.id,
-        reason: "Background work stopped",
-      })
-      .pipe(Effect.exit);
+    const ordinary = yield* orchestrator({
+      type: "run.interrupt",
+      commandId: CommandId.make("late-user-stop"),
+      threadId,
+      runId: run.id,
+      reason: "Background work stopped",
+    }).pipe(Effect.exit);
     assert.isTrue(Exit.isFailure(ordinary));
   }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("Stop ends a running run whose provider turn already completed", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:stop-completed-turn");
     yield* createTestThread(threadId);
@@ -1626,7 +1620,7 @@ it.effect("Stop ends a running run whose provider turn already completed", () =>
     });
     yield* send(threadId, "follow", "queue_after_active");
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("stop-completed-turn"),
       threadId,

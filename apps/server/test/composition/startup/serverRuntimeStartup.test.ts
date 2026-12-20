@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { DEFAULT_SERVER_SETTINGS, type ServerLifecycleStreamEvent } from "@exodus/contracts/host";
@@ -32,7 +33,6 @@ import { ExodusRecoveryService } from "../../../src/composition/startup/exodusRe
 import { StartupBarrierRegistry } from "../../../src/execution/recovery/startupBarriers.ts";
 import * as Keybindings from "../../../src/host/settings/keybindings.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -167,7 +167,7 @@ it.effect.each([
           startupPhases.push("ready");
         }),
       }),
-      Layer.mock(Orchestrator.OrchestratorV2)({
+      Layer.mock(DelegationRecovery)({
         recoverDelegatedTasks: Effect.sync(() => {
           startupPhases.push("delegated");
         }),

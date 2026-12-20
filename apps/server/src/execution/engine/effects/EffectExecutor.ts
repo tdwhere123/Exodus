@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
 import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -7,7 +8,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as RunFinalizationService from "../execution/RunFinalizationService.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ResourceCleanupService from "../reactions/ResourceCleanupService.ts";
 import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -91,7 +91,7 @@ export const layerExecutor = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
     const runFinalization = yield* RunFinalizationService.RunFinalizationService;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const queueRecovery = yield* QueueRecoveryWrites;
     const send = yield* BindingSend;
     const resourceCleanup = yield* ResourceCleanupService.ResourceCleanupService;
     const checkpointRollback = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
@@ -105,7 +105,7 @@ export const layerExecutor = Layer.effect(
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const reconcileSteers = reconcileInterruptedSteers.bind(
       undefined,
-      orchestrator,
+      queueRecovery,
       projectionStore,
     );
     const settings = yield* ServerSettings.ServerSettingsService;
@@ -396,7 +396,7 @@ export const layerExecutor = Layer.effect(
                   willRetry || Cause.hasInterruptsOnly(cause)
                     ? Effect.void
                     : threads
-                        .dispatchRuntimeRequest({
+                        .dispatch({
                           type: "runtime-request.delivery.fail",
                           commandId: CommandId.make(`${effect.commandId}:delivery-failed`),
                           threadId: effect.threadId,
@@ -532,7 +532,7 @@ export const layerExecutor = Layer.effect(
             ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.worker.answer":
             return threads
-              .dispatchRuntimeRequest(workerAnswerCommand({ ...effect, request: effect.request }))
+              .dispatch(workerAnswerCommand({ ...effect, request: effect.request }))
               .pipe(
                 Effect.provideService(RuntimeRequestActor, "user"),
                 Effect.asVoid,

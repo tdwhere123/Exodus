@@ -1,4 +1,11 @@
 import {
+  AccessRequestWrites,
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+  RemoteTaskWrites,
+} from "../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../src/execution/recovery/DelegationRecovery.ts";
+import {
   BindingExecution,
   makeBindingExecution,
   makeWorkOriginNoticeWrites,
@@ -45,7 +52,6 @@ import type { OrchestratorV2DispatchResult } from "../../src/execution/kernel/co
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";
-import { OrchestratorV2 } from "../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventSink from "../../src/execution/engine/commit/EventSink.ts";
 import * as CommandReceiptStore from "../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../src/execution/outbox/EffectOutbox.ts";
@@ -576,7 +582,19 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         bindingLayer,
         Layer.succeed(WorkOriginNoticeWrites, makeWorkOriginNoticeWrites(writeBinding)),
         hostResourcesLayer,
-        Layer.mock(OrchestratorV2)({}),
+        Layer.mergeAll(
+          Layer.succeed(InternalCommandWrites, () =>
+            Effect.die("Unexpected InternalCommandWrites call"),
+          ),
+          Layer.succeed(DelegatedTaskRequests, () =>
+            Effect.die("Unexpected DelegatedTaskRequests call"),
+          ),
+          Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+          Layer.succeed(AccessRequestWrites, () =>
+            Effect.die("Unexpected AccessRequestWrites call"),
+          ),
+          Layer.mock(DelegationRecovery)({}),
+        ),
         Layer.succeed(ExecutionSkillCatalog, options.skillCatalog ?? []),
         Layer.mock(ProviderRuntimeRecoveryService)({
           recover: Effect.succeed({

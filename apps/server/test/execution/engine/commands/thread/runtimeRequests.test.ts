@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -32,7 +33,6 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
-import { OrchestratorV2 } from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../../../src/execution/engine/commit/EventSink.ts";
 import { ProviderAdapterRegistryV2 } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { layerWithRegistry } from "../../../../testkit/provider/ProviderReplayHarness.ts";
@@ -103,7 +103,7 @@ describe("commands/runtimeRequests", () => {
     "accepts an identical resolved answer through native dispatch and rejects a changed answer",
     () =>
       Effect.gen(function* () {
-        const orchestration = yield* OrchestratorV2;
+        const orchestration = yield* InternalCommandWrites;
         const sink = yield* EventSinkV2;
         yield* sink.write({
           events: [
@@ -140,18 +140,16 @@ describe("commands/runtimeRequests", () => {
           requestId,
           decision: "decline",
         } as const;
-        const accepted = yield* orchestration.dispatchRuntimeRequest(answer);
+        const accepted = yield* orchestration(answer);
         assert.lengthOf(accepted.storedEvents, 1);
         const replay = { ...answer, commandId: CommandId.make("native-answer-replay") };
-        assert.lengthOf((yield* orchestration.dispatchRuntimeRequest(replay)).storedEvents, 0);
-        assert.isTrue((yield* orchestration.dispatchRuntimeRequest(replay)).replayed);
-        const rejected = yield* orchestration
-          .dispatchRuntimeRequest({
-            ...answer,
-            commandId: CommandId.make("native-answer-conflict"),
-            decision: "cancel",
-          })
-          .pipe(Effect.flip);
+        assert.lengthOf((yield* orchestration(replay)).storedEvents, 0);
+        assert.isTrue((yield* orchestration(replay)).replayed);
+        const rejected = yield* orchestration({
+          ...answer,
+          commandId: CommandId.make("native-answer-conflict"),
+          decision: "cancel",
+        }).pipe(Effect.flip);
         assert.equal(rejected._tag, "OrchestratorDispatchError");
         if (rejected._tag === "OrchestratorDispatchError")
           assert.include(String(rejected.cause), "resolved");

@@ -1,3 +1,10 @@
+import type {
+  InternalCommandWrites,
+  DelegatedTaskRequests,
+  RemoteTaskWrites,
+  AccessRequestWrites,
+} from "../../commands/router/commandWrites.ts";
+import type { DelegationRecovery } from "../../../recovery/DelegationRecovery.ts";
 import type { TerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
@@ -39,7 +46,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import type * as CommandErrors from "../../../kernel/commandErrors.ts";
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
 export interface ThreadManagementProvenance {
@@ -94,7 +102,7 @@ export interface ThreadManagementSendInput {
 }
 
 export interface ThreadManagementSendResult {
-  readonly dispatch: Orchestrator.OrchestratorV2DispatchResult;
+  readonly dispatch: OrchestratorV2DispatchResult;
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "messages" | "turnItems"
@@ -147,7 +155,7 @@ export type ThreadManagementInterruptResult =
   | {
       readonly type: "interrupt_requested";
       readonly run: OrchestrationV2Run;
-      readonly dispatch: Orchestrator.OrchestratorV2DispatchResult;
+      readonly dispatch: OrchestratorV2DispatchResult;
     }
   | { readonly type: "no_active_run" }
   | {
@@ -448,34 +456,33 @@ export const ThreadManagementError = Schema.Union([
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
-export type ThreadManagementFailure = ThreadManagementError | Orchestrator.OrchestratorV2Error;
+export type ThreadManagementFailure = ThreadManagementError | CommandErrors.OrchestratorV2Error;
 
 export interface ThreadManagementServiceShape {
   readonly requestDelegatedTask: (
-    ...args: Parameters<Orchestrator.OrchestratorV2Shape["requestDelegatedTask"]>
+    ...args: Parameters<DelegatedTaskRequests["Service"]>
   ) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
   readonly dispatch: (
-    command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
+    command: Parameters<InternalCommandWrites["Service"]>[0],
   ) => Effect.Effect<
-    Orchestrator.OrchestratorV2DispatchResult,
-    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+    OrchestratorV2DispatchResult,
+    CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
-  readonly mutateRemoteTask: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
+  readonly mutateRemoteTask: RemoteTaskWrites["Service"];
   readonly writeThreadRetention: ThreadRetentionWrites["Service"];
   readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
-  readonly recordAccessRequest: Orchestrator.OrchestratorV2["Service"]["recordAccessRequest"];
-  readonly dispatchRuntimeRequest: Orchestrator.OrchestratorV2["Service"]["dispatchRuntimeRequest"];
+  readonly recordAccessRequest: AccessRequestWrites["Service"];
   readonly getRunCount: (
     threadId: ThreadId,
-  ) => Effect.Effect<number, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<number, CommandErrors.OrchestratorV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
-  ) => Effect.Effect<ProjectionRecords<K>, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<ProjectionRecords<K>, CommandErrors.OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<OrchestrationV2ThreadProjection, CommandErrors.OrchestratorV2Error>;
   readonly getProjectThreadRecords: <K extends ProjectionRecordField>(
     input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
     fields: ReadonlyArray<K>,
@@ -494,18 +501,18 @@ export interface ThreadManagementServiceShape {
       | "threadIds"
       | "includeInheritedItems"
     >,
-  ) => Effect.Effect<WorkspaceThreadSnapshot, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<WorkspaceThreadSnapshot, CommandErrors.OrchestratorV2Error>;
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
-    Orchestrator.OrchestratorV2Error
+    CommandErrors.OrchestratorV2Error
   >;
   readonly getThreadShell: (
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
-  ) => Effect.Effect<OrchestrationV2ThreadShell | null, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<OrchestrationV2ThreadShell | null, CommandErrors.OrchestratorV2Error>;
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ThreadId>, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, CommandErrors.OrchestratorV2Error>;
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
@@ -550,7 +557,7 @@ export interface ThreadManagementServiceShape {
     input: ThreadManagementStopInput,
   ) => Effect.Effect<
     ThreadManagementStopResult,
-    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+    CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly sendToThread: (
     input: ThreadManagementSendInput,
@@ -589,20 +596,20 @@ export interface ThreadManagementServiceShape {
     readonly byOwnAgent: boolean;
   }) => Effect.Effect<
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
-    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+    CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly interruptThread: (
     input: ThreadManagementInterruptInput,
   ) => Effect.Effect<ThreadManagementInterruptResult, ThreadManagementFailure>;
   readonly stopDelegatedTasks: (input: {
-    readonly mutateRemoteTask?: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
+    readonly mutateRemoteTask?: RemoteTaskWrites["Service"];
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly reason?: string | undefined;
   }) => Effect.Effect<
     void,
-    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+    CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
-  readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
-  readonly delegatedTaskResultPending: Orchestrator.OrchestratorV2["Service"]["delegatedTaskResultPending"];
+  readonly recoverDelegatedTask: DelegationRecovery["Service"]["recoverDelegatedTask"];
+  readonly delegatedTaskResultPending: DelegationRecovery["Service"]["delegatedTaskResultPending"];
 }

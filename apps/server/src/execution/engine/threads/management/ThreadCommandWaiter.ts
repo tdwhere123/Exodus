@@ -1,3 +1,4 @@
+import type { DelegationRecovery } from "../../../recovery/DelegationRecovery.ts";
 import {
   isTerminalRunStatus,
   type TerminalRunStatus,
@@ -10,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type { InternalCommandWrites } from "../../commands/router/commandWrites.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
 import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
@@ -139,7 +140,8 @@ export const makeThreadCommandWaiter = ({
   getThreadShell,
   getProjectThreadRecords,
   dispatch,
-  orchestrator,
+  writeCommand,
+  delegatedTaskResultPending,
   eventSink,
   outbox,
   layerScope,
@@ -148,10 +150,8 @@ export const makeThreadCommandWaiter = ({
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
   readonly getThreadShell: ThreadManagementServiceShape["getThreadShell"];
-  readonly orchestrator: Pick<
-    Orchestrator.OrchestratorV2["Service"],
-    "dispatch" | "delegatedTaskResultPending"
-  >;
+  readonly writeCommand: InternalCommandWrites["Service"];
+  readonly delegatedTaskResultPending: DelegationRecovery["Service"]["delegatedTaskResultPending"];
   readonly outbox: Pick<ExecutionOutbox["Service"], "isUnsettled" | "awaitSettled">;
   readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly layerScope: Scope.Scope;
@@ -224,9 +224,9 @@ export const makeThreadCommandWaiter = ({
         return latestRun(records);
       }
       if (progress.state !== "result_available") return undefined;
-      const pending = yield* orchestrator
-        .delegatedTaskResultPending(input.threadId)
-        .pipe(Effect.mapError(loadError));
+      const pending = yield* delegatedTaskResultPending(input.threadId).pipe(
+        Effect.mapError(loadError),
+      );
       return pending ? undefined : progress.resultRun;
     });
     const evaluate = Effect.fn("orchestrationV2.threadManagement.evaluate")(function* (
@@ -431,7 +431,7 @@ export const makeThreadCommandWaiter = ({
       } as const;
     }
     if (explicitRun?.status === "queued") {
-      const dispatch = yield* orchestrator.dispatch({
+      const dispatch = yield* writeCommand({
         type: "queued-run.cancel",
         commandId: input.commandId,
         threadId: input.threadId,
@@ -456,7 +456,7 @@ export const makeThreadCommandWaiter = ({
         runId: input.runId,
       });
     }
-    const dispatch = yield* orchestrator.dispatch({
+    const dispatch = yield* writeCommand({
       type: "run.interrupt",
       commandId: input.commandId,
       threadId: input.threadId,

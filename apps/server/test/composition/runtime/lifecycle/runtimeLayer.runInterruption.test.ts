@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -10,7 +11,6 @@ import {
 import * as Effect from "effect/Effect";
 
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -20,7 +20,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
   it.effect("interrupts a pending provider start without launching provider work", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const projectId = ProjectId.make("runtime-layer-pending-interrupt-project");
@@ -32,7 +32,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         title: "Pending interrupt project",
         workspaceRoot: "/tmp/runtime-layer-pending-interrupt-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -46,7 +46,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         branch: null,
         worktreePath: null,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -92,7 +92,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
   it.effect("cancels a named queued run and leaves the active one running", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-queued-interrupt-project");
       const threadId = ThreadId.make("runtime-layer-queued-interrupt-thread");
@@ -103,7 +103,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         title: "Queued interrupt project",
         workspaceRoot: "/tmp/runtime-layer-queued-interrupt-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -121,7 +121,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         ["active", { type: "start_immediately" }],
         ["queued", { type: "queue_after_active" }],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -158,7 +158,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
   it.effect("takes a result a completed turn still owes from the turn after it", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-owed-output-project");
@@ -169,7 +169,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         title: "Owed output project",
         workspaceRoot: "/tmp/runtime-layer-owed-output-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -188,7 +188,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         outputSchema?: { readonly type: "object" },
         freshContext?: boolean,
       ) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -274,7 +274,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
     (kind) =>
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
         const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
@@ -284,7 +284,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           title: "Command output project",
           workspaceRoot: `/tmp/runtime-layer-command-output-project-${kind}`,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -298,21 +298,19 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           branch: null,
           worktreePath: null,
         });
-        const rejected = yield* orchestrator
-          .dispatch({
-            type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`runtime-layer-command-output-message-${kind}`),
-            threadId,
-            messageId: MessageId.make(`runtime-layer-command-output-message-${kind}`),
-            text: "/goal Review the changes",
-            attachments: [],
-            modelSelection,
-            outputSchema: { type: "object" },
-            dispatchMode: { type: "start_immediately" },
-          })
-          .pipe(Effect.flip);
+        const rejected = yield* orchestrator({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`runtime-layer-command-output-message-${kind}`),
+          threadId,
+          messageId: MessageId.make(`runtime-layer-command-output-message-${kind}`),
+          text: "/goal Review the changes",
+          attachments: [],
+          modelSelection,
+          outputSchema: { type: "object" },
+          dispatchMode: { type: "start_immediately" },
+        }).pipe(Effect.flip);
         assert.include(String(rejected.cause), "cannot be asked for a result");
         assert.deepEqual((yield* projectionReads.getThreadProjection(threadId)).runs, []);
 
@@ -321,7 +319,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           ["active", "Start", { type: "start_immediately" }],
           ["queued", "Return a verdict.", { type: "queue_after_active" }],
         ] as const) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",
@@ -340,7 +338,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         const before = yield* projectionReads.getThreadProjection(threadId);
         const queued = before.runs.find((run) => run.status === "queued")!;
         const edit = (key: string, text: string) =>
-          orchestrator.dispatch({
+          orchestrator({
             type: "queued-run.edit",
             expectedRevision: 0,
             commandId: CommandId.make(`runtime-layer-command-output-edit-${kind}-${key}`),
@@ -372,7 +370,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
   it.effect("turns down a result submitted after a stop was requested", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-stopped-output-project");
@@ -383,7 +381,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         title: "Stopped output project",
         workspaceRoot: "/tmp/runtime-layer-stopped-output-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -397,7 +395,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         branch: null,
         worktreePath: null,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",

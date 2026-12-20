@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -34,7 +35,6 @@ import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts"
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as RunFinalizationService from "../../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
@@ -143,7 +143,7 @@ function layerExecutorFor(input: {
     Layer.provide(
       Layer.mergeAll(
         layerDependencies,
-        Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.mock(QueueRecoveryWrites)({}),
         Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ThreadManagementService.ThreadManagementService)(input.threads ?? {}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -286,7 +286,7 @@ it.effect("does not report an answer whose last delivery attempt is interrupted"
       events: yield* Ref.make<ReadonlyArray<string>>([]),
       respond: () => Effect.interrupt,
       threads: {
-        dispatchRuntimeRequest: (command) =>
+        dispatch: (command) =>
           Ref.update(reported, (count) =>
             command.type === "runtime-request.delivery.fail" ? count + 1 : count,
           ).pipe(Effect.as({ sequence: 1, storedEvents: [] })),

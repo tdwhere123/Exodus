@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration verifies the artifact path synchronously.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -27,7 +28,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -115,7 +115,7 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
       executionMcp: { registry: http.registry, sessions, documents: yield* PersonaDocuments },
     },
   ).pipe(Layer.build);
-  const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+  const orchestrator = Context.get(runtime, InternalCommandWrites);
   const threads = yield* ThreadManagement.ThreadManagementService.pipe(
     Effect.provide(
       ThreadManagement.layer.pipe(
@@ -134,7 +134,7 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
     model: "local-contract/baseline",
     options: [{ id: "thinking", value: "off" }],
   };
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("create-frozen-thread"),
     threadId,
@@ -192,20 +192,18 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
     createdAt: now,
   });
   expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
-  const sent = yield* orchestrator
-    .dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make(name),
-      threadId,
-      messageId: MessageId.make(name),
-      text: name,
-      attachments: [],
-      createdBy: "user",
-      creationSource: "web",
-      dispatchMode: { type: options.queue ? "queue_after_active" : "start_immediately" },
-      ...(options.outputSchema === undefined ? {} : { outputSchema: options.outputSchema }),
-    })
-    .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+  const sent = yield* orchestrator({
+    type: "message.dispatch",
+    commandId: CommandId.make(name),
+    threadId,
+    messageId: MessageId.make(name),
+    text: name,
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+    dispatchMode: { type: options.queue ? "queue_after_active" : "start_immediately" },
+    ...(options.outputSchema === undefined ? {} : { outputSchema: options.outputSchema }),
+  }).pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
   const created = sent.storedEvents.find(({ event }) => event.type === "run.created")?.event;
   if (created?.type !== "run.created") return yield* Effect.die("Expected a persisted Run");
   const run = created.payload;
@@ -257,7 +255,7 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     const predecessor = yield* admitFrozen(fx, "queue-blocker");
     yield* waitForRun(fx, predecessor, "running");
     const runId = yield* admitFrozen(fx, "queued-frozen-turn", { queue: true });
-    yield* fx.orchestrator.dispatch({
+    yield* fx.orchestrator({
       type: "thread.model-selection.set",
       commandId: CommandId.make("changed-thread-selection"),
       threadId,
@@ -277,8 +275,8 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
       modelSelection: fx.otherSelection,
       dispatchMode: { type: "steer_active", targetRunId: runId },
     } as const;
-    const refused = yield* fx.orchestrator
-      .dispatch({
+    const refused = yield* fx
+      .orchestrator({
         ...steer,
         commandId: CommandId.make("steer-with-fresh-context"),
         messageId: MessageId.make("refused-steer"),
@@ -288,7 +286,7 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     expect(refused).toMatchObject({ cause: expect.stringContaining("cannot create a Run") });
     const messageId = MessageId.make("accepted-steer");
     const commandId = CommandId.make("steer-frozen-turn");
-    const steered = yield* fx.orchestrator.dispatch({
+    const steered = yield* fx.orchestrator({
       ...steer,
       commandId,
       messageId,
@@ -435,8 +433,8 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
       );
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("authenticated turn is no longer active");
-    const rejectedCommit = yield* fx.orchestrator
-      .dispatch({
+    const rejectedCommit = yield* fx
+      .orchestrator({
         type: "run.output.submit",
         commandId: CommandId.make("late-first-commit"),
         threadId,

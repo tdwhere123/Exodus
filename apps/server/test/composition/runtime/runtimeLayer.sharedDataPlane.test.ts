@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
@@ -10,7 +11,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "./runtimeLayer.testkit.ts";
@@ -18,13 +18,13 @@ import { layerSharedApplicationDataPlaneTest, modelSelection } from "./runtimeLa
 it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it) => {
   it.effect("persists only the changed PR link and replays it without losing other links", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("compact-pr-sync");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -120,7 +120,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("runtime-layer-shared-project");
       const threadId = ThreadId.make("runtime-layer-shared-thread");
@@ -145,7 +145,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (
       const projectEvent = yield* Queue.take(delivered);
       assert.isTrue("aggregateKind" in projectEvent && projectEvent.aggregateId === projectId);
 
-      const threadResult = yield* orchestrator.dispatch({
+      const threadResult = yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",

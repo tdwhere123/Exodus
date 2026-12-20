@@ -14,7 +14,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
-import { OrchestratorProjectionError } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { OrchestratorProjectionError } from "../../../../src/execution/kernel/commandErrors.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolExposurePolicy.ts";

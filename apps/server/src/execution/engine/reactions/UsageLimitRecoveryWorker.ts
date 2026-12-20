@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
 import { CommandId, MessageId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2Command,
@@ -12,7 +13,6 @@ import * as Scheduler from "../../../platform/clock/Scheduler.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ThreadManagement from "../threads/ThreadManagementService.ts";
 
@@ -94,7 +94,7 @@ const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
 const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const queueRecovery = yield* QueueRecoveryWrites;
   const eventSink = yield* EventSinkV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = yield* DueHint.acquire();
@@ -127,7 +127,7 @@ const makeSweep = Effect.gen(function* () {
       acted = true;
       yield* Effect.gen(function* () {
         if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
-          yield* orchestrator.autoArmLimitRecovery({
+          yield* queueRecovery.autoArmLimitRecovery({
             commandId: command.commandId,
             threadId: command.threadId,
             limitRecovery: command.limitRecovery,

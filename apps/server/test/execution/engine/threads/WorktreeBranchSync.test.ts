@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as GitWorkflowService from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as VcsStatusBroadcaster from "../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as WorktreeBranchSync from "../../../../src/execution/engine/threads/WorktreeBranchSync.ts";
 
@@ -94,7 +94,7 @@ it.effect.each([false, true])(
                   command.threadId === ThreadId.make("generated") &&
                   conflict
                 ) {
-                  return yield* new Orchestrator.OrchestratorDispatchError({
+                  return yield* new CommandErrors.OrchestratorDispatchError({
                     commandId: command.commandId,
                     commandType: command.type,
                     cause: "Thread moved before branch metadata could be applied.",

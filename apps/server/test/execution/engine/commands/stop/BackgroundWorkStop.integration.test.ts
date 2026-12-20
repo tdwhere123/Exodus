@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
@@ -28,7 +29,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
@@ -141,7 +141,7 @@ const stopEarlierBackgroundWork = ({
         }),
     };
     yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const sink = yield* EventSink.EventSinkV2;
@@ -160,7 +160,7 @@ const stopEarlierBackgroundWork = ({
           Stream.runDrain,
           Effect.forkScoped,
         );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create"),
         threadId,
@@ -177,7 +177,7 @@ const stopEarlierBackgroundWork = ({
       const running = yield* watch(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("start-dev-server"),
         threadId,
@@ -192,7 +192,7 @@ const stopEarlierBackgroundWork = ({
       yield* Fiber.join(running);
       if (wakeAfterStop) {
         const send = (id: string, provider = false) =>
-          orchestrator.dispatch({
+          orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make(id),
             threadId,
@@ -204,7 +204,7 @@ const stopEarlierBackgroundWork = ({
             creationSource: provider ? "provider" : "web",
           });
         yield* send("follow-up");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.stop",
           commandId: CommandId.make("stop"),
           threadId,
@@ -459,7 +459,7 @@ const stopEarlierBackgroundWork = ({
             ],
           });
         }
-        yield* orchestrator.dispatch(
+        yield* orchestrator(
           stalledRun === "superseded-attempt"
             ? {
                 type: "thread.background-work.settle",
@@ -760,7 +760,7 @@ const stopEarlierBackgroundWork = ({
             },
           ],
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make("queue-follow-up"),
           threadId,
@@ -813,26 +813,24 @@ const stopEarlierBackgroundWork = ({
         });
       }
 
-      const stop = yield* orchestrator
-        .dispatch(
-          stopWithQueue === "thread.stop"
-            ? {
-                type: "thread.stop",
-                commandId: CommandId.make("stop-background-work"),
-                threadId,
-              }
-            : {
-                type: "run.interrupt",
-                commandId: CommandId.make("stop-background-work"),
-                threadId,
-                runId: olderStart
-                  ? watcherRun.runId
-                  : failedStart
-                    ? failedRun.runId
-                    : latestRun.runId,
-              },
-        )
-        .pipe(Effect.result);
+      const stop = yield* orchestrator(
+        stopWithQueue === "thread.stop"
+          ? {
+              type: "thread.stop",
+              commandId: CommandId.make("stop-background-work"),
+              threadId,
+            }
+          : {
+              type: "run.interrupt",
+              commandId: CommandId.make("stop-background-work"),
+              threadId,
+              runId: olderStart
+                ? watcherRun.runId
+                : failedStart
+                  ? failedRun.runId
+                  : latestRun.runId,
+            },
+      ).pipe(Effect.result);
       yield* worker.drain();
 
       if (stopWithQueue !== "thread.stop") {

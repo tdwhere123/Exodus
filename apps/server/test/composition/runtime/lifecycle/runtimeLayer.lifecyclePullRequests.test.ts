@@ -1,10 +1,10 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
@@ -13,7 +13,7 @@ import { layerTest, modelSelection, seedProject } from "../runtimeLayer.testkit.
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links", (it) => {
   it.effect("keeps the branch pull request when linking another pull request", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
@@ -26,7 +26,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         defaultModelSelection: null,
         createdAt: "2026-09-17T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -107,7 +107,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
 
   it.effect("keeps the branch pull request beside one opened in another repository", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const projectId = ProjectId.make("repository-pr-project");
@@ -123,7 +123,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         created: { readonly repository: string; readonly number: number },
       ) {
         const threadId = ThreadId.make(id);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -186,12 +186,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
 
   it.effect("retains multiple pull requests and dismissed stack members through rebuilds", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-multiple-pull-requests");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -281,13 +281,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
 
   it.effect("links an issue, syncs its snapshot, and unlinks it", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("runtime-issue-links");
       const projectId = ProjectId.make("issue-link-project");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",

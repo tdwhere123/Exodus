@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import {
@@ -18,7 +19,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import { makeRunTerminalEvents } from "../../../../src/execution/engine/execution/run/runTerminalEvents.ts";
 import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
@@ -51,7 +51,7 @@ const layer = Layer.mergeAll(
 
 it.effect("settles only the persisted active attempt and enqueues its checkpoint atomically", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const eventSink = yield* EventSinkV2;
     const projections = yield* ProjectionStoreV2;
     const outbox = yield* ExecutionOutbox;
@@ -64,7 +64,7 @@ it.effect("settles only the persisted active attempt and enqueues its checkpoint
       workspaceFolders: undefined,
     });
     const threadId = ThreadId.make("thread:terminal-authority");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("terminal-authority:create"),
       threadId,
@@ -78,7 +78,7 @@ it.effect("settles only the persisted active attempt and enqueues its checkpoint
       createdBy: "user",
       creationSource: "web",
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("terminal-authority:send"),
       threadId,

@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -32,7 +33,6 @@ import * as ProjectSetupScriptRunner from "../../../../src/workspace/project/wor
 import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSettlementService from "../../../../src/execution/engine/reactions/ThreadSettlementService.ts";
 
@@ -147,21 +147,20 @@ const makeIdleHarness = Effect.fn("makeThreadSettlementIdleHarness")(function* (
         Effect.die(new Error(`Unexpected projection getThread: ${threadId}`)),
     }),
     layerLiveDomainEventFixture(Stream.fromPubSub(domainEvents)),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      dispatch: (command) =>
-        command.type === "thread.auto-settle"
-          ? Ref.update(dispatchedSettles, (ids) => [...ids, command.threadId]).pipe(
-              Effect.andThen(
-                Ref.update(candidatesRef, (list) =>
-                  list.map((c) =>
-                    c.id === command.threadId ? { ...c, settledOverride: "settled" as const } : c,
-                  ),
+    Layer.succeed(InternalCommandWrites, (command) =>
+      command.type === "thread.auto-settle"
+        ? Ref.update(dispatchedSettles, (ids) => [...ids, command.threadId]).pipe(
+            Effect.andThen(
+              Ref.update(candidatesRef, (list) =>
+                list.map((c) =>
+                  c.id === command.threadId ? { ...c, settledOverride: "settled" as const } : c,
                 ),
               ),
-              Effect.as({ sequence: 2, storedEvents: [] }),
-            )
-          : Effect.succeed({ sequence: 2, storedEvents: [] }),
-    }),
+            ),
+            Effect.as({ sequence: 2, storedEvents: [] }),
+          )
+        : Effect.succeed({ sequence: 2, storedEvents: [] }),
+    ),
     Layer.mock(TerminalManager.TerminalManager)({
       closeOnSettle: () => Effect.void,
       hasActiveSubprocess: () => Effect.succeed(false),

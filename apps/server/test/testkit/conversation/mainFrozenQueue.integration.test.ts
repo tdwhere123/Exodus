@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs pinned Pi executable availability synchronously.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -22,7 +23,6 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
@@ -139,7 +139,7 @@ const makeRuntimeLayer = (
   );
 
 const awaitQueuedRun = Effect.fn("MainFrozenQueue.awaitQueuedRun")(function* (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   threadId: ThreadId,
   messageId: string,
 ) {
@@ -160,7 +160,7 @@ const awaitQueuedRun = Effect.fn("MainFrozenQueue.awaitQueuedRun")(function* (
 });
 
 const awaitRunTerminal = Effect.fn("MainFrozenQueue.awaitRunTerminal")(function* (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   threadId: ThreadId,
   messageId: string,
 ) {
@@ -215,7 +215,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const bots = yield* BotService.BotService;
           const main = yield* MainService;
           const documents = yield* PersonaDocuments;
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStoreV2;
           const managedFolders = yield* ManagedProjectFolders;
 
@@ -461,7 +461,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const sql = yield* SqlClient.SqlClient;
           const dispatch = yield* makeCommandDispatch(operatorPrincipal);
           const projects = yield* ProjectService.ProjectService;
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const fs = yield* FileSystem.FileSystem;
 
           const noModelBot = yield* bots.createBot({
@@ -567,7 +567,7 @@ describe("main frozen snapshot and barriers integration", () => {
               'bot_main', NULL, 1, ${ts}
             )
           `;
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             commandId: CommandId.make("cmd-create-proj-main-thread"),
             threadId: projectThreadId,

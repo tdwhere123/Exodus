@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../execution/recovery/DelegationRecovery.ts";
 import {
   CommandId,
   ProjectId,
@@ -44,7 +45,6 @@ import * as ExternalLauncher from "../../platform/process/externalLauncher.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import { ExodusRecoveryService } from "./exodusRecoveryService.ts";
 import { StartupBarrierRegistry } from "../../execution/recovery/startupBarriers.ts";
-import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "../../execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../../execution/engine/sessions/ProviderSessionManager.ts";
 import * as ThreadLaunch from "../../execution/engine/threads/ThreadLaunchService.ts";
@@ -414,14 +414,14 @@ export const startEffectWorkerWithRelay = Effect.fn(
 const recoverOnStartup = Effect.gen(function* () {
   const recovery = yield* ExodusRecoveryService;
   const barriers = yield* StartupBarrierRegistry;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const delegationRecovery = yield* DelegationRecovery;
   const report = yield* runStartupPhase(
     "exodus.recovery",
     recovery.recoverOnStartup(
       Effect.gen(function* () {
         yield* runStartupPhase(
           "orchestration-v2.delegated-tasks.recover",
-          orchestrator.recoverDelegatedTasks,
+          delegationRecovery.recoverDelegatedTasks,
         );
         yield* barriers.markReady;
       }),

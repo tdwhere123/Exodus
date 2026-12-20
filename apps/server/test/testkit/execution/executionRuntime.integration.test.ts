@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify the real loopback permit and pinned artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
@@ -15,7 +16,6 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
@@ -54,10 +54,10 @@ it.live("opens a managed scratch Run and issues its permit from the production r
       const caller = { ...mainCaller, projectId: null };
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${caller.bindingId}`;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const selection = { instanceId: pi.instanceId, model: pi.model, effort: "high" } as const;
       const modelSelection = executionDispatchSelection(selection);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-scratch-thread"),
         threadId,

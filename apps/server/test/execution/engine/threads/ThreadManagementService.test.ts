@@ -1,3 +1,10 @@
+import {
+  AccessRequestWrites,
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+  RemoteTaskWrites,
+} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { expect, it } from "@effect/vitest";
@@ -34,7 +41,7 @@ import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts"
 import { restartContinuationEffectId } from "../../../../src/execution/outbox/effectRequests.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
@@ -176,7 +183,23 @@ it.effect(
           ThreadManagementService.layer.pipe(
             Layer.provide(projections),
             Layer.provide(layerStorageTest),
-            Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(InternalCommandWrites, () =>
+                  Effect.die("Unexpected InternalCommandWrites call"),
+                ),
+                Layer.succeed(DelegatedTaskRequests, () =>
+                  Effect.die("Unexpected DelegatedTaskRequests call"),
+                ),
+                Layer.succeed(RemoteTaskWrites, () =>
+                  Effect.die("Unexpected RemoteTaskWrites call"),
+                ),
+                Layer.succeed(AccessRequestWrites, () =>
+                  Effect.die("Unexpected AccessRequestWrites call"),
+                ),
+                Layer.mock(DelegationRecovery)({}),
+              ),
+            ),
             Layer.provide(ServerSettings.layerTest()),
           ),
         ),
@@ -227,13 +250,22 @@ const layerDispatchChokepointTest =
     ThreadManagementService.layer.pipe(
       Layer.provide(
         Layer.merge(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            dispatch: (command) =>
+          Layer.mergeAll(
+            Layer.succeed(InternalCommandWrites, (command) =>
               Effect.sync(() => {
                 dispatched.push(command.type);
                 return { sequence: 1, storedEvents: [] } as never;
               }),
-          }),
+            ),
+            Layer.succeed(DelegatedTaskRequests, () =>
+              Effect.die("Unexpected DelegatedTaskRequests call"),
+            ),
+            Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+            Layer.succeed(AccessRequestWrites, () =>
+              Effect.die("Unexpected AccessRequestWrites call"),
+            ),
+            Layer.mock(DelegationRecovery)({}),
+          ),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThreadRecords: () =>
               Effect.succeed({
@@ -365,13 +397,22 @@ it.effect.each([
     ),
     Layer.provide(
       Layer.merge(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          dispatch: (command) =>
+        Layer.mergeAll(
+          Layer.succeed(InternalCommandWrites, (command) =>
             Effect.sync(() => {
               dispatched.push(command.type);
               return { sequence: 1, storedEvents: [] } as never;
             }),
-        }),
+          ),
+          Layer.succeed(DelegatedTaskRequests, () =>
+            Effect.die("Unexpected DelegatedTaskRequests call"),
+          ),
+          Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+          Layer.succeed(AccessRequestWrites, () =>
+            Effect.die("Unexpected AccessRequestWrites call"),
+          ),
+          Layer.mock(DelegationRecovery)({}),
+        ),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadRecords: () =>
             Effect.succeed({
@@ -458,7 +499,21 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
         Layer.merge(
           Layer.merge(
             Layer.merge(
-              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mergeAll(
+                Layer.succeed(InternalCommandWrites, () =>
+                  Effect.die("Unexpected InternalCommandWrites call"),
+                ),
+                Layer.succeed(DelegatedTaskRequests, () =>
+                  Effect.die("Unexpected DelegatedTaskRequests call"),
+                ),
+                Layer.succeed(RemoteTaskWrites, () =>
+                  Effect.die("Unexpected RemoteTaskWrites call"),
+                ),
+                Layer.succeed(AccessRequestWrites, () =>
+                  Effect.die("Unexpected AccessRequestWrites call"),
+                ),
+                Layer.mock(DelegationRecovery)({}),
+              ),
               Layer.mock(EffectOutbox.ExecutionOutbox)({
                 isUnsettled: (id) =>
                   Effect.succeed(pending && id === restartContinuationEffectId(runId)),
@@ -551,7 +606,19 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({}),
+            Layer.mergeAll(
+              Layer.succeed(InternalCommandWrites, () =>
+                Effect.die("Unexpected InternalCommandWrites call"),
+              ),
+              Layer.succeed(DelegatedTaskRequests, () =>
+                Effect.die("Unexpected DelegatedTaskRequests call"),
+              ),
+              Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+              Layer.succeed(AccessRequestWrites, () =>
+                Effect.die("Unexpected AccessRequestWrites call"),
+              ),
+              Layer.mock(DelegationRecovery)({}),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.sync(() => {
@@ -638,9 +705,21 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              delegatedTaskResultPending: () => Effect.succeed(false),
-            }),
+            Layer.mergeAll(
+              Layer.mock(DelegationRecovery)({
+                delegatedTaskResultPending: () => Effect.succeed(false),
+              }),
+              Layer.succeed(InternalCommandWrites, () =>
+                Effect.die("Unexpected InternalCommandWrites call"),
+              ),
+              Layer.succeed(DelegatedTaskRequests, () =>
+                Effect.die("Unexpected DelegatedTaskRequests call"),
+              ),
+              Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+              Layer.succeed(AccessRequestWrites, () =>
+                Effect.die("Unexpected AccessRequestWrites call"),
+              ),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.sync(
@@ -728,13 +807,24 @@ it.effect(
         Layer.provide(
           Layer.merge(
             Layer.merge(
-              Layer.mock(Orchestrator.OrchestratorV2)({
-                dispatch: (command) =>
+              Layer.mergeAll(
+                Layer.succeed(InternalCommandWrites, (command) =>
                   Effect.sync(() => {
                     submitted.push(command);
                     return { sequence: 1 } as never;
                   }),
-              }),
+                ),
+                Layer.succeed(DelegatedTaskRequests, () =>
+                  Effect.die("Unexpected DelegatedTaskRequests call"),
+                ),
+                Layer.succeed(RemoteTaskWrites, () =>
+                  Effect.die("Unexpected RemoteTaskWrites call"),
+                ),
+                Layer.succeed(AccessRequestWrites, () =>
+                  Effect.die("Unexpected AccessRequestWrites call"),
+                ),
+                Layer.mock(DelegationRecovery)({}),
+              ),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 getThreadRecords: () =>
                   Effect.sync(
@@ -835,9 +925,21 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              delegatedTaskResultPending: () => Effect.succeed(false),
-            }),
+            Layer.mergeAll(
+              Layer.mock(DelegationRecovery)({
+                delegatedTaskResultPending: () => Effect.succeed(false),
+              }),
+              Layer.succeed(InternalCommandWrites, () =>
+                Effect.die("Unexpected InternalCommandWrites call"),
+              ),
+              Layer.succeed(DelegatedTaskRequests, () =>
+                Effect.die("Unexpected DelegatedTaskRequests call"),
+              ),
+              Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+              Layer.succeed(AccessRequestWrites, () =>
+                Effect.die("Unexpected AccessRequestWrites call"),
+              ),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.succeed({
@@ -892,7 +994,19 @@ it.effect("waitForThread waits for output only from a run that was asked for one
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({}),
+            Layer.mergeAll(
+              Layer.succeed(InternalCommandWrites, () =>
+                Effect.die("Unexpected InternalCommandWrites call"),
+              ),
+              Layer.succeed(DelegatedTaskRequests, () =>
+                Effect.die("Unexpected DelegatedTaskRequests call"),
+              ),
+              Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+              Layer.succeed(AccessRequestWrites, () =>
+                Effect.die("Unexpected AccessRequestWrites call"),
+              ),
+              Layer.mock(DelegationRecovery)({}),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.succeed({
@@ -977,13 +1091,13 @@ it.effect.each([
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              dispatch: (command) =>
+            Layer.mergeAll(
+              Layer.succeed(InternalCommandWrites, (command) =>
                 Effect.gen(function* () {
                   if (followUp !== "none" && !raced) {
                     raced = true;
                     rejectedCommandId = command.commandId;
-                    return yield* new Orchestrator.OrchestratorDispatchError({
+                    return yield* new CommandErrors.OrchestratorDispatchError({
                       commandId: command.commandId,
                       commandType: command.type,
                       cause: "Thread is still running",
@@ -994,7 +1108,7 @@ it.effect.each([
                     command.commandId === rejectedCommandId
                   ) {
                     yield* Deferred.succeed(replayRejected, undefined);
-                    return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                    return yield* new CommandErrors.OrchestratorCommandPreviouslyRejectedError({
                       commandId: command.commandId,
                       commandType: command.type,
                       detail: "Thread is still running",
@@ -1003,7 +1117,16 @@ it.effect.each([
                   dispatched.push(command.type);
                   return { sequence: 1, storedEvents: [] } as never;
                 }),
-            }),
+              ),
+              Layer.succeed(DelegatedTaskRequests, () =>
+                Effect.die("Unexpected DelegatedTaskRequests call"),
+              ),
+              Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+              Layer.succeed(AccessRequestWrites, () =>
+                Effect.die("Unexpected AccessRequestWrites call"),
+              ),
+              Layer.mock(DelegationRecovery)({}),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: (_threadId, _fields, filter) =>
                 Effect.sync(

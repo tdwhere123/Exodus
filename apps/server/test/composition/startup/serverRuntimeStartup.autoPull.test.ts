@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
@@ -20,7 +21,6 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as Keybindings from "../../../src/host/settings/keybindings.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -112,7 +112,7 @@ it.effect(
           prepareForShutdown: Effect.void,
           reconcile: () => Effect.succeed(recovery),
         }),
-        Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+        Layer.mock(DelegationRecovery)({ recoverDelegatedTasks: Effect.void }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
         RelayTransportPort.layerDisabled,
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),

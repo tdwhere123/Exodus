@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 
 import {
   CommandId,
-  IsoDateTime,
   MessageId,
   NonNegativeInt,
   ProjectId,
@@ -12,8 +11,6 @@ import {
 } from "../../protocol/identity/baseSchemas.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import {
-  OrchestrationGetFullThreadDiffInput,
-  OrchestrationGetFullThreadDiffResult,
   OrchestrationGetTurnDiffInput,
   OrchestrationGetTurnDiffResult,
 } from "../../workspace/source-control/git/checkpointDiff.ts";
@@ -48,7 +45,6 @@ import {
 } from "./v2/v2ThreadCommands.ts";
 import { OrchestrationV2TurnItem } from "./v2/v2TurnItems.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../provider/providerPolicy.ts";
-import { OrchestrationSearchThreadsInput } from "./threads/threadSearch.ts";
 
 export {
   OrchestrationV2Actor,
@@ -159,7 +155,6 @@ export {
   OrchestrationV2OlderSettledThreadsPage,
   OrchestrationV2PendingRuntimeRequestSummary,
   OrchestrationV2PendingRuntimeRequestSummaryJson,
-  OrchestrationV2SearchThreadsResult,
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
   OrchestrationV2ShellSnapshot,
@@ -199,8 +194,6 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
   getTurnDiff: "orchestration.getTurnDiff",
-  getFullThreadDiff: "orchestration.getFullThreadDiff",
-  searchThreads: "orchestration.searchThreads",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
@@ -299,23 +292,6 @@ export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
 });
 export type OrchestrationV2GetThreadFamilyInput = typeof OrchestrationV2GetThreadFamilyInput.Type;
 
-/**
- * The client's thread search. With `olderSettledBefore`, the result also carries the rows of the
- * best matching threads settled before it, which shells that omit older settled threads leave out:
- * title, branch, pull request and project matches (in `projectIds` when given), then message hits.
- * Send the extra keys only to servers that advertise `shellOlderSettled`.
- */
-export const OrchestrationV2SearchThreadsInput = Schema.Struct({
-  ...OrchestrationSearchThreadsInput.fields,
-  olderSettledBefore: Schema.optionalKey(IsoDateTime),
-  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
-  /** The client's name for this environment, which its own ranking also matches. */
-  environmentLabel: Schema.optionalKey(Schema.String),
-  /** Skips message search, for pickers that match titles only. */
-  titlesOnly: Schema.optionalKey(Schema.Boolean),
-});
-export type OrchestrationV2SearchThreadsInput = typeof OrchestrationV2SearchThreadsInput.Type;
-
 export const OrchestrationV2GetOlderSettledThreadsInput = Schema.Struct({
   before: OrchestrationV2OlderSettledCursor,
   /** Every project when absent. */
@@ -381,10 +357,6 @@ export const OrchestrationV2RpcSchemas = {
   getTurnDiff: {
     input: OrchestrationGetTurnDiffInput,
     output: OrchestrationGetTurnDiffResult,
-  },
-  getFullThreadDiff: {
-    input: OrchestrationGetFullThreadDiffInput,
-    output: OrchestrationGetFullThreadDiffResult,
   },
   getArchivedShellSnapshot: {
     input: Schema.Struct({}),

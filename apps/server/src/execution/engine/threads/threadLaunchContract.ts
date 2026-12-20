@@ -24,7 +24,8 @@ import type { TaskFolderError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as Orchestrator from "../commands/router/Orchestrator.ts";
+import type { OrchestratorV2DispatchResult } from "../../kernel/commandPlan.ts";
+import type * as CommandErrors from "../../kernel/commandErrors.ts";
 import type * as ThreadManagement from "./ThreadManagementService.ts";
 
 export type ThreadLaunchWorkspaceStrategy =
@@ -215,8 +216,8 @@ export class ThreadLaunchService extends Context.Service<
     readonly retryPreparation: (
       input: ThreadLaunchPreparationInput,
     ) => Effect.Effect<
-      Orchestrator.OrchestratorV2DispatchResult,
-      | Orchestrator.OrchestratorV2Error
+      OrchestratorV2DispatchResult,
+      | CommandErrors.OrchestratorV2Error
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;

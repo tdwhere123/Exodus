@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -35,7 +36,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
@@ -1248,7 +1248,7 @@ it.live(
       yield* Effect.gen(function* () {
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const { room, orchid, cedar, birch } = yield* setupBotsAndRoom({
@@ -1356,7 +1356,7 @@ it.live(
         );
         // Test-only provider and dedicated scoped scratch; exercise the real decision path, once each.
         for (const [i, req] of pending.entries()) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "runtime-request.respond",
             commandId: CommandId.make("act-" + i),
             threadId: req.threadId,

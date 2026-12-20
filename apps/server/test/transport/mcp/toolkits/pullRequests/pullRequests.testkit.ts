@@ -22,7 +22,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../../src/execution/kernel/commandErrors.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -165,7 +165,7 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
     Effect.gen(function* () {
       const rejection = options.reject?.(command) ?? null;
       if (rejection !== null)
-        return yield* new Orchestrator.OrchestratorDispatchError({
+        return yield* new CommandErrors.OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
           cause: rejection,

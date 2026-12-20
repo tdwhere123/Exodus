@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs the pinned Pi artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
@@ -24,7 +25,6 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
@@ -84,9 +84,9 @@ const createBoundThread = Effect.fn("PersonaFreeze.createBoundThread")(function*
     workspaceRoot: pi.cwd,
     title: "Persona project",
   });
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const selection = { instanceId: pi.instanceId, model: pi.model, effort: "high" } as const;
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("create-persona-thread"),
     threadId,
@@ -104,7 +104,7 @@ const createBoundThread = Effect.fn("PersonaFreeze.createBoundThread")(function*
 });
 
 const awaitCreatedRun = (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   messageId: MessageId,
   queued: boolean,
 ) =>
@@ -232,7 +232,7 @@ const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")
 });
 
 const awaitRun = (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   runId: RunId,
   status: OrchestrationV2Run["status"],
 ) =>

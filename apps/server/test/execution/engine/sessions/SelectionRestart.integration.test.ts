@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { nativeTurn, type NativeTurn } from "../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
@@ -37,7 +38,6 @@ import * as Stream from "effect/Stream";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
@@ -285,12 +285,12 @@ it.live("stops the active run and retries the queued model's failed session open
     });
 
     const result = yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const eventSink = yield* EventSink.EventSinkV2;
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -318,7 +318,7 @@ it.live("stops the active run and retries the queued model's failed session open
           Stream.runDrain,
           Effect.forkScoped,
         );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -354,7 +354,7 @@ it.live("stops the active run and retries the queued model's failed session open
           Stream.runCollect,
           Effect.forkScoped,
         );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -479,12 +479,12 @@ it.live.each(["pooled", "exclusive"] as const)(
       const layerRegistry = ProviderAdapterRegistry.layerSingle(adapter);
 
       const projection = yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
 
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -514,7 +514,7 @@ it.live.each(["pooled", "exclusive"] as const)(
             Stream.runDrain,
             Effect.forkScoped,
           );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -564,7 +564,7 @@ it.live.each(["pooled", "exclusive"] as const)(
             Effect.forkScoped,
           );
         // What exodus_worktree_handoff dispatches while the calling turn is still running.
-        const bound = yield* orchestrator.dispatch({
+        const bound = yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("command:workspace-handoff:rebind"),
           threadId,
@@ -637,7 +637,7 @@ it.live(
       );
 
       const result = yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
@@ -651,7 +651,7 @@ it.live(
               Stream.runDrain,
               Effect.forkScoped,
             );
-            yield* orchestrator.dispatch({
+            yield* orchestrator({
               type: "message.dispatch",
               createdBy: "user",
               creationSource: "web",
@@ -668,7 +668,7 @@ it.live(
             yield* worker.drain();
             return yield* projectionReads.getThreadProjection(threadId);
           });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -730,7 +730,7 @@ it.live(
         });
 
         const switchCommandId = CommandId.make(`${name}:switch`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: switchCommandId,
           threadId,
@@ -852,14 +852,14 @@ it.live.each(accountSwitchModes)(
           }),
       });
       yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const selection = {
           ...initialSelection,
           model: active ? initialSelection.model : "complete",
         };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${name}:create`),
           threadId,
@@ -885,7 +885,7 @@ it.live.each(accountSwitchModes)(
               Stream.runDrain,
               Effect.forkScoped,
             );
-            yield* orchestrator.dispatch({
+            yield* orchestrator({
               type: "message.dispatch",
               commandId: CommandId.make(`${name}:${step}`),
               threadId,
@@ -911,7 +911,7 @@ it.live.each(accountSwitchModes)(
         )!;
         const targetSelection = { instanceId: targetId, model: "complete" };
         if (mode === "selection-command") {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "provider.switch",
             commandId: CommandId.make(`${name}:switch`),
             threadId,

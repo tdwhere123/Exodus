@@ -34,7 +34,7 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
-} from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+} from "../../../../src/execution/kernel/commandErrors.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../../src/execution/engine/threads/ThreadMessageIntake.ts";
@@ -69,7 +69,6 @@ const layerFailingDispatchHandler =
 const layerFailingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
   Layer.mock(ThreadManagementService.ThreadManagementService)({
     dispatch: layerFailingDispatchHandler(captured),
-    dispatchRuntimeRequest: layerFailingDispatchHandler(captured),
   });
 
 const NOW = DateTime.makeUnsafe("2026-09-13T00:00:00.000Z");
@@ -271,7 +270,7 @@ it.effect("releases claimed copies when the command was already rejected", () =>
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatchRuntimeRequest: (command) =>
+          dispatch: (command) =>
             Effect.fail(
               new OrchestratorCommandPreviouslyRejectedError({
                 commandId: command.commandId,
@@ -338,7 +337,7 @@ it.effect("releases claimed copies when dispatch replays an earlier accepted res
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatchRuntimeRequest: () => Effect.succeed({ sequence: 1, storedEvents }),
+          dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
         }),
       ),
       Effect.result,
@@ -408,7 +407,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
     const retry = yield* dispatchCommand(command).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatchRuntimeRequest: (dispatched) => {
+          dispatch: (dispatched) => {
             captured.push(dispatched);
             return Effect.succeed({ sequence: 1, storedEvents: [] });
           },

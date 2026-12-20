@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - verify the installed pinned test runtime at suite registration.
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as NodeFS from "node:fs";
@@ -36,7 +37,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
@@ -89,7 +89,7 @@ const persistCompaction = Effect.fn("SegmentHandoffIntegration.persistCompaction
 });
 
 const terminal = Effect.fn("SegmentHandoffIntegration.terminal")(function* (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
 ) {
   return Option.getOrThrow(
@@ -189,7 +189,7 @@ it.live(
         const main = yield* MainService;
         const dispatchCommand = yield* makeCommandDispatch(operatorPrincipal);
         const projects = yield* ProjectService;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const fs = yield* FileSystem.FileSystem;

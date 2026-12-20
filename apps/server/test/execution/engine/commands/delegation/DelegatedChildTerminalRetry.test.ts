@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { nativeTurn, type NativeTurn } from "../../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
@@ -27,7 +31,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
@@ -165,7 +168,7 @@ const runDelegation = (input: {
     );
 
     return yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
@@ -175,7 +178,7 @@ const runDelegation = (input: {
           Stream.runDrain,
           Effect.forkScoped,
         );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-parent"),
         threadId: parentThreadId,
@@ -192,7 +195,7 @@ const runDelegation = (input: {
       const parentRunning = yield* watch(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("start-parent"),
         threadId: parentThreadId,
@@ -207,7 +210,7 @@ const runDelegation = (input: {
       yield* Fiber.join(parentRunning);
       const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs[0]!;
 
-      yield* orchestrator.requestDelegatedTask({
+      yield* (yield* DelegatedTaskRequests)({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId,
@@ -416,7 +419,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
     );
 
     return yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
@@ -432,7 +435,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
           yield* TestClock.adjust("1 second");
         }
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-parent"),
         threadId: stopRaceParentId,
@@ -449,7 +452,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       const parentRunning = yield* watch(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("start-parent"),
         threadId: stopRaceParentId,
@@ -464,7 +467,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       yield* Fiber.join(parentRunning);
       const parentRun = (yield* projectionReads.getThreadProjection(stopRaceParentId)).runs[0]!;
 
-      yield* orchestrator.requestDelegatedTask({
+      yield* (yield* DelegatedTaskRequests)({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId: stopRaceParentId,
@@ -491,7 +494,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       assert.equal(childRun.status, "running");
 
       // The user types a message in the child pane, then presses Stop there.
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("child-follow-up"),
         threadId: childThreadId,
@@ -502,7 +505,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         commandId: CommandId.make("child-stop"),
         threadId: childThreadId,
@@ -534,7 +537,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       );
 
       // Discarding the held message leaves the stopped run as the task's result.
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "queued-run.cancel",
         expectedRevision: 0,
         commandId: CommandId.make("child-discard"),

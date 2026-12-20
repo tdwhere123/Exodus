@@ -1,3 +1,8 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
@@ -24,7 +29,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
@@ -44,7 +49,7 @@ import {
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and recovery", (it) => {
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const threadId = ThreadId.make("runtime-layer-lifecycle-thread");
@@ -72,12 +77,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         worktreePath: null,
       };
 
-      const firstCreate = yield* orchestrator.dispatch(create);
-      const retriedCreate = yield* orchestrator.dispatch(create);
+      const firstCreate = yield* orchestrator(create);
+      const retriedCreate = yield* orchestrator(create);
       assert.equal(retriedCreate.sequence, firstCreate.sequence);
       assert.lengthOf(retriedCreate.storedEvents, 1);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.metadata.update",
         commandId: CommandId.make("runtime-layer-lifecycle-metadata"),
         threadId,
@@ -85,17 +90,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: "feature/v2",
         worktreePath: "/tmp/t3-v2-worktree",
       });
-      const staleWorkspaceUpdate = yield* orchestrator
-        .dispatch({
-          type: "thread.metadata.update",
-          commandId: CommandId.make("runtime-layer-lifecycle-stale-workspace"),
-          threadId,
-          branch: "feature/stale",
-          worktreePath: "/tmp/stale-worktree",
-          expectedWorktreePath: null,
-        })
-        .pipe(Effect.flip);
-      assert.instanceOf(staleWorkspaceUpdate, Orchestrator.OrchestratorDispatchError);
+      const staleWorkspaceUpdate = yield* orchestrator({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("runtime-layer-lifecycle-stale-workspace"),
+        threadId,
+        branch: "feature/stale",
+        worktreePath: "/tmp/stale-worktree",
+        expectedWorktreePath: null,
+      }).pipe(Effect.flip);
+      assert.instanceOf(staleWorkspaceUpdate, CommandErrors.OrchestratorDispatchError);
       const projectionAfterStaleWorkspaceUpdate =
         yield* projectionReads.getThreadProjection(threadId);
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.branch, "feature/v2");
@@ -124,7 +127,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branchPullRequest: pullRequest,
       } as const;
       const staleProjectWorkspace = yield* writeLink(staleSync).pipe(Effect.flip);
-      assert.instanceOf(staleProjectWorkspace, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(staleProjectWorkspace, CommandErrors.OrchestratorDispatchError);
       yield* moveProject(projectId, project.workspaceRoot, "2026-09-07T00:02:00.000Z");
       // Fixing the project cannot make a rejected command id valid on retry.
       assert.equal(
@@ -172,7 +175,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         },
         branchPullRequest: null,
       }).pipe(Effect.flip);
-      assert.instanceOf(stalePullRequestSync, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(stalePullRequestSync, CommandErrors.OrchestratorDispatchError);
       const staleLinkedPullRequestReplacement = yield* writeLink({
         type: "thread.pull-request.sync",
         commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-replacement"),
@@ -189,20 +192,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branchPullRequest: pullRequest,
         linkedPullRequest: pullRequest,
       }).pipe(Effect.flip);
-      assert.instanceOf(staleLinkedPullRequestReplacement, Orchestrator.OrchestratorDispatchError);
-      yield* orchestrator.dispatch({
+      assert.instanceOf(staleLinkedPullRequestReplacement, CommandErrors.OrchestratorDispatchError);
+      yield* orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("runtime-layer-lifecycle-runtime"),
         threadId,
         runtimeMode: "approval-required",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.interaction-mode.set",
         commandId: CommandId.make("runtime-layer-lifecycle-interaction"),
         threadId,
         interactionMode: "plan",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.model-selection.set",
         commandId: CommandId.make("runtime-layer-lifecycle-model"),
         threadId,
@@ -251,18 +254,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       );
 
       const preAutoProjection = yield* projectionReads.getThreadProjection(threadId);
-      const staleAutoSettle = yield* orchestrator
-        .dispatch({
-          type: "thread.auto-settle",
-          commandId: CommandId.make("runtime-layer-lifecycle-auto-settle-stale"),
-          threadId,
-          snapshotAt: DateTime.makeUnsafe(
-            DateTime.toEpochMillis(preAutoProjection.thread.updatedAt) - 1,
-          ),
-        })
-        .pipe(Effect.flip);
-      assert.instanceOf(staleAutoSettle, Orchestrator.OrchestratorDispatchError);
-      yield* orchestrator.dispatch({
+      const staleAutoSettle = yield* orchestrator({
+        type: "thread.auto-settle",
+        commandId: CommandId.make("runtime-layer-lifecycle-auto-settle-stale"),
+        threadId,
+        snapshotAt: DateTime.makeUnsafe(
+          DateTime.toEpochMillis(preAutoProjection.thread.updatedAt) - 1,
+        ),
+      }).pipe(Effect.flip);
+      assert.instanceOf(staleAutoSettle, CommandErrors.OrchestratorDispatchError);
+      yield* orchestrator({
         type: "thread.auto-settle",
         commandId: CommandId.make("runtime-layer-lifecycle-auto-settle"),
         threadId,
@@ -271,24 +272,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       const autoSettledProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(autoSettledProjection.thread.settledOverride, "settled");
       assert.isNull(autoSettledProjection.thread.activeOrderKey);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.unsettle",
         commandId: CommandId.make("runtime-layer-lifecycle-auto-unsettle"),
         threadId,
         reason: "user",
       });
       const postUnsettleProjection = yield* projectionReads.getThreadProjection(threadId);
-      const overriddenAutoSettle = yield* orchestrator
-        .dispatch({
-          type: "thread.auto-settle",
-          commandId: CommandId.make("runtime-layer-lifecycle-auto-settle-overridden"),
-          threadId,
-          snapshotAt: postUnsettleProjection.thread.updatedAt,
-        })
-        .pipe(Effect.flip);
-      assert.instanceOf(overriddenAutoSettle, Orchestrator.OrchestratorDispatchError);
+      const overriddenAutoSettle = yield* orchestrator({
+        type: "thread.auto-settle",
+        commandId: CommandId.make("runtime-layer-lifecycle-auto-settle-overridden"),
+        threadId,
+        snapshotAt: postUnsettleProjection.thread.updatedAt,
+      }).pipe(Effect.flip);
+      assert.instanceOf(overriddenAutoSettle, CommandErrors.OrchestratorDispatchError);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("runtime-layer-lifecycle-settle"),
         threadId,
@@ -297,7 +296,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.equal(settledProjection.thread.settledOverride, "settled");
       assert.isNotNull(settledProjection.thread.settledAt);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.unsettle",
         commandId: CommandId.make("runtime-layer-lifecycle-unsettle"),
         threadId,
@@ -312,7 +311,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       );
       assert.deepEqual(activeShell?.unsettledAt, activeProjection.thread.unsettledAt);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("runtime-layer-lifecycle-resettle"),
         threadId,
@@ -425,11 +424,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "admits restart continuations once and rejects a stale continuation behind newer work",
     () =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-restart-continuation");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -443,7 +442,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           branch: null,
           worktreePath: "/tmp/runtime-layer-restart",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -508,8 +507,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           dispatchMode: { type: "start_immediately" as const },
           restartContinuationOfRunId: original.id,
         };
-        yield* orchestrator.dispatch(command);
-        yield* orchestrator.dispatch(command);
+        yield* orchestrator(command);
+        yield* orchestrator(command);
         const admitted = yield* projectionReads.getThreadProjection(threadId);
         assert.lengthOf(admitted.runs, 3);
         assert.equal(admitted.runs[2]?.restartContinuationOfRunId, original.id);
@@ -523,7 +522,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           ),
           ["Exodus restarted and resumed this turn", "Continue where you left off."],
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           ...command,
           commandId: CommandId.make("restart-stale-race"),
           messageId: MessageId.make("restart-stale-race"),
@@ -548,11 +547,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "admits a restart continuation of a %s run that lost a %s: %s",
     ([status, kind, admitted]) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-restart-${status}-${kind}-source`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -566,7 +565,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           branch: null,
           worktreePath: "/tmp/runtime-layer-restart-failed",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -616,7 +615,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           ],
           effects: [],
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "agent",
           creationSource: "server",
@@ -640,11 +639,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("rejects settling a thread while a run is active", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-active-settle-thread");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -658,12 +657,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: null,
         worktreePath: "/tmp/runtime-layer-active-settle",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("runtime-layer-active-settle-initial"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -676,24 +675,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         dispatchMode: { type: "start_immediately" },
       });
 
-      const nonEmptyClaim = yield* orchestrator
-        .dispatch({
-          type: "thread.metadata.update",
-          commandId: CommandId.make("runtime-layer-active-settle-empty-claim"),
-          threadId,
-          worktreePath: "/tmp/reassigned-after-message",
-          expectedEmpty: true,
-        })
-        .pipe(Effect.flip);
-      assert.instanceOf(nonEmptyClaim, Orchestrator.OrchestratorDispatchError);
+      const nonEmptyClaim = yield* orchestrator({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("runtime-layer-active-settle-empty-claim"),
+        threadId,
+        worktreePath: "/tmp/reassigned-after-message",
+        expectedEmpty: true,
+      }).pipe(Effect.flip);
+      assert.instanceOf(nonEmptyClaim, CommandErrors.OrchestratorDispatchError);
 
-      const error = yield* orchestrator
-        .dispatch({
-          type: "thread.settle",
-          commandId: CommandId.make("runtime-layer-active-settle"),
-          threadId,
-        })
-        .pipe(Effect.flip);
+      const error = yield* orchestrator({
+        type: "thread.settle",
+        commandId: CommandId.make("runtime-layer-active-settle"),
+        threadId,
+      }).pipe(Effect.flip);
 
       assert.equal(error._tag, "OrchestratorDispatchError");
       assert.equal(error.cause, `Thread ${threadId} is still running. Stop it before settling.`);
@@ -707,7 +702,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("keeps a linked environment's sender on started and queued messages", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-linked-sender-thread");
       const linkedSender = {
@@ -715,7 +710,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId: ThreadId.make("linked-sending-agent"),
         title: "Linked sending agent",
       };
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -733,7 +728,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         ["started", "start_immediately"],
         ["queued", "queue_after_active"],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "agent",
           creationSource: "mcp",
@@ -769,13 +764,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("settles a thread its own agent settled once the turn completes", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-settle-after-run-project");
       const threadId = ThreadId.make("runtime-layer-settle-after-run-thread");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -789,7 +784,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: null,
         worktreePath: "/tmp/runtime-layer-settle-after-run",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -837,12 +832,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("settles past held automatic messages but preserves a held user queue", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-settle-automatic-queued");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -856,7 +851,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: null,
         worktreePath: "/tmp/runtime-layer-settle-automatic",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -869,7 +864,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         dispatchMode: { type: "start_immediately" },
       });
       const queueMessage = (id: string, sender: "notification" | "agent" | "scheduled" | "user") =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           ...(
             {
@@ -940,18 +935,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       const latestRun = beforeSettle.runs.reduce((latest, run) =>
         run.ordinal > latest.ordinal ? run : latest,
       );
-      const staleSettle = yield* orchestrator
-        .dispatch({
-          type: "thread.settle",
-          commandId: CommandId.make("settle-automatic-stale"),
-          threadId,
-          expectedLatestRunId: oldestRun.id,
-        })
-        .pipe(Effect.flip);
+      const staleSettle = yield* orchestrator({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-automatic-stale"),
+        threadId,
+        expectedLatestRunId: oldestRun.id,
+      }).pipe(Effect.flip);
       assert.equal(staleSettle._tag, "OrchestratorDispatchError");
       assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.settledAt);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("settle-automatic-settle"),
         threadId,
@@ -961,13 +954,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.isNotNull(settled.thread.settledAt);
       assert.isTrue(settled.runs.every((run) => run.status === "cancelled"));
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.unsettle",
         commandId: CommandId.make("settle-automatic-unsettle"),
         threadId,
         reason: "user",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -982,13 +975,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       yield* queueMessage("settle-automatic-user-queued", "user");
       yield* queueMessage("settle-automatic-agent-queued-2", "agent");
       yield* holdQueueAfterRestart("settle-automatic-restart-2");
-      const error = yield* orchestrator
-        .dispatch({
-          type: "thread.settle",
-          commandId: CommandId.make("settle-automatic-settle-2"),
-          threadId,
-        })
-        .pipe(Effect.flip);
+      const error = yield* orchestrator({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-automatic-settle-2"),
+        threadId,
+      }).pipe(Effect.flip);
       assert.equal(error._tag, "OrchestratorDispatchError");
       assert.equal(
         error.cause,
@@ -1005,7 +996,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("rejects archiving an idle parent until its delegated child completes", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("archive-delegated-parent");
@@ -1017,7 +1008,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         defaultModelSelection: null,
         createdAt: "2026-09-07T00:00:00.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1031,7 +1022,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: null,
         worktreePath: null,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -1044,7 +1035,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         dispatchMode: { type: "start_immediately" },
       });
       const parentRun = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
-      yield* orchestrator.requestDelegatedTask({
+      yield* (yield* DelegatedTaskRequests)({
         type: "delegated_task.request",
         createdBy: "agent",
         creationSource: "mcp",
@@ -1085,7 +1076,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("archive-delegated-blocked"),
         threadId,
       }).pipe(Effect.flip);
-      assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(error, CommandErrors.OrchestratorDispatchError);
       assert.equal(
         error.cause,
         `Thread ${threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
@@ -1125,11 +1116,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("cancels preparing work on archive and keeps it cancelled through replay", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-layer-archive-preparing-thread");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1143,7 +1134,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branch: null,
         worktreePath: null,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -1218,14 +1209,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           },
         },
       ] as const) {
-        const error = yield* orchestrator
-          .dispatch({
-            ...callback,
-            commandId: CommandId.make(`archive-preparing-late:${callback.type}`),
-            threadId,
-            runId: run.id,
-          })
-          .pipe(Effect.flip);
+        const error = yield* orchestrator({
+          ...callback,
+          commandId: CommandId.make(`archive-preparing-late:${callback.type}`),
+          threadId,
+          runId: run.id,
+        }).pipe(Effect.flip);
         assert.equal(error._tag, "OrchestratorDispatchError");
       }
       yield* assertCancelled;
@@ -1236,13 +1225,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("starts a wake's work clock from the run that ran before it", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-wake-work-start-thread");
       const messageId = (key: string) => MessageId.make(`runtime-layer-wake-work-start-${key}`);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1257,7 +1246,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         worktreePath: process.cwd(),
       });
       const dispatch = (key: string, wake: boolean) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           createdBy: wake ? "agent" : "user",
           creationSource: wake ? "provider" : "web",
@@ -1362,13 +1351,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "preserves queued agent and child updates but resets fresh requests (%j)",
     ({ origin, delivery }) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`work-clock-${origin}-${delivery}`);
         const originalMessageId = MessageId.make(`${threadId}-original`);
         const followUpMessageId = MessageId.make(`${threadId}-follow-up`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -1382,7 +1371,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1394,7 +1383,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        const dispatchFollowUp = orchestrator.dispatch({
+        const dispatchFollowUp = orchestrator({
           type: "message.dispatch",
           createdBy: origin === "user" ? "user" : "agent",
           creationSource: origin === "user" ? "web" : "mcp",
@@ -1506,7 +1495,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           });
         }
         if (delivery === "resume-before-stop-ends") {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queue.resume",
             commandId: CommandId.make(`${threadId}-resume`),
             threadId,
@@ -1540,7 +1529,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           );
           assert.isDefined(queued);
           assert.equal(queued.status, "queued");
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queue.resume",
             commandId: CommandId.make(`${threadId}-resume`),
             threadId,
@@ -1569,13 +1558,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "restarts a continuation that failed before its prompt, unless stopped (%s)",
     (stopped) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make(`runtime-layer-continuation-start-retry-${stopped}`);
         const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -1615,7 +1604,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
               ],
             });
           });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1644,7 +1633,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             },
           ],
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "agent",
           creationSource: "server",
@@ -1657,7 +1646,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           dispatchMode: { type: "start_immediately" },
           restartContinuationOfRunId: cut.id,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1741,7 +1730,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           processLossCount: 2,
         });
         if (stopped) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.stop",
             commandId: CommandId.make(`${threadId}:stop`),
             threadId,
@@ -1762,11 +1751,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "preserves and holds queued messages across $trigger with started=$started until explicitly resumed",
     ({ trigger, started }) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const threadId = ThreadId.make(`queue-hold-${trigger}-${started}`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -1781,7 +1770,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           worktreePath: process.cwd(),
         });
         for (const [index, text] of ["Active", "First queued", "Second queued"].entries()) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",
@@ -1879,7 +1868,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const first = queued[0]!;
         const second = started ? queued[1]! : source;
         if (started) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queued-run.edit",
             expectedRevision: 0,
             commandId: CommandId.make(`${threadId}:edit`),
@@ -1895,8 +1884,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
         };
-        yield* orchestrator.dispatch(resume);
-        yield* orchestrator.dispatch(resume);
+        yield* orchestrator(resume);
+        yield* orchestrator(resume);
         const resumed = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           resumed.runs.find((run) => run.id === (started ? first.id : second.id))?.status,
@@ -1923,7 +1912,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           // Recovery command identities include the restart timestamp.
           yield* TestClock.adjust("1 millis");
           yield* recovery.reconcile("startup");
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             ...resume,
             commandId: CommandId.make(`${threadId}:resume-again`),
           });
@@ -1951,12 +1940,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     "sends a delegated task's prompt again after a %s cut it before the provider accepted it",
     (trigger) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const outbox = yield* EffectOutbox.ExecutionOutbox;
         const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -1970,7 +1959,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1983,7 +1972,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           dispatchMode: { type: "start_immediately" },
         });
         const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs[0]!;
-        yield* orchestrator.requestDelegatedTask({
+        yield* (yield* DelegatedTaskRequests)({
           type: "delegated_task.request",
           commandId: CommandId.make(`${parentThreadId}:delegate`),
           parentThreadId,
@@ -2055,7 +2044,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         // The server stops again before the worker sent the prompt.
         yield* TestClock.adjust("1 second");
         yield* recovery.reconcile("startup");
-        yield* orchestrator.recoverDelegatedTasks;
+        yield* (yield* DelegationRecovery).recoverDelegatedTasks;
         yield* expectResent;
         assert.deepInclude(
           (yield* projectionReads.getThreadProjection(parentThreadId)).subagents[0],

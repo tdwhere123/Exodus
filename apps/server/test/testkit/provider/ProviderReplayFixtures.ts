@@ -189,7 +189,7 @@ const runFixtureProvider = Effect.fn("runOrchestratorReplayFixture")(function* <
   return result;
 });
 
-/** Replays one fixture variant through OrchestratorV2 and runs the shared output checks. */
+/** Replays one fixture variant through InternalCommandWrites and runs the shared output checks. */
 export function runReplayFixture<
   Transcript extends ProviderReplayTranscript,
   Error,
@@ -212,7 +212,9 @@ export function itRunsReplayFixtures<E>(
         .filter((provider) => provider.driver === driver)
         .map((provider) => [fixture.name, provider.driver, fixture, provider] as const),
     ),
-  )("runs %s/%s through OrchestratorV2 using deterministic replay", ([, , fixture, provider]) =>
-    run({ fixtureName: fixture.name, buildInput: fixture.buildInput, driver: provider }),
+  )(
+    "runs %s/%s through InternalCommandWrites using deterministic replay",
+    ([, , fixture, provider]) =>
+      run({ fixtureName: fixture.name, buildInput: fixture.buildInput, driver: provider }),
   );
 }

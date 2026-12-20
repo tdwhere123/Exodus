@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -25,7 +26,6 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { RuntimeRequestActor } from "../../../src/execution/engine/commands/thread/runtimeRequests.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { checkRoomUsage, createUsageRoom } from "./roomUsage.testkit.ts";
@@ -156,7 +156,7 @@ it.live(
       yield* Effect.gen(function* () {
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch();
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const bots = yield* BotService;
         const rooms = yield* RoomCrudService;
         const sql = yield* SqlClient.SqlClient;
@@ -270,15 +270,13 @@ it.live(
           );
         if (pending.event.type !== "runtime-request.updated")
           return yield* Effect.die("Expected Pi tool approval");
-        yield* orchestrator
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("invite:fixture-human-approves-pi-retry"),
-            threadId,
-            requestId: pending.event.payload.id,
-            decision: "accept",
-          })
-          .pipe(Effect.provideService(RuntimeRequestActor, "user"));
+        yield* orchestrator({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("invite:fixture-human-approves-pi-retry"),
+          threadId,
+          requestId: pending.event.payload.id,
+          decision: "accept",
+        }).pipe(Effect.provideService(RuntimeRequestActor, "user"));
 
         const messages = yield* Effect.gen(function* () {
           while (true) {
@@ -398,7 +396,7 @@ it.live(
       yield* Effect.gen(function* () {
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch();
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const sql = yield* SqlClient.SqlClient;
         const events = yield* OrchestrationEventStore;
         const { commits } = yield* events.subscribeExodusCommits;
@@ -446,15 +444,13 @@ it.live(
         `,
         ).toEqual([{ botId: coordinator.botId }]);
         expect(yield* listRoomTimelineMessages({ roomId: room.roomId })).toHaveLength(1);
-        yield* orchestrator
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("fixture-human-accepts-first-actual-invitation"),
-            threadId: binding.threadId,
-            requestId: pending.event.payload.id,
-            decision: "accept",
-          })
-          .pipe(Effect.provideService(RuntimeRequestActor, "user"));
+        yield* orchestrator({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("fixture-human-accepts-first-actual-invitation"),
+          threadId: binding.threadId,
+          requestId: pending.event.payload.id,
+          decision: "accept",
+        }).pipe(Effect.provideService(RuntimeRequestActor, "user"));
 
         const committed = yield* Effect.gen(function* () {
           while (true) {
@@ -556,7 +552,7 @@ it.live.each(["accept", "decline"] as const)(
       yield* Effect.gen(function* () {
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch();
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const sql = yield* SqlClient.SqlClient;
         const events = yield* OrchestrationEventStore;
         const { commits } = yield* events.subscribeExodusCommits;
@@ -599,15 +595,13 @@ it.live.each(["accept", "decline"] as const)(
         ) => {
           if (pending.event.type !== "runtime-request.updated")
             return Effect.die("Missing actual Pi request");
-          return orchestrator
-            .dispatch({
-              type: "runtime-request.respond",
-              commandId: CommandId.make(decision + ":" + pending.event.payload.id),
-              threadId,
-              requestId: pending.event.payload.id,
-              decision,
-            })
-            .pipe(Effect.provideService(RuntimeRequestActor, "user"));
+          return orchestrator({
+            type: "runtime-request.respond",
+            commandId: CommandId.make(decision + ":" + pending.event.payload.id),
+            threadId,
+            requestId: pending.event.payload.id,
+            decision,
+          }).pipe(Effect.provideService(RuntimeRequestActor, "user"));
         };
         const sent = yield* dispatch({
           command: RoomSendMessageCommand,

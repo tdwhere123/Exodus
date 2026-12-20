@@ -8,8 +8,6 @@ import {
   isOlderSettledThreadShell,
   type OrchestrationV2ArchivedShellSnapshot,
   type OrchestrationV2OlderSettledCursor,
-  type OrchestrationV2SearchThreadsInput,
-  type OrchestrationV2SearchThreadsResult,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
@@ -239,7 +237,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     error: null,
   });
   const emptyPageRows = Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([]);
-  const emptySearch = Atom.make(AsyncResult.initial<OrchestrationV2SearchThreadsResult, unknown>());
   return {
     olderSettledAtom: (_environmentId: EnvironmentId) => emptyOlderAtom,
     shelfAtom: (
@@ -249,8 +246,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     pagesAtom: (_scope: OlderSettledScope, _pages: number) => emptyPagesAtom,
     pageRowsAtom: (_scope: OlderSettledScope, _pages: number) => emptyPageRows,
     rowsKey: (scope: OlderSettledScope, pages: number) => `${scope.environmentId}:${pages}`,
-    searchAtom: (_environmentId: EnvironmentId, _search: OrchestrationV2SearchThreadsInput) =>
-      emptySearch,
   };
 }
 

@@ -1,9 +1,10 @@
+import type { InternalCommandWrites } from "../../commands/router/commandWrites.ts";
 import type { OrchestrationV2Command, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.ts";
-import * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import { DispatchTargetProject } from "../../commands/router/context.ts";
 import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ThreadWorktreeRestore } from "../../../../workspace/files/leases/restoreMissingWorktree.ts";
@@ -24,14 +25,14 @@ export const makeThreadMessageCommands = ({
   getProjectThreadRecords,
   hasReceipt,
   dispatch,
-  orchestrator,
+  writeCommand,
   receipts,
   worktreeRestore,
 }: Pick<
   ThreadManagementServiceShape,
   "getThreadRecords" | "getProjectThreadRecords" | "hasReceipt" | "dispatch"
 > & {
-  readonly orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">;
+  readonly writeCommand: InternalCommandWrites["Service"];
   readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
   readonly worktreeRestore: ThreadWorktreeRestore["Service"];
 }) => {
@@ -121,7 +122,7 @@ export const makeThreadMessageCommands = ({
       ...(mode === "auto" ? { deliveryIntent: "auto" } : {}),
       createdBy: input.createdBy,
       creationSource: input.creationSource,
-    }).pipe(Effect.provideService(Orchestrator.DispatchTargetProject, input.projectId));
+    }).pipe(Effect.provideService(DispatchTargetProject, input.projectId));
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       turnItemTypes: ["user_message"],
@@ -186,7 +187,7 @@ export const makeThreadMessageCommands = ({
       .pipe(Effect.orElseSucceed(() => Option.none()));
     const anyRun = records.runs[0];
     if (Option.isSome(receipt) && receipt.value.status === "accepted" && anyRun !== undefined) {
-      const replayed = yield* orchestrator.dispatch({
+      const replayed = yield* writeCommand({
         type: "run.output.submit",
         commandId: input.commandId,
         threadId: input.threadId,

@@ -74,7 +74,6 @@ const thread = (
     readonly subagentOf?: ThreadId;
     readonly sideChatOf?: ThreadId;
     readonly title?: string;
-    readonly settledAt?: DateTime.Utc;
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
   } = {},
@@ -117,8 +116,8 @@ const thread = (
     createdAt: at(0),
     updatedAt: at(0),
     archivedAt: overrides.archivedAt ?? null,
-    settledOverride: overrides.settledAt === undefined ? null : "settled",
-    settledAt: overrides.settledAt ?? null,
+    settledOverride: null,
+    settledAt: null,
     lastVisitedAt: null,
     deletedAt: overrides.deletedAt ?? null,
   },
@@ -1143,70 +1142,8 @@ it.layer(layerTest)("ThreadSearch across scripts and without the index", (it) =>
   );
 });
 
-it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
-  it.effect("returns older settled title matches in scope, then older message hits", () =>
-    Effect.gen(function* () {
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const search = yield* ThreadSearch.ThreadSearch;
-      const project = ProjectId.make("project:kestrel");
-      const other = ProjectId.make("project:kestrel-other");
-      yield* createProject(project);
-      yield* createProject(other);
-      const id = (name: string) => ThreadId.make(`thread:kestrel-${name}`);
-      const old = at(10);
-      yield* Effect.forEach(
-        [
-          thread(id("old"), project, { title: "Kestrel nest", settledAt: old }),
-          thread(id("recent"), project, { title: "Kestrel nest", settledAt: at(50) }),
-          thread(id("open"), project, { title: "Kestrel nest" }),
-          thread(id("child"), project, { title: "Kestrel nest", subagentOf: id("old") }),
-          thread(id("elsewhere"), other, { title: "Kestrel nest", settledAt: old }),
-          thread(id("note"), project, { title: "Unrelated", settledAt: old }),
-          thread(id("new-note"), project, { title: "Unrelated", settledAt: at(50) }),
-          thread(id("archived"), project, {
-            title: "Kestrel nest",
-            settledAt: old,
-            archivedAt: old,
-          }),
-          thread(id("archived-note"), project, {
-            title: "Unrelated",
-            settledAt: old,
-            archivedAt: old,
-          }),
-        ],
-        projections.apply,
-        { discard: true },
-      );
-      const before = DateTime.formatIso(at(30));
-      const messageThreadIds = [id("new-note"), id("note"), id("archived-note"), id("old")];
-      assert.sameMembers(
-        [...(yield* search.searchOlderSettled({ query: "kestrel", before, messageThreadIds }))],
-        [id("old"), id("elsewhere"), id("note")],
-      );
-      // The scope applies to titles and message hits; message hits follow the titles in order.
-      assert.deepEqual(
-        yield* search.searchOlderSettled({
-          query: "kestrel",
-          before,
-          projectIds: [project],
-          messageThreadIds: [id("elsewhere"), ...messageThreadIds],
-        }),
-        [id("old"), id("note")],
-      );
-      // A palette also matches the environment's name.
-      assert.include(
-        yield* search.searchOlderSettled({
-          query: "laptop unrelated",
-          before,
-          environmentLabel: "Laptop",
-          messageThreadIds: [],
-        }),
-        id("note"),
-      );
-    }),
-  );
-
-  it.effect("matches the branch and linked pull requests, like the palette", () =>
+it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
+  it.effect("matches linked and branch pull requests", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const search = yield* ThreadSearch.ThreadSearch;
@@ -1224,12 +1161,10 @@ it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
         [
           thread(branch, project, {
             title: "Heron",
-            settledAt: at(10),
             branchPullRequest: pullRequest(4101),
           }),
           thread(linked, project, {
             title: "Heron",
-            settledAt: at(10),
             linkedPullRequest: pullRequest(4202),
           }),
         ],
@@ -1237,79 +1172,14 @@ it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
         { discard: true },
       );
       const find = (query: string) =>
-        search.searchOlderSettled({
-          query,
-          before: DateTime.formatIso(at(30)),
-          messageThreadIds: [],
-        });
+        Effect.map(search.searchThreads({ query }), ({ matches }) =>
+          matches.map((match) => match.threadId),
+        );
       assert.deepEqual(yield* find("#4101"), [branch]);
       assert.deepEqual(yield* find("acme/heron#4202"), [linked]);
     }),
   );
-});
 
-it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
-  it.effect("adds older settled rows to message hits, or alone for titles only", () =>
-    Effect.gen(function* () {
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const search = yield* ThreadSearch.ThreadSearch;
-      const sql = yield* SqlClient.SqlClient;
-      const project = ProjectId.make("project:plover");
-      yield* createProject(project);
-      const old = ThreadId.make("thread:plover-old");
-      const recent = ThreadId.make("thread:plover-recent");
-      yield* Effect.forEach(
-        [
-          thread(old, project, { title: "Plover nest", settledAt: at(10) }),
-          thread(recent, project, { title: "Plover nest", settledAt: at(50) }),
-          message(recent, "plover-note", "user", "a plover note", { minute: 2 }),
-        ],
-        projections.apply,
-        { discard: true },
-      );
-      const run = (request: { readonly titlesOnly?: boolean }) =>
-        ThreadSearch.searchThreadsWithOlderSettledRows({
-          request: { query: "plover", olderSettledBefore: DateTime.formatIso(at(30)), ...request },
-          search: search.search,
-          searchOlderSettled: search.searchOlderSettled,
-          sql,
-          readThreads: (threadIds) =>
-            projections.readShellSnapshot({ location: "active", threadIds }),
-          latestSequence: Effect.succeed(7),
-        });
-      const withMessages = yield* run({});
-      assert.deepEqual(
-        withMessages.matches.map((match) => match.threadId),
-        [recent],
-      );
-      assert.equal(withMessages.snapshotSequence, 7);
-      assert.deepEqual(
-        withMessages.threads?.map((row) => row.id),
-        [old],
-      );
-      const titles = yield* run({ titlesOnly: true });
-      assert.deepEqual(titles.matches, []);
-      assert.deepEqual(
-        titles.threads?.map((row) => row.id),
-        [old],
-      );
-      // Without the cut it is the plain message search.
-      assert.isUndefined(
-        (yield* ThreadSearch.searchThreadsWithOlderSettledRows({
-          request: { query: "plover" },
-          search: search.search,
-          searchOlderSettled: search.searchOlderSettled,
-          sql,
-          readThreads: (threadIds) =>
-            projections.readShellSnapshot({ location: "active", threadIds }),
-          latestSequence: Effect.succeed(7),
-        })).threads,
-      );
-    }),
-  );
-});
-
-it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
   it.effect("keeps room for a message-only thread behind many titled ones", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

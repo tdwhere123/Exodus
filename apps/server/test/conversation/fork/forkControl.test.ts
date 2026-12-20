@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -28,7 +29,6 @@ import {
   insertForkConversationAndBindingInTx,
   insertForkRowAndBuildChangesInTx,
 } from "../../../src/conversation/fork/forkStore.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as NativeReceipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import { layerFromAdapters } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -70,7 +70,7 @@ const seedFork = Effect.fn("ForkControlTest.seedFork")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const admission = yield* CommandAdmission;
   const threads = yield* BindingExecution;
-  const orchestrator = yield* OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   yield* Fixture.seedMainBot();
   const now = "2026-11-26T00:00:00.000Z";
   const fork = {
@@ -100,7 +100,7 @@ const seedFork = Effect.fn("ForkControlTest.seedFork")(function* () {
     ),
   );
   yield* Fixture.grantProject("fork-project-grant");
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("fork-thread-create"),
     threadId,
@@ -118,13 +118,13 @@ const seedFork = Effect.fn("ForkControlTest.seedFork")(function* () {
 });
 
 const send = Effect.fn("ForkControlTest.send")(function* (
-  orchestrator: OrchestratorV2["Service"],
+  orchestrator: InternalCommandWrites["Service"],
   text: string,
   type: "start_immediately" | "queue_after_active",
 ) {
   const fullProjectionReads = yield* ThreadManagement.ThreadManagementService;
   const messageId = MessageId.make(text);
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "message.dispatch",
     commandId: CommandId.make(text),
     threadId,

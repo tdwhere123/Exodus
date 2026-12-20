@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -20,7 +21,6 @@ import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -50,7 +50,7 @@ const threadManagement = ThreadManagementService.layer.pipe(
 );
 
 const createWaitRun = Effect.fn("test.createWaitRun")(function* (status: "running" | "cancelled") {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const sink = yield* EventSinkV2;
   const outbox = yield* EffectOutbox.ExecutionOutbox;
   const service = yield* ThreadManagementService.ThreadManagementService;
@@ -61,7 +61,7 @@ const createWaitRun = Effect.fn("test.createWaitRun")(function* (status: "runnin
   const instanceId = ProviderInstanceId.make("pi");
   const modelSelection = { instanceId, model: "test-model" };
   const now = yield* DateTime.now;
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId,
     projectId,

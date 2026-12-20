@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import {
   ProjectionStoreThreadNotFoundError,
@@ -40,7 +41,6 @@ import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWo
 import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import {
@@ -86,7 +86,7 @@ it.effect.each(forkCases)(
   "bounds $driver context when continuing a fork of a $status run",
   ({ driver, status, instanceId, modelSelection, layer }) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
@@ -100,7 +100,7 @@ it.effect.each(forkCases)(
       const grandparentThreadId = ThreadId.make("fork-boundary-grandparent");
       const grandparentRunId = RunId.make("fork-boundary-grandparent-run");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-grandparent"),
         threadId: grandparentThreadId,
@@ -128,7 +128,7 @@ it.effect.each(forkCases)(
         status: "completed",
         text: "GRANDPARENT_MARKER",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.fork",
         commandId: CommandId.make("fork-grandparent"),
         sourceThreadId: grandparentThreadId,
@@ -277,7 +277,7 @@ it.effect.each(forkCases)(
           ],
         });
       }
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.fork",
         commandId: CommandId.make("fork-source"),
         sourceThreadId,
@@ -286,7 +286,7 @@ it.effect.each(forkCases)(
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("continue-fork"),
         threadId: targetThreadId,
@@ -344,7 +344,7 @@ it.effect.each([
     const claude = adapter("claudeAgent");
     const target = execution === "portable_context" ? adapter("codex") : claude;
     return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -356,7 +356,7 @@ it.effect.each([
       const userMessageId = MessageId.make("fork-compact-source-message");
       const sourceSelection = { instanceId: claude.instanceId, model: "test-model" };
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("fork-compact-create-source"),
         threadId: sourceThreadId,
@@ -477,7 +477,7 @@ it.effect.each([
           },
         ],
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.fork",
         commandId: CommandId.make("fork-compact-fork"),
         sourceThreadId,
@@ -486,7 +486,7 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("fork-compact-compact"),
         threadId: targetThreadId,
@@ -695,8 +695,8 @@ const writeRunlessMessage = (threadId: ThreadId, text: string) =>
 
 const createParent = (threadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make(`${threadId}:create`),
       threadId,
@@ -714,8 +714,8 @@ const createParent = (threadId: ThreadId) =>
 
 const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    return yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    return yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make(commandId),
       sourceThreadId,
@@ -733,8 +733,8 @@ const askSideChat = (
   modelSelection?: (typeof forkCases)[number]["modelSelection"],
 ) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make(commandId),
       threadId,
@@ -750,7 +750,7 @@ const askSideChat = (
 
 it.effect("resolves an explicit checkpoint fork to its source run", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
@@ -790,7 +790,7 @@ it.effect("resolves an explicit checkpoint fork to its source run", () =>
         },
       ],
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make("checkpoint-fork"),
       sourceThreadId: parentId,
@@ -806,7 +806,7 @@ it.effect("resolves an explicit checkpoint fork to its source run", () =>
 
 it.effect("a fresh send in a fork that has not run yet starts without the fork's context", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const parentId = ThreadId.make("fresh-fork-parent");
     const forkId = ThreadId.make("fresh-fork-child");
@@ -819,7 +819,7 @@ it.effect("a fresh send in a fork that has not run yet starts without the fork's
       text: "Work",
       stable: true,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make("fresh-fork"),
       sourceThreadId: parentId,
@@ -828,23 +828,21 @@ it.effect("a fresh send in a fork that has not run yet starts without the fork's
       createdBy: "user",
       creationSource: "web",
     });
-    const scheduled = yield* orchestrator
-      .dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("fresh-fork-scheduled"),
-        threadId: forkId,
-        messageId: MessageId.make("fresh-fork-scheduled"),
-        scheduledTaskId: ScheduledTaskId.make("fresh-fork-task"),
-        text: "Scheduled",
-        attachments: [],
-        freshContext: true,
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(Effect.flip);
+    const scheduled = yield* orchestrator({
+      type: "message.dispatch",
+      commandId: CommandId.make("fresh-fork-scheduled"),
+      threadId: forkId,
+      messageId: MessageId.make("fresh-fork-scheduled"),
+      scheduledTaskId: ScheduledTaskId.make("fresh-fork-task"),
+      text: "Scheduled",
+      attachments: [],
+      freshContext: true,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
     assert.include(String(scheduled.cause), "still being applied");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("fresh-fork-send"),
       threadId: forkId,
@@ -876,7 +874,7 @@ it.effect.each([
   },
 ] as const)("$name", ({ scheduled }) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const key = scheduled ? "queued-scheduled-side-chat" : "queued-fresh-side-chat";
@@ -893,7 +891,7 @@ it.effect.each([
     });
     yield* forkSideChat(`${key}-fork`, parentId, sideChatId);
     const send = (name: string, freshContext = false) =>
-      orchestrator.dispatch({
+      orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make(`${key}-${name}`),
         threadId: sideChatId,
@@ -931,7 +929,7 @@ it.effect.each([
     yield* send("fresh", true);
     // The first run fails before its provider forks the parent's session.
     yield* settle("first", "failed");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "queue.resume",
       commandId: CommandId.make(`${key}-resume`),
       threadId: sideChatId,
@@ -996,7 +994,7 @@ it.effect("a side chat of a busy parent points history recovery at the parent", 
 
 it.effect("a side chat of an idle parent still starts with the framing note", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const parentId = ThreadId.make("side-chat-idle-parent");
     const sideChatId = ThreadId.make("side-chat-idle-child");
@@ -1030,7 +1028,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       (yield* projectionReads.getThreadProjection(sideChatId)).thread.runtimeMode,
       "full-access",
     );
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.runtime-mode.set",
       commandId: CommandId.make("side-chat-parent-mode-change"),
       threadId: parentId,
@@ -1040,7 +1038,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       (yield* projectionReads.getThreadProjection(sideChatId)).thread.runtimeMode,
       "full-access",
     );
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.runtime-mode.set",
       commandId: CommandId.make("side-chat-child-mode-change"),
       threadId: sideChatId,
@@ -1393,7 +1391,7 @@ it.effect(
 
 it.effect("a side chat opened during the parent's first turn starts from a digest", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const grandparentId = ThreadId.make("side-chat-busy-grandparent");
     const grandparentRunId = RunId.make("side-chat-busy-grandparent-run");
@@ -1408,7 +1406,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       text: "GRANDPARENT_MARKER",
       stable: true,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make("side-chat-busy-parent-fork"),
       sourceThreadId: grandparentId,
@@ -1440,7 +1438,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       text: "PARENT_QUEUED_MARKER",
     });
     const fork = (commandId: string, sourceThreadId: ThreadId, targetThreadId: ThreadId) =>
-      orchestrator.dispatch({
+      orchestrator({
         type: "thread.fork",
         commandId: CommandId.make(commandId),
         sourceThreadId,
@@ -1473,32 +1471,28 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       Effect.flip,
     );
     assert.equal(ontoExisting._tag, "OrchestratorThreadAlreadyExistsError");
-    const plainOntoExisting = yield* orchestrator
-      .dispatch({
-        type: "thread.fork",
-        commandId: CommandId.make("side-chat-busy-plain-onto-existing"),
-        sourceThreadId: parentId,
-        targetThreadId: sideChatId,
-        sourcePoint: { type: "latest_stable" },
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(Effect.flip);
+    const plainOntoExisting = yield* orchestrator({
+      type: "thread.fork",
+      commandId: CommandId.make("side-chat-busy-plain-onto-existing"),
+      sourceThreadId: parentId,
+      targetThreadId: sideChatId,
+      sourcePoint: { type: "latest_stable" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
     assert.equal(plainOntoExisting._tag, "OrchestratorThreadAlreadyExistsError");
-    const busyMergeBack = yield* orchestrator
-      .dispatch({
-        type: "thread.merge_back",
-        commandId: CommandId.make("side-chat-busy-merge-back"),
-        sourceThreadId: sideChatId,
-        targetThreadId: parentId,
-        sourcePoint: { type: "latest_stable" },
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(Effect.flip);
+    const busyMergeBack = yield* orchestrator({
+      type: "thread.merge_back",
+      commandId: CommandId.make("side-chat-busy-merge-back"),
+      sourceThreadId: sideChatId,
+      targetThreadId: parentId,
+      sourcePoint: { type: "latest_stable" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
     assert.include(String(busyMergeBack.cause), "No stable source run");
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("side-chat-busy-first-message"),
       threadId: sideChatId,
@@ -1544,7 +1538,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
 
 it.effect("merge-back rejects a second fork's context until the first is consumed", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const parentId = ThreadId.make("merge-back-guard-parent");
     const parentRunId = RunId.make("merge-back-guard-parent-run");
@@ -1560,7 +1554,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
       Effect.gen(function* () {
         const threadId = ThreadId.make(`merge-back-guard-${name}`);
         const runId = RunId.make(`merge-back-guard-${name}-run`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.fork",
           commandId: CommandId.make(`merge-back-guard-fork-${name}`),
           sourceThreadId: parentId,
@@ -1574,7 +1568,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
         return { threadId, runId };
       });
     const mergeBack = (commandId: string, fork: { threadId: ThreadId; runId: RunId }) =>
-      orchestrator.dispatch({
+      orchestrator({
         type: "thread.merge_back",
         commandId: CommandId.make(commandId),
         sourceThreadId: fork.threadId,
@@ -1587,20 +1581,18 @@ it.effect("merge-back rejects a second fork's context until the first is consume
     const second = yield* forkAndRun("second");
 
     yield* mergeBack("merge-back-guard-first", first);
-    const refusedFresh = yield* orchestrator
-      .dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("merge-back-guard-fresh-send"),
-        threadId: parentId,
-        messageId: MessageId.make("merge-back-guard-fresh-send"),
-        text: "Start over",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        freshContext: true,
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(Effect.flip);
+    const refusedFresh = yield* orchestrator({
+      type: "message.dispatch",
+      commandId: CommandId.make("merge-back-guard-fresh-send"),
+      threadId: parentId,
+      messageId: MessageId.make("merge-back-guard-fresh-send"),
+      text: "Start over",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      freshContext: true,
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
     assert.include(
       String(refusedFresh.cause),
       "Send a message without /clear to apply the merged context first.",
@@ -1611,7 +1603,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
     // That pending merge-back targets the parent, so it does not block one into `first`.
     const nested = { threadId: ThreadId.make("merge-back-guard-nested") };
     const nestedRunId = RunId.make("merge-back-guard-nested-run");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make("merge-back-guard-fork-nested"),
       sourceThreadId: first.threadId,
@@ -1627,7 +1619,7 @@ it.effect("merge-back rejects a second fork's context until the first is consume
       status: "completed",
       text: "nested",
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.merge_back",
       commandId: CommandId.make("merge-back-guard-nested"),
       sourceThreadId: nested.threadId,
@@ -1719,7 +1711,7 @@ const queuedMergeBackCapture = (
 
 const seedQueuedMergeBack = (prefix: string) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const parentId = ThreadId.make(`${prefix}-parent`);
     const parentBaseRunId = RunId.make(`${prefix}-parent-base`);
     const parentBusyRunId = RunId.make(`${prefix}-parent-busy`);
@@ -1742,7 +1734,7 @@ const seedQueuedMergeBack = (prefix: string) =>
       text: "Parent still working",
       stable: true,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make(`${prefix}-fork`),
       sourceThreadId: parentId,
@@ -1760,7 +1752,7 @@ const seedQueuedMergeBack = (prefix: string) =>
       text: "MERGE_BACK_QUEUED_MARKER",
       stable: true,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.merge_back",
       commandId: CommandId.make(`${prefix}-transfer`),
       sourceThreadId: forkId,
@@ -1799,7 +1791,7 @@ const finishBusyRunAndWaitForQueueReaction = Effect.fn(
 it.effect("queued parent message delivers merge-back after the busy run finishes", () => {
   const { started, layer } = queuedMergeBackCapture("queued-merge-back-delivery");
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back");
@@ -1809,26 +1801,24 @@ it.effect("queued parent message delivers merge-back after the busy run finishes
       "pending",
     );
 
-    const refusedFresh = yield* orchestrator
-      .dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("queued-merge-back-fresh"),
-        threadId: parentId,
-        messageId: MessageId.make("queued-merge-back-fresh"),
-        text: "Start over",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        freshContext: true,
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(Effect.flip);
+    const refusedFresh = yield* orchestrator({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-fresh"),
+      threadId: parentId,
+      messageId: MessageId.make("queued-merge-back-fresh"),
+      text: "Start over",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      freshContext: true,
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.flip);
     assert.include(
       String(refusedFresh.cause),
       "Send a message without /clear to apply the merged context first.",
     );
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-consume"),
       threadId: parentId,
@@ -1897,10 +1887,10 @@ it.effect("queued parent message delivers merge-back after the busy run finishes
 
 it.effect("cancelling a queued parent message releases merge-back for retry", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const { parentId } = yield* seedQueuedMergeBack("queued-merge-back-cancel");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-cancel-queue"),
       threadId: parentId,
@@ -1919,7 +1909,7 @@ it.effect("cancelling a queued parent message releases merge-back for retry", ()
       "pending",
     );
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "queued-run.cancel",
       commandId: CommandId.make("queued-merge-back-cancel"),
       threadId: parentId,
@@ -1936,7 +1926,7 @@ it.effect("cancelling a queued parent message releases merge-back for retry", ()
     );
     assert.equal(cancelledHandoff?.status, "superseded");
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-retry"),
       threadId: parentId,
@@ -1984,9 +1974,9 @@ const completeBusyRun = (threadId: ThreadId, runId: RunId) =>
 
 const queueParentMergeBackMessage = (parentId: ThreadId, commandId: string) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make(commandId),
       threadId: parentId,
@@ -2006,7 +1996,7 @@ const queueParentMergeBackMessage = (parentId: ThreadId, commandId: string) =>
 it.effect("archiving releases queued merge-back before the restored thread can send", () => {
   const { started, startedRunIds, layer } = queuedMergeBackCapture("queued-merge-back-archive");
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-archive");
@@ -2058,7 +2048,7 @@ it.effect("archiving releases queued merge-back before the restored thread can s
       threadId: parentId,
     });
     const messageId = MessageId.make("queued-merge-back-archive-retry");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-archive-retry"),
       threadId: parentId,
@@ -2144,7 +2134,7 @@ it.effect("archiving after the queue claim preserves the original merge-back on 
 it.effect("queue.clear releases a reserved merge-back so a later turn does not inject it", () => {
   const { started, layer } = queuedMergeBackCapture("queued-merge-back-clear");
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -2176,7 +2166,7 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
         },
       ],
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "queue.clear",
       commandId: CommandId.make("queued-merge-back-clear"),
       threadId: parentId,
@@ -2196,7 +2186,7 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
     const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
       threadId: parentId,
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-clear-retry"),
       threadId: parentId,
@@ -2243,7 +2233,7 @@ it.effect(
     const control = { failCapabilities: false };
     const { started, layer } = queuedMergeBackCapture("queued-merge-back-fail", control);
     return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-fail");
@@ -2274,7 +2264,7 @@ it.effect(
       const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
         threadId: parentId,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("queued-merge-back-fail-retry"),
         threadId: parentId,
@@ -2322,7 +2312,7 @@ it.effect(
   () => {
     const { started, layer } = queuedMergeBackCapture("queued-merge-back-supersede");
     return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
@@ -2352,7 +2342,7 @@ it.effect(
         text: "MERGE_BACK_AFTER_SOURCE_POINT",
         stable: true,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.merge_back",
         commandId: CommandId.make("queued-merge-back-supersede-newer"),
         sourceThreadId: forkId,
@@ -2424,7 +2414,7 @@ it.effect(
   () => {
     const { started, layer } = queuedMergeBackCapture("queued-merge-back-unresolvable");
     return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
@@ -2450,17 +2440,15 @@ it.effect(
         status: "completed",
         text: "MERGE_BACK_UNRESOLVABLE_MARKER",
       });
-      const refused = yield* orchestrator
-        .dispatch({
-          type: "thread.merge_back",
-          commandId: CommandId.make("queued-merge-back-unresolvable-newer"),
-          sourceThreadId: forkId,
-          targetThreadId: parentId,
-          sourcePoint: { type: "run", runId: unresolvableForkRunId },
-          createdBy: "user",
-          creationSource: "web",
-        })
-        .pipe(Effect.flip);
+      const refused = yield* orchestrator({
+        type: "thread.merge_back",
+        commandId: CommandId.make("queued-merge-back-unresolvable-newer"),
+        sourceThreadId: forkId,
+        targetThreadId: parentId,
+        sourcePoint: { type: "run", runId: unresolvableForkRunId },
+        createdBy: "user",
+        creationSource: "web",
+      }).pipe(Effect.flip);
       assert.equal(refused._tag, "OrchestratorDispatchError");
       assert.include(String(refused.cause), "no resolvable provider thread");
 
@@ -2590,7 +2578,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
       }),
   };
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -2601,7 +2589,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
     const sourceRunId = RunId.make("fork-missing-source-run");
     const userMessageId = MessageId.make("fork-missing-source-message");
 
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("fork-missing-create-source"),
       threadId: sourceThreadId,
@@ -2697,7 +2685,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
         },
       ],
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.fork",
       commandId: CommandId.make("fork-missing-fork"),
       sourceThreadId,
@@ -2706,7 +2694,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
       createdBy: "user",
       creationSource: "web",
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("fork-missing-continue"),
       threadId: targetThreadId,

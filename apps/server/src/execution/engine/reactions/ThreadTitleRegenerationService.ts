@@ -27,7 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TextGeneration from "../../provider/text-generation/TextGeneration.ts";
 import { ThreadTitleWrites } from "../commands/title/threadTitle.ts";
-import type { OrchestratorV2Error } from "../commands/router/Orchestrator.ts";
+import type { OrchestratorV2Error } from "../../kernel/commandErrors.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import {
   forkInheritedRunOrdinals,

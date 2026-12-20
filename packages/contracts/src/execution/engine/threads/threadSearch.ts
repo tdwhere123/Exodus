@@ -5,7 +5,6 @@ import {
   MessageId,
   ProjectId,
   ThreadId,
-  TrimmedNonEmptyString,
   TrimmedString,
 } from "../../../protocol/identity/baseSchemas.ts";
 
@@ -50,11 +49,3 @@ export const OrchestrationSearchThreadsResult = Schema.Struct({
   matches: Schema.Array(OrchestrationThreadSearchMatch),
 });
 export type OrchestrationSearchThreadsResult = typeof OrchestrationSearchThreadsResult.Type;
-
-export class OrchestrationSearchThreadsError extends Schema.TaggedError<OrchestrationSearchThreadsError>()(
-  "OrchestrationSearchThreadsError",
-  {
-    message: TrimmedNonEmptyString,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}

@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
@@ -54,7 +55,6 @@ import * as ServerActivation from "../../../../src/platform/lifecycle/serverActi
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSettlementService from "../../../../src/execution/engine/reactions/ThreadSettlementService.ts";
 
@@ -641,7 +641,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
       );
     });
 
-  const dispatch: Orchestrator.OrchestratorV2Shape["dispatch"] = (command) => {
+  const dispatch: InternalCommandWrites["Service"] = (command) => {
     if (command.type !== "thread.auto-settle") {
       return Effect.die(new Error(`Unexpected command: ${command.type}`));
     }
@@ -716,9 +716,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         Stream.tap((event) => Queue.offer(observedEvents, event.id)),
       ),
     ),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      dispatch,
-    }),
+    Layer.succeed(InternalCommandWrites, dispatch),
     Layer.mock(TerminalManager.TerminalManager)({
       closeOnSettle: (input) =>
         Queue.offer(closedIdle, input).pipe(Effect.andThen(options.onCloseIdle?.() ?? Effect.void)),

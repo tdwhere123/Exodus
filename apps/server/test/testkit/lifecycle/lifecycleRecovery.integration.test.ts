@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { it } from "@effect/vitest";
@@ -47,7 +48,6 @@ import { expect } from "vite-plus/test";
 
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
@@ -551,7 +551,7 @@ const provisionObservationMain = Effect.fn("LifecycleRecoveryFixture.provisionOb
     const bots = yield* BotService;
     const projects = yield* ProjectService;
     const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-    const orchestrator = yield* OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const sql = yield* SqlClient.SqlClient;
     const projectId = ProjectId.make("boot-observation");
     const threadId = ThreadId.make("boot-main");
@@ -591,7 +591,7 @@ const provisionObservationMain = Effect.fn("LifecycleRecoveryFixture.provisionOb
       INSERT INTO exodus_current_bindings (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
       VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', 1, ${now})
     `;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("boot-main-thread"),
       threadId,

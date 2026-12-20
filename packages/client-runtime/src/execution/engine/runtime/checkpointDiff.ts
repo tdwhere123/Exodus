@@ -1,12 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationGetFullThreadDiffResult,
-  OrchestrationGetTurnDiffResult,
-} from "@exodus/contracts/workspace";
+import type { OrchestrationGetTurnDiffResult } from "@exodus/contracts/workspace";
 
-export type CheckpointDiffResult =
-  | OrchestrationGetTurnDiffResult
-  | OrchestrationGetFullThreadDiffResult;
+export type CheckpointDiffResult = OrchestrationGetTurnDiffResult;
 
 export interface CheckpointDiffState {
   readonly data: CheckpointDiffResult | null;

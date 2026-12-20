@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -43,14 +47,13 @@ import * as Stream from "effect/Stream";
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
-} from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+} from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -1544,12 +1547,12 @@ describe("OrchestratorMcpService thread stop", () => {
         ),
       );
       yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const send = (text: string, type: "start_immediately" | "queue_after_active") =>
-          orchestrator.dispatch({
+          orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make(`send:${text}`),
             threadId,
@@ -1560,7 +1563,7 @@ describe("OrchestratorMcpService thread stop", () => {
             createdBy: "user",
             creationSource: "web",
           });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make("create"),
           threadId,
@@ -1601,7 +1604,7 @@ describe("OrchestratorMcpService thread stop", () => {
           Stream.runDrain,
           Effect.forkScoped,
         );
-        yield* orchestrator.requestDelegatedTask({
+        yield* (yield* DelegatedTaskRequests)({
           type: "delegated_task.request",
           commandId: CommandId.make("delegate"),
           parentThreadId: threadId,
@@ -2075,7 +2078,7 @@ describe("OrchestratorMcpService thread stop", () => {
           ),
         );
         yield* Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2094,7 +2097,7 @@ describe("OrchestratorMcpService thread stop", () => {
             issuedAt: 0,
           };
 
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             commandId: CommandId.make("never-real:create"),
             threadId: realThreadId,
@@ -2108,7 +2111,7 @@ describe("OrchestratorMcpService thread stop", () => {
             createdBy: "user",
             creationSource: "web",
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make("never-real:start"),
             threadId: realThreadId,
@@ -2122,7 +2125,7 @@ describe("OrchestratorMcpService thread stop", () => {
           yield* worker.drain();
           const parentBefore = yield* projectionReads.getThreadProjection(realThreadId);
           const runningRun = parentBefore.runs[0]!;
-          yield* orchestrator.requestDelegatedTask({
+          yield* (yield* DelegatedTaskRequests)({
             type: "delegated_task.request",
             commandId: CommandId.make("never-real:delegate"),
             parentThreadId: realThreadId,

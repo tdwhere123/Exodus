@@ -433,9 +433,6 @@ export {
 
 export {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
-  OrchestrationGetFullThreadDiffError,
-  OrchestrationGetFullThreadDiffInput,
-  OrchestrationGetFullThreadDiffResult,
   OrchestrationGetTurnDiffError,
   OrchestrationGetTurnDiffInput,
   OrchestrationGetTurnDiffResult,

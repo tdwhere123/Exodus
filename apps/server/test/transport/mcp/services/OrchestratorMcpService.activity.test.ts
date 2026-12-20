@@ -33,7 +33,7 @@ import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.t
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import type * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
@@ -203,7 +203,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
             getThreadRecords: (threadId) =>
               callerUnavailable
                 ? Effect.fail(
-                    new Orchestrator.OrchestratorProjectionError({
+                    new CommandErrors.OrchestratorProjectionError({
                       threadId,
                       cause: "Caller unavailable",
                     }),

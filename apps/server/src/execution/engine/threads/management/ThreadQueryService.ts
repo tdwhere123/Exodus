@@ -24,7 +24,7 @@ import {
   shellProjectionError,
 } from "../../../kernel/commandErrors.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
-import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type * as CommandErrors from "../../../kernel/commandErrors.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -260,9 +260,9 @@ type ThreadRecordLookup = <K extends ProjectionRecordField>(
   threadId: ThreadId,
   fields: ReadonlyArray<K>,
   filter?: ProjectionRecordFilter,
-) => Effect.Effect<ProjectionRecords<K>, Orchestrator.OrchestratorV2Error | ThreadManagementError>;
+) => Effect.Effect<ProjectionRecords<K>, CommandErrors.OrchestratorV2Error | ThreadManagementError>;
 
-type ThreadReadError = Orchestrator.OrchestratorV2Error | ThreadManagementError;
+type ThreadReadError = CommandErrors.OrchestratorV2Error | ThreadManagementError;
 
 type ThreadReadQueryDeps = {
   readonly orchestrator: {

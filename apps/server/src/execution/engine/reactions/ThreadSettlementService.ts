@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../commands/router/commandWrites.ts";
 import {
   backgroundWorkHoldsCompletion,
   turnItemUpdateCanEndBackgroundWork,
@@ -63,7 +64,6 @@ import {
   type SettlementPullRequest,
   QUIET_AFTER_MS,
 } from "./threadSettlementHelpers.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
@@ -87,7 +87,7 @@ export class ThreadSettlementServiceV2 extends Context.Service<
 ) {}
 
 export const make = Effect.gen(function* () {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const writeCommand = yield* InternalCommandWrites;
   const eventSink = yield* EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -178,7 +178,7 @@ export const make = Effect.gen(function* () {
       if (thread.lineage.relationshipToParent === "subagent") {
         if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
         const uuid = yield* random.uuidV4();
-        yield* orchestrator.dispatch({
+        yield* writeCommand({
           type: "thread.auto-settle",
           commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
           threadId: thread.id,
@@ -202,7 +202,7 @@ export const make = Effect.gen(function* () {
       if (settledAt === null) return thread;
       if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
       const uuid = yield* random.uuidV4();
-      yield* orchestrator.dispatch({
+      yield* writeCommand({
         type: "thread.auto-settle",
         commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
         threadId: thread.id,

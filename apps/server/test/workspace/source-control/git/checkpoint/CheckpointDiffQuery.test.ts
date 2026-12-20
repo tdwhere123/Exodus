@@ -200,7 +200,7 @@ it.effect.each([false, true])(
 
       assert.strictEqual(result.diff, "diff --git a/file b/file");
       yield* query.getTurnDiff({ threadId, fromTurnCount: 1, toTurnCount: 3 });
-      yield* query.getFullThreadDiff({ threadId, toTurnCount: 3 });
+      yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 3 });
       assert.deepEqual(
         diffCheckpoints.mock.calls.map(([input]) => ({
           from: input.fromCheckpointRef,
@@ -308,7 +308,7 @@ const layerTest = Layer.mergeAll(layerPort, layerVcsRegistry, layerVcsProcess).p
   Layer.provideMerge(NodeCrypto.layer),
 );
 
-it.effect("shares the turn and full-thread diff budget across real Git batches", () =>
+it.effect("enforces the cumulative turn diff budget across real Git batches", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -400,18 +400,14 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
       ),
     );
     const turn = yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 1 });
-    const turnPatchSizes = patchSizes.splice(0);
-    const fullThread = yield* query.getFullThreadDiff({ threadId, toTurnCount: 1 });
-    assert.isTrue(fullThread.diff === turn.diff);
     assert.isAtMost(Buffer.byteLength(turn.diff), 10_000_000);
     assert.isTrue(turn.diff.endsWith("\n\n[truncated]"));
     assert.include(turn.diff, "src/module-0/file.ts");
     assert.notInclude(turn.diff, "upstream.ts");
-    assert.lengthOf(turnPatchSizes, 2);
-    assert.deepEqual(patchSizes, turnPatchSizes);
-    assert.isBelow(turnPatchSizes[0]!, 10_000_000);
+    assert.lengthOf(patchSizes, 2);
+    assert.isBelow(patchSizes[0]!, 10_000_000);
     assert.strictEqual(
-      turnPatchSizes.reduce((sum, size) => sum + size, 0),
+      patchSizes.reduce((sum, size) => sum + size, 0),
       10_000_001,
     );
   }).pipe(Effect.provide(layerTest)),
@@ -454,7 +450,7 @@ it.effect("preserves an exact-fit filtered patch across batches without a marker
   });
   return Effect.gen(function* () {
     const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
-    const result = yield* query.getFullThreadDiff({ threadId, toTurnCount: 2 });
+    const result = yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 2 });
     assert.isTrue(result.diff === patches.join(""));
     assert.strictEqual(patchReads, 2);
   }).pipe(Effect.provide(layer));
@@ -542,7 +538,7 @@ it.effect("answers a turn in a folder that is not a repository with an empty pat
   });
   return Effect.gen(function* () {
     const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
-    const result = yield* query.getFullThreadDiff({ threadId, toTurnCount: 2 });
+    const result = yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 2 });
     assert.strictEqual(result.diff, "");
     assert.isUndefined(result.repositories);
   }).pipe(Effect.provide(layer));

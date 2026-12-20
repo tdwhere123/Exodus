@@ -27,7 +27,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
-} from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+} from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";

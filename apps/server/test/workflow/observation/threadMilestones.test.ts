@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -20,7 +24,6 @@ import type { ProviderRuntimeEntry } from "../../../src/execution/engine/session
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
@@ -51,12 +54,12 @@ const layerTest = Layer.mergeAll(
 
 it.effect("tells each thread transition once, with its lineage", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const publish = yield* makeThreadMilestonePublisher(projections.getThread);
     const hub = yield* MilestoneHub.MilestoneHub;
     const parentThreadId = ThreadId.make("thread:milestone-parent");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("create-milestone-parent"),
       threadId: parentThreadId,
@@ -70,7 +73,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
       createdBy: "user",
       creationSource: "web",
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("start-milestone-parent"),
       threadId: parentThreadId,
@@ -82,7 +85,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
       creationSource: "web",
     });
     const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-    yield* orchestrator.requestDelegatedTask({
+    yield* (yield* DelegatedTaskRequests)({
       type: "delegated_task.request",
       commandId: CommandId.make("delegate-milestone-task"),
       parentThreadId,
@@ -101,7 +104,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
     const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
     // A workflow run's agent step, which a filter on its run picks out.
     const stepThreadId = ThreadId.make("thread:milestone-workflow-step");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("create-milestone-step"),
       threadId: stepThreadId,
@@ -121,7 +124,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
         step: "triage",
       },
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("start-milestone-step"),
       threadId: stepThreadId,

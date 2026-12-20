@@ -1,16 +1,12 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationSearchThreadsError,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
 } from "@exodus/contracts/execution";
-import {
-  OrchestrationGetFullThreadDiffError,
-  OrchestrationGetTurnDiffError,
-} from "@exodus/contracts/workspace";
+import { OrchestrationGetTurnDiffError } from "@exodus/contracts/workspace";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
@@ -45,7 +41,6 @@ import { makeTurnItemQuery } from "../../../execution/engine/threads/ThreadHisto
 import type { ThreadTitleWrites } from "../../../execution/engine/commands/title/threadTitle.ts";
 import type { ThreadLinkWrites } from "../../../execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
-import * as ThreadSearch from "../../../execution/engine/streams/ThreadSearch.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import { projectThreadProjectionForWire } from "../../../execution/engine/history/WireProjection.ts";
 import {
@@ -108,7 +103,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   const intakeContext = yield* Effect.context<LegacyThreadCommandDependencies>();
   const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
-  const threadSearch = yield* ThreadSearch.ThreadSearch;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
   const secretRequests = yield* SecretRequests.SecretRequests;
@@ -228,34 +222,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
           (cause) =>
             new OrchestrationGetTurnDiffError({
               message: "Failed to load turn diff",
-              cause,
-            }),
-        ),
-      ),
-    [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: (input) =>
-      checkpointDiffQuery.getFullThreadDiff(input).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationGetFullThreadDiffError({
-              message: "Failed to load full thread diff",
-              cause,
-            }),
-        ),
-      ),
-    [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input) =>
-      ThreadSearch.searchThreadsWithOlderSettledRows({
-        request: input,
-        search: threadSearch.search,
-        searchOlderSettled: threadSearch.searchOlderSettled,
-        sql,
-        readThreads: (threadIds) =>
-          projections.readShellSnapshot({ location: "active", threadIds }),
-        latestSequence: applicationEvents.latestApplicationSequence,
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationSearchThreadsError({
-              message: "Failed to search threads",
               cause,
             }),
         ),

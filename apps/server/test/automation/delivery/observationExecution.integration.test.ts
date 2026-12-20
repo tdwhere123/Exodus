@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -15,7 +16,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
@@ -50,7 +50,7 @@ it.live("retains webhook facts without dispatching to a Bot whose execution gran
       });
       const bots = yield* BotService;
       const projects = yield* ProjectService;
-      const orchestrator = yield* OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("project:observation-pi");
       const threadId = ThreadId.make("thread:observation-pi");
@@ -111,7 +111,7 @@ it.live("retains webhook facts without dispatching to a Bot whose execution gran
         INSERT INTO exodus_current_bindings (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
         VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', 1, ${now})
       `;
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-observation-thread"),
         threadId,

@@ -1,6 +1,6 @@
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type * as CommandErrors from "../../../kernel/commandErrors.ts";
 import type {
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementStopInput,
@@ -23,7 +23,7 @@ export const makeStopDelegatedTasks = ({
   )(function* (input) {
     const { subagents } = yield* getThreadRecords(input.threadId, ["subagents"]);
     const failures: Array<
-      Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+      CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
     > = [];
     const stoppedChildThreadIds = new Set<ThreadId>();
     for (const task of subagents) {

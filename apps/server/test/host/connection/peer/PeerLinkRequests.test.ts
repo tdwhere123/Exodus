@@ -1,3 +1,7 @@
+import {
+  AccessRequestWrites,
+  InternalCommandWrites,
+} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { mcpClientScopes } from "@exodus/contracts/access";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -43,7 +47,6 @@ import * as McpInvocationContext from "../../../../src/protocol/command/McpInvoc
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";
 
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -197,7 +200,8 @@ const makeLaptopWith = (
       links: Context.get(linking, PeerLinks.PeerLinks),
       linksSql: Context.get(linking, SqlClient.SqlClient),
       requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
-      orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
+      orchestrator: Context.get(here, InternalCommandWrites),
+      recordAccessRequest: Context.get(here, AccessRequestWrites),
       writeThreadRetention: Context.get(here, ThreadRetentionWrites),
       sink: Context.get(here, EventSink.EventSinkV2),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
@@ -223,7 +227,7 @@ const seedThread = (
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const providerThreadId = ProviderThreadId.make("provider-thread:laptop");
-    yield* a.orchestrator.dispatch({
+    yield* a.orchestrator({
       type: "thread.create",
       createdBy: "user",
       creationSource: "web",
@@ -408,7 +412,7 @@ const restartRun = (a: Laptop) =>
 
 /** What `request` records for a new card, as if it read the run before anything changed. */
 const recordPendingCard = (a: Laptop, key: string) =>
-  a.orchestrator.recordAccessRequest({
+  a.recordAccessRequest({
     type: "link_request.record",
     commandId: CommandId.make(`command:pending:${key}`),
     threadId,
@@ -502,7 +506,7 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       });
 
       for (const secretStatus of ["pending", "saved"] as const) {
-        yield* a.orchestrator.recordAccessRequest({
+        yield* a.recordAccessRequest({
           type: "secret_request.record",
           commandId: CommandId.make("command:secret-" + secretStatus),
           threadId,
@@ -514,7 +518,7 @@ it.live("the agent asks without waiting, and the user links the box after its tu
           secretStatus,
         });
         if (secretStatus === "pending") {
-          yield* a.orchestrator.dispatch({
+          yield* a.orchestrator({
             type: "thread.snooze",
             commandId: CommandId.make("command:snooze-secret"),
             threadId,
@@ -577,7 +581,7 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       ).toEqual([threadId]);
       expect(yield* cardOf(a)).toMatchObject({ status: "waiting", linkStatus: "pending" });
 
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator({
         type: "thread.snooze",
         commandId: CommandId.make("command:snooze-link"),
         threadId,
@@ -707,7 +711,7 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
       yield* seedThread(a);
       yield* a.call({ url: b.url });
       const card = yield* pendingCard(a);
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator({
         type: "thread.stop",
         commandId: CommandId.make("command:stop:laptop"),
         threadId,
@@ -723,7 +727,7 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
       expect(late.reason).toBe("already_answered");
       expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
       // An answer already linking when Stop landed keeps the card closed and wakes nobody.
-      yield* a.orchestrator.recordAccessRequest({
+      yield* a.recordAccessRequest({
         type: "link_request.record",
         commandId: CommandId.make("command:late-answer:laptop"),
         threadId,
@@ -756,7 +760,7 @@ it.live("a request that read the run before Stop shows no card once Stop lands",
       yield* seedThread(a);
       yield* a.call({ url: b.url });
       const open = yield* pendingCard(a);
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator({
         type: "thread.stop",
         commandId: CommandId.make("command:stop:laptop"),
         threadId,
@@ -831,7 +835,7 @@ it.live("a slow machine holds up only its own card's answer", () =>
         yield* seedThread(a);
         // Recorded directly: asking would probe the slow machine before the answer does.
         const slowCard = { id: TurnItemId.make("turn-item:link-request:slow") };
-        yield* a.orchestrator.recordAccessRequest({
+        yield* a.recordAccessRequest({
           type: "link_request.record",
           commandId: CommandId.make("command:pending:slow"),
           threadId,
@@ -901,7 +905,7 @@ it.live("settling the thread closes its open card, so it no longer reads as aski
       yield* a.call({ url: b.url });
       yield* pendingCard(a);
       yield* endRun(a);
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("command:settle:laptop"),
         threadId,
@@ -945,7 +949,7 @@ it.live("a card an older server left naming a machine beside its address links n
   withBoth((a, b) =>
     Effect.gen(function* () {
       yield* seedThread(a);
-      yield* a.orchestrator.recordAccessRequest({
+      yield* a.recordAccessRequest({
         type: "link_request.record",
         commandId: CommandId.make("command:pending:older"),
         threadId,
@@ -1202,7 +1206,7 @@ const recordCard = (
 ) =>
   Effect.gen(function* () {
     const id = TurnItemId.make(`turn-item:link-request:${key}`);
-    yield* a.orchestrator.recordAccessRequest({
+    yield* a.recordAccessRequest({
       type: "link_request.record",
       commandId: CommandId.make(`command:pending:${key}`),
       threadId,

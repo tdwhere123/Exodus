@@ -1,3 +1,7 @@
+import {
+  InternalCommandWrites,
+  QueueRecoveryWrites,
+} from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import { assert, it } from "@effect/vitest";
@@ -16,7 +20,6 @@ import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 
 import { limitRecoveryCommand } from "../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -40,7 +43,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "resumes a %s run only when its binding is unpaused (stopped: %s)",
     ([reason, stopped]) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const events = yield* EventSink.EventSinkV2;
         const caseKey = `${reason}:${stopped}`;
@@ -55,7 +58,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           defaultModelSelection: modelSelection,
           createdAt,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`manual-resume:create:${caseKey}`),
           threadId,
@@ -69,7 +72,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`manual-resume:start:${caseKey}`),
           threadId,
@@ -80,7 +83,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`manual-resume:queue:${caseKey}`),
           threadId,
@@ -158,9 +161,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
-          yield* orchestrator.dispatch(
-            limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now))!,
-          );
+          yield* orchestrator(limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now))!);
           const armed = (yield* projectionReads.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
@@ -180,23 +181,23 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           creationSource: "web" as const,
         });
         if (stopped) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.stop",
             commandId: CommandId.make(`manual-resume:user-stop:${caseKey}`),
             threadId,
           });
           const paused = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(paused.thread.queuePause?.hold?.reason, "user_stop");
-          yield* orchestrator.dispatch(resume("while-stopped")).pipe(Effect.flip);
+          yield* orchestrator(resume("while-stopped")).pipe(Effect.flip);
           if (scheduledResume !== null) {
             yield* TestClock.adjust("1 minute");
-            yield* orchestrator.dispatch(scheduledResume);
+            yield* orchestrator(scheduledResume);
           }
           yield* TestClock.adjust("0 millis");
           assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), paused);
           return;
         }
-        yield* orchestrator.dispatch(resume("first"));
+        yield* orchestrator(resume("first"));
         const after = yield* projectionReads.getThreadProjection(threadId);
         assert.lengthOf(after.runs, 3);
         assert.equal(after.runs[1]?.status, "queued");
@@ -212,13 +213,10 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             (item) => item.runId === after.runs[2]?.id && item.type === "user_message",
           ),
         );
-        assert.equal(
-          (yield* orchestrator.dispatch(resume("second")).pipe(Effect.exit))._tag,
-          "Failure",
-        );
+        assert.equal((yield* orchestrator(resume("second")).pipe(Effect.exit))._tag, "Failure");
         if (scheduledResume !== null) {
           yield* TestClock.adjust("1 minute");
-          yield* orchestrator.dispatch(scheduledResume);
+          yield* orchestrator(scheduledResume);
         }
         assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 3);
       }),
@@ -245,7 +243,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     "stop-before-arm-mismatched-recovery",
   ] as const)("guards a scheduled usage-limit continuation against %s", (scenario) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make(`recovery:${scenario}`);
@@ -257,7 +255,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         defaultModelSelection: modelSelection,
         createdAt: DateTime.formatIso(yield* DateTime.now),
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make(`recovery:create:${scenario}`),
         threadId,
@@ -271,7 +269,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make(`recovery:message:${scenario}`),
         threadId,
@@ -283,7 +281,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         creationSource: "web",
       });
       if (scenario === "queued-resume") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`recovery:queued:${scenario}`),
           threadId,
@@ -361,13 +359,11 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             },
           ],
         });
-        const resumeHeldQueue = yield* orchestrator
-          .dispatch({
-            type: "queue.resume",
-            commandId: CommandId.make("recovery:resume-held:queued-resume"),
-            threadId,
-          })
-          .pipe(Effect.exit);
+        const resumeHeldQueue = yield* orchestrator({
+          type: "queue.resume",
+          commandId: CommandId.make("recovery:resume-held:queued-resume"),
+          threadId,
+        }).pipe(Effect.exit);
         assert.equal(resumeHeldQueue._tag, "Failure");
         assert.isTrue((yield* projectionReads.getThreadProjection(threadId)).runs[1]?.queueHeld);
       }
@@ -376,14 +372,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       )!;
       assert.isNull(limitRecoveryCommand(shell, false, DateTime.toEpochMillis(now)));
       if (scenario === "invalid-snooze") {
-        const result = yield* orchestrator
-          .dispatch({
-            type: "thread.metadata.update",
-            commandId: CommandId.make("recovery:invalid-snooze"),
-            threadId,
-            limitRecovery: { runId: run.id, resetAt, snooze: true },
-          })
-          .pipe(Effect.exit);
+        const result = yield* orchestrator({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:invalid-snooze"),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt, snooze: true },
+        }).pipe(Effect.exit);
         assert.equal(result._tag, "Failure");
         const current = yield* projectionReads.getThreadProjection(threadId);
         assert.isNull(current.thread.limitRecovery ?? null);
@@ -391,25 +385,23 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         return;
       }
       if (scenario === "settled") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("recovery:arm-before-settle:settled"),
           threadId,
           limitRecovery: { runId: run.id, resetAt, autoResume: true, snooze: true },
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.settle",
           commandId: CommandId.make("recovery:settle:settled"),
           threadId,
         });
-        const error = yield* orchestrator
-          .dispatch({
-            type: "thread.metadata.update",
-            commandId: CommandId.make("recovery:arm:settled"),
-            threadId,
-            limitRecovery: { runId: run.id, resetAt, autoResume: true },
-          })
-          .pipe(Effect.flip);
+        const error = yield* orchestrator({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:arm:settled"),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt, autoResume: true },
+        }).pipe(Effect.flip);
         assert(error._tag === "OrchestratorDispatchError");
         assert.equal(error.cause, "The thread is settled. Un-settle it to resume at the reset.");
         assert.deepInclude(
@@ -456,7 +448,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             ],
           });
         }
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.stop",
           commandId: CommandId.make(`recovery:stop:${scenario}`),
           threadId,
@@ -473,7 +465,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           (thread) => thread.id === threadId,
         )!;
         assert.isNull(limitRecoveryCommand(stoppedShell, true, DateTime.toEpochMillis(now)));
-        yield* orchestrator.autoArmLimitRecovery(automaticArm);
+        yield* (yield* QueueRecoveryWrites).autoArmLimitRecovery(automaticArm);
         assert.deepEqual((yield* projections.getThreadProjection(threadId)).thread.limitRecovery, {
           runId: run.id,
           resetAt,
@@ -485,8 +477,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       const armCommand = stopBeforeArm
         ? { ...arm, commandId: CommandId.make(`recovery:explicit-rearm:${scenario}`) }
         : arm;
-      if (stopBeforeArm) yield* orchestrator.dispatch(armCommand);
-      else yield* orchestrator.autoArmLimitRecovery(automaticArm);
+      if (stopBeforeArm) yield* orchestrator(armCommand);
+      else yield* (yield* QueueRecoveryWrites).autoArmLimitRecovery(automaticArm);
       let armedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
@@ -510,7 +502,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         )!;
         const stale = limitRecoveryCommand(currentShell, true, DateTime.toEpochMillis(sweep.now));
         assert(stale?.type === "message.dispatch");
-        yield* orchestrator.dispatch(stale);
+        yield* orchestrator(stale);
         assert.deepEqual(yield* projections.getThreadProjection(threadId), paused);
         assert.isUndefined(
           (yield* projections.getLimitRecoveryCandidates(sweep)).find((row) => row.id === threadId),
@@ -521,10 +513,10 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           threadId,
           expectedPauseVersion: pause.version,
         } as const;
-        yield* orchestrator.dispatch(resolve);
-        yield* orchestrator.dispatch(stale);
+        yield* orchestrator(resolve);
+        yield* orchestrator(stale);
         assert.lengthOf((yield* projections.getThreadProjection(threadId)).runs, 1);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:rearm-after-resolution:${scenario}`),
           threadId,
@@ -536,7 +528,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         const retry = limitRecoveryCommand(fresh, true, DateTime.toEpochMillis(sweep.now));
         assert(retry?.type === "message.dispatch");
         assert.notEqual(retry.commandId, stale.commandId);
-        yield* orchestrator.dispatch(retry);
+        yield* orchestrator(retry);
         assert.equal(
           (yield* projections.getThreadProjection(threadId)).runs.at(-1)?.status,
           "starting",
@@ -549,7 +541,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }
       if (scenario === "cancel-resume-keep-snooze") {
         yield* TestClock.adjust("10 seconds");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:independent-choice:${scenario}`),
           threadId,
@@ -572,7 +564,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }
       if (scenario === "independent-patches") {
         yield* TestClock.adjust("10 seconds");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("recovery:patch-snooze"),
           threadId,
@@ -582,7 +574,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.isTrue(current.thread.limitRecovery!.autoResume);
         assert.isTrue(current.thread.limitRecovery!.snooze);
         yield* TestClock.adjust("10 seconds");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("recovery:patch-cancel-resume"),
           threadId,
@@ -596,7 +588,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           DateTime.toEpochMillis(current.thread.snoozedAt!),
           DateTime.toEpochMillis(current.thread.updatedAt),
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("recovery:patch-resume"),
           threadId,
@@ -609,13 +601,13 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.isTrue(armedShell.limitRecovery!.snooze);
       }
       if (scenario === "manual-snooze") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.snooze",
           commandId: CommandId.make(`recovery:manual-snooze:${scenario}`),
           threadId,
           snoozedUntil: resetAt,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:manual-cancel:${scenario}`),
           threadId,
@@ -627,7 +619,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           ),
           Date.parse(resetAt),
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.unsnooze",
           commandId: CommandId.make(`recovery:manual-wake:${scenario}`),
           threadId,
@@ -636,7 +628,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.snoozedUntil);
       }
       if (scenario === "wake") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:wake:${scenario}`),
           threadId,
@@ -645,7 +637,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.snoozedUntil);
       }
       assert.isNull(limitRecoveryCommand(armedShell, true, DateTime.toEpochMillis(now)));
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make(`recovery:early:${scenario}`),
         messageId: MessageId.make(`recovery:early:${scenario}`),
@@ -671,13 +663,13 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       else assert.isNull(resume);
       if (scenario === "snooze-race") {
         const wakeAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }));
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.snooze",
           commandId: CommandId.make("recovery:raced-snooze"),
           threadId,
           snoozedUntil: wakeAt,
         });
-        yield* orchestrator.dispatch(resume!);
+        yield* orchestrator(resume!);
         assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 1);
         yield* TestClock.adjust("1 minute");
         const current = (yield* projectionReads.getShellSnapshot()).threads.find(
@@ -690,19 +682,17 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         );
         assert.isNotNull(freshResume);
         assert.notEqual(freshResume!.commandId, resume!.commandId);
-        yield* orchestrator.dispatch(freshResume!);
-        yield* orchestrator.dispatch(freshResume!);
+        yield* orchestrator(freshResume!);
+        yield* orchestrator(freshResume!);
         assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 2);
       }
       if (scenario === "expired-snooze") {
-        const staleSnooze = yield* orchestrator
-          .dispatch({
-            type: "thread.metadata.update",
-            commandId: CommandId.make("recovery:expired-snooze"),
-            threadId,
-            limitRecovery: { runId: run.id, resetAt, snooze: true },
-          })
-          .pipe(Effect.exit);
+        const staleSnooze = yield* orchestrator({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:expired-snooze"),
+          threadId,
+          limitRecovery: { runId: run.id, resetAt, snooze: true },
+        }).pipe(Effect.exit);
         assert.equal(staleSnooze._tag, "Failure");
         const current = yield* projectionReads.getThreadProjection(threadId);
         assert.isNull(current.thread.snoozedUntil);
@@ -711,7 +701,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }
 
       if (scenario === "rearm")
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:cancel:${scenario}`),
           threadId,
@@ -724,7 +714,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           threadId,
         });
       if (scenario === "stop") {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.stop",
           commandId: CommandId.make(`recovery:stop:${scenario}`),
           threadId,
@@ -759,14 +749,14 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         });
       }
       if (scenario === "rearm") {
-        yield* orchestrator.dispatch(resume!);
-        yield* orchestrator.dispatch({
+        yield* orchestrator(resume!);
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`recovery:rearm:${scenario}`),
           threadId,
           limitRecovery: { runId: run.id, resetAt, autoResume: true },
         });
-        yield* orchestrator.dispatch(resume!);
+        yield* orchestrator(resume!);
         assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 1);
         const rearmedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
@@ -778,14 +768,14 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         );
         assert.isNotNull(freshResume);
         assert.notEqual(freshResume!.commandId, resume!.commandId);
-        yield* orchestrator.dispatch(freshResume!);
-        yield* orchestrator.dispatch(freshResume!);
+        yield* orchestrator(freshResume!);
+        yield* orchestrator(freshResume!);
         assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 2);
       }
       const before = yield* projectionReads.getThreadProjection(threadId);
       if (resume !== null) {
-        yield* orchestrator.dispatch(resume);
-        yield* orchestrator.dispatch(resume);
+        yield* orchestrator(resume);
+        yield* orchestrator(resume);
       }
       const after = yield* projectionReads.getThreadProjection(threadId);
       if (
@@ -871,8 +861,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           );
         }
         if (retry !== null) {
-          yield* orchestrator.dispatch(retry);
-          yield* orchestrator.dispatch(retry);
+          yield* orchestrator(retry);
+          yield* orchestrator(retry);
         }
         const resumed = yield* projectionReads.getThreadProjection(threadId);
         const visible = createOrchestrationV2TurnItemVisibility({
@@ -928,7 +918,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.isUndefined(
           (yield* projections.getLimitRecoveryCandidates(sweep)).find((row) => row.id === threadId),
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make("recovery:rearm-after-stop"),
           threadId,
@@ -956,7 +946,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             },
           ],
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "queue.resume",
           commandId: CommandId.make("recovery:resume-held-after-limit:queued-resume"),
           threadId,
@@ -980,7 +970,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
       "holds a queued run instead of starting it on an instance the project turned off",
       () =>
         Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ThreadManagementService;
           const events = yield* EventSink.EventSinkV2;
           const threadId = ThreadId.make("queue-resume-disabled-instance-thread");
@@ -989,7 +979,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
             model: "gpt-5.5",
           } satisfies ModelSelection;
 
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             createdBy: "user",
             creationSource: "web",
@@ -1003,7 +993,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
             branch: null,
             worktreePath: null,
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",
@@ -1014,7 +1004,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
             attachments: [],
             dispatchMode: { type: "defer_start" },
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",
@@ -1044,7 +1034,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
             ],
           });
 
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queue.resume",
             commandId: CommandId.make(`${threadId}:resume`),
             threadId,

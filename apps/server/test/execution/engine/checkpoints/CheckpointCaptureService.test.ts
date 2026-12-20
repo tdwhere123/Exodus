@@ -1621,7 +1621,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.notInclude(reopened.repositories?.[0]?.diff, "overwritten later");
         yield* thread.write(`${root}/api/README.md`, "# first\n");
         // The whole thread: both of `api`'s turns, and `docs` from the turn it joined.
-        const wholeThread = yield* thread.diffs.getFullThreadDiff({
+        const wholeThread = yield* thread.diffs.getTurnDiff({
+          fromTurnCount: 0,
           threadId: thread.threadId,
           toTurnCount: 2,
         });

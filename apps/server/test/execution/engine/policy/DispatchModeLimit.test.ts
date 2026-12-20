@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -12,7 +13,6 @@ import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
 import { DispatchModeLimit } from "../../../../src/execution/engine/policy/DispatchModeLimit.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
@@ -41,8 +41,8 @@ const supervised = { runtimeMode: "approval-required", interactionMode: "default
 
 const createThread = (threadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make(`create:${threadId}`),
       threadId,
@@ -60,11 +60,11 @@ const createThread = (threadId: ThreadId) =>
 it.layer(layerTest)("DispatchModeLimit", (it) => {
   it.effect("refuses a limited command on a thread its user raised, and records nothing", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:limit-raised");
       yield* createThread(threadId);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("raise"),
         threadId,
@@ -76,33 +76,32 @@ it.layer(layerTest)("DispatchModeLimit", (it) => {
         threadId,
         title: "After",
       } as const;
-      const refused = yield* orchestrator
-        .dispatch(rename)
-        .pipe(Effect.provideService(DispatchModeLimit, supervised), Effect.flip);
+      const refused = yield* orchestrator(rename).pipe(
+        Effect.provideService(DispatchModeLimit, supervised),
+        Effect.flip,
+      );
       assert.equal(refused._tag, "OrchestratorThreadAboveModeLimitError");
       assert.equal((yield* projections.getThreadShell(threadId))?.title, "Before");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("lower"),
         threadId,
         runtimeMode: "approval-required",
       });
-      yield* orchestrator
-        .dispatch(rename)
-        .pipe(Effect.provideService(DispatchModeLimit, supervised));
+      yield* orchestrator(rename).pipe(Effect.provideService(DispatchModeLimit, supervised));
       assert.equal((yield* projections.getThreadShell(threadId))?.title, "After");
     }),
   );
 
   it.effect("refuses to fork a source thread its user raised", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sourceThreadId = ThreadId.make("thread:limit-fork-source");
       const targetThreadId = ThreadId.make("thread:limit-fork-target");
       yield* createThread(sourceThreadId);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("raise-source"),
         threadId: sourceThreadId,
@@ -117,22 +116,24 @@ it.layer(layerTest)("DispatchModeLimit", (it) => {
         createdBy: "agent",
         creationSource: "mcp",
       } as const;
-      const refused = yield* orchestrator
-        .dispatch(fork)
-        .pipe(Effect.provideService(DispatchModeLimit, supervised), Effect.flip);
+      const refused = yield* orchestrator(fork).pipe(
+        Effect.provideService(DispatchModeLimit, supervised),
+        Effect.flip,
+      );
       assert.ok(refused._tag === "OrchestratorThreadAboveModeLimitError");
       assert.equal(refused.threadId, sourceThreadId);
       assert.isNull(yield* projections.getThreadShell(targetThreadId));
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("lower-source"),
         threadId: sourceThreadId,
         runtimeMode: "approval-required",
       });
-      const retried = yield* orchestrator
-        .dispatch(fork)
-        .pipe(Effect.provideService(DispatchModeLimit, supervised), Effect.flip);
+      const retried = yield* orchestrator(fork).pipe(
+        Effect.provideService(DispatchModeLimit, supervised),
+        Effect.flip,
+      );
       assert.equal(retried._tag, "OrchestratorDispatchError");
     }),
   );

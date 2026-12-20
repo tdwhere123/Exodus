@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
 import * as NodeFS from "node:fs";
 import { vi } from "vite-plus/test";
@@ -33,7 +34,6 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
@@ -103,7 +103,7 @@ const terminal = ["completed", "failed", "interrupted", "cancelled"] as const;
 
 const fixture = Effect.fn("StrictForkFixture.start")(function* (pi: PiFixture) {
   yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
-  const orchestrator = yield* OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const main = yield* MainService;
   const bots = yield* BotService;
   const { bot } = yield* bots.createBot({
@@ -116,7 +116,7 @@ const fixture = Effect.fn("StrictForkFixture.start")(function* (pi: PiFixture) {
     return sent.result;
   });
   const fork = (sourceThreadId: ThreadId, runId: RunId, target: string, sideChat = false) =>
-    orchestrator.dispatch({
+    orchestrator({
       type: "thread.fork",
       commandId: CommandId.make(`fork:${target}`),
       sourceThreadId,
@@ -131,7 +131,7 @@ const fixture = Effect.fn("StrictForkFixture.start")(function* (pi: PiFixture) {
     sourceRunId?: RunId,
   ) {
     const messageId = MessageId.make(childPrompt);
-    const dispatch = orchestrator.dispatch({
+    const dispatch = orchestrator({
       type: "message.dispatch",
       threadId,
       commandId: CommandId.make(`send:${threadId}:${sourceRunId ?? "unbound"}`),
@@ -482,7 +482,7 @@ it.live("keeps a legacy Side Chat from the latest Run working without a followin
       const mainRun = yield* completeParent("seed-legacy-project");
       const { thread } = yield* projectionReads.getThreadProjection(mainRun.threadId);
       const legacyId = ThreadId.make("legacy-fork-parent");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-legacy-parent"),
         threadId: legacyId,
@@ -497,7 +497,7 @@ it.live("keeps a legacy Side Chat from the latest Run working without a followin
         creationSource: "web",
       });
       const messageId = MessageId.make("legacy-parent-message");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make("send-legacy-parent"),
         threadId: legacyId,

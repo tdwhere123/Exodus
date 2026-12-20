@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -18,7 +19,6 @@ import { DispatchTargetProject } from "../../../src/execution/engine/commands/ro
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
@@ -63,7 +63,7 @@ it.effect(
   "wakes the initiating Bot with an unconfirmed notice and delivers a later result separately",
   () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const notices = yield* WorkOriginNoticeWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:worker-unconfirmed-origin");
@@ -72,7 +72,7 @@ it.effect(
         "Native Worker dispatch could not be confirmed.",
       );
       const confirmedText = "The checks passed.";
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create:worker-unconfirmed-origin"),
         threadId,

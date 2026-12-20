@@ -4,10 +4,7 @@ import * as Schema from "effect/Schema";
 
 import type { ProjectionRepositoryError } from "../../../../platform/sqlite/Errors.ts";
 
-export const CheckpointDiffOperation = Schema.Literals([
-  "CheckpointDiffQuery.getTurnDiff",
-  "CheckpointDiffQuery.getFullThreadDiff",
-]);
+export const CheckpointDiffOperation = Schema.Literal("CheckpointDiffQuery.getTurnDiff");
 export type CheckpointDiffOperation = typeof CheckpointDiffOperation.Type;
 
 export class CheckpointDiffResultInvalidError extends Schema.TaggedError<CheckpointDiffResultInvalidError>()(

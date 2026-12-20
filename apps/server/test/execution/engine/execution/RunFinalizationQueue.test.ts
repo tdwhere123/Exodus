@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { GitCommandError } from "@exodus/contracts/workspace";
@@ -17,7 +18,6 @@ import * as CheckpointRollback from "../../../../src/execution/engine/checkpoint
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessions from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControl from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
@@ -92,7 +92,7 @@ it.effect.each([
     Layer.provide(
       Layer.mergeAll(
         finalization,
-        Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.mock(QueueRecoveryWrites)({}),
         Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ProviderSessions.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControl.ProviderTurnControlServiceV2)({}),

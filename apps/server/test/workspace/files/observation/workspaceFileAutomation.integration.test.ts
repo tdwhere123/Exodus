@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 import { ObservationProcessGeneration } from "../../../../src/observation/truth/observationStore.ts";
 import { DocumentExecutor } from "../../../../src/observation/documentExtensions.ts";
@@ -37,7 +38,6 @@ import { makeObservationExecution } from "../../../../src/automation/delivery/ob
 import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
@@ -124,7 +124,7 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
       const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const bots = yield* BotService;
       const projects = yield* ProjectService;
-      const orchestrator = yield* OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const sql = yield* SqlClient.SqlClient;
       const bindingId = BindingId.make("binding:workspace-files");
       const now = DateTime.formatIso(yield* DateTime.now);
@@ -159,7 +159,7 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
           binding_id, conversation_id, bot_id, binding_kind, version, updated_at
         ) VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', 1, ${now})
       `;
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create-workspace-files-thread"),
         threadId,

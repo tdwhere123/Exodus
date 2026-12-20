@@ -28,7 +28,6 @@ import {
   ThreadPullRequestLink,
 } from "../../../workspace/source-control/pull-request/threadPullRequest.ts";
 import { StoredThreadTags } from "../threads/threadTags.ts";
-import { OrchestrationSearchThreadsResult } from "../threads/threadSearch.ts";
 import { OrchestrationV2PendingBackgroundTask, OrchestrationV2Subagent } from "./v2Delegation.ts";
 import {
   knownDomainEventTypes,
@@ -486,13 +485,6 @@ export const OrchestrationV2ThreadFamily = Schema.Struct({
   threads: Schema.Array(OrchestrationV2ThreadShell),
 });
 export type OrchestrationV2ThreadFamily = typeof OrchestrationV2ThreadFamily.Type;
-
-export const OrchestrationV2SearchThreadsResult = Schema.Struct({
-  ...OrchestrationSearchThreadsResult.fields,
-  snapshotSequence: Schema.optionalKey(NonNegativeInt),
-  threads: Schema.optionalKey(Schema.Array(OrchestrationV2ThreadShell)),
-});
-export type OrchestrationV2SearchThreadsResult = typeof OrchestrationV2SearchThreadsResult.Type;
 
 /** Where a page of older settled threads starts: below this settle time, then after this id. */
 export const OrchestrationV2OlderSettledCursor = Schema.Struct({

@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -25,7 +26,6 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
@@ -61,12 +61,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "promotes only one queued run after each terminal run (notification: %s)",
     (automatic) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-serialized-queue-thread-${automatic}`);
 
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -80,7 +80,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -92,7 +92,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: automatic ? "agent" : "user",
           creationSource: automatic ? "provider" : "web",
@@ -114,7 +114,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           modelSelection,
           dispatchMode: { type: "queue_after_active" },
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -265,12 +265,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "handles a queued message after a %s failure",
     (failureClass) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-failed-queue-${failureClass}`);
 
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -285,7 +285,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           worktreePath: process.cwd(),
         });
         for (const index of [0, 1]) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",
@@ -380,7 +380,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           assert.equal(yield* Queue.take(heldRunIds), queuedRun.id);
           const held = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(held.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queue.resume",
             commandId: CommandId.make(`${threadId}:resume`),
             threadId,
@@ -404,10 +404,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   // A thread fed by agent messages, with helpers to end its runs as a provider would.
   const queueTestThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -422,7 +422,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         worktreePath: process.cwd(),
       });
       const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           createdBy,
           creationSource: createdBy === "user" ? "web" : "server",
@@ -628,7 +628,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const dispatcherId = ThreadId.make("runtime-layer-held-queue-worktree");
@@ -665,13 +665,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       yield* witness.end("active", "completed");
       assert.equal(yield* Queue.take(witness.startedRunIds), (yield* witness.runFor("queued")).id);
       assert.isTrue((yield* dispatcher.runFor("issue")).queueHeld);
-      const resume = yield* orchestrator
-        .dispatch({
-          type: "queue.resume",
-          commandId: CommandId.make(`${dispatcherId}:resume`),
-          threadId: dispatcherId,
-        })
-        .pipe(Effect.flip);
+      const resume = yield* orchestrator({
+        type: "queue.resume",
+        commandId: CommandId.make(`${dispatcherId}:resume`),
+        threadId: dispatcherId,
+      }).pipe(Effect.flip);
       assert.include(String(resume.cause), "Retry worktree setup");
       assert.isTrue((yield* dispatcher.runFor("issue")).queueHeld);
     }),
@@ -681,7 +679,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "starts %s in the project checkout after a failed turn whose worktree was set up",
     (next) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(`runtime-layer-worktree-left-for-checkout:${next}`);
         const checkoutRoot = `${process.cwd()}/src`;
@@ -693,7 +691,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdAt: "2026-01-01T00:00:00.000Z",
         });
         const { send, runFor, end, awaitHeld } = yield* queueTestThread(threadId);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -709,7 +707,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           },
         });
         const first = yield* runFor("first");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "prepared-run.release",
           commandId: CommandId.make(`${threadId}:release`),
           threadId,
@@ -719,7 +717,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         yield* end("first", "failed");
         yield* awaitHeld("queued");
         // The user switches the thread to the project checkout.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.metadata.update",
           commandId: CommandId.make(`${threadId}:checkout`),
           threadId,
@@ -730,7 +728,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           assert.equal((yield* runFor("second")).status, "starting");
           return;
         }
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
@@ -749,7 +747,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("keeps queued user selections and pauses only the limited provider", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queue-provider-limit");
@@ -758,7 +756,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         model: "gpt-5.5",
         options: [{ id: "reasoningEffort", value: "high" }],
       };
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -774,7 +772,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       });
       const selections = [modelSelection, modelSelection, queuedSelection];
       for (const [index, selection] of selections.entries()) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:${index}`),
           threadId,
@@ -874,12 +872,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "holds a limited provider's queue through another provider's turn until %s",
     (release) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-queue-limit-switch-${release}`);
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -898,7 +896,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           selection: typeof modelSelection | typeof switchedSelection,
           type: "start_immediately" | "queue_after_active",
         ) =>
-          orchestrator.dispatch({
+          orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make(`${threadId}:${name}`),
             threadId,
@@ -999,7 +997,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           // The first ordinary send after reset must honour the previously queued turn.
           yield* send("after-reset", switchedSelection, "queue_after_active");
         } else {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "queue.resume",
             commandId: CommandId.make(`${threadId}:resume`),
             threadId,
@@ -1025,13 +1023,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "delivers a queued monitor update from %s after conversation selection %j",
     ([creationSource, currentSelection]) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
           `runtime-layer-queue-current-conversation-${creationSource}-${currentSelection.instanceId}`,
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1046,7 +1044,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           worktreePath: process.cwd(),
         });
         for (const type of ["start_immediately", "queue_after_active"] as const) {
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make(`${threadId}:${type}`),
             messageId: MessageId.make(`${threadId}:${type}`),
@@ -1077,7 +1075,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           id: ProviderThreadId.make(`${threadId}:current`),
           updatedAt: now,
         };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:select-current`),
           threadId,
@@ -1139,7 +1137,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "keeps a delegated completion's admitted selection after the picker changes: %j",
     (newerSelection) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
@@ -1147,7 +1145,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         );
         const taskId = NodeId.make(`${threadId}:task`);
         const completionMessageId = MessageId.make(`${threadId}:completion`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1161,7 +1159,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:active`),
           threadId,
@@ -1194,7 +1192,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             },
           ],
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:completion`),
           threadId,
@@ -1206,7 +1204,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           creationSource: "server",
           delegatedCompletion: { parentRunId: active.id, generation: 1, taskIds: [taskId] },
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:select-newer`),
           threadId,
@@ -1248,12 +1246,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("keeps a model picked ahead of a queued agent message that names none", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queued-agent-message-model-pick");
       const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -1271,7 +1269,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         ["active", modelSelection],
         ["picked", pickedSelection],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:${key}`),
           threadId,
@@ -1285,7 +1283,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
       }
       // What exodus_thread_send dispatches: no model of its own.
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make(`${threadId}:agent`),
         threadId,
@@ -1338,12 +1336,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "keeps a queued agent message on its admitted model when the thread pick changes while it waits",
     () =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-queued-agent-message-later-pick");
         const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1357,7 +1355,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:active`),
           threadId,
@@ -1369,7 +1367,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:agent`),
           threadId,
@@ -1380,7 +1378,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "agent",
           creationSource: "mcp",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:pick`),
           threadId,
@@ -1419,10 +1417,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("keeps a buffered provider wake on its own provider behind a queued pick", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-buffered-wake-behind-queued-pick");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
         threadId,
@@ -1440,7 +1438,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         ["active", modelSelection],
         ["picked", { ...modelSelection, instanceId: alternateInstanceId }],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:${key}`),
           threadId,
@@ -1453,7 +1451,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           creationSource: "web",
         });
       }
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         commandId: CommandId.make(`${threadId}:wake`),
         threadId,
@@ -1488,13 +1486,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "keeps a scheduled delivery's admitted selection after the picker changes: %j",
     (newerSelection) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(
           `runtime-layer-queued-scheduled-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
         );
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1508,7 +1506,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:active`),
           threadId,
@@ -1522,7 +1520,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         // Scheduled deliveries without an explicit selection follow the thread's queued model.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:scheduled`),
           threadId,
@@ -1540,13 +1538,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         assert.equal(queued.status, "queued");
         assert.deepEqual(queued.modelSelection, modelSelection);
         // Stop holds the queue; a thread changes instance only while no run is active.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "run.interrupt",
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
           runId: active.id,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:select-newer`),
           threadId,
@@ -1554,7 +1552,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
         const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
@@ -1579,12 +1577,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "starts a queued scheduled delivery that pinned a model on its pin after the thread moved",
     () =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-queued-scheduled-pinned-selection");
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
         const pinnedSelection = { instanceId: modelSelection.instanceId, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1598,7 +1596,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:active`),
           threadId,
@@ -1612,7 +1610,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         // A task that pins a model names it on the delivery, as a fresh-thread launch seeds it.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:scheduled`),
           threadId,
@@ -1631,7 +1629,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         assert.equal(queued.status, "queued");
         assert.deepEqual(queued.modelSelection, pinnedSelection);
         // Stop holds the queue; a thread changes instance only while no run is active.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "run.interrupt",
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
@@ -1639,7 +1637,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         // The user moves the thread off the pinned model while the delivery is held.
         const movedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:select-moved`),
           threadId,
@@ -1647,7 +1645,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
         const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
@@ -1673,12 +1671,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "starts a fresh scheduled delivery on a new provider thread after a provider switch",
     () =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-fresh-scheduled-provider-thread");
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
           threadId,
@@ -1692,7 +1690,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:active`),
           threadId,
@@ -1705,7 +1703,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           creationSource: "web",
         });
         const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:scheduled`),
           threadId,
@@ -1730,13 +1728,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         assert.isNull(reserved.firstRunOrdinal);
         assert.isNull(reserved.nativeThreadRef);
         // Stop holds the queue; a thread changes instance only while no run is active.
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "run.interrupt",
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
           runId: active.id,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.model-selection.set",
           commandId: CommandId.make(`${threadId}:select-switched`),
           threadId,
@@ -1744,7 +1742,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
         const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
@@ -1773,10 +1771,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("keeps the queue after a user interrupts the active run", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-interrupted-queue");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1791,7 +1789,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         worktreePath: process.cwd(),
       });
       for (const [index, text] of ["Active", "Queued"].entries()) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1807,7 +1805,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       const before = yield* projectionReads.getThreadProjection(threadId);
       const activeRun = before.runs[0]!;
       const queuedRun = before.runs[1]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         commandId: CommandId.make(`${threadId}:interrupt`),
         threadId,
@@ -1825,12 +1823,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("requires an explicit disposition and resumes older prompts before a new send", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-continuation-before-queue");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -1849,7 +1847,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         start: boolean,
         heldQueueDisposition?: { action: "resume_then_send"; expectedPauseVersion: number },
       ) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
@@ -1871,7 +1869,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       yield* dispatch("active", true);
       yield* dispatch("first-queued", false);
       yield* dispatch("second-queued", false);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         commandId: CommandId.make(`${threadId}:interrupt`),
         threadId,
@@ -1888,7 +1886,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           expectedPauseVersion: pause.version + 1,
         };
-        yield* orchestrator.dispatch(stale).pipe(Effect.flip);
+        yield* orchestrator(stale).pipe(Effect.flip);
       }
       assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), paused);
       yield* dispatch("continue", true, {
@@ -1956,13 +1954,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     "starts the queue before a send that arrives as the active run ends (worktree failed: %s)",
     (worktreeFailed) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const threadId = ThreadId.make(`runtime-layer-send-after-run-end-${worktreeFailed}`);
         const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -1977,7 +1975,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           worktreePath: process.cwd(),
         });
         const dispatch = (key: string, start: boolean) =>
-          orchestrator.dispatch({
+          orchestrator({
             type: "message.dispatch",
             createdBy: "agent",
             creationSource: "server",
@@ -2087,12 +2085,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("starts a provider wake queued beside a held queue", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -2107,7 +2105,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         worktreePath: process.cwd(),
       });
       const send = (index: number, text: string, source: "web" | "provider" | "server" = "web") =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "message.dispatch",
           createdBy: source === "web" ? "user" : "agent",
           creationSource: source,
@@ -2159,7 +2157,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         after.runs.find((run) => run.id === textContinuation.id),
         { ...textContinuation, queueHeld: false },
       );
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         commandId: CommandId.make(`${threadId}:user-stop`),
         threadId,
@@ -2177,12 +2175,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("starts a provider wake queued behind a run that fails, holding the rest", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake-after-failure");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -2196,7 +2194,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -2208,7 +2206,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -2221,7 +2219,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         dispatchMode: { type: "queue_after_active" },
       });
       // The CLI started this execution itself as the active turn ended.
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "agent",
         creationSource: "provider",
@@ -2321,11 +2319,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
   it.effect("edits and removes queued runs", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-queued-edit-thread");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -2339,7 +2337,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         branch: null,
         worktreePath: "/tmp/runtime-layer-queued-edit",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -2351,7 +2349,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -2368,7 +2366,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       const queuedRun = before.runs.find((run) => run.status === "queued");
       assert.isDefined(queuedRun);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "queued-run.edit",
         expectedRevision: 0,
         commandId: CommandId.make("runtime-layer-queued-edit-edit"),
@@ -2387,19 +2385,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       );
       assert.isUndefined(editedItem, "editing queue state must not create a timeline turn item");
 
-      const emptyEditError = yield* orchestrator
-        .dispatch({
-          type: "queued-run.edit",
-          expectedRevision: 1,
-          commandId: CommandId.make("runtime-layer-queued-edit-empty"),
-          threadId,
-          runId: queuedRun.id,
-          text: "   ",
-        })
-        .pipe(Effect.flip);
+      const emptyEditError = yield* orchestrator({
+        type: "queued-run.edit",
+        expectedRevision: 1,
+        commandId: CommandId.make("runtime-layer-queued-edit-empty"),
+        threadId,
+        runId: queuedRun.id,
+        text: "   ",
+      }).pipe(Effect.flip);
       assert.equal(emptyEditError._tag, "OrchestratorCommandRejectedError");
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "queued-run.cancel",
         expectedRevision: 1,
         commandId: CommandId.make("runtime-layer-queued-edit-cancel"),
@@ -2426,15 +2422,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       yield* TestClock.adjust("0 millis");
       assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
 
-      const cancelAgainError = yield* orchestrator
-        .dispatch({
-          type: "queued-run.cancel",
-          expectedRevision: 2,
-          commandId: CommandId.make("runtime-layer-queued-edit-cancel-again"),
-          threadId,
-          runId: queuedRun.id,
-        })
-        .pipe(Effect.flip);
+      const cancelAgainError = yield* orchestrator({
+        type: "queued-run.cancel",
+        expectedRevision: 2,
+        commandId: CommandId.make("runtime-layer-queued-edit-cancel-again"),
+        threadId,
+        runId: queuedRun.id,
+      }).pipe(Effect.flip);
       assert.equal(cancelAgainError._tag, "OrchestratorDispatchError");
     }),
   );

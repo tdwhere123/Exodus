@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -18,7 +19,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -117,11 +117,11 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
           },
         },
       ).pipe(Layer.build);
-      const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+      const orchestrator = Context.get(runtime, InternalCommandWrites);
       const events = Context.get(runtime, EventSinkV2);
       const worker = Context.get(runtime, EffectWorker.OrchestrationEffectWorkerV2);
       const drain = worker.drain().pipe(Effect.timeout("12 seconds"));
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("create"),
         threadId,
@@ -171,10 +171,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       const dispatchFrozen = (
         command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
         snapshotId: ExecutionSnapshotId,
-      ) =>
-        orchestrator
-          .dispatch(command)
-          .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
+      ) => orchestrator(command).pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
       const activeMessageId = MessageId.make("active");
       const first = {
         ...input,
@@ -182,9 +179,10 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         messageId: activeMessageId,
         text: "Hold this active response",
       };
-      const unbound = yield* orchestrator
-        .dispatch({ ...first, commandId: CommandId.make("start-without-frozen-snapshot") })
-        .pipe(Effect.flip);
+      const unbound = yield* orchestrator({
+        ...first,
+        commandId: CommandId.make("start-without-frozen-snapshot"),
+      }).pipe(Effect.flip);
       expect(unbound).toMatchObject({ cause: expect.stringContaining("Protected execution") });
       yield* dispatchFrozen(first, yield* freeze("active-snapshot"));
       yield* drain;
@@ -212,7 +210,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       const imagePath = pi.resolveAttachmentPath(image);
       if (imagePath === null) return yield* Effect.die("Missing attachment path in test host");
       yield* (yield* FileSystem.FileSystem).writeFile(imagePath, png);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         ...input,
         commandId: CommandId.make("steer"),
         messageId: steerId,
@@ -222,7 +220,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       });
       yield* drain;
       const stop = CommandId.make("stop");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         commandId: stop,
         threadId,

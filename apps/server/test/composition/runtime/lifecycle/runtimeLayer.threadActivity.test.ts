@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
@@ -16,7 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "../runtimeLayer.testkit.ts";
 
@@ -24,7 +25,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
   it.effect("carries the visited watermark through the V2 shell projection", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-visited-project");
       const threadId = ThreadId.make("runtime-layer-visited-thread");
@@ -36,7 +37,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         title: "Visited shell projection",
         workspaceRoot: "/tmp/runtime-layer-visited-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -106,7 +107,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         commandId: CommandId.make("runtime-layer-visited-thread-mark-unread"),
         threadId,
       }).pipe(Effect.flip);
-      assert.instanceOf(markUnread, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(markUnread, CommandErrors.OrchestratorDispatchError);
 
       yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
         VALUES ('item:visited:unreadable-history', ${threadId}, json_object(
@@ -131,17 +132,17 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         threadId,
         visitedAt: "invalid-timestamp",
       }).pipe(Effect.flip);
-      assert.instanceOf(invalidVisit, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(invalidVisit, CommandErrors.OrchestratorDispatchError);
     }),
   );
 
   it.effect("marks unread before the user's last turn when an automatic compaction followed", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-mark-unread-compacted");
       const turnCompletedAt = DateTime.makeUnsafe("2026-07-24T10:00:00.000Z");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -250,10 +251,10 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
     "counts opens on the server clock, merges quick reopens, and keeps picked queries",
     () =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-opened-thread");
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",

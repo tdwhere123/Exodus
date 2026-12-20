@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
@@ -50,7 +51,6 @@ import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as CheckpointCapture from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -479,7 +479,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const path = yield* Path.Path;
           const fs = yield* FileSystem.FileSystem;
           const sql = yield* SqlClient.SqlClient;
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const projects = yield* ProjectService.ProjectService;
           const policy = yield* ExecutionPolicy;
@@ -516,7 +516,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const caller = { ...mainCaller, projectId: null };
           yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${caller.bindingId}`;
 
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             commandId: CommandId.make("create-main-scratch-thread"),
             threadId,
@@ -611,19 +611,17 @@ describe("projectless Main de-ADE runtime behavior", () => {
           );
           void branchSubFiber;
 
-          const dispatched = yield* orchestrator
-            .dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make("dispatch-projectless-main"),
-              threadId,
-              messageId: MessageId.make("msg-projectless-main"),
-              text: "Say hello",
-              attachments: [],
-              createdBy: "user",
-              creationSource: "web",
-              dispatchMode: { type: "start_immediately" },
-            })
-            .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+          const dispatched = yield* orchestrator({
+            type: "message.dispatch",
+            commandId: CommandId.make("dispatch-projectless-main"),
+            threadId,
+            messageId: MessageId.make("msg-projectless-main"),
+            text: "Say hello",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          }).pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
 
           const createdRunEvent = dispatched.storedEvents.find(
             ({ event }) => event.type === "run.created",
@@ -768,7 +766,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           yield* grantProject("grant-authorized-real-project", { projectId: realProjectId });
 
           const realThreadId = ThreadId.make("thread:real-repo");
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             commandId: CommandId.make("create-real-thread"),
             threadId: realThreadId,

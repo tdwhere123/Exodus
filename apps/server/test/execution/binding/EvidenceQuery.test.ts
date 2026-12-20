@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -22,7 +23,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
 import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { admitFixture, botId, envelope, instanceId, threadId } from "./Admission.testkit.ts";
@@ -161,7 +161,7 @@ it.effect(
 
 it.effect("links a user dispatch to its own run when sending releases the held queue", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projectionReads = yield* ProjectionStoreV2;
     const worker = yield* OrchestrationEffectWorkerV2;
     const sql = yield* SqlClient.SqlClient;
@@ -170,7 +170,7 @@ it.effect("links a user dispatch to its own run when sending releases the held q
     yield* admitFixture();
     assert.isTrue(yield* worker.runOnce());
     const queuedMessageId = MessageId.make("message:queued-before-stop");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make("command:queue-before-stop"),
       threadId,
@@ -181,7 +181,7 @@ it.effect("links a user dispatch to its own run when sending releases the held q
       createdBy: "system",
       creationSource: "server",
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.stop",
       commandId: CommandId.make("command:hold-queue"),
       threadId,
@@ -276,10 +276,10 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const worker = yield* OrchestrationEffectWorkerV2;
-      const orchestrator = yield* OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const receipt = yield* admitFixture();
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make("server:exodus:create:" + threadId),
         threadId,

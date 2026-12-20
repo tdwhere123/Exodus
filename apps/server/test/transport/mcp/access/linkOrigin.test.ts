@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -22,7 +23,6 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -267,9 +267,9 @@ const launch = (
   );
 
 const usersOwnThread = Effect.gen(function* () {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const threadId = ThreadId.make("thread:users-own");
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("create:users-own"),
     threadId,

@@ -380,9 +380,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           yield* assertSameLink(context, thread);
         }
         const common = { threadId: thread.id, commandId: yield* newCommandId(), requestId };
-        let command: Parameters<
-          ThreadManagement.ThreadManagementService["Service"]["dispatchRuntimeRequest"]
-        >[0];
+        let command: Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0];
         if (input.action === "escalate") {
           if (
             context.origin === undefined ||
@@ -408,7 +406,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           };
         }
         const result = yield* context.threads
-          .dispatchRuntimeRequest(command)
+          .dispatch(command)
           .pipe(
             Effect.provideService(RuntimeRequestActor, "agent"),
             Effect.provideService(RuntimeRequestBotActor, context.origin),

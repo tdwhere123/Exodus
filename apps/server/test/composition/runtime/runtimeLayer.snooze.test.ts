@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -14,7 +15,6 @@ import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
@@ -28,12 +28,12 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     "only user messages block snooze with a queued %s run, unless a usage limit holds them",
     (kind) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`snooze-queued:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`create:${threadId}`),
           threadId,
@@ -47,7 +47,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`active:${threadId}`),
           threadId,
@@ -86,7 +86,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
             ],
           });
         }
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`queued:${threadId}`),
           threadId,
@@ -184,7 +184,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
             (run) => run.status === "queued" && (kind === "limited-user" || run.queueHeld),
           ),
         );
-        const snooze = orchestrator.dispatch({
+        const snooze = orchestrator({
           type: "thread.snooze",
           commandId: CommandId.make(`snooze:${threadId}`),
           threadId,
@@ -200,7 +200,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           const snoozed = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(DateTime.formatIso(snoozed.thread.snoozedUntil!), snoozedUntil);
           assert.deepEqual(snoozed.runs, beforeSnooze.runs);
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.unsnooze",
             commandId: CommandId.make(`unsnooze:${threadId}`),
             threadId,
@@ -217,11 +217,11 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     "a %s message on a snoozed thread keeps the snooze only when automatic",
     (kind) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(`snooze-wake:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`create:${threadId}`),
           threadId,
@@ -235,13 +235,13 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.snooze",
           commandId: CommandId.make(`snooze:${threadId}`),
           threadId,
           snoozedUntil,
         });
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "message.dispatch",
           commandId: CommandId.make(`wake:${threadId}`),
           threadId,
@@ -276,7 +276,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
   it.effect("carries snooze, settle and title state through the V2 shell projection", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-snoozed-project");
       const threadId = ThreadId.make("runtime-layer-snoozed-thread");
@@ -288,7 +288,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         title: "Snoozed shell projection",
         workspaceRoot: "/tmp/runtime-layer-snoozed-project",
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         createdBy: "user",
         creationSource: "web",
@@ -302,7 +302,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         branch: null,
         worktreePath: null,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.snooze",
         commandId: CommandId.make("runtime-layer-snoozed-thread-snooze"),
         threadId,
@@ -315,7 +315,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
 
       // Restamp snoozedAt for identical wake times so previously waking failures do not keep the thread awake.
       yield* TestClock.adjust("1 second");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.snooze",
         commandId: CommandId.make("runtime-layer-snoozed-thread-snooze-again"),
         threadId,
@@ -332,7 +332,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
       );
       assert.deepEqual(thread.updatedAt, thread.snoozedAt);
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.unsnooze",
         commandId: CommandId.make("runtime-layer-snoozed-thread-wake"),
         threadId,
@@ -343,19 +343,19 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
       );
       const [candidate] = yield* projections.getSettlementCandidates(threadId);
       assert.deepEqual(candidate?.lastSnoozeWakeAt, yield* DateTime.now);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.settle",
         commandId: CommandId.make("runtime-layer-snoozed-thread-settle"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.snooze",
         commandId: CommandId.make("runtime-layer-snoozed-thread-snooze-after-wake"),
         threadId,
         snoozedUntil,
       });
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
@@ -385,7 +385,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
   it.effect("moves a thread into a project rooted at its own folder", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ThreadManagementService;
       const scratchProjectId = ProjectId.make("runtime-layer-adopt-scratch");
       const folderProjectId = ProjectId.make("runtime-layer-adopt-folder");
@@ -399,7 +399,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
           workspaceRoot,
         });
       const createThread = (threadId: ThreadId) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -414,7 +414,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
           worktreePath: folder,
         });
       const adopt = (threadId: ThreadId, projectId: ProjectId, suffix: string) =>
-        orchestrator.dispatch({
+        orchestrator({
           type: "thread.project.adopt-folder",
           commandId: CommandId.make(`${threadId}-adopt-${suffix}`),
           threadId,
@@ -427,7 +427,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
       const busyThreadId = ThreadId.make("runtime-layer-adopt-busy");
       yield* createThread(idleThreadId);
       yield* createThread(busyThreadId);
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",

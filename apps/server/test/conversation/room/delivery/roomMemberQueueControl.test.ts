@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -27,7 +28,6 @@ import {
   removeRoomMemberInTx,
 } from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
@@ -120,7 +120,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
   options: { readonly projectId?: ProjectId | null; readonly grant?: boolean } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const orchestrator = yield* OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const execution = yield* BindingExecution;
   const projectionReads = yield* ProjectionStoreV2;
   const scopeProjectId = options.projectId === undefined ? room.projectId : options.projectId;
@@ -148,7 +148,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
     VALUES (${bindingId}, ${room.conversationId}, ${botId}, 'room_member', ${scopeProjectId},
       1, ${room.updatedAt})
   `;
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make(`create:${threadId}`),
     threadId,
@@ -165,7 +165,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
   const activeId = MessageId.make(`active:${threadId}`);
   const queuedId = MessageId.make(`queued:${threadId}`);
   for (const messageId of [activeId, queuedId]) {
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make(messageId),
       threadId,

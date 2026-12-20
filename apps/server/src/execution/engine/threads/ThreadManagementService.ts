@@ -2,7 +2,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import {
+  InternalCommandWrites,
+  DelegatedTaskRequests,
+  RemoteTaskWrites,
+  AccessRequestWrites,
+} from "../commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
@@ -55,7 +61,11 @@ export class ThreadManagementService extends Context.Service<
 >()("@exodus/server/execution/engine/threads/ThreadManagementService") {}
 
 const make = Effect.gen(function* () {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const writeCommand = yield* InternalCommandWrites;
+  const delegateTask = yield* DelegatedTaskRequests;
+  const mutateRemoteTask = yield* RemoteTaskWrites;
+  const recordAccessRequest = yield* AccessRequestWrites;
+  const recovery = yield* DelegationRecovery;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSinkV2;
   const outbox = yield* ExecutionOutbox;
@@ -96,7 +106,7 @@ const make = Effect.gen(function* () {
     getShellSnapshot,
     listActiveShellIndex,
     getRunCount,
-    delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
     projections,
     eventSink,
   });
@@ -107,13 +117,19 @@ const make = Effect.gen(function* () {
     dispatch,
     requestDelegatedTask,
     createSiblingThread,
-  } = makeThreadDispatch({ orchestrator, getThreadRecords, receipts, serverSettings });
+  } = makeThreadDispatch({
+    writeCommand,
+    delegateTask,
+    getThreadRecords,
+    receipts,
+    serverSettings,
+  });
   const { sendToThread, submitRunOutput } = makeThreadMessageCommands({
     getThreadRecords,
     getProjectThreadRecords,
     hasReceipt,
     dispatch,
-    orchestrator,
+    writeCommand,
     receipts,
     worktreeRestore,
   });
@@ -122,7 +138,8 @@ const make = Effect.gen(function* () {
     getThreadShell,
     getProjectThreadRecords,
     dispatch,
-    orchestrator,
+    writeCommand,
+    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
     eventSink,
     outbox,
     layerScope,
@@ -130,7 +147,7 @@ const make = Effect.gen(function* () {
   const stopDelegatedTasks = makeStopDelegatedTasks({
     dispatch,
     getThreadRecords,
-    mutateRemoteTask: orchestrator.mutateRemoteTask,
+    mutateRemoteTask,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
   const waitForDelegatedTask = withDelegatedTaskWakePolicy(
@@ -139,11 +156,10 @@ const make = Effect.gen(function* () {
   );
   return ThreadManagementService.of({
     dispatch,
-    mutateRemoteTask: orchestrator.mutateRemoteTask,
+    mutateRemoteTask,
     writeThreadOrganization,
     writeThreadRetention,
-    recordAccessRequest: orchestrator.recordAccessRequest,
-    dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
+    recordAccessRequest,
     getRunCount,
     getThreadRecords,
     getThreadProjection: Effect.fn("ThreadManagementService.getThreadProjection")((threadId) =>
@@ -174,8 +190,8 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    recoverDelegatedTask: orchestrator.recoverDelegatedTask,
-    delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+    recoverDelegatedTask: recovery.recoverDelegatedTask,
+    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
   });
 });
 
@@ -189,7 +205,11 @@ export const layerWithWorktreeRestore: Layer.Layer<
   ThreadManagementService,
   never,
   | ThreadWorktreeRestore
-  | Orchestrator.OrchestratorV2
+  | InternalCommandWrites
+  | DelegatedTaskRequests
+  | RemoteTaskWrites
+  | AccessRequestWrites
+  | DelegationRecovery
   | ThreadOrganizationWrites
   | ThreadRetentionWrites
   | ProjectionStore.ProjectionStoreV2

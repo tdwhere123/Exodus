@@ -6,25 +6,19 @@ import {
 } from "@exodus/client-runtime/execution";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import {
-  OrchestrationSearchThreadsInput,
+  isListedThreadLineage,
+  isProviderNativeSubagentThread,
   type OrchestrationThreadSearchMatch,
-  type OrchestrationV2SearchThreadsInput,
-  type OrchestrationV2SearchThreadsResult,
-  type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
-import { isListedThreadLineage, isProviderNativeSubagentThread } from "@exodus/contracts/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import { ProjectId, type EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   foldSearchQuery,
-  messageSearchTokens,
   THREAD_OPEN_DEDUPE_MS,
   type ThreadSearchSubject,
 } from "@exodus/shared/paletteSearch";
 import { threadSearchPullRequests } from "@exodus/shared/threadPullRequests";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -351,32 +345,6 @@ export interface EnvironmentThreadSearchMatch extends OrchestrationThreadSearchM
   readonly environmentId: EnvironmentId;
 }
 
-export interface ThreadSearchResultsState {
-  readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
-  readonly isLoading: boolean;
-  readonly failed: boolean;
-  readonly rows: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly read: OrchestrationV2ThreadFamily;
-  }>;
-}
-
-export const ThreadSearchScope = Schema.Struct({
-  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
-  environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  titlesOnly: Schema.optionalKey(Schema.Boolean),
-});
-export type ThreadSearchScope = typeof ThreadSearchScope.Type;
-
-export function makeThreadSearchKey(
-  environmentIds: ReadonlyArray<EnvironmentId>,
-  query: string,
-  scope: ThreadSearchScope = {},
-): string {
-  const sorted = [...environmentIds].sort((left, right) => left.localeCompare(right));
-  return JSON.stringify(Object.keys(scope).length === 0 ? [sorted, query] : [sorted, query, scope]);
-}
-
 export function threadSearchMatchKey(
   match: Pick<EnvironmentThreadSearchMatch, "environmentId" | "threadId">,
 ): string {
@@ -490,33 +458,9 @@ export function visibleLinkedThreads<Row extends { readonly id: ThreadId }>(
   );
 }
 
-export function createThreadSearchResultsAtomFamily<E>(_options: {
-  readonly getSearchAtom: (
-    environmentId: EnvironmentId,
-    input: OrchestrationV2SearchThreadsInput,
-  ) => Atom.Atom<AsyncResult.AsyncResult<OrchestrationV2SearchThreadsResult, E>>;
-  readonly olderSettledBefore?: (environmentId: EnvironmentId) => Atom.Atom<string | null>;
-  readonly labelPrefix: string;
-}) {
-  return {
-    results: Atom.family((_key: string) =>
-      Atom.make<ThreadSearchResultsState>({
-        matches: [],
-        isLoading: false,
-        failed: false,
-        rows: [],
-      }),
-    ),
-    rows: (_key: string, _environmentId: EnvironmentId) =>
-      Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([]),
-  };
-}
-
 export {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   EMPTY_SCOPED_THREAD_REFS,
-  messageSearchTokens,
-  OrchestrationSearchThreadsInput,
   THREAD_OPEN_DEDUPE_MS,
 };

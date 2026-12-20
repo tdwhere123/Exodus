@@ -1,7 +1,5 @@
 import {
   OrchestrationGetTurnDiffResult,
-  type OrchestrationGetFullThreadDiffInput,
-  type OrchestrationGetFullThreadDiffResult,
   type OrchestrationGetTurnDiffInput,
   type OrchestrationGetTurnDiffResult as OrchestrationGetTurnDiffResultType,
   type ThreadTurnRepositoryDiff,
@@ -41,10 +39,6 @@ export class CheckpointDiffQuery extends Context.Service<
     readonly getTurnDiff: (
       input: OrchestrationGetTurnDiffInput,
     ) => Effect.Effect<OrchestrationGetTurnDiffResultType, CheckpointServiceError>;
-
-    readonly getFullThreadDiff: (
-      input: OrchestrationGetFullThreadDiffInput,
-    ) => Effect.Effect<OrchestrationGetFullThreadDiffResult, CheckpointServiceError>;
   }
 >()("@exodus/server/workspace/source-control/git/checkpoint/CheckpointDiffQuery") {}
 
@@ -417,56 +411,8 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const getFullThreadDiff: CheckpointDiffQuery["Service"]["getFullThreadDiff"] = Effect.fn(
-    "CheckpointDiffQuery.getFullThreadDiff",
-  )(function* (input) {
-    const operation = "CheckpointDiffQuery.getFullThreadDiff";
-    const ignoreWhitespace = input.ignoreWhitespace ?? true;
-    yield* Effect.annotateCurrentSpan({
-      "checkpoint.thread_id": input.threadId,
-      "checkpoint.from_turn_count": 0,
-      "checkpoint.to_turn_count": input.toTurnCount,
-      "checkpoint.ignore_whitespace": ignoreWhitespace,
-      "checkpoint.diff_kind": "full-thread",
-    });
-
-    if (input.toTurnCount === 0) {
-      const emptyDiff = buildTurnDiffResult(
-        {
-          threadId: input.threadId,
-          fromTurnCount: 0,
-          toTurnCount: 0,
-        },
-        "",
-      );
-      if (!isTurnDiffResult(emptyDiff)) {
-        return yield* new CheckpointDiffResultInvalidError({
-          operation,
-          threadId: input.threadId,
-        });
-      }
-      return emptyDiff satisfies OrchestrationGetFullThreadDiffResult;
-    }
-
-    const turnDiff = yield* getTurnDiff({
-      threadId: input.threadId,
-      fromTurnCount: 0,
-      toTurnCount: input.toTurnCount,
-      ignoreWhitespace,
-    });
-    if (!isTurnDiffResult(turnDiff)) {
-      return yield* new CheckpointDiffResultInvalidError({
-        operation,
-        threadId: input.threadId,
-      });
-    }
-
-    return turnDiff satisfies OrchestrationGetFullThreadDiffResult;
-  });
-
   return CheckpointDiffQuery.of({
     getTurnDiff,
-    getFullThreadDiff,
   });
 });
 

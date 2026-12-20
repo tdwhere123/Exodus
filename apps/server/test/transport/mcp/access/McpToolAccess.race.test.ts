@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -19,7 +20,6 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import { DispatchModeLimit } from "../../../../src/execution/engine/policy/DispatchModeLimit.ts";
 
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -95,7 +95,7 @@ const decodeOutcome = Schema.decodeUnknownEffect(
 
 const renameRacingTheUser = (threadId: ThreadId, userRaises: boolean) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const raised = yield* Ref.make(false);
     const handlers = McpToolAccess.toLayer(RenameToolkit, {
@@ -104,14 +104,12 @@ const renameRacingTheUser = (threadId: ThreadId, userRaises: boolean) =>
         (input) =>
           Effect.gen(function* () {
             if (userRaises) {
-              yield* orchestrator
-                .dispatch({
-                  type: "thread.runtime-mode.set",
-                  commandId: CommandId.make("user-raise"),
-                  threadId: input.threadId,
-                  runtimeMode: "full-access",
-                })
-                .pipe(Effect.provideService(DispatchModeLimit, undefined), Effect.orDie);
+              yield* orchestrator({
+                type: "thread.runtime-mode.set",
+                commandId: CommandId.make("user-raise"),
+                threadId: input.threadId,
+                runtimeMode: "full-access",
+              }).pipe(Effect.provideService(DispatchModeLimit, undefined), Effect.orDie);
               yield* Ref.set(raised, true);
             }
             yield* threads
@@ -153,8 +151,8 @@ const renameRacingTheUser = (threadId: ThreadId, userRaises: boolean) =>
 
 const createSupervisedThread = (threadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    const orchestrator = yield* InternalCommandWrites;
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make(`create:${threadId}`),
       threadId,

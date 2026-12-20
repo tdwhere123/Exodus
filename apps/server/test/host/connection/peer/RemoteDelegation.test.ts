@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -59,7 +60,6 @@ import {
 } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -854,7 +854,7 @@ const makeLaptop = (
     return {
       links: Context.get(linking, PeerLinks.PeerLinks),
       settings: Context.get(linking, ServerSettings.ServerSettingsService),
-      orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
+      orchestrator: Context.get(here, InternalCommandWrites),
       remote: Context.get(here, RemoteDelegation.RemoteDelegation),
       threads: Context.get(here, ThreadManagement.ThreadManagementService),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
@@ -893,7 +893,7 @@ const seedParent = (
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const providerThreadId = ProviderThreadId.make("provider-thread:laptop-parent");
-    yield* laptopEnv.orchestrator.dispatch({
+    yield* laptopEnv.orchestrator({
       type: "thread.create",
       createdBy: "user",
       creationSource: "web",
@@ -2268,7 +2268,7 @@ it.effect("a stop the box refuses because the parent was lowered ends instead of
       const delegated = yield* delegateToBox(a);
 
       // The parent is lowered below the full-access thread there, then stopped.
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator({
         type: "thread.runtime-mode.set",
         commandId: CommandId.make("command:lower:laptop-parent"),
         threadId: parentThreadId,

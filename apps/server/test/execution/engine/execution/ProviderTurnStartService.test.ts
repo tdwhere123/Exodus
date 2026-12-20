@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { SnapshotPersonaVersions } from "../../../../src/execution/binding/executionSnapshots.ts";
 import * as ProviderMcpCredentialsTestkit from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
 import {
@@ -93,7 +94,6 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import {
   ProviderAdapterEventStreamError,
   ProviderAdapterForkThreadError,
@@ -1315,7 +1315,7 @@ function layerStartEffectWorker(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
-        Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.mock(QueueRecoveryWrites)({}),
         Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),

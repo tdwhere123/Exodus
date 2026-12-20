@@ -187,7 +187,7 @@ const makeHarness = (dispatched: Array<unknown>) => {
           ...(projections.get(id) ?? parentProjection),
           subagents: id === parentThreadId ? parentSubagents : [],
         } as never),
-      dispatchRuntimeRequest: (command) =>
+      dispatch: (command) =>
         Effect.sync(() => {
           dispatched.push(command);
           return { sequence: dispatched.length } as never;

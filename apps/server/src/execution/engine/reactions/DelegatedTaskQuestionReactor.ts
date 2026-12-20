@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../commands/router/commandWrites.ts";
 import {
   CommandId,
   type RunId,
@@ -28,7 +29,6 @@ import {
   type WorkerQuestionTarget,
 } from "../../binding/continuation/workerQuestionRouting.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
@@ -46,7 +46,7 @@ const isPendingLiveQuestion = (request: OrchestrationV2RuntimeRequest) =>
   request.responseCapability.type === "live";
 
 const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const writeCommand = yield* InternalCommandWrites;
   const eventSink = yield* EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const sql = yield* SqlClient.SqlClient;
@@ -67,30 +67,27 @@ const make = Effect.gen(function* () {
     const guidance = isWorkerDelegationId(task.id)
       ? "Use action respond if the answer follows from the task or the user's instructions. Your answer is recorded under your Bot identity and grants no approval. If you cannot answer, use action escalate with a concise reason to hand the question to the user."
       : "Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it.";
-    yield* engine
-      .dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`server:delegated-task-question:${key}`),
-        threadId: task.threadId,
-        messageId: questionWakeMessageId(task.threadId, request.id),
-        text: `${situation} Read it with exodus_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. ${guidance}`,
-        notification: {
-          source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
-          outcome: "updated",
-          summary: `Delegated task${label === undefined ? "" : ` "${label}"`} has a question`,
-        },
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "server",
-      })
-      .pipe(
-        Effect.catchIf(
-          (error) =>
-            error._tag === "OrchestratorDispatchError" && isSystemWakeDisposed(error.cause),
-          () => Effect.void,
-        ),
-      );
+    yield* writeCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:delegated-task-question:${key}`),
+      threadId: task.threadId,
+      messageId: questionWakeMessageId(task.threadId, request.id),
+      text: `${situation} Read it with exodus_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. ${guidance}`,
+      notification: {
+        source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+        outcome: "updated",
+        summary: `Delegated task${label === undefined ? "" : ` "${label}"`} has a question`,
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    }).pipe(
+      Effect.catchIf(
+        (error) => error._tag === "OrchestratorDispatchError" && isSystemWakeDisposed(error.cause),
+        () => Effect.void,
+      ),
+    );
   });
 
   const cancelQueuedWakes = Effect.fnUntraced(function* (
@@ -106,23 +103,21 @@ const make = Effect.gen(function* () {
           AND json_extract(payload_json, '$.userMessageId') = ${messageId}
       `;
       if (queued === undefined) continue;
-      yield* engine
-        .dispatch({
-          type: "queued-run.cancel",
-          commandId: CommandId.make(`server:delegated-task-question-cancel:${key}`),
-          threadId: parentThreadId,
-          runId: queued.id,
-          expectedRevision: queued.queueRevision ?? 0,
-        })
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("cancelling a delegated task question wake failed", {
-              threadId: parentThreadId,
-              requestId,
-              cause,
-            }),
-          ),
-        );
+      yield* writeCommand({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(`server:delegated-task-question-cancel:${key}`),
+        threadId: parentThreadId,
+        runId: queued.id,
+        expectedRevision: queued.queueRevision ?? 0,
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("cancelling a delegated task question wake failed", {
+            threadId: parentThreadId,
+            requestId,
+            cause,
+          }),
+        ),
+      );
     }
   });
 

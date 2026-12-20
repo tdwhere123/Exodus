@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
@@ -42,7 +46,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { ProviderRuntimeRecoveryService } from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
@@ -180,7 +183,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       const bots = yield* BotService;
       const auth = yield* SourceAuthorization;
       const projects = yield* ProjectService;
-      const orchestration = yield* OrchestratorV2;
+      const orchestration = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStoreV2;
       const projectId = ProjectId.make("worker-target");
       const originProjectId = ProjectId.make("worker-origin");
@@ -236,7 +239,7 @@ it.live("runs protected Workers in a granted target project from active and idle
             scope_project_id, version, updated_at)
           VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${timestamp})
         `;
-      yield* orchestration.dispatch({
+      yield* orchestration({
         type: "thread.create",
         commandId: CommandId.make("create-worker-origin"),
         threadId,
@@ -382,7 +385,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(caller.projectId).toBe(originProjectId);
       expect(JSON.stringify(pi.endpoint.requests[0]?.body)).toContain("origin-only");
       const bypass = yield* Effect.result(
-        orchestration.requestDelegatedTask({
+        (yield* DelegatedTaskRequests)({
           type: "delegated_task.request",
           commandId: CommandId.make("direct-worker-bypass"),
           parentThreadId: threadId,
@@ -513,15 +516,13 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(pi.endpoint.requests).toHaveLength(2);
       const runtimeRequestId = pending.event.payload.id;
       const refused = yield* Effect.result(
-        orchestration
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("agent-answers-worker"),
-            threadId: delegated.childThreadId,
-            requestId: runtimeRequestId,
-            decision: "accept",
-          })
-          .pipe(Effect.provideService(RuntimeRequestActor, "agent")),
+        orchestration({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("agent-answers-worker"),
+          threadId: delegated.childThreadId,
+          requestId: runtimeRequestId,
+          decision: "accept",
+        }).pipe(Effect.provideService(RuntimeRequestActor, "agent")),
       );
       expect(refused._tag).toBe("Failure");
       const humanAnswer = {
@@ -690,7 +691,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         bindingId: idleBindingId,
         generation: idleGeneration,
       });
-      yield* orchestration.dispatch({
+      yield* orchestration({
         type: "thread.create",
         commandId: CommandId.make("create-idle-worker-origin"),
         threadId: idleThreadId,

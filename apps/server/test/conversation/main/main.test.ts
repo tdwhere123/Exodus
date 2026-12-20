@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -35,7 +36,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -857,7 +857,7 @@ describe("main runtime unit and control contracts", () => {
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const bots = yield* BotService.BotService;
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const orchestrator = yield* InternalCommandWrites;
           const projections = yield* ProjectionStore.ProjectionStoreV2;
           const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
           const baseAdmission = yield* CommandAdmission;
@@ -892,7 +892,7 @@ describe("main runtime unit and control contracts", () => {
             )
           `;
 
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "thread.create",
             commandId: CommandId.make("cmd-create-crash-thread"),
             threadId,
@@ -906,7 +906,7 @@ describe("main runtime unit and control contracts", () => {
             createdBy: "user",
             creationSource: "web",
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make("cmd-active-run"),
             threadId,
@@ -917,7 +917,7 @@ describe("main runtime unit and control contracts", () => {
             createdBy: "user",
             creationSource: "web",
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make("cmd-queued-edit"),
             threadId,
@@ -928,7 +928,7 @@ describe("main runtime unit and control contracts", () => {
             createdBy: "user",
             creationSource: "web",
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make("cmd-queued-cancel"),
             threadId,
@@ -939,7 +939,7 @@ describe("main runtime unit and control contracts", () => {
             createdBy: "user",
             creationSource: "web",
           });
-          yield* orchestrator.dispatch({
+          yield* orchestrator({
             type: "message.dispatch",
             commandId: CommandId.make("cmd-queued-promote"),
             threadId,

@@ -1,13 +1,13 @@
 import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
 import * as Effect from "effect/Effect";
 
-import type { OrchestratorV2 } from "../commands/router/Orchestrator.ts";
+import type { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
 import type { ExecutionEffect } from "../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
 export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInterruptedSteers")(
   function* (
-    orchestrator: Pick<OrchestratorV2["Service"], "reconcileSteerClear">,
+    queueRecovery: Pick<QueueRecoveryWrites["Service"], "reconcileSteerClear">,
     projections: Pick<ProjectionStoreV2["Service"], "findThread" | "getThreadRecords">,
     effect: ExecutionEffect,
     request: Extract<ExecutionEffect["request"], { readonly type: "provider-turn.interrupt" }>,
@@ -38,7 +38,7 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
       hold.steerClear.status === "returning"
         ? { status: "cleared" as const, unreadMessageIds: hold.steerClear.messageIds }
         : (clear ?? { status: "unknown" as const });
-    yield* orchestrator.reconcileSteerClear({
+    yield* queueRecovery.reconcileSteerClear({
       threadId: effect.threadId,
       interruptCommandId: effect.commandId,
       outcome,

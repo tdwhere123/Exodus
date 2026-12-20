@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -8,7 +9,6 @@ import * as Ref from "effect/Ref";
 
 import * as CheckpointRollbackService from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import type * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -69,7 +69,7 @@ const layerExecutorDependencies = Layer.mergeAll(
   Layer.mock(CheckpointRollbackService.CheckpointRollbackServiceV2)({}),
   Layer.mock(RuntimeRequestService.RuntimeRequestServiceV2)({}),
   Layer.mock(ThreadTitleRegenerationService.ThreadTitleRegenerationService)({}),
-  Layer.mock(Orchestrator.OrchestratorV2)({}),
+  Layer.mock(QueueRecoveryWrites)({}),
   Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ProjectionStore.ProjectionStoreV2)({

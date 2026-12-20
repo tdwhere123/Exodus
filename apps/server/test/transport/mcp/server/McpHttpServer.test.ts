@@ -1,4 +1,10 @@
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import {
+  AccessRequestWrites,
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+  RemoteTaskWrites,
+} from "../../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -131,7 +137,17 @@ const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
         getThreadShell: () => Effect.succeed(null),
       }),
       Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
-      Layer.mock(Orchestrator.OrchestratorV2)({}),
+      Layer.mergeAll(
+        Layer.succeed(InternalCommandWrites, () =>
+          Effect.die("Unexpected InternalCommandWrites call"),
+        ),
+        Layer.succeed(DelegatedTaskRequests, () =>
+          Effect.die("Unexpected DelegatedTaskRequests call"),
+        ),
+        Layer.succeed(RemoteTaskWrites, () => Effect.die("Unexpected RemoteTaskWrites call")),
+        Layer.succeed(AccessRequestWrites, () => Effect.die("Unexpected AccessRequestWrites call")),
+        Layer.mock(DelegationRecovery)({}),
+      ),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
       NodeServices.layer,
       NodeCrypto.layer,
@@ -1767,7 +1783,21 @@ it.effect(
                 getThreadShell: () => Effect.succeed(null),
               }),
               Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
-              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mergeAll(
+                Layer.succeed(InternalCommandWrites, () =>
+                  Effect.die("Unexpected InternalCommandWrites call"),
+                ),
+                Layer.succeed(DelegatedTaskRequests, () =>
+                  Effect.die("Unexpected DelegatedTaskRequests call"),
+                ),
+                Layer.succeed(RemoteTaskWrites, () =>
+                  Effect.die("Unexpected RemoteTaskWrites call"),
+                ),
+                Layer.succeed(AccessRequestWrites, () =>
+                  Effect.die("Unexpected AccessRequestWrites call"),
+                ),
+                Layer.mock(DelegationRecovery)({}),
+              ),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 findThread: (threadId) =>
                   Effect.succeed({

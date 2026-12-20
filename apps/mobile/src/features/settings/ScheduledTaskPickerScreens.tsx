@@ -19,7 +19,7 @@ import {
   useProjects,
   useVisibleThreadShells,
 } from "../../state/entities";
-import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
+import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -216,12 +216,6 @@ export function ScheduledTaskThreadPickerRouteScreen() {
     compactToolbar: true,
   };
   const searchToolbarInset = useSearchToolbarInset(search);
-  // Mounts older settled threads matching the query, which shells may leave out.
-  useThreadSearch(
-    environmentId !== null && projectId !== null ? [environmentId] : [],
-    query,
-    projectId === null ? { titlesOnly: true } : { titlesOnly: true, projectIds: [projectId] },
-  );
 
   if (!editor) return <MissingTaskDraft />;
 

@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the pinned Pi fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
@@ -49,7 +50,6 @@ import {
   RuntimeRequestBotActor,
 } from "../../../src/execution/binding/executionDispatch.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { decodeMessagePayload } from "../../../src/execution/engine/projection/codecs.ts";
@@ -123,7 +123,7 @@ const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(function* (
 }, Effect.timeout("15 seconds"));
 
 const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarness, name: string) {
-  const orchestration = yield* OrchestratorV2;
+  const orchestration = yield* InternalCommandWrites;
   const sql = yield* SqlClient.SqlClient;
   const bots = yield* BotService;
   const model = {
@@ -155,7 +155,7 @@ const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarne
       (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
     VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${timestamp})
   `;
-  yield* orchestration.dispatch({
+  yield* orchestration({
     type: "thread.create",
     commandId: CommandId.make(`create:${threadId}`),
     threadId,
@@ -470,7 +470,7 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   yield* runDaemonWithOptions({ concurrency: 8, livenessPollIntervalMs: 100 }).pipe(
     Effect.forkScoped,
   );
-  const orchestration = yield* OrchestratorV2;
+  const orchestration = yield* InternalCommandWrites;
   const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
   const parent = yield* startBot(pi, "Origin");
   const parentState = projectionReads.getThreadProjection(parent.threadId);
@@ -578,7 +578,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
       const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const fixture = yield* startScenario(pi, "bot", controls);
       const { parent, parentState, childThreadId, orchestration } = fixture;
-      yield* orchestration.dispatch({
+      yield* orchestration({
         type: "thread.stop",
         commandId: CommandId.make("hold-origin"),
         threadId: parent.threadId,
@@ -601,7 +601,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
         const status = thread.queuePause?.hold?.steerClear.status;
         return status !== undefined && status !== "pending" && status !== "returning";
       });
-      yield* orchestration.dispatch({
+      yield* orchestration({
         type: "queue.resume",
         commandId: CommandId.make("resume-origin"),
         threadId: parent.threadId,
@@ -684,17 +684,15 @@ it.live(
 
         const actor = yield* (yield* SourceAuthorization).readLiveCallerByThread(parent.threadId);
         const botOverride = yield* Effect.result(
-          orchestration
-            .dispatch({
-              ...target,
-              type: "runtime-request.respond",
-              commandId: CommandId.make("bot-tries-to-override"),
-              answers: { color: "Red" },
-            })
-            .pipe(
-              Effect.provideService(RuntimeRequestActor, "agent"),
-              Effect.provideService(RuntimeRequestBotActor, actor),
-            ),
+          orchestration({
+            ...target,
+            type: "runtime-request.respond",
+            commandId: CommandId.make("bot-tries-to-override"),
+            answers: { color: "Red" },
+          }).pipe(
+            Effect.provideService(RuntimeRequestActor, "agent"),
+            Effect.provideService(RuntimeRequestBotActor, actor),
+          ),
         );
         expect(botOverride).toMatchObject({
           _tag: "Failure",
@@ -921,7 +919,7 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
         requestIds: [],
       });
       yield* expectDenied(yield* call({ ...target, action: "respond", answers: { color: "Red" } }));
-      yield* orchestration.dispatch({
+      yield* orchestration({
         ...target,
         type: "runtime-request.respond",
         commandId: CommandId.make("human-answers-escalated-question"),
@@ -1003,19 +1001,17 @@ it.live("keeps a native Worker write approval human-only even for the origin Bot
       const actor = yield* (yield* SourceAuthorization).readLiveCallerByThread(parent.threadId);
       const approval = { ...target, type: "runtime-request.respond", decision: "accept" } as const;
       const botApproval = yield* Effect.result(
-        orchestration
-          .dispatch({
-            ...approval,
-            commandId: CommandId.make("bot-approves-worker-write"),
-          })
-          .pipe(
-            Effect.provideService(RuntimeRequestActor, "agent"),
-            Effect.provideService(RuntimeRequestBotActor, actor),
-          ),
+        orchestration({
+          ...approval,
+          commandId: CommandId.make("bot-approves-worker-write"),
+        }).pipe(
+          Effect.provideService(RuntimeRequestActor, "agent"),
+          Effect.provideService(RuntimeRequestBotActor, actor),
+        ),
       );
       expect(botApproval._tag).toBe("Failure");
       const forgedApproval = yield* Effect.result(
-        orchestration.dispatch({
+        orchestration({
           ...approval,
           commandId: CommandId.make("forged-worker-approval"),
           answeredBy: { kind: "bot", botId: parent.bot.botId },
@@ -1023,7 +1019,7 @@ it.live("keeps a native Worker write approval human-only even for the origin Bot
       );
       expect(forgedApproval._tag).toBe("Failure");
       expect(questionWake(yield* parentState)).toBeUndefined();
-      yield* orchestration.dispatch({
+      yield* orchestration({
         ...approval,
         commandId: CommandId.make("human-approves-write"),
       });
@@ -1062,7 +1058,7 @@ it.live("keeps an Automation Worker's question with the user without a Bot wake"
       yield* expectDenied(yield* call({ ...target, action: "escalate" }));
       expect(questionWake(yield* parentState)).toBeUndefined();
       expect(pi.endpoint.requests).toHaveLength(2);
-      yield* orchestration.dispatch({
+      yield* orchestration({
         ...target,
         type: "runtime-request.respond",
         commandId: CommandId.make("human-answers-automation-question"),

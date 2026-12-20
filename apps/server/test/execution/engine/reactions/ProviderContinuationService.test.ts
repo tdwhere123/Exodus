@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ProviderContinuationService from "../../../../src/execution/engine/reactions/ProviderContinuationService.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -262,7 +262,7 @@ describe("ProviderContinuationService", () => {
           dispatch: (command) => {
             attempts++;
             return Effect.fail(
-              new Orchestrator.OrchestratorDispatchError({
+              new CommandErrors.OrchestratorDispatchError({
                 commandId: command.commandId,
                 commandType: command.type,
                 cause: new Error("temporary"),

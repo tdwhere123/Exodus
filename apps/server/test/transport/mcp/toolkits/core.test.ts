@@ -36,7 +36,7 @@ import { FetchHttpClient } from "effect/http";
 import {
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
-} from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+} from "../../../../src/execution/kernel/commandErrors.ts";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
@@ -212,8 +212,7 @@ it.effect("an answered question reports already answered instead of not found", 
                     },
                   ],
                 }),
-              dispatchRuntimeRequest: () =>
-                Effect.die("an answered question must not dispatch again"),
+              dispatch: () => Effect.die("an answered question must not dispatch again"),
             }),
           ),
         ),

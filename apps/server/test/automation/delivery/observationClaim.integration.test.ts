@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import { expect, it } from "@effect/vitest";
 import { MessageId } from "@exodus/contracts/conversation";
 import { ToolId } from "@exodus/contracts/execution";
@@ -36,7 +37,6 @@ import { makeObservationExecution } from "../../../src/automation/delivery/obser
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
@@ -515,7 +515,7 @@ it.live(
           title: "Projection checkpoint",
           workspaceRoot: pi.cwd,
         });
-        yield* (yield* OrchestratorV2).dispatch({
+        yield* (yield* InternalCommandWrites)({
           type: "thread.create",
           commandId: CommandId.make("project-after-observations"),
           projectId,

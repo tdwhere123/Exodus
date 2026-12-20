@@ -1,3 +1,5 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the pinned Pi fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -35,7 +37,6 @@ import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudSer
 import { reconcileFinishedRoomReplies } from "../../../src/conversation/room/runtime/roomEventObserver.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
@@ -100,7 +101,7 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   projectless: boolean,
   inRoom: boolean,
 ) {
-  const orchestration = yield* OrchestratorV2;
+  const orchestration = yield* InternalCommandWrites;
   const bots = yield* BotService;
   const projects = yield* ProjectService;
   const projectStore = yield* ProjectStoreV2;
@@ -137,7 +138,7 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
   const originProjectId = projectless ? null : projectId;
   const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
-  yield* orchestration.dispatch({
+  yield* orchestration({
     type: "thread.create",
     commandId: CommandId.make("create-completion-thread"),
     threadId,
@@ -320,7 +321,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   const { bot, room } = yield* startParent(pi, projectless, scenario.startsWith("room "));
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
-  const orchestration = yield* OrchestratorV2;
+  const orchestration = yield* InternalCommandWrites;
   const projectionReads = yield* ProjectionStoreV2;
   const auth = yield* SourceAuthorization;
   const work = yield* WorkService;
@@ -370,7 +371,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   });
   yield* assertNoTaskProjection;
   for (const child of children) {
-    expect(yield* orchestration.delegatedTaskResultPending(child)).toBe(true);
+    expect(yield* (yield* DelegationRecovery).delegatedTaskResultPending(child)).toBe(true);
   }
   if (scenario === "cancelled worker") {
     const attempt = yield* readWorkAttemptByChildThreadInTx(children[0]!);
@@ -384,7 +385,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     expect(cancelled.outcome.kind).toBe("success");
   }
   if (paused) {
-    yield* orchestration.dispatch({
+    yield* orchestration({
       type: "thread.stop",
       commandId: CommandId.make("pause-completion-parent"),
       threadId,
@@ -448,7 +449,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
   yield* assertNoTaskProjection;
   for (const child of children) {
-    expect(yield* orchestration.delegatedTaskResultPending(child)).toBe(false);
+    expect(yield* (yield* DelegationRecovery).delegatedTaskResultPending(child)).toBe(false);
     const childState = yield* projectionReads.getThreadProjection(child);
     expect(childState.subagents).toEqual([]);
   }
@@ -467,7 +468,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     const cohort = dismissed.runs.find((run) => run.id === parent.id)?.delegatedCompletion;
     expect(cohort?.disposition).toBe("open");
     expect(cohort?.dismissedTaskIds).toEqual([taskId]);
-    yield* orchestration.recoverDelegatedTasks;
+    yield* (yield* DelegationRecovery).recoverDelegatedTasks;
   }
   const disposed = archived;
   if (disposed || revoked || scenario === "automation") {
@@ -496,7 +497,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     expect(wakes(queued)[0]?.delegatedCompletion?.taskIds).toEqual([allowed?.delegatedTaskId]);
   }
   yield* assertNoTaskProjection;
-  yield* orchestration.recoverDelegatedTasks;
+  yield* (yield* DelegationRecovery).recoverDelegatedTasks;
   expect(wakes(yield* readParent)).toHaveLength(1);
   const wakeId = wakes(queued)[0]!.id;
   if (scenario !== "finished parent") {
@@ -517,7 +518,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     });
     const pause = released.thread.queuePause!;
     expect(pause.hold).not.toBeNull();
-    yield* orchestration.dispatch({
+    yield* orchestration({
       type: clears ? "queue.clear" : "queue.resume",
       commandId: CommandId.make("release-completion-parent"),
       threadId,
@@ -531,7 +532,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       expect(
         cleared.runs.find((run) => run.id === parent.id)?.delegatedCompletion?.delivery,
       ).toBeNull();
-      yield* orchestration.recoverDelegatedTasks;
+      yield* (yield* DelegationRecovery).recoverDelegatedTasks;
       expect(wakes(yield* readParent)).toHaveLength(1);
       expect(pi.endpoint.requests).toHaveLength(children.length + 1);
       return;
@@ -542,8 +543,8 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   );
   expect(wakes(finished)).toHaveLength(1);
   // Startup and duplicate post-commit repair must consume the same durable ownership.
-  yield* orchestration.recoverDelegatedTasks;
-  for (const child of children) yield* orchestration.recoverDelegatedTask(child);
+  yield* (yield* DelegationRecovery).recoverDelegatedTasks;
+  for (const child of children) yield* (yield* DelegationRecovery).recoverDelegatedTask(child);
   yield* assertNoTaskProjection;
   expect(wakes(yield* readParent)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;

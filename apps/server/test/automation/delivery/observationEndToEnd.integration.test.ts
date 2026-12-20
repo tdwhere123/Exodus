@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 import * as Stream from "effect/Stream";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
 import { compileWorkflowPlan } from "../../../src/workflow/definition/plan.ts";
@@ -36,7 +37,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
@@ -198,7 +198,7 @@ const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) 
   const bots = yield* BotService;
   const projects = yield* ProjectService;
   const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-  const orchestrator = yield* OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const sql = yield* SqlClient.SqlClient;
   const projectId = ProjectId.make("project:observations");
   const threadId = ThreadId.make("thread:observations");
@@ -241,7 +241,7 @@ const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) 
     INSERT INTO exodus_current_bindings (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
     VALUES (${bindingId}, ${conversationId}, ${botId}, 'bot_main', 1, ${now})
   `;
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("create-observation-thread"),
     threadId,

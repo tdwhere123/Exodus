@@ -72,7 +72,7 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as TextGeneration from "../../../../src/execution/provider/text-generation/TextGeneration.ts";
 
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -1848,7 +1848,7 @@ it.effect("fails a run whose preparation failure could not be stored until stora
               return Deferred.succeed(storageFull, undefined).pipe(
                 Effect.andThen(
                   Effect.fail(
-                    new Orchestrator.OrchestratorDispatchError({
+                    new CommandErrors.OrchestratorDispatchError({
                       commandId: command.commandId,
                       commandType: command.type,
                       cause: new Error("SQLITE_FULL: database or disk is full"),

@@ -242,7 +242,7 @@ it.effect("resolves the thread baseline after a second root run replaces scope o
     );
     const result = yield* Effect.gen(function* () {
       const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
-      return yield* query.getFullThreadDiff({ threadId, toTurnCount: 2 });
+      return yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 2 });
     }).pipe(Effect.provide(layerQuery));
     assert.equal(result.diff, "two-run diff");
   }).pipe(Effect.provide(layerProjection)),

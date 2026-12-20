@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned executable at suite registration.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
@@ -43,7 +44,6 @@ import {
 } from "../../../src/protocol/command/McpInvocationContext.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { HandlersLayer } from "../../../src/transport/mcp/access/McpToolAccess.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { traceSqlRouting } from "../sqlite/SqliteRouting.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
@@ -239,7 +239,7 @@ it.live(
         const bots = yield* BotService;
         const main = yield* MainService;
         const authorization = yield* SourceAuthorization;
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         yield* runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
@@ -471,7 +471,7 @@ it.live(
         });
         yield* insertConversation(worker.conversationId, "fork", worker.botId, null);
         yield* insertBinding(worker);
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make("create-worker-thread"),
           threadId: worker.threadId,
@@ -864,7 +864,7 @@ it.live(
       yield* Effect.gen(function* () {
         const bots = yield* BotService;
         const main = yield* MainService;
-        const orchestrator = yield* OrchestratorV2;
+        const orchestrator = yield* InternalCommandWrites;
         const sql = yield* SqlClient.SqlClient;
         const model = modelSelection(pi);
         yield* runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
@@ -891,7 +891,7 @@ it.live(
         ) VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId},
           'bot_main', NULL, 1, ${timestamp})
       `;
-        yield* orchestrator.dispatch({
+        yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make("create-project-main"),
           threadId,

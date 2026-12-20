@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -30,7 +31,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
@@ -390,10 +390,10 @@ const startRecipient = Effect.fn("RoomDeliveryTest.startRecipient")(function* ({
   threadId,
   request,
 }: Effect.Success<ReturnType<typeof seed>>["first"]) {
-  const native = yield* OrchestratorV2;
+  const native = yield* InternalCommandWrites;
   const projections = yield* ProjectionStoreV2;
   const modelSelection = { instanceId: pi, model: "fixture/model" };
-  yield* native.dispatch({
+  yield* native({
     type: "thread.create",
     commandId: CommandId.make(`create:${threadId}`),
     threadId,
@@ -408,7 +408,7 @@ const startRecipient = Effect.fn("RoomDeliveryTest.startRecipient")(function* ({
     creationSource: "web",
   });
   const messageId = NativeMessageId.make(`active:${threadId}`);
-  yield* native.dispatch({
+  yield* native({
     ...request.message,
     commandId: CommandId.make(`start:${threadId}`),
     threadId,
@@ -509,12 +509,12 @@ it.effect("reserves Room control requests before native effects and reconciles r
 it.effect("keeps a hold established after a Room delivery was admitted", () =>
   Effect.gen(function* () {
     const { first, second, command } = yield* seed();
-    const native = yield* OrchestratorV2;
+    const native = yield* InternalCommandWrites;
     const execution = yield* BindingExecution;
     const projections = yield* ProjectionStoreV2;
     const active = yield* startRecipient(first);
     yield* startRecipient(second);
-    yield* native.dispatch({
+    yield* native({
       ...first.request.message,
       commandId: CommandId.make("prior-queued-message"),
       messageId: NativeMessageId.make("prior-queued-message"),

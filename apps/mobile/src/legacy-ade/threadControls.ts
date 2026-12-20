@@ -304,9 +304,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     fullThreadDiff: emptyQuery,
     threadFind: emptyQuery,
     threadFindProgressive: emptyQuery,
-    threadSearch: emptyQuery,
     archivedShellSnapshot: emptyQuery,
-    threadFamily: emptyQuery,
     worktreeThreadIds: emptyQuery,
   };
 }

@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
@@ -22,7 +23,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../../../src/platform/config/ServerConfig.ts";
 import type { BindingDelivery } from "../../../../src/execution/binding/DispatchEffect.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { CheckpointRollbackServiceV2 } from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { ProviderTurnControlServiceV2 } from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
@@ -211,7 +211,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
     readonly afterSend?: (delivery: BindingDelivery) => Effect.Effect<void>;
   } = {},
 ) {
-  const native = yield* OrchestratorV2;
+  const native = yield* QueueRecoveryWrites;
   const send = yield* BindingSend;
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
@@ -233,7 +233,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   const executor = Layer.fresh(EffectWorker.layerExecutor).pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(OrchestratorV2, native),
+        Layer.succeed(QueueRecoveryWrites, native),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.fresh(layerOutboxEffectHandlers),
         Layer.mock(CheckpointRollbackServiceV2)({}),

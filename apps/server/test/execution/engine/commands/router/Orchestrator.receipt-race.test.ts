@@ -1,3 +1,7 @@
+import {
+  DelegatedTaskRequests,
+  InternalCommandWrites,
+} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { BindingExecution } from "../../../../../src/execution/kernel/BindingExecution.ts";
 import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { vi } from "vite-plus/test";
@@ -38,7 +42,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../../../src/execution/kernel/commandErrors.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -89,10 +93,10 @@ const layerTest = Layer.mergeAll(
 const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
   initialSelection = modelSelection,
 ) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const orchestrator = yield* InternalCommandWrites;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make("thread:receipt-queue");
-  yield* orchestrator.dispatch({
+  yield* orchestrator({
     type: "thread.create",
     commandId: CommandId.make("create:receipt-queue"),
     threadId,
@@ -112,7 +116,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     selection?: typeof modelSelection,
     heldQueueDisposition?: OrchestrationV2HeldQueueDisposition,
   ) =>
-    orchestrator.dispatch({
+    orchestrator({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${text}`),
       threadId,
@@ -181,17 +185,11 @@ const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
 });
 
 const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake")(function* (
-  {
-    threadId,
-    orchestrator,
-    projections,
-    send,
-    readRun,
-  }: Effect.Success<ReturnType<typeof makeQueueThread>>,
+  { threadId, projections, send, readRun }: Effect.Success<ReturnType<typeof makeQueueThread>>,
   parent: OrchestrationV2Run,
 ) {
   assert.ok(parent.rootNodeId);
-  yield* orchestrator.requestDelegatedTask({
+  yield* (yield* DelegatedTaskRequests)({
     type: "delegated_task.request",
     commandId: CommandId.make("delegate:receipt-queue"),
     parentThreadId: threadId,
@@ -298,11 +296,11 @@ const recordUsageLimit = Effect.fn("ReceiptRaceTest.recordUsageLimit")(function*
 
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadIds = [ThreadId.make("thread:race-a"), ThreadId.make("thread:race-b")];
     for (const threadId of threadIds) {
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "thread.create",
         commandId: CommandId.make(`create:${threadId}`),
         threadId,
@@ -327,7 +325,7 @@ it.effect("a command id reused concurrently for two threads succeeds for only on
       yield* Deferred.await(bothArrived);
     });
     const setModel = (threadId: ThreadId) =>
-      orchestrator.dispatch({
+      orchestrator({
         type: "thread.model-selection.set",
         commandId: CommandId.make("command:shared"),
         threadId,
@@ -375,7 +373,7 @@ it.effect("a command id reused concurrently for two threads succeeds for only on
       }),
     );
     const stopIdle = (threadId: ThreadId) =>
-      orchestrator.dispatch({
+      orchestrator({
         type: "thread.stop",
         commandId: CommandId.make("command:shared-noop"),
         threadId,
@@ -430,15 +428,13 @@ it.effect.each(["queued-run.start", "queue.resume"] as const)(
       assert.equal(before.find((run) => run.id === selected.id)?.queueHeld, true);
       assert.isTrue(yield* projections.canStartQueuedRun(threadId));
 
-      const error = yield* orchestrator
-        .dispatch(
-          type === "queued-run.start"
-            ? { type, commandId, threadId, runId: selected.id }
-            : { type, commandId, threadId },
-        )
-        .pipe(Effect.flip);
+      const error = yield* orchestrator(
+        type === "queued-run.start"
+          ? { type, commandId, threadId, runId: selected.id }
+          : { type, commandId, threadId },
+      ).pipe(Effect.flip);
 
-      assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+      assert.instanceOf(error, CommandErrors.OrchestratorDispatchError);
       assert.deepEqual(yield* readRuns, before);
     }).pipe(Effect.provide(layerTest)),
 );
@@ -459,7 +455,7 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
       threadId,
       runId: selected.id,
     } as const;
-    const accepted = yield* orchestrator.dispatch(command);
+    const accepted = yield* orchestrator(command);
     const afterStart = yield* readRuns;
     const started = afterStart.find((run) => run.id === selected.id);
     const waiting = afterStart.find((run) => run.id === sibling.id);
@@ -468,7 +464,7 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
     assert.equal(started.status, "starting");
     assert.equal(waiting.status, "queued");
     assert.equal(waiting.queueHeld, true);
-    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
 
     // Model a later stop and hold without a run-end reaction advancing the queue.
     const now = yield* DateTime.now;
@@ -487,10 +483,10 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
     }
     const beforeReplay = yield* readRuns;
     assert.isTrue(yield* projections.canStartQueuedRun(threadId));
-    const error = yield* orchestrator.dispatch({ ...command, runId: sibling.id }).pipe(Effect.flip);
-    assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+    const error = yield* orchestrator({ ...command, runId: sibling.id }).pipe(Effect.flip);
+    assert.instanceOf(error, CommandErrors.OrchestratorDispatchError);
     assert.deepEqual(yield* readRuns, beforeReplay);
-    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
     assert.deepEqual(yield* readRuns, beforeReplay);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -530,7 +526,7 @@ it.effect.each(["queued-run.start", "queue.resume"] as const)(
       assert.isTrue(historical.committed);
       assert.isTrue(yield* projections.canStartQueuedRun(threadId));
       const sequence = yield* eventSink.latestSequence({ threadId });
-      const response = yield* orchestrator.dispatch(
+      const response = yield* orchestrator(
         commandType === "queued-run.start"
           ? { type: commandType, commandId, threadId, runId: queued.id }
           : { type: commandType, commandId, threadId },
@@ -614,7 +610,7 @@ it.effect("replaying a completed selected run leaves a later stale question wake
       threadId,
       runId: (yield* readRun("selected")).id,
     } as const;
-    const accepted = yield* orchestrator.dispatch(command);
+    const accepted = yield* orchestrator(command);
     const selected = yield* readRun("selected");
     assert.equal(selected.status, "starting");
     yield* queueStaleQuestionWake(fixture, selected);
@@ -622,7 +618,7 @@ it.effect("replaying a completed selected run leaves a later stale question wake
     assert.isTrue(yield* projections.canStartQueuedRun(threadId));
     const sequence = yield* eventSink.latestSequence({ threadId });
 
-    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
     assert.equal((yield* readRun("later wake")).status, "queued");
     assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
   }).pipe(Effect.provide(layerTest)),
@@ -650,7 +646,7 @@ it.effect.each([
         type === "queue.resume"
           ? { type, commandId, threadId }
           : { type, commandId, threadId, runId: target.id };
-      const accepted = yield* orchestrator.dispatch(command);
+      const accepted = yield* orchestrator(command);
       const started = yield* readRun("selected");
       assert.equal(started.status, "starting");
       yield* queueStaleQuestionWake(fixture, started);
@@ -673,14 +669,15 @@ it.effect.each([
       const before = yield* readRuns;
       const sequence = yield* eventSink.latestSequence();
       if (limited) {
-        const error = yield* orchestrator
-          .dispatch({ ...command, commandId: CommandId.make("start:limited-target") })
-          .pipe(Effect.flip);
-        assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+        const error = yield* orchestrator({
+          ...command,
+          commandId: CommandId.make("start:limited-target"),
+        }).pipe(Effect.flip);
+        assert.instanceOf(error, CommandErrors.OrchestratorDispatchError);
         assert.match(String(error.cause), /Continue the limited thread/);
       }
 
-      assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+      assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
       assert.equal((yield* readRun("selected")).status, limited ? "queued" : "starting");
       assert.equal((yield* readRun("later wake")).status, "queued");
       if (limited) {
@@ -736,7 +733,7 @@ it.effect.each([false, true])(
         commandId: CommandId.make("resume:empty"),
         threadId,
       } as const;
-      const accepted = yield* orchestrator.dispatch(command);
+      const accepted = yield* orchestrator(command);
       assert.deepEqual(
         accepted.storedEvents.map(({ event }) => event.type),
         ["thread.metadata-updated"],
@@ -761,10 +758,10 @@ it.effect.each([false, true])(
               Effect.tap((result) => Effect.sync(() => assert.isFalse(result.committed))),
             ),
           );
-        assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+        assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
         assert.lengthOf(commit.mock.calls, 1);
       } else {
-        assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+        assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
       }
       assert.equal((yield* readRun("later")).status, "queued");
       assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
@@ -784,7 +781,7 @@ it.effect("replaying a resume after its released run completed leaves a new run 
       commandId: CommandId.make("resume:released"),
       threadId,
     } as const;
-    const accepted = yield* orchestrator.dispatch(command);
+    const accepted = yield* orchestrator(command);
     const released = yield* readRun("released");
     assert.equal(released.status, "starting");
     yield* completeRun(released);
@@ -794,7 +791,7 @@ it.effect("replaying a resume after its released run completed leaves a new run 
     assert.isTrue(yield* projections.canStartQueuedRun(threadId));
     const sequence = yield* eventSink.latestSequence({ threadId });
 
-    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
     assert.equal((yield* readRun("later")).status, "queued");
     assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
   }).pipe(Effect.provide(layerTest)),
@@ -821,7 +818,7 @@ it.effect(
         commandId: CommandId.make("resume:two-provider-stale-first"),
         threadId,
       } as const;
-      const accepted = yield* orchestrator.dispatch(command);
+      const accepted = yield* orchestrator(command);
       const startedFirst = yield* readRun("first wake");
       assert.equal(startedFirst.status, "starting");
 
@@ -875,13 +872,14 @@ it.effect(
       assert.equal(before.filter((r) => r.status === "queued").length, 3);
       const sequence = yield* eventSink.latestSequence();
 
-      const freshError = yield* orchestrator
-        .dispatch({ ...command, commandId: CommandId.make("resume:two-provider-fresh") })
-        .pipe(Effect.flip);
-      assert.instanceOf(freshError, Orchestrator.OrchestratorDispatchError);
+      const freshError = yield* orchestrator({
+        ...command,
+        commandId: CommandId.make("resume:two-provider-fresh"),
+      }).pipe(Effect.flip);
+      assert.instanceOf(freshError, CommandErrors.OrchestratorDispatchError);
       assert.match(String(freshError.cause), /Continue the limited thread/);
 
-      assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+      assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
       assert.equal((yield* readRun("first wake")).status, "queued");
       assert.equal((yield* readRun("next provider")).status, "queued");
       assert.equal((yield* readRun("later wake")).status, "queued");
@@ -909,23 +907,21 @@ it.effect.each([0, 2] as const)(
         runId: run.id,
         expectedVersion: run.activeAttemptId,
       };
-      const stale = yield* orchestrator
-        .dispatch({
-          ...stop,
-          commandId: CommandId.make("stop:stale"),
-          expectedVersion: RunAttemptId.make("attempt:stale"),
-        })
-        .pipe(Effect.flip);
+      const stale = yield* orchestrator({
+        ...stop,
+        commandId: CommandId.make("stop:stale"),
+        expectedVersion: RunAttemptId.make("attempt:stale"),
+      }).pipe(Effect.flip);
       assert.match(String(stale.cause), /version conflict/);
       assert.isUndefined((yield* projections.getThread(threadId)).queuePause);
-      const accepted = yield* orchestrator.dispatch(stop);
+      const accepted = yield* orchestrator(stop);
       const shell = yield* projections.getThreadShell(threadId);
       assert.equal(shell?.pausedQueuedCount, count);
       assert.equal(shell?.queuePause?.hold?.interruptCommandId, stop.commandId);
       const queuedBefore = yield* readRuns;
       yield* send("missing disposition", "start_immediately").pipe(Effect.flip);
       assert.deepEqual(yield* readRuns, queuedBefore);
-      assert.deepEqual(yield* orchestrator.dispatch(stop), { ...accepted, replayed: true });
+      assert.deepEqual(yield* orchestrator(stop), { ...accepted, replayed: true });
       assert.deepEqual(yield* projections.getThreadShell(threadId), shell);
       const choice = {
         action: count === 0 ? "clear_and_send" : "resume_then_send",
@@ -950,7 +946,7 @@ it.effect("clear and send cancels retained runs in the send receipt", () =>
     const { threadId, orchestrator, send, readRun } = yield* makeQueueThread();
     yield* send("target", "start_immediately");
     yield* send("retained", "queue_after_active");
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "run.interrupt",
       threadId,
       commandId: CommandId.make("stop:clear"),
@@ -1367,7 +1363,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
       const { threadId, orchestrator, projections, send, readRun, readRuns } =
         yield* makeQueueThread();
       yield* send("first", "start_immediately");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         threadId,
         commandId: CommandId.make("stop:first"),
@@ -1381,7 +1377,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
         expectedPauseVersion,
       });
       yield* send("retained", "queue_after_active");
-      yield* orchestrator.dispatch({
+      yield* orchestrator({
         type: "run.interrupt",
         threadId,
         commandId: CommandId.make("stop:second"),
@@ -1416,7 +1412,7 @@ it.effect("cancel commits its proof with the receipt and replay leaves later wor
       expectedRevision: 0,
       commandId: CommandId.make("cancel:once"),
     } as const;
-    const accepted = yield* orchestrator.dispatch(command);
+    const accepted = yield* orchestrator(command);
     assert.equal((yield* readRun("cancelled")).status, "cancelled");
     const stored = yield* receipts.getByCommandId(command.commandId);
     assert.equal(stored._tag, "Some");
@@ -1425,7 +1421,7 @@ it.effect("cancel commits its proof with the receipt and replay leaves later wor
     assert.equal(stored.value.resultProof?.commandType, command.type);
     assert.deepEqual(stored.value.resultProof?.affectedRunIds, [runId]);
     yield* send("later", "queue_after_active");
-    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(command), { ...accepted, replayed: true });
     assert.deepEqual(yield* receipts.getByCommandId(command.commandId), stored);
     assert.equal((yield* readRun("later")).status, "queued");
   }).pipe(Effect.provide(layerTest)),
@@ -1446,17 +1442,15 @@ it.effect("serializes a queued edit and cancel against the claim of the same ite
       commandId: CommandId.make("edit:queue"),
       text: "Edited",
     } as const;
-    const accepted = yield* orchestrator.dispatch(edit);
+    const accepted = yield* orchestrator(edit);
     assert.equal((yield* readRun("queued item")).queueRevision, 1);
-    const staleCancel = yield* orchestrator
-      .dispatch({
-        type: "queued-run.cancel",
-        threadId,
-        runId: queued.id,
-        expectedRevision: 0,
-        commandId: CommandId.make("cancel:stale"),
-      })
-      .pipe(Effect.flip);
+    const staleCancel = yield* orchestrator({
+      type: "queued-run.cancel",
+      threadId,
+      runId: queued.id,
+      expectedRevision: 0,
+      commandId: CommandId.make("cancel:stale"),
+    }).pipe(Effect.flip);
     assert.match(String(staleCancel.cause), /revision or status conflict/);
     yield* completeRun(yield* readRun("blocker"));
     const claim = {
@@ -1467,15 +1461,13 @@ it.effect("serializes a queued edit and cancel against the claim of the same ite
     } as const;
     const [claimed, racedEdit] = yield* Effect.all(
       [
-        orchestrator.dispatch(claim),
-        orchestrator
-          .dispatch({
-            ...edit,
-            commandId: CommandId.make("edit:race"),
-            expectedRevision: 1,
-            text: "Raced",
-          })
-          .pipe(Effect.result),
+        orchestrator(claim),
+        orchestrator({
+          ...edit,
+          commandId: CommandId.make("edit:race"),
+          expectedRevision: 1,
+          text: "Raced",
+        }).pipe(Effect.result),
       ],
       { concurrency: 2 },
     );
@@ -1486,16 +1478,14 @@ it.effect("serializes a queued edit and cancel against the claim of the same ite
     const projection = yield* fullProjectionReads.getThreadProjection(threadId);
     const text = projection.messages.find((message) => message.id === queued.userMessageId)?.text;
     assert.equal(text, racedEdit._tag === "Success" ? "Raced" : "Edited");
-    const cancelClaimed = yield* orchestrator
-      .dispatch({
-        type: "queued-run.cancel",
-        threadId,
-        runId: queued.id,
-        expectedRevision: current.queueRevision ?? 0,
-        commandId: CommandId.make("cancel:claimed"),
-      })
-      .pipe(Effect.flip);
+    const cancelClaimed = yield* orchestrator({
+      type: "queued-run.cancel",
+      threadId,
+      runId: queued.id,
+      expectedRevision: current.queueRevision ?? 0,
+      commandId: CommandId.make("cancel:claimed"),
+    }).pipe(Effect.flip);
     assert.match(String(cancelClaimed.cause), /revision or status conflict/);
-    assert.deepEqual(yield* orchestrator.dispatch(edit), { ...accepted, replayed: true });
+    assert.deepEqual(yield* orchestrator(edit), { ...accepted, replayed: true });
   }).pipe(Effect.provide(layerTest)),
 );

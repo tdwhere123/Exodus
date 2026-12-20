@@ -1,3 +1,4 @@
+import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -27,7 +28,6 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as DelegatedTaskQuestionReactor from "../../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -162,12 +162,11 @@ it.effect(
           Layer.mergeAll(
             SqlitePersistence.layerMemory,
             layerLiveDomainEventFixture(Stream.empty),
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              dispatch: (command) =>
-                Ref.update(dispatched, (current) => [...current, command]).pipe(
-                  Effect.as({ sequence: currentSeq(command) } as never),
-                ),
-            }),
+            Layer.succeed(InternalCommandWrites, (command) =>
+              Ref.update(dispatched, (current) => [...current, command]).pipe(
+                Effect.as({ sequence: currentSeq(command) } as never),
+              ),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThread: (threadId) => {
                 if (threadId === parentThreadId) return Effect.succeed(parentThread);
@@ -318,12 +317,11 @@ it.effect(
           Layer.mergeAll(
             SqlitePersistence.layerMemory,
             layerLiveDomainEventFixture(Stream.empty),
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              dispatch: (command) =>
-                Ref.update(dispatched, (current) => [...current, command]).pipe(
-                  Effect.as({ sequence: 1 } as never),
-                ),
-            }),
+            Layer.succeed(InternalCommandWrites, (command) =>
+              Ref.update(dispatched, (current) => [...current, command]).pipe(
+                Effect.as({ sequence: 1 } as never),
+              ),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: (threadId) => {
                 if (threadId === parentThreadId) {

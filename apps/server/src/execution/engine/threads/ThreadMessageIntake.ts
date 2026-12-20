@@ -6,12 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../../../content/attachment/attachmentStore.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../kernel/commandErrors.ts";
 import { ThreadLinkWrites, isThreadLinkMutation } from "../commands/thread/threadLinks.ts";
 import { ThreadTitleWrites } from "../commands/title/threadTitle.ts";
 import { isThreadRetentionCommand } from "../commands/thread/retention/ThreadRetention.ts";
 import { isThreadOrganizationWrite } from "../commands/thread/threadOrganization.ts";
-import { isRuntimeRequestCommand } from "../../kernel/commandPlan.ts";
 
 import * as AttachmentClaims from "../../../content/attachment/AttachmentClaims.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -19,7 +18,7 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 
 // These failures precede commitCommand; generic dispatch errors can follow commits and remain ambiguous.
 function dispatchWasNotAccepted(
-  error: Orchestrator.OrchestratorV2Error | ThreadManagement.ThreadManagementError,
+  error: CommandErrors.OrchestratorV2Error | ThreadManagement.ThreadManagementError,
 ) {
   switch (error._tag) {
     case "OrchestratorCommandRejectedError":
@@ -38,7 +37,7 @@ function dispatchWasNotAccepted(
       return false;
   }
 }
-const isOrchestratorError = Schema.is(Orchestrator.OrchestratorV2Error);
+const isOrchestratorError = Schema.is(CommandErrors.OrchestratorV2Error);
 const isThreadManagementError = Schema.is(ThreadManagement.ThreadManagementError);
 
 const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")(function* (
@@ -96,7 +95,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       return { answers, attachmentsByQuestionId };
     }).pipe(Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)));
     return yield* threads
-      .dispatchRuntimeRequest({
+      .dispatch({
         ...command,
         answers: prepared.answers,
         attachmentsByQuestionId: prepared.attachmentsByQuestionId,
@@ -137,7 +136,6 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     return yield* (yield* ThreadTitleWrites)(command);
   if (isThreadRetentionCommand(command)) return yield* threads.writeThreadRetention(command);
   if (isThreadOrganizationWrite(command)) return yield* threads.writeThreadOrganization(command);
-  if (isRuntimeRequestCommand(command)) return yield* threads.dispatchRuntimeRequest(command);
   if (command.type !== "message.dispatch") return yield* threads.dispatch(command);
   const claimed = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,

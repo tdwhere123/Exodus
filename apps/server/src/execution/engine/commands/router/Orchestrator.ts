@@ -1,18 +1,18 @@
+import {
+  InternalCommandWrites,
+  DelegatedTaskRequests,
+  RemoteTaskWrites,
+  AccessRequestWrites,
+  QueueRecoveryWrites,
+} from "./commandWrites.ts";
 import { commandThreadId, makeCommandWriter } from "../../../kernel/commandScope.ts";
 import type { CommandJournal } from "../../../kernel/commandJournal.ts";
 import type { BindingExecution, WorkOriginNoticeWrites } from "../../../kernel/BindingExecution.ts";
 import { executeCommand } from "../../../kernel/commandWrite.ts";
 import { makeAcceptedQueueStart } from "../../../kernel/queue/queueReceipts.ts";
-import {
-  CommandId,
-  type NodeId,
-  type RunId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { CommandId } from "@exodus/contracts/protocol/identity";
 import type {
-  ExecutionSnapshotId,
   OrchestrationV2DomainEvent,
-  OrchestrationV2LimitRecoveryUpdate,
   OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -61,104 +61,28 @@ import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
 import { DispatchTargetProject, refuseAboveDispatchModeLimit } from "./context.ts";
-import { ThreadLinkWrites, type ThreadLinkMutationCommand } from "../thread/threadLinks.ts";
-import {
-  ThreadOrganizationWrites,
-  type ThreadOrganizationWrite,
-} from "../thread/threadOrganization.ts";
+import { ThreadLinkWrites } from "../thread/threadLinks.ts";
+import { ThreadOrganizationWrites } from "../thread/threadOrganization.ts";
 import { ThreadTitleWrites } from "../title/threadTitle.ts";
-import {
-  ThreadRetentionWrites,
-  type ThreadRetentionCommand,
-} from "../thread/retention/ThreadRetention.ts";
+import { ThreadRetentionWrites } from "../thread/retention/ThreadRetention.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
-import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
-import {
-  makeAccessRequestWriter,
-  type AccessRequestRecordCommand,
-} from "../thread/recordCommands.ts";
+import { makeAccessRequestWriter } from "../thread/recordCommands.ts";
+import { DelegationRecovery } from "../../../recovery/DelegationRecovery.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   commandSpanAttributes,
   type CommandDispatchPlan,
-  type RuntimeRequestCommand,
   type OrchestratorV2DispatchResult,
 } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
-  OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../../../kernel/commandErrors.ts";
 import { makeChildSettlement } from "../delegation/childSettlement.ts";
 import { startBindingQueueLifecycle } from "../queue/bindingQueueLifecycle.ts";
-
-export { DispatchTargetProject } from "./context.ts";
-export { providerTurnForRun } from "../thread/contextTransferState.ts";
-export type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
-export {
-  OrchestratorCommandPreviouslyRejectedError,
-  OrchestratorCommandRejectedError,
-  OrchestratorDispatchError,
-  OrchestratorProjectionError,
-  OrchestratorProviderSelectionBusyError,
-  OrchestratorThreadAboveModeLimitError,
-  OrchestratorV2Error,
-} from "../../../kernel/commandErrors.ts";
-
-export interface OrchestratorV2Shape {
-  readonly recoverDelegatedTasks: Effect.Effect<void>;
-  readonly recoverDelegatedTask: (
-    threadId: ThreadId,
-    options?: { readonly sourceRunId?: RunId; readonly completedRunId?: RunId },
-  ) => Effect.Effect<void, OrchestratorProjectionError>;
-  readonly delegatedTaskResultPending: (
-    childThreadId: ThreadId,
-    taskId?: NodeId,
-  ) => Effect.Effect<boolean, OrchestratorProjectionError>;
-  readonly requestDelegatedTask: (
-    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
-    snapshotId?: ExecutionSnapshotId,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly dispatch: (
-    command: Exclude<
-      OrchestrationV2ServerCommand,
-      | { type: "delegated_task.request" | "thread.title.regeneration.complete" }
-      | ThreadLinkMutationCommand
-      | RemoteTaskMutationCommand
-      | ThreadOrganizationWrite
-      | ThreadRetentionCommand
-      | AccessRequestRecordCommand
-    >,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly mutateRemoteTask: (
-    command: RemoteTaskMutationCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly recordAccessRequest: ReturnType<typeof makeAccessRequestWriter>;
-  readonly dispatchRuntimeRequest: (
-    command: RuntimeRequestCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  /** Record the native clear outcome, with original application message ids in delivery order when known. */
-  readonly reconcileSteerClear: (input: {
-    readonly threadId: ThreadId;
-    readonly interruptCommandId: CommandId;
-    readonly outcome: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "queue.reconcile-steer-clear" }
-    >["outcome"];
-  }) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly autoArmLimitRecovery: (input: {
-    readonly commandId: CommandId;
-    readonly threadId: ThreadId;
-    readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
-  }) => Effect.Effect<void, OrchestratorV2Error>;
-}
-
-export class OrchestratorV2 extends Context.Service<OrchestratorV2, OrchestratorV2Shape>()(
-  "@exodus/server/execution/engine/commands/router/Orchestrator/OrchestratorV2",
-) {}
 
 const provideDispatchContext =
   (
@@ -394,38 +318,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadDispatch,
     router,
   });
-  const controls = OrchestratorV2.of({
-    ...recovery,
-    dispatch: writer.dispatch,
-    mutateRemoteTask: Effect.fn("Orchestrator.mutateRemoteTask")((command) =>
+  const mutateRemoteTask: RemoteTaskWrites["Service"] = Effect.fn("RemoteTaskWrites.mutate")(
+    (command) =>
       threadDispatch.withLock(
         command.parentThreadId,
         commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
       ),
-    ),
-    recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
-      commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
-    ),
-    requestDelegatedTask: writer.requestDelegatedTask,
-    dispatchRuntimeRequest: writer.dispatch,
-    reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
+  );
+  const recordAccessRequest = makeAccessRequestWriter(threadDispatch, (command) =>
+    commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
+  );
+  const queueRecovery = QueueRecoveryWrites.of({
+    reconcileSteerClear: Effect.fn("QueueRecovery.reconcileSteerClear")((input) =>
       writer.dispatch({
         type: "queue.reconcile-steer-clear",
         commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
         ...input,
       }),
     ),
-    autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
+    autoArmLimitRecovery: Effect.fn("QueueRecovery.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,
         Effect.gen(function* () {
           const thread = yield* projectionStore
             .getThread(input.threadId)
-            .pipe(
-              Effect.mapError(
-                (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
-              ),
-            );
+            .pipe(mapProjectionError(input.threadId));
           // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
           if (
             hasUserStopHold(thread) ||
@@ -448,7 +365,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }),
   });
-  return Context.make(OrchestratorV2, controls).pipe(
+  return Context.make(InternalCommandWrites, writer.dispatch).pipe(
+    Context.add(DelegatedTaskRequests, writer.requestDelegatedTask),
+    Context.add(RemoteTaskWrites, mutateRemoteTask),
+    Context.add(AccessRequestWrites, recordAccessRequest),
+    Context.add(QueueRecoveryWrites, queueRecovery),
+    Context.add(DelegationRecovery, recovery),
     Context.merge(bindingPorts(projectionStore, writer, reconcileWorkerCompletion)),
     withThreadWrites({
       projectionStore,
@@ -463,7 +385,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 });
 
 export const layer: Layer.Layer<
-  | OrchestratorV2
+  | InternalCommandWrites
+  | DelegatedTaskRequests
+  | RemoteTaskWrites
+  | AccessRequestWrites
+  | QueueRecoveryWrites
+  | DelegationRecovery
   | BindingSend
   | BindingExecution
   | WorkOriginNoticeWrites

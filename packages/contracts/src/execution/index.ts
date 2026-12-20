@@ -36,7 +36,6 @@ export {
 export { OrchestrationDispatchCommandError } from "./engine/orchestrationDispatch.ts";
 
 export {
-  OrchestrationSearchThreadsError,
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
   OrchestrationThreadSearchMatch,
@@ -59,7 +58,6 @@ export {
   OrchestrationV2GetTurnItemInput,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2RpcSchemas,
-  OrchestrationV2SearchThreadsInput,
   OrchestrationV2SubscribeCommandOutputInput,
   OrchestrationV2SubscribeShellInput,
   OrchestrationV2SubscribeThreadInput,
@@ -175,7 +173,6 @@ export {
   OrchestrationV2OlderSettledThreadsPage,
   OrchestrationV2PendingRuntimeRequestSummary,
   OrchestrationV2PendingRuntimeRequestSummaryJson,
-  OrchestrationV2SearchThreadsResult,
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
   OrchestrationV2ShellSnapshot,

@@ -46,9 +46,6 @@ export {
 } from "./forge/sourceControl.ts";
 
 export {
-  OrchestrationGetFullThreadDiffError,
-  OrchestrationGetFullThreadDiffInput,
-  OrchestrationGetFullThreadDiffResult,
   OrchestrationGetTurnDiffError,
   OrchestrationGetTurnDiffInput,
   OrchestrationGetTurnDiffResult,

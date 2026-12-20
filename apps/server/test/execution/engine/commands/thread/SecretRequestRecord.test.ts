@@ -1,3 +1,7 @@
+import {
+  AccessRequestWrites,
+  InternalCommandWrites,
+} from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -22,7 +26,6 @@ import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
@@ -71,9 +74,9 @@ const now = DateTime.makeUnsafe("2026-11-11T20:00:00.000Z");
  */
 it.effect("closes a secret card recorded under an earlier root after a retry", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const orchestrator = yield* InternalCommandWrites;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    yield* orchestrator.dispatch({
+    yield* orchestrator({
       type: "thread.create",
       commandId: CommandId.make("create-secret-request-record"),
       threadId,
@@ -190,8 +193,9 @@ it.effect("closes a secret card recorded under an earlier root after a retry", (
       },
     });
 
+    const writeAccessRequest = yield* AccessRequestWrites;
     const record = (commandId: string, nodeId: NodeId, turnItemId: TurnItemId) =>
-      orchestrator.recordAccessRequest({
+      writeAccessRequest({
         type: "secret_request.record",
         commandId: CommandId.make(commandId),
         threadId,
@@ -269,7 +273,7 @@ it.effect("closes a secret card recorded under an earlier root after a retry", (
     });
 
     // The waiting call only carries the card's own node; closing must still work.
-    yield* orchestrator.recordAccessRequest({
+    yield* (yield* AccessRequestWrites)({
       type: "secret_request.record",
       commandId: CommandId.make("secret-request-record:close"),
       threadId,

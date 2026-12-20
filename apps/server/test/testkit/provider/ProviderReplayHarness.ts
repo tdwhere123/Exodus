@@ -1,4 +1,12 @@
 import {
+  InternalCommandWrites,
+  DelegatedTaskRequests,
+  RemoteTaskWrites,
+  AccessRequestWrites,
+  QueueRecoveryWrites,
+} from "../../../src/execution/engine/commands/router/commandWrites.ts";
+import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
+import {
   BindingExecution,
   WorkOriginNoticeWrites,
 } from "../../../src/execution/kernel/BindingExecution.ts";
@@ -62,6 +70,7 @@ import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStor
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import { mapProjectionError } from "../../../src/execution/kernel/commandErrors.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -239,7 +248,7 @@ export function runOrchestratorV2ProviderReplayScenario<
   } = {},
 ): Effect.Effect<
   OrchestratorV2ScenarioResult,
-  | Orchestrator.OrchestratorV2Error
+  | CommandErrors.OrchestratorV2Error
   | OrchestratorV2ScenarioStepError
   | Error
   | MigrationError
@@ -284,7 +293,12 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
     >;
   } = {},
 ): Layer.Layer<
-  | Orchestrator.OrchestratorV2
+  | InternalCommandWrites
+  | DelegatedTaskRequests
+  | RemoteTaskWrites
+  | AccessRequestWrites
+  | QueueRecoveryWrites
+  | DelegationRecovery
   | WorkOriginNoticeWrites
   | BindingExecution
   | ThreadLinkWrites
@@ -338,7 +352,12 @@ export function layerWithRegistry<Error>(
     >;
   } = {},
 ): Layer.Layer<
-  | Orchestrator.OrchestratorV2
+  | InternalCommandWrites
+  | DelegatedTaskRequests
+  | RemoteTaskWrites
+  | AccessRequestWrites
+  | QueueRecoveryWrites
+  | DelegationRecovery
   | WorkOriginNoticeWrites
   | BindingExecution
   | ThreadLinkWrites
@@ -695,16 +714,16 @@ export function layerWithRegistry<Error>(
   );
   const layerThreadManagementProvided = Layer.unwrap(
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       return Layer.mock(ThreadManagementService.ThreadManagementService)({
-        dispatch: orchestrator.dispatch,
+        dispatch: orchestrator,
         getThreadRecords: (threadId, fields, filter) =>
           projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
         getThreadProjection: (threadId) =>
           projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
-        recoverDelegatedTask: orchestrator.recoverDelegatedTask,
-        delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+        recoverDelegatedTask: (yield* DelegationRecovery).recoverDelegatedTask,
+        delegatedTaskResultPending: (yield* DelegationRecovery).delegatedTaskResultPending,
       });
     }),
   ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));
@@ -773,10 +792,10 @@ export function layerWithRegistry<Error>(
         )
       : Layer.empty;
   return Layer.effect(
-    Orchestrator.OrchestratorV2,
+    InternalCommandWrites,
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* orchestrator.recoverDelegatedTasks;
+      const orchestrator = yield* InternalCommandWrites;
+      yield* (yield* DelegationRecovery).recoverDelegatedTasks;
       yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
       return orchestrator;
     }),

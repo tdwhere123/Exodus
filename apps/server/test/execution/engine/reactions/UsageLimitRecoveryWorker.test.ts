@@ -1,3 +1,4 @@
+import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -14,7 +15,6 @@ import * as DueHint from "../../../../src/platform/clock/DueHint.ts";
 import { DUE_HINT_MAX_AGE_MS } from "../../../../src/platform/clock/DueHint.ts";
 import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "../../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
@@ -44,7 +44,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
           layerLiveDomainEventFixture(Stream.fromQueue(events)),
-          Layer.mock(Orchestrator.OrchestratorV2)({}),
+          Layer.mock(QueueRecoveryWrites)({}),
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               autoResumeLimitedThreads: true,
