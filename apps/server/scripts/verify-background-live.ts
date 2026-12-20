@@ -486,7 +486,9 @@ try {
   await stopServer(server);
   ({ server, ready } = startServer());
   await ready;
-  const restored = await fetch(`${origin}/api/orchestration/threads/${threadId}`, { headers });
+  const restored = await fetch(`${origin}/api/orchestration/threads/${threadId}/bounded`, {
+    headers,
+  });
   NodeAssert.ok(restored.ok, `Restart read failed: ${restored.status}`);
   const snapshot = await restored.json();
   NodeFS.writeFileSync(
@@ -495,6 +497,7 @@ try {
   );
   const durable = Schema.decodeUnknownSync(
     Schema.Struct({
+      hasMoreHistory: Schema.Literal(false),
       projection: Schema.Struct({
         messages: Schema.Array(
           Schema.Struct({ id: Schema.String, role: Schema.String, text: Schema.String }),

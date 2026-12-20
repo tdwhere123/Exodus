@@ -82,7 +82,7 @@ import {
   type OrchestratorV2Error,
 } from "../../../kernel/commandErrors.ts";
 import { makeChildSettlement } from "../delegation/childSettlement.ts";
-import { startBindingQueueLifecycle } from "../queue/bindingQueueLifecycle.ts";
+import { startBindingQueueLifecycle } from "../../../kernel/queue/bindingQueueLifecycle.ts";
 
 const provideDispatchContext =
   (
@@ -295,20 +295,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchWithReceiptEffect,
   );
 
-  const childSettlement = yield* makeChildSettlement({
-    projectionStore,
-    threadDispatch,
-    finalizeAppOwnedSubagent: router.finalizeAppOwnedSubagent,
-    offerChildTaskDeliveries: router.offerChildTaskDeliveries,
-    finalizeDelegatedCompletionDelivery: router.finalizeDelegatedCompletionDelivery,
-  });
   yield* startBindingQueueLifecycle({
-    projectionStore,
+    readSteerRuns: (threadId) =>
+      projectionStore
+        .getThreadRecords(threadId, ["runs"], { runStatuses: ["queued", "running"] })
+        .pipe(Effect.map(({ runs }) => runs)),
     eventSink,
-    threadDispatch,
+    locks: threadDispatch,
     queue,
     retryContinuationStart: router.retryContinuationStart,
-    childSettlement,
+    childSettlement: yield* makeChildSettlement({
+      projectionStore,
+      threadDispatch,
+      finalizeAppOwnedSubagent: router.finalizeAppOwnedSubagent,
+      offerChildTaskDeliveries: router.offerChildTaskDeliveries,
+      finalizeDelegatedCompletionDelivery: router.finalizeDelegatedCompletionDelivery,
+    }),
     commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
   });
 

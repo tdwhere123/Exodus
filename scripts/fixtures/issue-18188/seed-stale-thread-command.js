@@ -4,18 +4,27 @@
  * Await completion, then reload before exercising Stop.
  */
 globalThis.seedStaleThreadCommand = async function ({ environmentId, threadId, itemId }) {
-  const response = await fetch(`/api/orchestration/threads/${threadId}`, {
-    headers: { "x-t3-orchestration-protocol": "3" },
-  });
-  if (!response.ok) throw new Error(`Thread fetch failed: ${response.status}`);
-  const full = await response.json();
-  const authoritative = full.projection.turnItems.find((item) => item.id === itemId);
-  const visible = full.projection.visibleTurnItems.find((row) => row.item.id === itemId);
-  if (
-    authoritative?.type !== "command_execution" ||
-    authoritative.status !== "completed" ||
-    !visible
-  ) {
+  const readPage = async (path) => {
+    const response = await fetch(
+      `/api/orchestration/threads/${encodeURIComponent(threadId)}/${path}`,
+      {
+        headers: { "x-t3-orchestration-protocol": "3" },
+      },
+    );
+    if (!response.ok) throw new Error(`Thread fetch failed: ${response.status}`);
+    return response.json();
+  };
+  const matches = (row) => row.sourceThreadId === threadId && row.item.id === itemId;
+  const initial = await readPage("bounded");
+  let visible = initial.projection.visibleTurnItems.find(matches);
+  let cursor = initial.historyCursor;
+  while (!visible && cursor) {
+    const page = await readPage(`history?cursor=${encodeURIComponent(cursor)}`);
+    visible = page.items.find(matches);
+    cursor = page.nextCursor;
+  }
+  const authoritative = visible?.item;
+  if (authoritative?.type !== "command_execution" || authoritative.status !== "completed") {
     throw new Error("Choose an authoritative completed command with a visible row");
   }
   return new Promise((resolve, reject) => {

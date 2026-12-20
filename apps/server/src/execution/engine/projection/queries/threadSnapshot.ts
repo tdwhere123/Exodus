@@ -38,6 +38,17 @@ import type {
   ThreadRecordLookup,
 } from "./delegatedQueries.ts";
 
+const transcriptOf = ({
+  thread,
+  updatedAt,
+  visibleTurnItems,
+}: OrchestrationV2ThreadProjection) => ({
+  threadId: thread.id,
+  title: thread.title,
+  updatedAt,
+  items: visibleTurnItems,
+});
+
 const snapshotReadError = (threadId: ThreadId) => (cause: unknown) =>
   isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
     ? cause
@@ -240,14 +251,7 @@ export function makeThreadSnapshotQueries(deps: {
 
   const getThreadProjection = (threadId: ThreadId) => readHistory(threadId, "full");
   const getThreadTranscript = (threadId: ThreadId) =>
-    readHistory(threadId, "timeline").pipe(
-      Effect.map(({ thread, updatedAt, visibleTurnItems }) => ({
-        threadId: thread.id,
-        title: thread.title,
-        updatedAt,
-        items: visibleTurnItems,
-      })),
-    );
+    readHistory(threadId, "timeline").pipe(Effect.map(transcriptOf));
 
   const getThreadRecords: ThreadRecordLookup = <K extends ProjectionRecordField>(
     threadId: ThreadId,

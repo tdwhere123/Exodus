@@ -115,32 +115,9 @@ export const layer = HttpApiBuilder.group(
       });
     });
 
-    const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
-      threadId: Parameters<typeof projections.getThreadSnapshot>[0],
-      failureReason:
-        | "orchestration_thread_snapshot_failed"
-        | "orchestration_thread_bounded_snapshot_failed"
-        | "orchestration_thread_history_failed",
-    ) {
-      return yield* projections.getThreadSnapshot(threadId).pipe(
-        Effect.map((snapshot) => ({
-          ...snapshot,
-          projection: projectThreadProjectionForWire(snapshot.projection),
-        })),
-        Effect.catch(
-          Effect.fnUntraced(function* (error) {
-            if (isThreadNotFound(error)) {
-              return yield* failEnvironmentNotFound("thread_not_found");
-            }
-            return yield* failEnvironmentInternal(failureReason, error);
-          }),
-        ),
-      );
-    });
-
     const loadThreadSnapshotWindow = Effect.fn("http.orchestration.loadThreadSnapshotWindow")(
       function* (
-        threadId: Parameters<typeof projections.getThreadSnapshot>[0],
+        threadId: Parameters<typeof projections.getThreadSnapshotWindow>[0],
         anchorItemId?: Parameters<typeof projections.getThreadSnapshotWindow>[1]["anchorItemId"],
         anchorThreadId?: Parameters<
           typeof projections.getThreadSnapshotWindow
@@ -187,21 +164,6 @@ export const layer = HttpApiBuilder.group(
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
             ),
           );
-        }),
-      )
-      .handle(
-        "threadSnapshot",
-        Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const snapshot = yield* loadThreadSnapshot(
-            args.params.threadId,
-            "orchestration_thread_snapshot_failed",
-          ).pipe(traceLocalHandlerWork);
-          return {
-            snapshotSequence: snapshot.snapshotSequence,
-            projection: snapshot.projection,
-          };
         }),
       )
       .handle(

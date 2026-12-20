@@ -26,7 +26,6 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2RpcSchemas,
   OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellResumable,
@@ -79,7 +78,11 @@ import {
   transferBudgetViolations,
   type TransferBudgetRun,
 } from "./TransferBudgetReport.integration.ts";
-import { TRANSFER_HISTORY_TURN_COUNT } from "./fixtures/transferBudget.ts";
+import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import {
+  TRANSFER_HISTORY_TOOLS_PER_TURN,
+  TRANSFER_HISTORY_TURN_COUNT,
+} from "./fixtures/transferBudget.ts";
 import {
   FLEET_PROJECT_IDENTITY,
   fleetProjectCreated,
@@ -136,9 +139,6 @@ const clientShellResumeQuery = (resumeFrom: number) =>
     resumeFrom: String(resumeFrom),
   } satisfies Required<typeof EnvironmentOrchestrationShellSnapshotQuery.Type>);
 
-const decodeThreadSnapshot = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadDetailSnapshot)),
-);
 const decodeBoundedSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
 );
@@ -314,7 +314,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           if (!("port" in address)) return yield* Effect.die("Expected TCP server");
           const base = `http://127.0.0.1:${address.port}`;
           const threadSnapshot = yield* measureHttpGet({
-            url: `${base}/api/orchestration/threads/${THREAD_ID}`,
+            url: `${base}/api/orchestration/threads/${THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
             headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
           });
           assert.equal(
@@ -323,11 +323,17 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             Buffer.from(threadSnapshot.decodedBody).toString(),
           );
           assert.equal(threadSnapshot.contentEncoding, "gzip");
-          const decodedThread = yield* decodeThreadSnapshot(
+          const decodedThread = yield* decodeBoundedSnapshot(
             Buffer.from(threadSnapshot.decodedBody).toString(),
           );
-          assert.equal(decodedThread.projection.messages.length, TRANSFER_HISTORY_TURN_COUNT * 2);
-          assert.equal(decodedThread.projection.turnItems.length, TRANSFER_HISTORY_TURN_COUNT * 6);
+          assert.isFalse(decodedThread.hasMoreHistory);
+          const restored = boundedSnapshotProjection(decodedThread);
+          assert.equal(restored.messages.length, TRANSFER_HISTORY_TURN_COUNT * 2);
+          // Each turn includes its prompt, tool calls, MCP result and answer.
+          assert.equal(
+            restored.turnItems.length,
+            TRANSFER_HISTORY_TURN_COUNT * (TRANSFER_HISTORY_TOOLS_PER_TURN + 3),
+          );
           assert.notInclude(Buffer.from(threadSnapshot.decodedBody).toString(), "digest=");
           const shellSnapshot = yield* measureHttpGet({
             url: `${base}/api/orchestration/shell`,

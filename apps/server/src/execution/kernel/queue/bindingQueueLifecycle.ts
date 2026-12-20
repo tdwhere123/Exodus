@@ -1,17 +1,56 @@
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import type * as Scope from "effect/Scope";
 
-import type { EventSinkV2 } from "../../commit/EventSink.ts";
-import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { makeChildSettlement } from "../delegation/childSettlement.ts";
-import { delegatedTaskTerminalStatus } from "../delegation/subagentFinalization.ts";
+import type { CommandJournal } from "../commandJournal.ts";
+import type { EventSinkV2Error } from "../commandJournalErrors.ts";
 import { startDeferredSteerWake, type CommitDeferredSteer } from "./deferredSteerWake.ts";
-import type { makeQueuedRunRecovery } from "./queuedRunRecovery.ts";
-import type { makeQueuedRunStart } from "./queuedRunStart.ts";
+import type { makeBindingQueue } from "./queueProgress.ts";
+import { isActiveRun } from "./queueOrder.ts";
+
+// Persistence and delegation supply effects; the kernel owns their ordering and live tails.
+interface BindingQueueLifecyclePorts<ReadError, RetryError, SettlementError, QueueError> {
+  readonly readSteerRuns: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, ReadError>;
+  readonly eventSink: Pick<CommandJournal, "latestSequence"> & {
+    readonly stream: (input?: {
+      readonly afterSequence?: number;
+      readonly eventType?: OrchestrationV2StoredEvent["event"]["type"];
+    }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
+  };
+  readonly locks: Pick<KeyedLock.KeyedLock<ThreadId>, "withLock">;
+  readonly queue: Pick<ReturnType<typeof makeBindingQueue<QueueError>>, "advanceAfterTerminal">;
+  readonly retryContinuationStart: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<unknown, RetryError>;
+  readonly childSettlement: {
+    readonly settleDelegatedCompletion: (
+      threadId: ThreadId,
+      runId: RunId,
+    ) => Effect.Effect<void, SettlementError>;
+    readonly updateDelegatedParentTask: (threadId: ThreadId, runId?: RunId) => Effect.Effect<void>;
+    readonly startChildWorkSettlement: (input: {
+      readonly eventSink: BindingQueueLifecyclePorts<
+        ReadError,
+        RetryError,
+        SettlementError,
+        QueueError
+      >["eventSink"];
+      readonly threadReactions: KeyedLock.KeyedRunner<ThreadId>;
+      readonly afterSequence: number;
+    }) => Effect.Effect<void, never, Scope.Scope>;
+  };
+  readonly commitSteer: CommitDeferredSteer;
+}
+
+function isTerminal(run: OrchestrationV2Run): boolean {
+  return run.status !== "queued" && !isActiveRun(run);
+}
 
 type StoredRunUpdate = OrchestrationV2StoredEvent & {
   readonly event: Extract<OrchestrationV2StoredEvent["event"], { readonly type: "run.updated" }>;
@@ -25,37 +64,32 @@ function advancesBindingLifecycle(stored: OrchestrationV2StoredEvent): stored is
     return run.delegatedTaskId !== undefined && run.status === "queued" && run.queueHeld === true;
   }
   return (
-    delegatedTaskTerminalStatus(run.status) !== null ||
+    isTerminal(run) ||
     (run.delegatedTaskId !== undefined &&
       (run.status === "queued" || run.status === "starting" || run.status === "waiting"))
   );
 }
 
-export const startBindingQueueLifecycle = Effect.fn("BindingQueue.startLifecycle")(function* ({
-  projectionStore,
+export const startBindingQueueLifecycle = Effect.fn("BindingQueue.startLifecycle")(function* <
+  ReadError,
+  RetryError,
+  SettlementError,
+  QueueError,
+>({
+  readSteerRuns,
   eventSink,
-  threadDispatch,
+  locks,
   queue,
   retryContinuationStart,
   childSettlement,
   commitSteer,
-}: {
-  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
-  readonly eventSink: Pick<EventSinkV2["Service"], "latestSequence" | "stream">;
-  readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
-  readonly queue: Pick<ReturnType<typeof makeQueuedRunStart>["queue"], "advanceAfterTerminal">;
-  readonly retryContinuationStart: ReturnType<
-    typeof makeQueuedRunRecovery
-  >["retryContinuationStart"];
-  readonly childSettlement: Effect.Success<ReturnType<typeof makeChildSettlement>>;
-  readonly commitSteer: CommitDeferredSteer;
-}) {
+}: BindingQueueLifecyclePorts<ReadError, RetryError, SettlementError, QueueError>) {
   const handleRunUpdate = Effect.fn("BindingQueue.handleRunUpdate")(
     function* ({ event: { threadId, payload: run } }: StoredRunUpdate) {
-      if (delegatedTaskTerminalStatus(run.status) !== null) {
+      if (isTerminal(run)) {
         // A pending restart continuation must be visible before the parent hears of the failure.
         if (run.status === "failed" && run.restartContinuationOfRunId !== undefined) {
-          yield* threadDispatch.withLock(threadId, retryContinuationStart(threadId, run.id)).pipe(
+          yield* locks.withLock(threadId, retryContinuationStart(threadId, run.id)).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Failed to schedule a restart continuation retry", {
                 threadId,
@@ -65,11 +99,11 @@ export const startBindingQueueLifecycle = Effect.fn("BindingQueue.startLifecycle
             ),
           );
         }
-        yield* threadDispatch.withLock(
+        yield* locks.withLock(
           threadId,
           childSettlement.settleDelegatedCompletion(threadId, run.id),
         );
-        yield* threadDispatch
+        yield* locks
           .withLock(threadId, queue.advanceAfterTerminal(threadId, run))
           .pipe(
             Effect.catchCause((cause) =>
@@ -104,11 +138,10 @@ export const startBindingQueueLifecycle = Effect.fn("BindingQueue.startLifecycle
     Effect.forkScoped,
   );
   yield* startDeferredSteerWake({
-    projectionStore,
-    eventSink,
-    threadDispatch,
+    readRuns: readSteerRuns,
+    events: eventSink.stream({ afterSequence, eventType: "provider-turn.updated" }),
+    locks,
     threadReactions,
-    afterSequence,
     commitSteer,
   });
   yield* childSettlement.startChildWorkSettlement({ eventSink, threadReactions, afterSequence });

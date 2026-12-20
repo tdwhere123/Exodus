@@ -148,13 +148,31 @@ export function turnEvents(
     providerTurnId: null,
     nativeItemRef: null,
     parentItemId: null,
-    ordinal,
+    ordinal: index * 1_000 + ordinal,
     status: "completed" as const,
     title,
     startedAt: now,
     completedAt: now,
     updatedAt: now,
   });
+  // Bounded history resolves messages by their timeline entries.
+  if (!measured) {
+    events.push({
+      ...common,
+      id: EventId.make(`prompt-item-${index}`),
+      type: "turn-item.updated",
+      payload: {
+        ...item(`item-${index}-prompt`, 0, null),
+        type: "user_message",
+        messageId: userMessageId,
+        text: `Inspect transfer ${index}`,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        inputIntent: "turn_start",
+      },
+    });
+  }
   for (let tool = 0; tool <= toolCount; tool++) {
     const mcp = tool === toolCount;
     const output = diagnosticOutput({
@@ -193,21 +211,18 @@ export function turnEvents(
           },
     });
   }
-  // The live turn repeats its answer in a turn item, as adapters do, so live dedupe has work.
-  // History turns skip it to keep the fallback thread snapshot under its wire ceiling.
-  if (measured)
-    events.push({
-      ...common,
-      id: EventId.make(`answer-item-${index}`),
-      type: "turn-item.updated",
-      payload: {
-        ...item(`item-${index}-answer`, toolCount + 2, null),
-        type: "assistant_message",
-        messageId: MessageId.make(`assistant-${index}`),
-        text: answer,
-        streaming: false,
-      },
-    });
+  events.push({
+    ...common,
+    id: EventId.make(`answer-item-${index}`),
+    type: "turn-item.updated",
+    payload: {
+      ...item(`item-${index}-answer`, toolCount + 2, null),
+      type: "assistant_message",
+      messageId: MessageId.make(`assistant-${index}`),
+      text: answer,
+      streaming: false,
+    },
+  });
   events.push({
     ...common,
     id: EventId.make(`complete-${index}`),

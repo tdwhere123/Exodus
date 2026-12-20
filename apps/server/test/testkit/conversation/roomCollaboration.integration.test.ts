@@ -2,7 +2,7 @@ import { InternalCommandWrites } from "../../../src/execution/engine/commands/ro
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
   ProjectId,
@@ -22,6 +22,8 @@ import {
   RoomSendMessageCommand,
   RoomSetProjectCommand,
   RoomStopMemberRunCommand,
+  SegmentSwitchProjectCommand,
+  SegmentSwitchResult,
   type RecipientDelivery,
   type RoomMessage,
 } from "@exodus/contracts/conversation";
@@ -32,6 +34,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as ChildProcess from "effect/process/ChildProcess";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -61,6 +64,7 @@ import {
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+const decodeSwitchResult = Schema.decodeUnknownEffect(SegmentSwitchResult);
 
 const writeSkillFile = Effect.fn("RoomE2E.writeSkill")(function* (dir: string, name: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -1407,6 +1411,264 @@ it.live(
           ).toBeDefined();
         expect(new Set(rows.map((r) => r.nativeSource?.runId)).size).toBe(4);
         expect(pi.endpoint.requests).toHaveLength(6);
+      }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices), Effect.timeout("85 seconds")),
+);
+
+it.live(
+  "isolates one Bot's queues across two project segments and Room when stopping the old segment",
+  () =>
+    Effect.gen(function* () {
+      const holds = ["A", "B", "Room"].map((name) => ({
+        name,
+        entered: Promise.withResolvers<void>(),
+        release: Promise.withResolvers<void>(),
+      }));
+      const [aHold, bHold, roomHold] = holds;
+      const pi = yield* makePiTestHarness({
+        replies: [
+          ...holds.map((hold) => ({
+            chunks: [{ text: `${hold.name} original result` }],
+            beforeReply: () => {
+              hold.entered.resolve();
+              return hold.release.promise;
+            },
+          })),
+          { chunks: [{ text: "B queued result" }] },
+          { chunks: [{ text: "Room queued result" }] },
+        ],
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => holds.forEach((hold) => hold.release.resolve())),
+      );
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+        const main = yield* MainService;
+        const projects = yield* ProjectService;
+        const fs = yield* FileSystem.FileSystem;
+        const sql = yield* SqlClient.SqlClient;
+        const projections = yield* ProjectionStoreV2;
+        const { orchid, room } = yield* setupBotsAndRoom({
+          model: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+          projectId: null,
+        });
+        const projectA = ProjectId.make("parallel-project-a");
+        const projectB = ProjectId.make("parallel-project-b");
+        for (const projectId of [projectA, projectB]) {
+          yield* projects.create({
+            projectId,
+            workspaceRoot: yield* fs.makeTempDirectoryScoped({ prefix: "parallel-segment-" }),
+            title: projectId,
+            commandId: CommandId.make(`create-${projectId}`),
+          });
+          const grant = yield* dispatch({
+            command: GrantBotProjectCommand,
+            requestId: RequestId.make(`grant-${projectId}`),
+            expectedVersion: null,
+            payload: { botId: orchid, projectId, reason: "Concurrent segment regression" },
+          });
+          expect(grant.outcome.kind).toBe("success");
+        }
+        const switchA = yield* dispatch({
+          command: SegmentSwitchProjectCommand,
+          requestId: RequestId.make("parallel-enter-a"),
+          expectedVersion: null,
+          payload: { botId: orchid, projectId: projectA },
+        });
+        assert(switchA.outcome.kind === "success");
+        const a = yield* decodeSwitchResult(switchA.outcome.value);
+        assert(a.kind === "switched");
+        const firstA = (yield* main.send({ botId: orchid, text: "A original question" })).result;
+        expect(firstA.threadId).toBe(a.binding.threadId);
+        yield* Effect.promise(() => aHold!.entered.promise).pipe(Effect.timeout("15 seconds"));
+        const queuedA = (yield* main.send({ botId: orchid, text: "A queued question" })).result;
+        const switchB = yield* dispatch({
+          command: SegmentSwitchProjectCommand,
+          requestId: RequestId.make("parallel-enter-b"),
+          expectedVersion: a.binding.version,
+          payload: { botId: orchid, projectId: projectB },
+        });
+        assert(switchB.outcome.kind === "success");
+        const b = yield* decodeSwitchResult(switchB.outcome.value);
+        assert(b.kind === "switched");
+        const firstB = (yield* main.send({ botId: orchid, text: "B original question" })).result;
+        expect(firstB.threadId).toBe(b.binding.threadId);
+        yield* Effect.promise(() => bHold!.entered.promise).pipe(Effect.timeout("15 seconds"));
+        const queuedB = (yield* main.send({ botId: orchid, text: "B queued question" })).result;
+        const sendRoom = (key: string) =>
+          dispatch({
+            command: RoomSendMessageCommand,
+            requestId: RequestId.make(key),
+            payload: { roomId: room.roomId, text: key },
+          }).pipe(
+            Effect.map((receipt) => {
+              assert(receipt.outcome.kind === "success");
+              const { deliveries } = receipt.outcome.value as {
+                deliveries: readonly RecipientDelivery[];
+              };
+              expect(deliveries).toHaveLength(1);
+              expect(deliveries[0]!.recipientBotId).toBe(orchid);
+              return deliveries[0]!;
+            }),
+          );
+        const firstRoom = yield* sendRoom("Room original question");
+        yield* Effect.promise(() => roomHold!.entered.promise).pipe(Effect.timeout("15 seconds"));
+        const queuedRoom = yield* sendRoom("Room queued question");
+        expect(queuedRoom.bindingId).toBe(firstRoom.bindingId);
+        const [roomBinding] = yield* sql<{ threadId: ThreadId }>`
+          SELECT thread_id AS threadId FROM exodus_execution_bindings
+          WHERE binding_id = ${firstRoom.bindingId} AND bot_id = ${orchid}
+        `;
+        assert(roomBinding !== undefined);
+        const roomQueuedRunId = yield* waitForExodusCondition(
+          "Room follow-up accepted while all three bindings run",
+          readRoomDelivery(queuedRoom).pipe(Effect.map((d) => d?.nativeRunId ?? undefined)),
+        );
+        const roomFirstRunId = (yield* readRoomDelivery(firstRoom))?.nativeRunId;
+        assert(roomFirstRunId != null);
+        const targets = [
+          { first: firstA, queued: queuedA },
+          { first: firstB, queued: queuedB },
+        ];
+        expect(new Set([a.binding.threadId, b.binding.threadId, roomBinding.threadId]).size).toBe(
+          3,
+        );
+        expect(new Set([a.binding.bindingId, b.binding.bindingId, firstRoom.bindingId]).size).toBe(
+          3,
+        );
+        for (const { first, queued } of targets) {
+          expect(queued.threadId).toBe(first.threadId);
+          yield* waitForNativeRunStatus({
+            threadId: queued.threadId,
+            userMessageId: queued.messageId,
+            statuses: ["queued"],
+          });
+          const state = yield* projections.getThreadProjection(first.threadId);
+          expect(state.runs).toHaveLength(2);
+          expect(state.runs.find((r) => r.userMessageId === first.messageId)?.status).toBe(
+            "running",
+          );
+        }
+        const roomState = yield* projections.getThreadProjection(roomBinding.threadId);
+        expect(roomState.runs).toHaveLength(2);
+        expect(roomState.runs.find((r) => r.id === roomFirstRunId)?.status).toBe("running");
+        expect(roomState.runs.find((r) => r.id === roomQueuedRunId)?.status).toBe("queued");
+        expect(pi.endpoint.requests).toHaveLength(3);
+
+        // Current Main is B: Stop must resolve A's original binding from the Run.
+        const activeA = (yield* projections.getThreadProjection(a.binding.threadId)).runs.find(
+          (r) => r.userMessageId === firstA.messageId,
+        );
+        assert(activeA?.activeAttemptId != null);
+        const stopped = yield* main.stopRun({
+          botId: orchid,
+          runId: activeA.id,
+          expectedVersion: activeA.activeAttemptId,
+        });
+        expect(stopped.result.threadId).toBe(a.binding.threadId);
+        yield* waitForNativeRunStatus({
+          threadId: a.binding.threadId,
+          runId: activeA.id,
+          statuses: ["interrupted", "cancelled"],
+        });
+        aHold!.release.resolve();
+        const pausedA = yield* projections.getThreadProjection(a.binding.threadId);
+        expect(pausedA.thread.queuePause?.hold).toBeTruthy();
+        expect(pausedA.runs.find((r) => r.userMessageId === queuedA.messageId)?.status).toBe(
+          "queued",
+        );
+        const unaffectedB = yield* projections.getThreadProjection(b.binding.threadId);
+        const unaffectedRoom = yield* projections.getThreadProjection(roomBinding.threadId);
+        expect(unaffectedB.thread.queuePause?.hold).toBeFalsy();
+        expect(unaffectedRoom.thread.queuePause?.hold).toBeFalsy();
+        expect(unaffectedB.runs.find((r) => r.userMessageId === firstB.messageId)?.status).toBe(
+          "running",
+        );
+        expect(unaffectedB.runs.find((r) => r.userMessageId === queuedB.messageId)?.status).toBe(
+          "queued",
+        );
+        expect(unaffectedRoom.runs.find((r) => r.id === roomFirstRunId)?.status).toBe("running");
+        expect(unaffectedRoom.runs.find((r) => r.id === roomQueuedRunId)?.status).toBe("queued");
+
+        // Drain B first so the programmable replies retain a deterministic owner.
+        bHold!.release.resolve();
+        for (const send of [firstB, queuedB]) {
+          yield* waitForNativeRunStatus({
+            threadId: send.threadId,
+            userMessageId: send.messageId,
+            statuses: ["completed"],
+          });
+        }
+        const heldRoom = yield* projections.getThreadProjection(roomBinding.threadId);
+        expect(heldRoom.runs.find((r) => r.id === roomFirstRunId)?.status).toBe("running");
+        expect(heldRoom.runs.find((r) => r.id === roomQueuedRunId)?.status).toBe("queued");
+        roomHold!.release.resolve();
+        for (const runId of [roomFirstRunId, roomQueuedRunId]) {
+          yield* waitForNativeRunStatus({
+            threadId: roomBinding.threadId,
+            runId,
+            statuses: ["completed"],
+          });
+        }
+        const published = yield* waitForExodusCondition(
+          "both Room results committed to their original native sources",
+          listRoomTimelineMessages({ roomId: room.roomId }).pipe(
+            Effect.map((rows) => {
+              const replies = rows.filter(
+                (r) => r.author.kind === "bot" && r.publicationStatus === "committed",
+              );
+              return replies.length === 2 ? replies : undefined;
+            }),
+          ),
+        );
+        expect(published.map((r) => ({ text: r.bodyText, nativeSource: r.nativeSource }))).toEqual([
+          {
+            text: "Room original result",
+            nativeSource: expect.objectContaining({
+              threadId: roomBinding.threadId,
+              runId: roomFirstRunId,
+            }),
+          },
+          {
+            text: "Room queued result",
+            nativeSource: expect.objectContaining({
+              threadId: roomBinding.threadId,
+              runId: roomQueuedRunId,
+            }),
+          },
+        ]);
+        for (const reply of published) {
+          expect(reply.author).toMatchObject({ kind: "bot", botId: orchid });
+        }
+        const finalA = yield* projections.getThreadProjection(a.binding.threadId);
+        const finalB = yield* projections.getThreadProjection(b.binding.threadId);
+        expect(finalA.runs).toHaveLength(2);
+        expect(finalA.runs.find((r) => r.userMessageId === queuedA.messageId)?.status).toBe(
+          "queued",
+        );
+        expect(finalA.messages.filter((m) => m.role === "assistant" && m.text !== "")).toEqual([]);
+        expect(finalB.runs).toHaveLength(2);
+        expect(
+          finalB.messages
+            .filter((m) => m.role === "assistant")
+            .map((m) => ({ text: m.text, runId: m.runId, threadId: m.threadId })),
+        ).toEqual(
+          [firstB, queuedB].map((send, index) => ({
+            text: index === 0 ? "B original result" : "B queued result",
+            runId: finalB.runs.find((r) => r.userMessageId === send.messageId)!.id,
+            threadId: b.binding.threadId,
+          })),
+        );
+        expect((yield* main.getState(orchid))?.binding?.bindingId).toBe(b.binding.bindingId);
+        for (const delivery of [firstRoom, queuedRoom]) {
+          expect(yield* readRoomDelivery(delivery)).toMatchObject({
+            bindingId: firstRoom.bindingId,
+            nativeThreadId: roomBinding.threadId,
+          });
+        }
+        expect(pi.endpoint.requests).toHaveLength(5);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices), Effect.timeout("85 seconds")),
 );
