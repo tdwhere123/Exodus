@@ -21,11 +21,25 @@ S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核
 
 **编排协议 4 的本地验证。** 采用 Node 26.13.1、pnpm 12.14.0 和本地模型端点。下列分组有重叠，不能将通过数相加，也不能据此关闭 S01–S37 或 R7。
 
+- `f19f1c4eb` 使用临时 Poppler 运行 `EXODUS_TEST_DOCUMENT_EXPORT=1 EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/conversation/ test/testkit/execution/`，按仓库默认时限通过 16 文件 40 项，含 Pi 压缩交接、插件和文档导出读回。首轮额外传入 `--testTimeout 30000` 时通过 39 项，空闲压缩交接超时。保持相同环境，单跑 `pnpm --dir apps/server exec vp test run --maxWorkers 1 test/testkit/conversation/segmentsCompactionE2e.integration.test.ts -t 'persists live Pi idle compaction' --testTimeout 30000` 通过，另 4 项未选中。复跑未改断言或仓库配置。
+- `f19f1c4eb` 执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/work/remote/remoteWorkerPlacement.test.ts test/work/attempt/workerWorkLocation.integration.test.ts test/execution/engine/commands/delegation/RemoteDelegatedTask.test.ts`，3 文件 40 项通过。本地项目 Worker 实际调用 Pi，远端执行仅覆盖双库回环。
+- `f19f1c4eb` 首先以 `pnpm --dir apps/server exec vp test run --maxWorkers 1 Orchestrator.control-reads.test.ts -t 'archive releases'` 复现归档后错误会话仍然绑定。归档和删除现共用释放计划，验证重放时仅有一条释放副作用。直接、交接和排队共用会话预留，延迟启动跳过未就绪的工作区。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 Orchestrator.control-reads.test.ts threadMetadata.test.ts ThreadDeletion.test.ts runtimeLayer.lifecycleThreads.test.ts runtimeLayer.queueRecovery.test.ts runtimeLayer.lifecycleQueue.test.ts ProviderSwitch.integration.test.ts ProviderSessionManager.test.ts test/execution/kernel/queue/ test/execution/engine/commands/queue/ test/execution/engine/commands/dispatch/ ThreadFork.execution.test.ts ThreadLaunchService.test.ts`，14 文件 442 项通过。
+- `f19f1c4eb` 在收紧六条函数长度上限后执行 `pnpm check:changed 0d69622cd --concurrency 1 --timeout 1800`。格式、lint、两项 Knip、36 包类型检查和 6 文件 87 项测试通过。结构检查覆盖 7592 个文件，0 错误、0 失效例外、889 警告。
+- `0d69622cd` 首先复现不同 Pi 回合复用调用 ID 导致持久条目被覆盖、旧尝试工具事件写入当前运行、同名后台工作丢失。修正后执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 RunExecutionService.test.ts ProviderEventIngestor.test.ts agentRuntimeBridge.test.ts SelectionRestart.integration.test.ts ProviderSwitch.integration.test.ts ProviderSessionManager.test.ts`，6 文件 251 项通过。执行 `pnpm exec vp test run --maxWorkers 2 orchestrationV2PendingBackgroundWork.test.ts ProviderRuntimeRecoveryService.test.ts ProjectionSettlement.test.ts BackgroundWorkStop.integration.test.ts ThreadSettlementService.test.ts RestartBackgroundNote.test.ts`，6 文件 147 项通过。保留已持久化的旧标识，无法还原已被覆盖的历史。固定版 Pi 等待工具结束后才发出 `agent_end`，未放开会话结束后无归属的迟到事件。
+- 客户端引用限额提示的答复曾被隐藏。修复后执行 `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 test/execution/engine/runtime/`，11 文件 179 项通过。`pnpm check:changed 34f0299ff --concurrency 1 --timeout 1800` 通过 36 包类型检查、10 文件 291 项测试及静态检查。
+- `34f0299ff` 统一直接、延迟、交接和排队的运行准入。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/kernel/ test/execution/engine/commands/dispatch/ test/execution/engine/commands/queue/ test/execution/engine/commands/router/ RunFinalizationQueue.test.ts ProviderSwitch.integration.test.ts runtimeLayer.lifecycleQueue.test.ts` 通过 19 文件 315 项。追加 SQLite 回执顺序和身份断言后，`pnpm check:changed 1e9b49c7d --concurrency 1 --timeout 1800` 通过 36 包类型检查、4 文件 73 项及静态检查。
+- `1e9b49c7d` 执行 `EXODUS_TEST_DOCUMENT_EXPORT=1 EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/conversation/ test/testkit/execution/ --testTimeout 30000`，16 文件 40 项通过，包含本地 Pi 和文档导出读回。
+
+- `1881f9737` 执行 `pnpm check:changed 034b627e3 --concurrency 1 --timeout 1800`。格式、lint、两项 Knip、结构、35 包类型检查、112 文件 1662 项测试、15 文件 React Compiler 检查通过。首轮曾有两个静态问题和 8 项测试失败。单独复跑仍有两项迟到确认覆盖人工答复，已在事务写入处修复。另跑 `pnpm test:perf:v2-wire --maxWorkers 2`，14 文件 295 项通过。
+- 在上述提交执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/engine/commit/EventSink.test.ts test/work/attempt/workerWorkLocation.integration.test.ts --testTimeout 20000`，新增两项先失败。Pi 先提交过期后，用户答复仍被接纳。已获确认的本地项目 Worker 在父运行正常结束后派发被拒绝。
+- `1e9b49c7d` 在提交事务校验待答状态与原请求身份。过期先提交时，拒绝回执可重放且无新增事件或投递。已消费确认的原尝试允许父运行正常结束，仍复核绑定、授权与位置锁。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 EventSink.test.ts workerWorkLocation.integration.test.ts workLocationPolicy.test.ts Orchestrator.control-reads.test.ts runtimeRequests.test.ts ProviderEventIngestor.test.ts --testTimeout 20000`，7 文件 80 项通过。含 SQLite 时序回归与本地 Pi 实际派发。
+- 在同一修复上执行 `pnpm check:changed 1881f9737 --concurrency 1 --timeout 1800`，含 3 包类型检查与 5 文件 28 项测试，全部通过。结构检查覆盖 7591 个源码文件，0 错误、0 失效例外、890 警告。两次增量检查都启用本地文档导出工具与 do-it Pi 测试夹具，未执行仓库全量 CI。
+
 - 在 `622b200bb` 上执行 `EXODUS_TEST_DO_IT_PI=/home/tdwhere/vibe/do-it/plugins/do-it-pi pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/conversation/ test/testkit/execution/`，15 文件 39 项通过，覆盖 Main 排队、Room 多成员用量与邀请、Fork、分段交接、写入接管和 Worker 执行。
 - Pi 文件与命令。执行 `pnpm --dir packages/providers/pi exec vp test run test/server/protocol/ --maxWorkers 2`，9 文件 85 项通过。命令归属收紧后执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 runtimeRequests.test.ts OrchestratorMcpService.test.ts RemoteDelegation.test.ts linkOrigin.test.ts`，4 文件 90 项通过。首次运行时原生应答用例的注册表替身未实现实例列表，已补入该用例使用的实例。
 - 会话替换、凭据释放与模型切换。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/engine/sessions/ ProviderSwitch.integration.test.ts --testTimeout 15000 --bail 4`，9 文件 211 项通过。不同线程不能共用 Pi 会话，已释放实例不能操作替代实例。
 - 工作位置。执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 test/workspace/location/ test/composition/startup/migrations/ --bail 3`，17 文件 52 项通过。真实 SQLite 与本机许可入口覆盖锁状态恢复、锁内写入、锁外拒绝、路径别名与撤权。文件确认在真实 SQLite 验证一次消费、重放和撤权，并用 Pi 工具在临时目录验证并发写入与编辑。命令确认在策略层验证精确内容、单次消费和进程续租，尚未从正式界面发起确认并启动真实受限子进程。
-- 远端 Worker。两份独立数据库经本机回环连接，验证配对、丢失回执后对账、去重和撤权。接收端使用受控执行器。跨机 Pi 的主体映射、授权与工具上限仍为 `NOT_VERIFIED`。
+- 远端 Worker。两份独立数据库经本机回环连接，验证配对、丢失回执后对账、去重和撤权。接收端使用受控执行器。生产接线缺口见 R4。
 - 文档导出。配置 Chromium、Pandoc 和 pdftotext 后执行 `EXODUS_TEST_DOCUMENT_EXPORT=1 pnpm --dir apps/server exec vp test run test/content/conversion/documentTransfer.test.ts --maxWorkers 1 --testTimeout 90000`，3 项通过。读回 PDF 和 DOCX 的正文、表格与静态图表数值。未核对像素级排版或跨设备编辑。
 
 **隔离宿主。** `622b200bb` 执行 `node scripts/exodus/verify-isolated-coexistence.ts`，启动、SIGTERM 和 SQLite 独占锁释放通过。临时 HOME 中的假目录无变更，监听器收到 0 次连接，跟踪到 18 次受保护根目录的元数据探测。
@@ -96,7 +110,7 @@ S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核
 | S39  | 常驻服务收敛与运行内存治理                            | 6 处周期清理合并为单一 `MaintenanceScheduler`；默认生产启动无 `HeapAttribution` 每 Span 同步采样与 1s 空转；未配云 Relay 时零 `AgentAwarenessRelay`/`ConnectReachability` 心跳；`TerminalHistory` 非活跃总内存与无界队列在压测下严守上限；`pnpm check:structure` 0 errors                                                                       | `BE-09`              | 主干已入 `3174bbe82`；结构守卫与 Server CI 绿；冷启/空载与长时间压测基准待 `W0`/`W8` 签收（R7）                                |
 | S40  | Alaya 前置 `SourceRef` 与 `UnifiedSourceReader` 终审  | `exodus_source_refs` 单调 `change_seq` + `updated_at` 驱动 O(1) 增量分页；Main 助手回复提交即落库且项目段 `owner_kind` 一致；多模态附件登记 `managed_attachment` 元数据；Project/Room/线程/附件删除传播墓碑；`UnifiedSourceReader` 覆盖全部 6 类 locator（含 `work_artifact`）与受权二进制读口；`ExperiencePort` 仍保持关闭态且故障降级边界可测 | `BE-10`              | 主干已入 `3174bbe82`；PR #46 Server CI 绿；历史升级迁移实机验证随发版前总验复核                                                |
 | S41  | SSH 服务端自动引导与统一 Peer 节点                    | 服务端直接经 `@exodus/ssh` 发现/连接并引导远端 `exodus`（零旧路径残留），自动建立并纳管为统一 `PeerLinks` 节点；低频/按需采集远端 OS/内存/重型槽位/项目画像且无空闲轮询风暴；本机 `BotProjectGrant` 不隐式外推至远端主机                                                                                                                        | `BE-12`、`FE-22`     | 主干已入 `3174bbe82`；局部定向回归通过；真实双机 SSH/Peer 闭环 `NOT_VERIFIED`（R4）                                            |
-| S42  | Bot 自主选机跨主机 Worker 执行与断线对账              | Main、Room 与 Fork 中有人格 Bot 通过只读 `exodus_hosts_list` 仅见已授权主机及资源压力并自主派发远端 Worker（支持 Fork 绑定默认远端工作焦点且本体留主控、支持远端 `worktree` 与 `completionWake: "never"`）；选到未授权主机/项目时进入 D14 待处理审批；主控断线/重启后按回执原位幂等对账不双跑；远端审批/提问/产物/用量正确回传，撤权即刻停跑    | `BE-13`、`FE-22`     | 主干已入 `3174bbe82`；定向边界回归通过；真双 Host 独立库 + 独立 Pi 端到端闭环 `NOT_VERIFIED`（R4）                             |
+| S42  | Bot 自主选机跨主机 Worker 执行与断线对账              | Main、Room 与 Fork 中有人格 Bot 通过只读 `exodus_hosts_list` 仅见已授权主机及资源压力并自主派发远端 Worker（支持 Fork 绑定默认远端工作焦点且本体留主控、支持远端 `worktree` 与 `completionWake: "never"`）；选到未授权主机/项目时进入 D14 待处理审批；主控断线/重启后按回执原位幂等对账不双跑；远端审批/提问/产物/用量正确回传，撤权即刻停跑    | `BE-13`、`FE-22`     | 双库回环对账通过。生产派发与 Pi 执行器未接入，真双 Host 仍为 `NOT_VERIFIED`（R4）                                              |
 | S43  | 观察底座注册表化与外部账号/OAuth2/SSRF 防护           | 新增自定义源无需改 `observationCollectors`/`sourceTrustTier`/`observationRecovery` 硬编码；`exodus_observation_correlations` 正确落库且强制 `authorizing: false`；SSRF 拦截私网与 `169.254.169.254`；多账号 OAuth2 Token Manager 支持刷新与撤权且与本地 Google Profile 隔离                                                                     | `BE-14`、`FE-23`     | 主干已入 `3174bbe82` + PR #46 OAuth 取消修复；本地协议桩与 Server CI 绿；真实外部账号 `NOT_VERIFIED`（R5）                     |
 | S44  | 文件变化观察源（`builtin.workspace-files`）           | 仅存在活跃订阅时经 `@ff-labs/fff-node` 挂载监听，无项目零探针；去抖合桶与重命名识别正确；重启离线修改经基线对账输出变更或 `history_gap`；自写标记防止保存文件触发无界模型循环；超 inotify/文件上限优雅降级                                                                                                                                      | `BE-15`、`FE-23`     | 主干已入 `3174bbe82` + PR #46 watcher 挂载/inode/容量修复；本机隔离文件回归通过；macOS/Windows 监听及多观察者压测待验（R7）    |
 | S45  | 新闻订阅观察源（RSS / Atom / JSON Feed）              | 使用 `saxes` 正常解析三类 feed、`ETag`/`If-Modified-Since` 条件抓取、条目标识去重、恶意 HTML 净化、SSRF 阻断私网地址、默认 `user_private`、经显式披露触发 Automation 独立 Worker 且不唤醒 Main                                                                                                                                                  | `BE-16`、`FE-23`     | 主干已入 `3174bbe82`；本地协议桩回归与 CI 绿；公网源长期运行 `NOT_VERIFIED`（R5）                                              |
@@ -125,6 +139,28 @@ S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核
 | R5   | **真账号、硬件语音、跨机备份与更新**（S43–S56） | 正式 Google 登录与 Gmail/Calendar 分权授权；真 CalDAV/IMAP 增量与撤权；真麦克风/扬声器打断；离线 `verify` + 跨机路径重映射 `restore`；签名更新。 |
 | R6   | **Linux 原生窗口与视觉/交互尾项**（S48–S51）    | 真实 Linux 窗口管理器核对主窗/弹出窗/悬浮窗圆角与系统按钮、窄窗/右栏/毛玻璃/Solar 图标与设置可达性。                                             |
 | R7   | **减码与 `B1–B9` 基准终审**                     | 单候选 SHA 跑齐 9 项基准（代码量、速度、空闲内存），零功能退化且结构守卫 0 errors。[执行内核替换](execution-kernel.md)完成后复测。               |
+
+### R4 生产接线缺口（`f19f1c4eb`）
+
+发起端 [RemoteDispatchCapability](../../apps/server/src/work/remote/remoteWorkerDriver.ts) 默认拒绝派发，接收端 [RemoteWorkerExecutor](../../apps/server/src/work/remote/remoteLease.ts) 默认返回不可用。只有[双库测试](../../apps/server/test/work/remote/remoteWorkerPlacement.test.ts)注入了执行器。正式应用未实现双机 Pi 派发。
+
+按 D34，主控 Bot 的身份和人格留在主控端。当前接收端按配对会话、传入的主控 Bot ID 和项目查授权，但授权表的外键指向接收端本地 Bot。两端同名或同 ID 不能证明身份等价。接入前须把已验证的主控主体绑定到目标项目，落实主控冻结工具集与接收端许可的交集。仅凭派发权不能授予本机工具。接入后再用两份独立 Pi 验证撤权中止、断线对账、审批与用量回传。
+
+### 本地性能采样（产品源码 `f19f1c4eb`）
+
+Linux WSL2 串行运行下表 B1–B9 入口。B1、B8 加 `--source-sha "$(git rev-parse HEAD)"`，B2、B3 各取一轮，B6 使用固定 Pi CLI，B9 使用临时目录里的 Pandoc 和 FFmpeg。以下数据用于定位性能问题，R7 仍未通过。
+
+- B1 两个独立 Host 就绪耗时 1892.90、1312.78 ms。B2 导航和首绘至可输入的 p95 分别为 1159.2、1119.3 ms，首屏传输 2,659,685 字节。
+- B3 的 24 次切换同步耗时 p95 为 263.4 ms，24 个长任务，门户元素 TreeWalker 为 0。B4 在 1000、10000、100000 条消息下快照 p95 为 5.98、6.41、6.66 ms，增量 p95 为 2.47、2.43、2.25 ms，不含网络和 DOM。
+- B5 的 48 个完成块无重解析或 HAST 重走。帧间隔 p95 为 33.33 ms，平均 54.54 fps，未达到稳定 60 fps。B6 工具目录 68,119 字节、生成参数 1,307 字节、工具正文 121 字节、节点回显 0 字节。
+- B7 发送、流式和结算各提交 14、0、11 次，自动提交写入各 6、1、1 次。用户消息和助手回复各触发一次 FTS 插入。
+- B8 两个独立进程空闲 60 秒后 RSS 为 306640、307612 KiB，PSS 为 279088、278136 KiB。脚本结果为 `partial`，只测了服务端冷启动，未测桌面端和四会话、双终端关闭后的内存。
+- B9 本地 Pandoc、FFmpeg 五轮取消后，资源释放和下一次转换开始的 p95 分别为 3.84、14.31 ms。带源码提交号复跑 `pnpm bench:observers`，1、5、20 个并发订阅者的文件观察延迟 p95 分别为 61.59、101.75、168.54 ms，包含 50 ms 防抖。
+
+### 本地性能采样（产品源码 `1e9b49c7d`）
+
+- B3　`pnpm bench:rich navigation` 的 24 次切换同步耗时 p95 为 273.1 ms，24 个长任务，门户元素 TreeWalker 为 0。单独使用 Chromium 采样时，样式重算累计约 3.3 秒，虚拟列表在布局阶段读取元素尺寸是主要调用者。试用 `display: none` 触发重复更新，改用 `visibility: hidden` 后采样 p95 约 421 ms。两项实验与采样代码均已撤回。
+- B5　`pnpm bench:rich streaming-markdown` 的 48 个完成块无重解析或 HAST 重走，帧间隔 p95 为 33.33 ms，平均 54.54 fps。B3、B5 都只完成测量，未达目标。
 
 ### 本地性能采样（`07dc75575`）
 
@@ -212,6 +248,10 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 | 跨层门禁             | 同一候选提交构建、类型、代码和路径守卫、CI 回归；不靠放宽门禁消红               | 待验     |
 
 #### 本地正式 Web 复跑
+
+`f19f1c4eb` 执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。使用临时宿主、沙箱 Chromium、固定 Pi 和本地模型端点，串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。下列 25 个入口全部退出 0，包含 Main 重试与重连、Room 交接、项目 Worker 权限降级与撤权、扩展安装与回退。未验证桌面安装包和原生移动端。
+
+`1e9b49c7d` 执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build`，6 项通过。串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`，下列 25 个入口在同一构建全部退出 0。使用临时宿主、沙箱 Chromium、Pi 1.10.0 和本地模型端点。Main 丢失回执后以原信封重试，未重复执行。Room 允许写入只产生一次回复副作用和一次写入，拒绝时文件不存在。项目 Worker 授权降级、撤权与重启读回通过。位置锁确认由上面的执行端集成测试覆盖，未在本轮增加确认界面。
 
 `622b200bb` 执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。使用临时宿主、启用沙箱的 Chromium、Pi 1.10.0 和本地模型端点，串行执行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`。先跑受写入与文件确认影响的 8 项，再跑其余 17 项。下列 25 个入口在同一构建上全部退出 0。项目 Worker 覆盖读、人工批准写入、在途降级、撤权和重启防重放。此旅程没有从界面确认锁外写入。
 

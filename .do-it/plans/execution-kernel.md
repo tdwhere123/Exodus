@@ -33,6 +33,17 @@
 
 ## 工作卡
 
+**当前候选 `f19f1c4eb`。** 相对 `034b627e3`，三个引擎目录内源码 +1341/−2323 行。全仓 TypeScript 非测试源码 +2907/−2976 行，测试 +1901/−391 行。删除 `commandRouter.ts`、`commandWrites.ts`、`DispatchModeLimit.ts`、`commandPlanning.ts`、`messageDirectStart.ts` 和直接启动专用替身测试。结构策略只收紧。
+
+- K4　写入口与命令类型由同一组表限定，普通写入、远端委派、访问请求以及四类线程专用写入在成功回执重放前核对归属。内核统一直接、延迟、交接与排队的运行身份、准入事件顺序、会话预留和释放。延迟启动等工作区就绪后再分配检查点。归档和删除都会释放仍绑定的错误会话，临时切换保留重连凭据。
+- K5　普通与远端委派的在线结算、恢复和唤醒策略按任务、运行和交付读取。保留同一排队唤醒中其他组的贡献者。已消费的位置确认绑定具体 Worker 尝试，允许父运行正常结束后继续派发。撤权、尝试替换或锁版本变化均拒绝。
+- K6　Pi 桥不再生成工具、压缩和审批的展示身份。工具和父项按原生回合与调用 ID 定位，后台恢复按持久条目标识合并。旧尝试不能写入后继回合。写入事务阻止迟到的原生终态覆盖人工答复。先过期的请求会阻止尚未提交的人工响应和投递副作用。
+- K7　同一快照读取线程和审批详情。历史窗口与外壳共用待处理访问请求查询。本地与同伴事件使用同一增量排序规则。移动端不再将消息 ID 当成发送回执。客户端只按已记录的根错误去重，不再凭限额提示词隐藏助手正文。
+
+**剩余生产调用。** 服务端、客户端与契约的引擎目录分别还有 220、42、16 个文件。线程生命周期、启动和出队仍由 `Orchestrator`、`messageRunStart` 和 `queuedRunStart` 组装。委派结算与恢复仍读父子任务投影。Pi 提交层仍生成时间线条目和执行节点。Web 与移动端仍消费协议 4 的线程投影。上述生产调用迁完前，K9 无法安全删除三个目录和旧线协议。
+
+验证范围和实际命令见[一期核心场景](acceptance.md#2-一期核心场景s01s37)。以下为历史候选。
+
 **主区 `622b200bb`。** K4 删除独立记录规划和提交路径。命令归属表同时限定服务输入类型和运行时入口，远端委派、访问请求、插话清理与普通命令共用线程写入和回执事务。锁范围判断保持纯函数。实测错误入口不会写入，原拒绝可重放，合法入口可提交。
 
 相对 `97fc44b44`，三个引擎源码目录合计 +865/−2319 行，服务端净减 1346 行、客户端 105 行、契约 3 行。目录尚有生产消费者。首次检查发现命令计划和锁范围模块互相依赖，已把加锁与写入放回同一模块。执行 `pnpm check:changed a23f7caa6 --concurrency 1 --timeout 1800`，格式、lint、两项 Knip、结构、36 包类型检查和 12 文件 154 项测试通过。结构检查 0 错误、0 失效例外、887 警告。
@@ -46,8 +57,6 @@
 **K4 回执竞争与排队实例。** `5194c6877` 统一了规划前和事务内两次命中回执的处理。用真实 SQLite 在规划后写入获胜回执，原实现额外推进一次插话队列。修复后序号和事件与再次重放一致，不触发新推进。原有的队列恢复仍核对持久化证明。`pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/kernel/ test/execution/engine/commands/delegation/DelegatedCompletionDelivery.test.ts SteeringCompletion.integration.test.ts RunFinalizationQueue.test.ts runtimeLayer.lifecycleQueue.test.ts` 通过 12 文件 230 项。
 
 排队实例原先在设置缺项时一律按启用处理。入队后移除自定义 Pi 实例会将任务误记为失败。现在准入和恢复共用 `resolveProjectProviderInstanceEnabled`。项目禁用或已删除的实例保留排队状态并暂停，内置 Pi 仍可按默认配置运行。`pnpm --dir apps/server exec vp test run --maxWorkers 2 runtimeLayer.queueRecovery.test.ts runtimeLayer.lifecycleQueue.test.ts test/execution/kernel/queueProgress.test.ts` 通过 3 文件 60 项。
-
-**剩余生产调用。** `commandRouter` 仍组装领域处理器，`queuedRunStart` 仍负责启动、切换与启动失败。普通委派和远端同伴仍消费父子任务投影。Pi 工具与终态仍写入旧模型的条目与节点。限窗读取已取代完整快照，消息、审批与委派的领域投影仍待替换。K9 暂不能删目录。
 
 **退役旧后台脚本（`f7c9a7644`）。** 删除依赖 Claude 原生后台命令和 `delegate_task` 的核验脚本及 Knip 登记。Pi 会话不再引导模型调用宿主没有注册的委派与取消工具。产品 Worker 由工作项服务派发，结果仍经 `task_status` 查询。工具指引、策略与上下文预算 5 文件 63 项通过。
 
@@ -213,7 +222,7 @@ K6 删除没有生产写入者的原始事件 ID、分配接口和单独的规�
 | K6 · Runtime Protocol                             | 按 10 原语、9 事件、4 端口收窄协议，删除到 V2 turn item 的桥接，同步缩减 `providers/core` 与 `execution/provider`                                                                                                                                                                                                                                                         | S03、S07、S08、S16、S37 |
 | K7 · 单一投影                                     | 服务端只发领域投影流，`exodus_messages` FTS5 取代旧影子表与触发器。`ProjectionSnapshot` 从 transport 移到 `protocol/projection`。client-runtime 删除双投影，Web 与移动端同批改读领域投影                                                                                                                                                                                  | S17、S21、S29、S31      |
 | K8 · 编码能力归位                                 | checkpoints、checkpoint diff、PR 同步、Issue 与 worktree 同步约 4.4k 行移入 `workspace/source-control`，作为按需激活的内置应用；`pullRequests/handlers.ts` 的编排下沉为服务，transport 只做解码、鉴权、单次调用和错误映射                                                                                                                                                 | S13、S38                |
-| K9 · 删除与终验                                   | 删除引擎目录、旧线协议契约、退役测试与函数长度例外（其中 132 项在引擎内）。同一候选跑全量门禁、S01–S37 与真实 Pi 安全边界，复测 R7 基准                                                                                                                                                                                                                                   | S01–S37、R7             |
+| K9 · 删除与终验                                   | 删除引擎目录、旧线协议契约、退役测试与函数长度例外（`f19f1c4eb` 引擎内剩 111 项）。同一候选跑全量门禁、S01–S37 与真实 Pi 安全边界，复测 R7 基准                                                                                                                                                                                                                           | S01–S37、R7             |
 
 **顺序。** K0 先行。K1 与 K8 互不依赖，可并行。随后 K2 → K3 → K4 → K5 → K6 → K7 → K9 依次推进。K4 风险最高，开工前先在 K0 的消费者清单上确认切换步骤和回退点。前端 [Composer 状态与投影订阅](web-client.md)先收口到 client-runtime，K7 只替换 client-runtime 内部数据源。
 
