@@ -37,7 +37,7 @@ import {
   ProviderAdapterReadThreadSnapshotError,
   ProviderAdapterRollbackThreadError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
 import type {
   ProviderAdapterV2OpenSessionInput,
   ProviderAdapterV2SessionRuntime,
@@ -60,7 +60,7 @@ interface UnderlyingSessionInput {
   readonly runtimeDriver: AgentRuntimeDriver;
   readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error | Cause.Done>;
+  readonly events: Queue.Queue<RuntimeSessionEvent, ProviderAdapterV2Error | Cause.Done>;
   readonly emit: EmitEvent;
   readonly outerScope: Scope.Scope;
   readonly state: BridgeMutableState;
@@ -270,7 +270,7 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
     readonly runtimeDriver: AgentRuntimeDriver;
     readonly openInput: ProviderAdapterV2OpenSessionInput;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error | Cause.Done>;
+    readonly events: Queue.Queue<RuntimeSessionEvent, ProviderAdapterV2Error | Cause.Done>;
     readonly emit: EmitEvent;
     readonly initialSessionEntity: OrchestrationV2ProviderSession;
     readonly outerScope: Scope.Scope;
@@ -354,7 +354,7 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       if (skill.piPackage) yield* Scope.addFinalizer(outerScope, skill.piPackage.release());
     }
     const events = yield* Queue.unbounded<
-      ProviderAdapterV2Event,
+      RuntimeSessionEvent,
       ProviderAdapterV2Error | Cause.Done
     >();
     const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);

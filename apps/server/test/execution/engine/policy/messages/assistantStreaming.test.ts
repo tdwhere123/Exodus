@@ -60,6 +60,7 @@ const content = (id: string, text: string) =>
     runId: RunId.make("run"),
     rootNodeId: NodeId.make("root"),
     providerThreadId: ProviderThreadId.make("provider-thread"),
+    turnId: id,
     providerTurnId: ProviderTurnId.make(id),
     contentIndex: 0,
     ordinal: 1,

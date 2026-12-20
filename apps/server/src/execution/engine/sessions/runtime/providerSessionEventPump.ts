@@ -6,7 +6,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import {
   applySessionStatus,
-  type ProviderAdapterV2Event,
+  type RuntimeSessionEvent,
 } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { observeSessionActivity as observeActivity, sessionKey } from "../IdleCompactionSession.ts";
@@ -52,7 +52,7 @@ export const makeProviderSessionEventPump = ({
   )(
     function* (
       entry: LiveSessionEntry,
-      event: Extract<ProviderAdapterV2Event, { readonly type: "session.status" }>,
+      event: Extract<RuntimeSessionEvent, { readonly type: "session.status" }>,
     ) {
       const current = (yield* Ref.get(sessions)).get(sessionKey(entry.runtime.providerSessionId));
       if (current?.runtime !== entry.runtime) {

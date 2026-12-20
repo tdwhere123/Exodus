@@ -33,7 +33,12 @@
 
 ## 工作卡
 
-**K5 宿主委派（接续 `318a65ea4`）。** 本地与远端共用宿主委派构造函数。两者都不产生原生任务引用或 T3 工作流成员。删除 `nativeTaskRef`、嵌套工作流及脚本句柄契约、客户端成员树、移动端分组和仅覆盖旧行为的测试。普通委派按活动回合展示，保留远端只读、模型名称回退与 Unicode 标题。独立 Workflow 服务及其运行记录不变。两个解码器复用通知的严格对象规则，拒绝将旧记录当作可操作委派。带旧字段的开发数据需重建。源码 +185/−1013，测试与验证脚本 +54/−512。
+**K6 运行时事件（接续 `7d0ef8b12`）。** 删除进程内 `ProviderAdapterV2Event` 的重复 Schema 和测试专用解码。Pi 事件正文由 `AgentRuntimeEvent` 定义，宿主补入归属和顺序，领域提交继续校验持久化记录。会话层已按原生回合取当前执行。执行层也要拒绝原生回合不匹配的正文和没有回合的空闲压缩。源码 +160/−300，测试 +104/−72。
+
+- `pnpm --dir apps/server exec vp test run --maxWorkers 1 RunExecutionService.test.ts -t 'routes shared-runtime events'` 补测空闲压缩，先失败，收紧路由后通过。手动压缩仍进当前 Run。初验 `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 通过。收紧后 `VITEST_MAX_WORKERS=2 pnpm check:changed 7d0ef8b12 --concurrency 1` 七项通过，13 文件 388 项测试。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 2 piIdleCompaction.integration piProductionDriver.integration piSteerReturn.integration executionPermit.integration workerCompletionWake.integration --testTimeout 60000` 通过 5 文件 48 项。使用本机可编程端点。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 完成 6/6。同一构建的[本地正式 Web](acceptance.md#本地正式-web-复跑) 25 个入口通过。桌面整包、原生移动、真实账号与双机仍为 NOT_VERIFIED。
+
+**K5 宿主委派（接续 `318a65ea4`）。** 本地与远端共用宿主委派构造函数。两者都不产生原生任务引用或 T3 工作流成员。删除 `nativeTaskRef`、嵌套工作流及脚本句柄契约、客户端成员树、移动端分组和仅覆盖旧行为的测试。普通委派按活动回合展示，保留远端只读、模型名称回退与 Unicode 标题。独立 Workflow 服务及其运行记录不变。两个解码器复用通知的严格对象规则，拒绝将旧记录当作可操作委派。带旧字段的开发数据需重建。源码 +185/−1014，测试与验证脚本 +80/−547。
 
 - `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37。`VITEST_MAX_WORKERS=2 pnpm check:changed 318a65ea4 --concurrency 1` 八项通过，29 文件 667 项测试。运行中输入键变化，未缓存通过结果。收紧远端委派函数限制 326 → 303。
 - `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 完成 6/6。按[正式 Web 复跑](acceptance.md#本地正式-web-复跑)逐一执行 25 个入口，全部通过。上一构建 `318a65ea4` 有 1 次 `worker-project` 在撤权后失败，当时同一阶段同时涵盖审批、查看结果与返回 Main。拆分阶段标记后同构建单跑通过，本次整组也通过，首轮失败原因未确定。

@@ -10,13 +10,10 @@ import type { EventId, NodeId, TurnItemId } from "@exodus/contracts/protocol/ide
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { isSettledTurnItemStatus } from "../providerEventRouting.ts";
 
-export type ProviderSettledEvent = Extract<
-  ProviderAdapterV2Event,
-  { readonly type: "turn.settled" }
->;
+export type ProviderSettledEvent = Extract<RuntimeRunEvent, { readonly type: "turn.settled" }>;
 
 export function isTerminalProviderTurnStatus(
   status: OrchestrationV2ProviderTurn["status"],

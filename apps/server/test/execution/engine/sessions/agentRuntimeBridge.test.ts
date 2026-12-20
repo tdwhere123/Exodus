@@ -27,7 +27,7 @@ import {
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { openAgentRuntimeSession } from "../../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type {
   LiveCommandOutputSink,
   ProviderAdapterV2TurnInput,
@@ -240,7 +240,7 @@ describe("AgentRuntimeBridge", () => {
               const { runtime, eventQueue, startedTurns, responded } = yield* openBridge();
               assert.isTrue(runtime.backgroundTasksEndWithProcess);
 
-              const adapted: Array<ProviderAdapterV2Event> = [];
+              const adapted: Array<RuntimeSessionEvent> = [];
               const sawPreReq = yield* Deferred.make<void>();
               const sawTerminal = yield* Deferred.make<void>();
               yield* Stream.runForEach(runtime.events, (ev) =>
@@ -278,10 +278,8 @@ describe("AgentRuntimeBridge", () => {
               const preReq = adapted.find(
                 (
                   e,
-                ): e is Extract<
-                  ProviderAdapterV2Event,
-                  { readonly type: "interaction.requested" }
-                > => e.type === "interaction.requested",
+                ): e is Extract<RuntimeSessionEvent, { readonly type: "interaction.requested" }> =>
+                  e.type === "interaction.requested",
               )!;
               assert.isTrue(isSessionInteraction(preReq));
               assert.strictEqual(preReq.threadId, threadId);
@@ -409,7 +407,7 @@ describe("AgentRuntimeBridge", () => {
         (usedTokens) =>
           Effect.gen(function* () {
             const { runtime, eventQueue, startedTurns } = yield* openBridge();
-            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            const received = yield* Queue.unbounded<RuntimeSessionEvent>();
             yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
               Effect.forkScoped,
             );
@@ -505,12 +503,12 @@ describe("AgentRuntimeBridge", () => {
               runOrdinal: 2,
               attemptId: RunAttemptId.make("attempt-2"),
             };
-            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
-            const adapted: ProviderAdapterV2Event[] = [];
+            const received = yield* Queue.unbounded<RuntimeSessionEvent>();
+            const adapted: RuntimeSessionEvent[] = [];
             yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
               Effect.forkScoped,
             );
-            const until = Effect.fn("test.until")(function* (type: ProviderAdapterV2Event["type"]) {
+            const until = Effect.fn("test.until")(function* (type: RuntimeSessionEvent["type"]) {
               while (true) {
                 const event = yield* Queue.take(received);
                 adapted.push(event);
@@ -818,7 +816,7 @@ describe("AgentRuntimeBridge", () => {
         Effect.scoped(
           Effect.gen(function* () {
             const { runtime, eventQueue, startedTurns } = yield* openBridge();
-            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            const received = yield* Queue.unbounded<RuntimeSessionEvent>();
             yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
               Effect.forkScoped,
             );
@@ -833,7 +831,7 @@ describe("AgentRuntimeBridge", () => {
               errorMessage: "Provider disconnected",
             };
             yield* Queue.offer(eventQueue, native);
-            const adapted: Array<ProviderAdapterV2Event> = [];
+            const adapted: Array<RuntimeSessionEvent> = [];
             for (;;) {
               const event = yield* Queue.take(received);
               adapted.push(event);
@@ -881,7 +879,7 @@ describe("AgentRuntimeBridge", () => {
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(first))));
             const requests =
               yield* Queue.unbounded<
-                Extract<ProviderAdapterV2Event, { type: "interaction.requested" }>
+                Extract<RuntimeSessionEvent, { type: "interaction.requested" }>
               >();
             yield* Stream.runForEach(runtime.events, (event) =>
               event.type === "interaction.requested"
@@ -989,14 +987,12 @@ describe("AgentRuntimeBridge", () => {
             );
             const providerThread = yield* runtime.ensureThread(threadInput);
             const input = turnInput(providerThread);
-            const observed = yield* Queue.unbounded<ProviderAdapterV2Event>();
-            const seen: ProviderAdapterV2Event[] = [];
+            const observed = yield* Queue.unbounded<RuntimeSessionEvent>();
+            const seen: RuntimeSessionEvent[] = [];
             const drained = yield* Stream.runForEach(runtime.events, (event) =>
               Queue.offer(observed, event),
             ).pipe(Effect.forkScoped);
-            const until = Effect.fn("test.observe")(function* (
-              type: ProviderAdapterV2Event["type"],
-            ) {
+            const until = Effect.fn("test.observe")(function* (type: RuntimeSessionEvent["type"]) {
               while (true) {
                 const event = yield* Queue.take(observed);
                 seen.push(event);

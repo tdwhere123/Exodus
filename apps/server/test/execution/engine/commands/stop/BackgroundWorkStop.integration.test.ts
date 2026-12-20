@@ -33,7 +33,7 @@ import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/se
 import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
-import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2InterruptInput } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -59,7 +59,7 @@ const stopEarlierBackgroundWork = ({
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("background-work-stop");
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<RuntimeSessionEvent>();
     const started: NativeTurn[] = [];
     const interrupts: ProviderAdapterV2InterruptInput[] = [];
     const interruptCalls = yield* Queue.unbounded<void>();

@@ -42,7 +42,7 @@ import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessi
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import { ProviderAdapterOpenSessionError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2InterruptInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -135,7 +135,7 @@ function makeRestartAdapter(
           });
         }
 
-        const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<RuntimeSessionEvent>();
         const now = yield* DateTime.now;
         const providerSession: OrchestrationV2ProviderSession = {
           id: sessionInput.providerSessionId,

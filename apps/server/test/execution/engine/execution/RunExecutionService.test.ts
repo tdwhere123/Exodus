@@ -67,7 +67,7 @@ import {
   ProviderAdapterTurnStartError,
   ProviderAdapterV2Error,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type {
   ProviderAdapterV2InterruptInput,
   ProviderAdapterV2SessionRuntime,
@@ -150,7 +150,7 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       providerThreadId: ProviderThreadId.make("provider-thread:shared-runtime:second"),
     };
     const firstTurnId = ProviderTurnId.make("provider-turn:shared-runtime:first");
-    const turnEvent: ProviderAdapterV2Event = {
+    const turnEvent: RuntimeSessionEvent = {
       type: "turn.admitted",
       driver,
       threadId: first.threadId,
@@ -164,7 +164,7 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       startedAt: now,
       timestamp: now,
     };
-    const messageEvent: ProviderAdapterV2Event = {
+    const messageEvent: RuntimeSessionEvent = {
       type: "content.completed",
       driver,
       threadId: first.threadId,
@@ -172,6 +172,7 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       rootNodeId: NodeId.make("node:shared-runtime:first"),
       providerThreadId: first.providerThreadId,
       providerTurnId: firstTurnId,
+      turnId: firstTurnId,
       contentIndex: 0,
       ordinal: PositiveInt.make(1),
       kind: "text",
@@ -179,7 +180,7 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       startedAt: now,
       timestamp: now,
     };
-    const terminalEvent: ProviderAdapterV2Event = {
+    const terminalEvent: RuntimeSessionEvent = {
       type: "turn.settled",
       origin: "host" as const,
       driver,
@@ -233,6 +234,31 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       );
     }
     assert.isTrue(RunExecutionService.routeProviderEvent(messageEvent, first, firstAfterTurn)[0]);
+    const compaction = {
+      type: "compaction.started",
+      driver,
+      threadId: first.threadId,
+      runId: first.runId,
+      rootNodeId: first.rootNodeId,
+      providerThreadId: first.providerThreadId,
+      providerTurnId: firstTurnId,
+      itemId: TurnItemId.make("compact-item"),
+      nodeId: NodeId.make("compact-node"),
+      nativeId: "compact",
+      ordinal: 2,
+      reason: "manual",
+      timestamp: now,
+      startedAt: now,
+    } satisfies RuntimeSessionEvent;
+    // Idle session maintenance has no turn. It must never enter a live run.
+    assert.isFalse(RunExecutionService.routeProviderEvent(compaction, first, firstAfterTurn)[0]);
+    assert.isTrue(
+      RunExecutionService.routeProviderEvent(
+        { ...compaction, turnId: firstTurnId },
+        first,
+        firstAfterTurn,
+      )[0],
+    );
     assert.isFalse(
       RunExecutionService.routeProviderEvent(messageEvent, second, secondAfterTurn)[0],
     );
@@ -273,7 +299,7 @@ it("does not route a superseded attempt through a reused provider thread", () =>
     ...oldAttempt,
     attemptId: RunAttemptId.make("attempt:shared-runtime:restart:new"),
   };
-  const oldTurnEvent: ProviderAdapterV2Event = {
+  const oldTurnEvent: RuntimeSessionEvent = {
     type: "turn.admitted",
     driver,
     threadId,
@@ -320,7 +346,7 @@ it("routes only exact same-thread background items inherited from settled runs",
     runId: priorRunId,
     itemId,
   };
-  const inheritedTerminal: ProviderAdapterV2Event = {
+  const inheritedTerminal: RuntimeSessionEvent = {
     ...inheritedRunning,
     type: "tool.completed",
     isError: false,
@@ -2038,9 +2064,7 @@ it.effect.each([true, false])(
             attemptId: ids.attemptId,
             providerTurnOrdinal: 1,
             startedAt: now,
-          } satisfies ProviderAdapterV2Event).pipe(
-            Stream.concat(Stream.failCause(Cause.interrupt())),
-          ),
+          } satisfies RuntimeSessionEvent).pipe(Stream.concat(Stream.failCause(Cause.interrupt()))),
         ingestNormalized: ({ event, threadId, runId, nodeId }) => {
           assert.equal(event.type, "turn.settled");
           if (!committed || event.type !== "turn.settled" || event.origin !== "native")
@@ -2164,7 +2188,7 @@ function captureRootRunTermination(input: {
   readonly hasPendingBackgroundWorkForThread?: ProviderAdapterV2SessionRuntime["hasPendingBackgroundWorkForThread"];
   readonly events?: (
     ids: BackgroundScenarioIds,
-  ) => Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
+  ) => Stream.Stream<RuntimeSessionEvent, ProviderAdapterV2Error>;
   readonly startTurn?: ProviderAdapterV2SessionRuntime["startTurn"];
   readonly interruptTurn?: ProviderAdapterV2SessionRuntime["interruptTurn"];
   readonly messageText?: string;
@@ -2326,7 +2350,7 @@ function captureRootRunTermination(input: {
               input.events?.(ids) ??
               Stream.fromIterable([
                 rootTerminalEvent(ids, "interrupted"),
-              ] satisfies ReadonlyArray<ProviderAdapterV2Event>),
+              ] satisfies ReadonlyArray<RuntimeSessionEvent>),
             close: Deferred.succeed(ingestionDone, undefined).pipe(
               Effect.andThen(input.onSubscriptionClose ?? Effect.void),
             ),
@@ -2447,7 +2471,7 @@ function backgroundTurnItemEvent(
   status: "running" | "completed",
   ordinal: number,
   itemId: TurnItemId = ids.itemId,
-): Extract<ProviderAdapterV2Event, { type: "tool.started" | "tool.completed" }> {
+): Extract<RuntimeSessionEvent, { type: "tool.started" | "tool.completed" }> {
   const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
   const owner = {
     driver: ProviderDriverKind.make("pi"),
@@ -2513,7 +2537,7 @@ function backgroundTurnItemEventForRun(
   type: "command_execution" | "dynamic_tool",
   status: "running" | "completed",
   ordinal: number,
-): ProviderAdapterV2Event {
+): RuntimeSessionEvent {
   return { ...backgroundTurnItemEvent(ids, type, status, ordinal), runId };
 }
 
@@ -2587,7 +2611,7 @@ function nativeRootSettlement(ids: BackgroundScenarioIds, now: DateTime.Utc, out
 function rootTerminalEvent(
   ids: BackgroundScenarioIds,
   status: "completed" | "interrupted" | "cancelled" | "failed",
-): Extract<ProviderAdapterV2Event, { type: "turn.settled" }> {
+): Extract<RuntimeSessionEvent, { type: "turn.settled" }> {
   const common = {
     type: "turn.settled" as const,
     origin: "host" as const,
@@ -2616,7 +2640,7 @@ function runBackgroundItemScenario(
   key: string,
   makeEvents: (
     ids: BackgroundScenarioIds,
-  ) => ReadonlyArray<ProviderAdapterV2Event> | Stream.Stream<ProviderAdapterV2Event>,
+  ) => ReadonlyArray<RuntimeSessionEvent> | Stream.Stream<RuntimeSessionEvent>,
   options?: {
     readonly onIngest?: (
       event: ProviderEventIngestor.ProviderEventIngestInput["event"],
@@ -2781,7 +2805,7 @@ it.effect.each([
     const key = `idle-paragraph-${wakesEarly}`;
     const ids = backgroundScenarioIds(key);
     const now = yield* DateTime.now;
-    const providerEvents = yield* Queue.unbounded<ProviderAdapterV2Event>();
+    const providerEvents = yield* Queue.unbounded<RuntimeSessionEvent>();
     const delivered = yield* Ref.make<ReadonlyArray<string>>([]);
     const paragraphDelivered = yield* Deferred.make<void>();
     const nextParagraphDelivered = yield* Deferred.make<void>();
@@ -2790,7 +2814,7 @@ it.effect.each([
     const assistantText = (
       text: string,
       streaming: boolean,
-    ): ReadonlyArray<ProviderAdapterV2Event> => {
+    ): ReadonlyArray<RuntimeSessionEvent> => {
       const owner = {
         driver,
         threadId: ids.threadId,
@@ -2798,6 +2822,7 @@ it.effect.each([
         rootNodeId: ids.rootNodeId,
         providerThreadId: ids.providerThreadId,
         providerTurnId: ids.rootProviderTurnId,
+        turnId: ids.rootProviderTurnId,
         contentIndex: 0,
         ordinal: PositiveInt.make(1),
         kind: "text" as const,
@@ -2900,6 +2925,7 @@ it.effect(
             rootNodeId: ids.rootNodeId,
             providerThreadId: ids.providerThreadId,
             providerTurnId: ids.rootProviderTurnId,
+            turnId: ids.rootProviderTurnId,
             contentIndex: 0,
             ordinal: PositiveInt.make(1),
             kind: "text" as const,
@@ -2926,6 +2952,12 @@ it.effect(
               providerTurnId: ProviderTurnId.make("previous-turn"),
               delta: "Previous attempt",
               text: "Previous attempt",
+            },
+            {
+              ...content,
+              type: "content.completed",
+              turnId: "previous-turn",
+              text: "Wrong native turn",
             },
             { ...content, type: "content.delta", delta: "Held", text: "Held" },
             { ...content, type: "content.delta", delta: " text", text: "Held text" },

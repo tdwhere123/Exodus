@@ -147,7 +147,10 @@ export function routeProviderEvent(
     case "compaction.started":
     case "compaction.completed":
       return [
-        !state.rootTurnEnded && event.rootNodeId === input.rootNodeId && ownsTurn(event),
+        !state.rootTurnEnded &&
+          event.turnId === event.providerTurnId &&
+          event.rootNodeId === input.rootNodeId &&
+          ownsTurn(event),
         state,
       ];
     case "steer.updated":

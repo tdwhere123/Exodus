@@ -35,6 +35,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+The host binds Pi events to runs using the payload types from
+`AgentRuntimeEvent`. This removes the duplicate adapter schema. The domain
+commit still validates persisted records. Content and compaction can enter a
+run only when their native turn ID matches the admitted turn. Session
+maintenance without a turn ID stays outside the run.
+
 Local and remote delegations use host task identities. Their wire and
 stored records reject obsolete provider task references and nested script
 workflows. The client reads the task roster directly. Product workflows

@@ -18,6 +18,7 @@ const owner = {
   runId: RunId.make("run"),
   rootNodeId: NodeId.make("root"),
   providerThreadId: ProviderThreadId.make("provider-thread"),
+  turnId: "turn",
   providerTurnId: ProviderTurnId.make("turn"),
   contentIndex: 0,
   ordinal: PositiveInt.make(1),
@@ -78,7 +79,7 @@ it("buffers reasoning until completion in turn mode and isolates the next turn's
       type: "content.completed",
     },
   );
-  const next = { ...owner, providerTurnId: ProviderTurnId.make("next") };
+  const next = { ...owner, turnId: "next", providerTurnId: ProviderTurnId.make("next") };
   assert.isNull(
     content.filter({ ...next, type: "content.delta", delta: "New", text: "New" }, 2002),
   );

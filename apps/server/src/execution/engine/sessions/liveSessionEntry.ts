@@ -8,7 +8,7 @@ import type * as Scope from "effect/Scope";
 import type * as Semaphore from "effect/Semaphore";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../../provider/providerRuntimePolicy.ts";
 import type * as Pool from "./idleSessionPool.ts";
@@ -46,7 +46,7 @@ export interface IdleThreadUnload {
 }
 
 export type ProviderSessionEventSignal =
-  | { readonly type: "event"; readonly event: ProviderAdapterV2Event }
+  | { readonly type: "event"; readonly event: RuntimeSessionEvent }
   | {
       readonly type: "failure";
       readonly cause: Cause.Cause<ProviderAdapterV2Error>;

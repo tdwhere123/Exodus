@@ -17,7 +17,7 @@ import {
   ProviderAdapterTurnStartError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
-  ProviderAdapterV2EventSubscription,
+  RuntimeSessionSubscription,
   ProviderAdapterV2SessionRuntime,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
@@ -69,7 +69,7 @@ export const makeProviderSessionRuntime = ({
       subscribers: Ref.Ref<
         ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
       >,
-    ): Effect.fn.Return<ProviderAdapterV2EventSubscription> {
+    ): Effect.fn.Return<RuntimeSessionSubscription> {
       const queue = yield* Queue.unbounded<ProviderSessionEventSignal, Cause.Done>();
       const subscriberId = yield* Ref.getAndUpdate(nextSubscriberId, (value) => value + 1);
       yield* Ref.update(subscribers, (current) => new Map(current).set(subscriberId, queue));
@@ -99,7 +99,7 @@ export const makeProviderSessionRuntime = ({
         ),
         Stream.ensuring(close),
       );
-      return { events, close } satisfies ProviderAdapterV2EventSubscription;
+      return { events, close } satisfies RuntimeSessionSubscription;
     },
   );
 

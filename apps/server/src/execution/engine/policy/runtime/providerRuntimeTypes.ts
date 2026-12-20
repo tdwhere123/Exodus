@@ -35,7 +35,7 @@ import type * as Stream from "effect/Stream";
 
 import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import type { ProviderAdapterV2Error } from "./providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "./providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "./providerRuntimeEvents.ts";
 
 export const ProviderAdapterV2TurnMessage = Schema.Struct({
   messageId: MessageId,
@@ -218,8 +218,8 @@ export interface ProviderAdapterV2ForkThreadInput {
   readonly strictNativeFork?: boolean;
 }
 
-export interface ProviderAdapterV2EventSubscription {
-  readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
+export interface RuntimeSessionSubscription {
+  readonly events: Stream.Stream<RuntimeSessionEvent, ProviderAdapterV2Error>;
   readonly close: Effect.Effect<void>;
 }
 
@@ -228,9 +228,9 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly driver: ProviderDriverKind;
   readonly providerSessionId: ProviderSessionId;
   readonly providerSession: OrchestrationV2ProviderSession;
-  readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
+  readonly events: Stream.Stream<RuntimeSessionEvent, ProviderAdapterV2Error>;
   /** Manager runtimes broadcast independent subscriptions; sessions may expose only one stream. */
-  readonly subscribeEvents?: Effect.Effect<ProviderAdapterV2EventSubscription>;
+  readonly subscribeEvents?: Effect.Effect<RuntimeSessionSubscription>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (

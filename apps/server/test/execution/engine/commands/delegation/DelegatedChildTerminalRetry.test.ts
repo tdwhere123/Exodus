@@ -15,7 +15,7 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { ClaudeProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProviderAdapterEnsureThreadError } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -60,7 +60,7 @@ const runDelegation = (input: {
     let armed = false;
     const turns: Array<{
       readonly turn: NativeTurn;
-      readonly events: Queue.Queue<ProviderAdapterV2Event>;
+      readonly events: Queue.Queue<RuntimeSessionEvent>;
     }> = [];
     const adapter: ProviderRuntimeEntry = {
       instanceId,
@@ -70,7 +70,7 @@ const runDelegation = (input: {
       openSession: (session) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
-          const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+          const events = yield* Queue.unbounded<RuntimeSessionEvent>();
           return {
             instanceId,
             driver,
@@ -339,7 +339,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
     const cwd = yield* checkpointWorkspace("delegated-stop-race");
     const turns: Array<{
       readonly turn: NativeTurn;
-      readonly events: Queue.Queue<ProviderAdapterV2Event>;
+      readonly events: Queue.Queue<RuntimeSessionEvent>;
     }> = [];
     const terminal = (entry: (typeof turns)[number], status: "completed" | "interrupted") =>
       Effect.gen(function* () {
@@ -353,7 +353,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       openSession: (session) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
-          const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+          const events = yield* Queue.unbounded<RuntimeSessionEvent>();
           return {
             instanceId,
             driver,

@@ -60,7 +60,7 @@ import {
   ProviderAdapterSteerRunError,
   ProviderAdapterV2Error,
 } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type {
   ProviderAdapterV2SteerClear,
   ProviderAdapterV2SteerInput,
@@ -134,7 +134,7 @@ it.effect.each(
 )("delivers $label when completion wins $timing", ({ mailbox, question, timing }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+    const events = yield* Queue.unbounded<RuntimeSessionEvent>();
     const started: NativeTurn[] = [];
     const steerEntered = yield* Deferred.make<void>();
     const rejectSteer = yield* Deferred.make<void>();
@@ -544,7 +544,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
 ) {
   const cwd = yield* checkpointWorkspace(name);
   const threadId = ThreadId.make(`thread:${name}`);
-  const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+  const events = yield* Queue.unbounded<RuntimeSessionEvent>();
   const threadEvents = new Map([[threadId, events]]);
   const started: NativeTurn[] = [];
   const steered: string[] = [];
@@ -568,7 +568,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       Effect.gen(function* () {
         let sessionEvents = threadEvents.get(input.threadId);
         if (sessionEvents === undefined) {
-          sessionEvents = yield* Queue.unbounded<ProviderAdapterV2Event>();
+          sessionEvents = yield* Queue.unbounded<RuntimeSessionEvent>();
           threadEvents.set(input.threadId, sessionEvents);
         }
         const eventQueue = sessionEvents;
@@ -1749,6 +1749,7 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
           providerThreadId: first.providerThread.id,
           providerTurnId: first.admitted.providerTurnId,
           kind: "text",
+          turnId: first.admitted.turnId,
           contentIndex,
           ordinal: PositiveInt.make(contentIndex + 1),
           startedAt: now,
@@ -1757,7 +1758,7 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
           ...(streaming
             ? { type: "content.delta" as const, delta: text }
             : { type: "content.completed" as const }),
-        }) satisfies ProviderAdapterV2Event;
+        }) satisfies RuntimeSessionEvent;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),

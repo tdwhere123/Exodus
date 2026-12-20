@@ -27,7 +27,7 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
-import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
 import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "../history/WireProjection.ts";
@@ -133,7 +133,7 @@ export interface NormalizationDeps {
 const normalizeSteerUpdated = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "steer.updated" }>,
+  event: Extract<RuntimeRunEvent, { readonly type: "steer.updated" }>,
 ) {
   const item = yield* deps.projections.getTurnItem({
     threadId: event.threadId,
@@ -167,7 +167,7 @@ const normalizeSteerUpdated = Effect.fnUntraced(function* (
 const normalizeSettledFailure = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
+  event: Extract<RuntimeRunEvent, { readonly type: "turn.settled" }>,
   dismissInputs = true,
 ) {
   const dismissed = dismissInputs
@@ -209,7 +209,7 @@ const normalizeSettledFailure = Effect.fnUntraced(function* (
 
 function turnIdentity(
   event: Extract<
-    ProviderAdapterV2Event,
+    RuntimeRunEvent,
     { type: "turn.admitted" } | { type: "turn.settled"; origin: "native" }
   >,
 ) {
@@ -231,7 +231,7 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
   function* (
     deps: NormalizationDeps,
     input: ProviderEventIngestInput,
-    event: Extract<ProviderAdapterV2Event, { type: "turn.settled"; origin: "native" }>,
+    event: Extract<RuntimeRunEvent, { type: "turn.settled"; origin: "native" }>,
   ) {
     const { driver } = event;
     const tokenUsage = buildSettledTokenUsage(event);
@@ -307,7 +307,7 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
 export function runtimeContentIdentity(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   event: Pick<
-    Extract<ProviderAdapterV2Event, { type: "content.delta" }>,
+    Extract<RuntimeRunEvent, { type: "content.delta" }>,
     "driver" | "providerTurnId" | "contentIndex"
   >,
 ) {
@@ -424,7 +424,7 @@ const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntim
 const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTool")(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { type: "tool.started" | "tool.completed" }>,
+  event: Extract<RuntimeRunEvent, { type: "tool.started" | "tool.completed" }>,
 ) {
   const completed = event.type === "tool.completed";
   const status = completed

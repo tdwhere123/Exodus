@@ -18,7 +18,7 @@ import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ProviderWorkspaceMissingError } from "../../../provider/registry/Errors.ts";
 import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
 import type {
   ProtectedProviderExecution,
   ProviderAdapterV2SessionRuntime,
@@ -233,7 +233,7 @@ export const withoutMapKey = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap
   return next;
 };
 
-export function finishedCommandOutput(event: ProviderAdapterV2Event) {
+export function finishedCommandOutput(event: RuntimeSessionEvent) {
   if (event.type === "tool.completed") {
     return { threadId: event.threadId, itemId: event.itemId };
   }
@@ -241,9 +241,9 @@ export function finishedCommandOutput(event: ProviderAdapterV2Event) {
 }
 
 export function isSessionInteraction(
-  event: ProviderAdapterV2Event,
+  event: RuntimeSessionEvent,
 ): event is Extract<
-  ProviderAdapterV2Event,
+  RuntimeSessionEvent,
   { type: "interaction.requested" | "interaction.resolved" }
 > & { readonly providerTurnId: null } {
   return (

@@ -28,7 +28,7 @@ import type {
 import type { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import {
   sessionStatusEvent,
-  type ProviderAdapterV2Event,
+  type RuntimeSessionEvent,
 } from "../../policy/runtime/providerRuntimeEvents.ts";
 
 export interface TrackedTool {
@@ -43,7 +43,7 @@ export interface TrackedTool {
 }
 
 export type TrackedRequest = Omit<
-  Extract<ProviderAdapterV2Event, { type: "interaction.requested" }>,
+  Extract<RuntimeSessionEvent, { type: "interaction.requested" }>,
   "type" | "timestamp"
 > & { readonly method: "select" | "confirm" | "input" | "editor" | "ask_user" };
 
@@ -89,7 +89,7 @@ export interface BridgeMutableState {
   } | null;
 }
 
-export type EmitEvent = (ev: ProviderAdapterV2Event) => Effect.Effect<void>;
+export type EmitEvent = (ev: RuntimeSessionEvent) => Effect.Effect<void>;
 
 export type TurnOwner = RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>;
 

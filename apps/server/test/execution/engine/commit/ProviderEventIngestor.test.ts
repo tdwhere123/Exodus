@@ -48,7 +48,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
-import * as ProviderRuntimeEvents from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
@@ -171,7 +171,6 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
-const isProviderEvent = Schema.is(ProviderRuntimeEvents.ProviderAdapterV2Event);
 
 function threadCreatedEvent(
   now: DateTime.Utc,
@@ -447,10 +446,9 @@ it.effect(
           requiresResponse: true,
           askUserQuestions: [question],
         },
-      } satisfies ProviderRuntimeEvents.ProviderAdapterV2Event;
+      } satisfies RuntimeRunEvent;
       const input = { providerSessionId, providerInstanceId, threadId, event };
 
-      assert.isTrue(isProviderEvent(event));
       const error = yield* ingestor.ingestNormalized(input).pipe(Effect.flip);
       assert.instanceOf(error, ProviderEventIngestor.ProviderEventNormalizeError);
       assert.equal(
@@ -471,7 +469,6 @@ it.effect(
           askUserQuestions: [{ ...question, question: "Enter a value" }],
         },
       };
-      assert.isTrue(isProviderEvent(validEvent));
       const stored = yield* ingestor.ingestNormalized({ ...input, event: validEvent });
       assert.deepEqual(
         stored.map(({ event }) => event.type),
@@ -547,7 +544,7 @@ it.effect(
         startedAt: now,
         timestamp: now,
         nativeThreadRef: { driver: CODEX_DRIVER, nativeId: "native-session", strength: "strong" },
-      } satisfies ProviderRuntimeEvents.ProviderAdapterV2Event;
+      } satisfies RuntimeRunEvent;
       const input = {
         providerSessionId: ProviderSessionId.make("session:admission"),
         providerInstanceId: modelSelection.instanceId,
@@ -724,6 +721,7 @@ layer("ProviderEventIngestorV2", (it) => {
           runId: RunId.make("content-node-run"),
           rootNodeId: NodeId.make("content-node-root"),
           providerThreadId: ProviderThreadId.make("content-node-thread"),
+          turnId: "content-node-turn",
           providerTurnId: ProviderTurnId.make("content-node-turn"),
           contentIndex: 0,
           ordinal: PositiveInt.make(1),
@@ -1675,7 +1673,7 @@ layer("ProviderEventIngestorV2", (it) => {
         ordinal: number,
         toolName: string,
         structuredOutput: unknown,
-      ): Extract<ProviderRuntimeEvents.ProviderAdapterV2Event, { type: "tool.completed" }> => ({
+      ): Extract<RuntimeRunEvent, { type: "tool.completed" }> => ({
         type: "tool.completed",
         driver: ProviderDriverKind.make("pi"),
         threadId: threadEvent.threadId,
@@ -1841,7 +1839,7 @@ layer("ProviderEventIngestorV2", (it) => {
         toolCallId: string,
         ordinal: number,
         diffStr: string,
-      ): Extract<ProviderRuntimeEvents.ProviderAdapterV2Event, { type: "tool.completed" }> => ({
+      ): Extract<RuntimeRunEvent, { type: "tool.completed" }> => ({
         type: "tool.completed",
         driver: ProviderDriverKind.make("pi"),
         threadId: threadEvent.threadId,
@@ -1968,6 +1966,7 @@ layer("ProviderEventIngestorV2", (it) => {
           runId: RunId.make("child-content-run"),
           rootNodeId: childRootNodeId,
           providerThreadId: ProviderThreadId.make("child-content-thread"),
+          turnId: "child-content-turn",
           providerTurnId: ProviderTurnId.make("child-content-turn"),
           contentIndex: 0,
           ordinal: PositiveInt.make(1),
@@ -2079,6 +2078,7 @@ it.effect(
         runId: RunId.make("native-content-run"),
         rootNodeId: NodeId.make("native-content-root"),
         providerThreadId: ProviderThreadId.make("native-content-thread"),
+        turnId: "native-content-turn",
         providerTurnId: ProviderTurnId.make("native-content-turn"),
         contentIndex: 0,
         ordinal: PositiveInt.make(1),

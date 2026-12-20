@@ -58,7 +58,7 @@ import {
   ProviderAdapterProtocolError,
   ProviderAdapterTurnStartError,
 } from "../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeSessionEvent } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -142,7 +142,7 @@ function makeTestAdapter(input: {
     openSession: (sessionInput) =>
       Effect.gen(function* () {
         if (input.holdOpenSession !== undefined) yield* Deferred.await(input.holdOpenSession);
-        const events = yield* PubSub.unbounded<ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<RuntimeSessionEvent>();
         if (input.runtimeStarts !== undefined) {
           yield* Ref.update(input.runtimeStarts, (starts) => [
             ...starts,
@@ -349,7 +349,7 @@ function makeTestAdapter(input: {
                 input.responseByRunOrdinal[turnInput.runOrdinal] ??
                 `${input.driver} response for run ${turnInput.runOrdinal}`;
               const contextUsage = input.contextUsageByRunOrdinal?.[turnInput.runOrdinal];
-              const providerEvents: ReadonlyArray<ProviderAdapterV2Event> = [
+              const providerEvents: ReadonlyArray<RuntimeSessionEvent> = [
                 {
                   type: "content.completed",
                   driver: input.driver,
@@ -361,6 +361,7 @@ function makeTestAdapter(input: {
                   startedAt: eventTime,
                   timestamp: eventTime,
                   ordinal: turnInput.runOrdinal * 100 + 1,
+                  turnId: providerTurnId,
                   contentIndex: 0,
                   kind: "text",
                   text: response,

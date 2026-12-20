@@ -1,7 +1,6 @@
-import {
+import type {
   MessageId,
   NodeId,
-  PositiveInt,
   ProviderDriverKind,
   ProviderSessionId,
   ProviderThreadId,
@@ -12,269 +11,138 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import {
+import type {
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderRef,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
-  TurnTokenUsage,
 } from "@exodus/contracts/execution";
-import * as Schema from "effect/Schema";
+import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type * as DateTime from "effect/DateTime";
 
-const SettledOwner = {
-  type: Schema.Literal("turn.settled"),
-  driver: ProviderDriverKind,
-  providerThreadId: ProviderThreadId,
-  providerTurnId: ProviderTurnId,
-  runOrdinal: PositiveInt,
-  threadDisposition: Schema.Literals(["reusable", "broken"]),
+// In-process events receive their host identity once. The runtime protocol owns
+// the payload. Validation of persisted records belongs to the domain commit.
+type Native<K extends AgentRuntimeEvent["type"]> = Extract<AgentRuntimeEvent, { type: K }>;
+
+interface TurnOwner {
+  readonly driver: ProviderDriverKind;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly rootNodeId: NodeId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly providerTurnId: ProviderTurnId;
+}
+
+interface Positioned extends TurnOwner {
+  readonly ordinal: number;
+  readonly startedAt: DateTime.Utc;
+}
+
+interface Interaction {
+  readonly driver: ProviderDriverKind;
+  readonly threadId: ThreadId;
+  readonly runId: RunId | null;
+  readonly rootNodeId: NodeId;
+  readonly providerThreadId: ProviderThreadId | null;
+  readonly providerTurnId: ProviderTurnId | null;
+  readonly providerSessionId: ProviderSessionId;
+  readonly runtimeRequestId: RuntimeRequestId;
+  readonly itemId: TurnItemId | null;
+  readonly nodeId: NodeId;
+  readonly ordinal: number;
+  readonly request: Native<"interaction.requested">;
+}
+
+type Settlement = {
+  readonly type: "turn.settled";
+  readonly driver: ProviderDriverKind;
+  readonly providerThreadId: ProviderThreadId;
+  readonly providerTurnId: ProviderTurnId;
+  readonly runOrdinal: number;
+  readonly threadDisposition: "reusable" | "broken";
   /** The request was dropped before native history persisted it. */
-  promptDropped: Schema.optional(Schema.Literal(true)),
-  retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
-};
-const SettledSuccess = {
-  outcome: Schema.Literals(["completed", "interrupted", "cancelled"]),
-  failure: Schema.Null,
-  reason: Schema.optional(Schema.String),
-};
-const SettledFailure = {
-  outcome: Schema.Literal("failed"),
-  failureItemOrdinal: PositiveInt,
-  failure: OrchestrationV2ProviderFailure,
-  retry: Schema.optional(OrchestrationV2ProviderRetry),
-  retryStartedAt: Schema.optional(Schema.DateTimeUtc),
-};
-// Host failures and handoffs cannot invent a native history snapshot.
-const NativeSettlement = {
-  origin: Schema.Literal("native"),
-  turnId: Schema.String,
-  timestamp: Schema.DateTimeUtc,
-  errorMessage: Schema.optional(Schema.String),
-  nativeSessionId: Schema.optional(Schema.String),
-  nativeEntryId: Schema.optional(Schema.String),
-  retainedEntryIds: Schema.optional(Schema.Array(Schema.String)),
-  assistantText: Schema.optional(Schema.String),
-  stopReason: Schema.optional(Schema.String),
-  activeModel: Schema.optional(Schema.String),
-  tokenUsage: Schema.optional(TurnTokenUsage),
-  contextUsage: Schema.optional(
-    Schema.Struct({
-      usedTokens: Schema.Number,
-      maxTokens: Schema.optional(Schema.Number),
-      autoCompactThreshold: Schema.optional(Schema.Number),
-      promptCacheTtlMs: Schema.optional(Schema.Number),
-      promptCacheExpiresAt: Schema.optional(Schema.String),
-    }),
-  ),
-  providerThread: OrchestrationV2ProviderThread,
-  rootNodeId: NodeId,
-  attemptId: RunAttemptId,
-  providerTurnOrdinal: PositiveInt,
-  startedAt: Schema.DateTimeUtc,
-  failureItemOrdinal: PositiveInt,
-};
-const TurnSettled = Schema.Union([
-  Schema.Struct({ ...SettledOwner, ...NativeSettlement, ...SettledSuccess }),
-  Schema.Struct({ ...SettledOwner, ...NativeSettlement, ...SettledFailure }),
-  Schema.Struct({ ...SettledOwner, origin: Schema.Literal("host"), ...SettledSuccess }),
-  Schema.Struct({ ...SettledOwner, origin: Schema.Literal("host"), ...SettledFailure }),
-]);
+  readonly promptDropped?: true | undefined;
+  readonly retainedRuntimeRequestIds?: readonly RuntimeRequestId[] | undefined;
+} & (
+  | {
+      readonly outcome: Exclude<Native<"turn.settled">["outcome"], "failed">;
+      readonly failure: null;
+      readonly reason?: string | undefined;
+    }
+  | {
+      readonly outcome: "failed";
+      readonly failureItemOrdinal: number;
+      readonly failure: OrchestrationV2ProviderFailure;
+      readonly retry?: OrchestrationV2ProviderRetry | undefined;
+      readonly retryStartedAt?: DateTime.Utc | undefined;
+    }
+) &
+  // Host failures and handoffs cannot invent a native history snapshot.
+  (
+    | { readonly origin: "host" }
+    | (Native<"turn.settled"> & {
+        readonly origin: "native";
+        readonly providerThread: OrchestrationV2ProviderThread;
+        readonly rootNodeId: NodeId;
+        readonly attemptId: RunAttemptId;
+        readonly providerTurnOrdinal: number;
+        readonly startedAt: DateTime.Utc;
+        readonly failureItemOrdinal: number;
+      })
+  );
 
-const RuntimeContentOwner = {
-  startedAt: Schema.DateTimeUtc,
-  text: Schema.String,
-  driver: ProviderDriverKind,
-  threadId: ThreadId,
-  runId: RunId,
-  rootNodeId: NodeId,
-  providerThreadId: ProviderThreadId,
-  providerTurnId: ProviderTurnId,
-  contentIndex: Schema.Number,
-  ordinal: PositiveInt,
-  kind: Schema.Literals(["text", "reasoning"]),
-  timestamp: Schema.DateTimeUtc,
-};
+export type RuntimeRunEvent =
+  // Admission exposes Stop ownership before dispatch. The native ACK confirms the same turn.
+  | (TurnOwner & {
+      readonly type: "turn.admitted";
+      readonly attemptId: RunAttemptId;
+      readonly turnId: string;
+      readonly timestamp: DateTime.Utc;
+      readonly providerTurnOrdinal: number;
+      readonly startedAt: DateTime.Utc;
+      readonly nativeThreadRef?: OrchestrationV2ProviderRef | undefined;
+    })
+  | (TurnOwner & Native<"turn.started"> & { readonly attemptId: RunAttemptId })
+  | (Positioned & Native<"content.delta" | "content.completed">)
+  | (Positioned &
+      Native<"tool.started" | "tool.completed"> & {
+        readonly itemId: TurnItemId;
+        readonly nodeId: NodeId;
+        readonly parentItemId: TurnItemId | null;
+        readonly args: unknown;
+        readonly interrupted: boolean;
+      })
+  | (Positioned & {
+      readonly itemId: TurnItemId;
+      readonly nodeId: NodeId;
+      readonly nativeId: string;
+    } & (
+        | Native<"compaction.started">
+        | (Native<"compaction.completed"> & {
+            readonly contextUsage?:
+              | { readonly usedTokens: number; readonly timestamp: DateTime.Utc }
+              | undefined;
+          })
+      ))
+  | (Interaction & Pick<Native<"interaction.requested">, "type" | "timestamp">)
+  | (Interaction & Pick<Native<"interaction.resolved">, "type" | "timestamp" | "origin" | "status">)
+  | Settlement
+  | {
+      readonly type: "steer.updated";
+      readonly driver: ProviderDriverKind;
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly messageId: MessageId;
+      readonly status: "pending" | "completed" | "cancelled";
+    };
 
-const RuntimeToolOwner = {
-  driver: ProviderDriverKind,
-  threadId: ThreadId,
-  runId: RunId,
-  rootNodeId: NodeId,
-  providerThreadId: ProviderThreadId,
-  providerTurnId: ProviderTurnId,
-  turnId: Schema.String,
-  itemId: TurnItemId,
-  nodeId: NodeId,
-  parentItemId: Schema.NullOr(TurnItemId),
-  parentToolCallId: Schema.optional(Schema.String),
-  ordinal: PositiveInt,
-  toolCallId: Schema.String,
-  toolName: Schema.String,
-  args: Schema.Unknown,
-  startedAt: Schema.DateTimeUtc,
-  timestamp: Schema.DateTimeUtc,
-  interrupted: Schema.Boolean,
-};
-
-const RuntimeCompactionOwner = {
-  driver: ProviderDriverKind,
-  threadId: ThreadId,
-  runId: RunId,
-  rootNodeId: NodeId,
-  providerThreadId: ProviderThreadId,
-  providerTurnId: ProviderTurnId,
-  itemId: TurnItemId,
-  nodeId: NodeId,
-  nativeId: Schema.String,
-  ordinal: PositiveInt,
-  startedAt: Schema.DateTimeUtc,
-  timestamp: Schema.DateTimeUtc,
-  turnId: Schema.optional(Schema.String),
-  reason: Schema.Literals(["manual", "threshold", "overflow"]),
-};
-
-const RuntimeInteractionOwner = {
-  driver: ProviderDriverKind,
-  threadId: ThreadId,
-  runId: Schema.NullOr(RunId),
-  rootNodeId: NodeId,
-  providerThreadId: Schema.NullOr(ProviderThreadId),
-  providerTurnId: Schema.NullOr(ProviderTurnId),
-  providerSessionId: ProviderSessionId,
-  runtimeRequestId: RuntimeRequestId,
-  itemId: Schema.NullOr(TurnItemId),
-  nodeId: NodeId,
-  ordinal: PositiveInt,
-  request: Schema.Struct({
-    type: Schema.Literal("interaction.requested"),
-    requestId: Schema.String,
-    turnId: Schema.optional(Schema.String),
-    timestamp: Schema.DateTimeUtc,
-    kind: Schema.Literals(["select", "confirm", "input", "editor", "ask_user", "status_notice"]),
-    title: Schema.String,
-    message: Schema.optional(Schema.String),
-    placeholder: Schema.optional(Schema.String),
-    prefill: Schema.optional(Schema.String),
-    options: Schema.optional(Schema.Array(Schema.String)),
-    approvalKind: Schema.optional(Schema.Literals(["command", "file-change"])),
-    approvalScopeKey: Schema.optional(Schema.String),
-    severity: Schema.optional(Schema.Literals(["info", "warning", "error"])),
-    statusKey: Schema.optional(Schema.String),
-    statusText: Schema.optional(Schema.String),
-    expiresAtMs: Schema.optional(Schema.NullOr(Schema.Number)),
-    requiresResponse: Schema.Boolean,
-    askUserQuestions: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          header: Schema.String,
-          question: Schema.String,
-          initialAnswer: Schema.optional(Schema.String),
-          options: Schema.Array(
-            Schema.Struct({
-              label: Schema.String,
-              description: Schema.String,
-              value: Schema.String,
-            }),
-          ),
-        }),
-      ),
-    ),
-  }),
-};
-
-const RuntimeTurnStartOwner = {
-  driver: ProviderDriverKind,
-  threadId: ThreadId,
-  runId: RunId,
-  rootNodeId: NodeId,
-  attemptId: RunAttemptId,
-  providerThreadId: ProviderThreadId,
-  providerTurnId: ProviderTurnId,
-  timestamp: Schema.DateTimeUtc,
-  turnId: Schema.String,
-};
-
-export const ProviderAdapterV2Event = Schema.Union([
-  // Admission exposes Stop ownership before dispatch; the native ACK confirms the same turn.
-  Schema.Struct({
-    ...RuntimeTurnStartOwner,
-    type: Schema.Literal("turn.admitted"),
-    providerTurnOrdinal: PositiveInt,
-    startedAt: Schema.DateTimeUtc,
-    nativeThreadRef: Schema.optional(OrchestrationV2ProviderRef),
-  }),
-  Schema.Struct({ ...RuntimeTurnStartOwner, type: Schema.Literal("turn.started") }),
-  Schema.Struct({ ...RuntimeCompactionOwner, type: Schema.Literal("compaction.started") }),
-  Schema.Struct({
-    ...RuntimeCompactionOwner,
-    type: Schema.Literal("compaction.completed"),
-    aborted: Schema.Boolean,
-    willRetry: Schema.Boolean,
-    summary: Schema.optional(Schema.String),
-    tokensBefore: Schema.optional(Schema.Number),
-    tokensAfter: Schema.optional(Schema.Number),
-    firstKeptEntryId: Schema.optional(Schema.NullOr(Schema.String)),
-    contextUsage: Schema.optional(
-      Schema.Struct({
-        usedTokens: Schema.Number,
-        timestamp: Schema.DateTimeUtc,
-      }),
-    ),
-    errorMessage: Schema.optional(Schema.String),
-  }),
-  Schema.Struct({
-    ...RuntimeInteractionOwner,
-    type: Schema.Literal("interaction.requested"),
-    timestamp: Schema.DateTimeUtc,
-  }),
-  Schema.Struct({
-    ...RuntimeInteractionOwner,
-    type: Schema.Literal("interaction.resolved"),
-    timestamp: Schema.DateTimeUtc,
-    origin: Schema.Literals(["response", "runtime"]),
-    status: Schema.Literals(["responded", "cancelled", "expired"]),
-  }),
-  Schema.Struct({ ...RuntimeToolOwner, type: Schema.Literal("tool.started") }),
-  Schema.Struct({
-    ...RuntimeToolOwner,
-    type: Schema.Literal("tool.completed"),
-    isError: Schema.Boolean,
-    outputText: Schema.optional(Schema.String),
-    structuredOutput: Schema.optional(Schema.Unknown),
-    details: Schema.optional(Schema.Unknown),
-  }),
-  TurnSettled,
-  Schema.Struct({
-    ...RuntimeContentOwner,
-    type: Schema.Literal("content.delta"),
-    delta: Schema.String,
-  }),
-  Schema.Struct({
-    ...RuntimeContentOwner,
-    type: Schema.Literal("content.completed"),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("session.status"),
-    status: OrchestrationV2ProviderSession.fields.status,
-    extensionStatuses: OrchestrationV2ProviderSession.fields.extensionStatuses,
-    updatedAt: OrchestrationV2ProviderSession.fields.updatedAt,
-    lastError: OrchestrationV2ProviderSession.fields.lastError,
-  }),
-  /** A steer queued stays `pending` until the agent reads it; `cancelled` if dropped unread. */
-  Schema.Struct({
-    type: Schema.Literal("steer.updated"),
-    driver: ProviderDriverKind,
-    threadId: ThreadId,
-    runId: RunId,
-    messageId: MessageId,
-    status: Schema.Literals(["pending", "completed", "cancelled"]),
-  }),
-]);
-export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;
-export type RuntimeRunEvent = Exclude<ProviderAdapterV2Event, { type: "session.status" }>;
+type SessionStatus = { readonly type: "session.status" } & Pick<
+  OrchestrationV2ProviderSession,
+  "status" | "extensionStatuses" | "updatedAt" | "lastError"
+>;
+export type RuntimeSessionEvent = RuntimeRunEvent | SessionStatus;
 
 // Identity and capabilities belong to the opened session, never to an update.
 export function sessionStatusEvent({
@@ -289,17 +157,12 @@ export function sessionStatusEvent({
     extensionStatuses,
     updatedAt,
     lastError,
-  } as const satisfies ProviderAdapterV2Event;
+  } as const satisfies SessionStatus;
 }
 
 export function applySessionStatus(
   session: OrchestrationV2ProviderSession,
-  {
-    status,
-    extensionStatuses,
-    updatedAt,
-    lastError,
-  }: Extract<ProviderAdapterV2Event, { type: "session.status" }>,
+  { status, extensionStatuses, updatedAt, lastError }: SessionStatus,
 ): OrchestrationV2ProviderSession {
   return { ...session, status, extensionStatuses, updatedAt, lastError };
 }

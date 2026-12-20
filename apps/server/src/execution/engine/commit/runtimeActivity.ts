@@ -9,10 +9,10 @@ import type {
   OrchestrationV2UserInputQuestion,
   ProviderRequestKind,
 } from "@exodus/contracts/execution";
-import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
 
 type RuntimeActivity = Extract<
-  ProviderAdapterV2Event,
+  RuntimeRunEvent,
   {
     type:
       | "compaction.started"
@@ -224,10 +224,7 @@ function interactionTurnItem(
 }
 
 export function buildSettledTokenUsage(
-  event: Extract<
-    ProviderAdapterV2Event,
-    { readonly type: "turn.settled"; readonly origin: "native" }
-  >,
+  event: Extract<RuntimeRunEvent, { readonly type: "turn.settled"; readonly origin: "native" }>,
 ): OrchestrationV2ProviderTurnTokenUsage | undefined {
   // Billing includes tool continuations and summaries. Only Pi measures the live window.
   const ctxUsage = event.contextUsage;

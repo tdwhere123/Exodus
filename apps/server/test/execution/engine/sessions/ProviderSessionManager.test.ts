@@ -75,7 +75,7 @@ import {
 import {
   applySessionStatus,
   sessionStatusEvent,
-  type ProviderAdapterV2Event,
+  type RuntimeSessionEvent,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../../../../src/execution/provider/providerRuntimePolicy.ts";
@@ -238,7 +238,7 @@ interface TestProviderRuntimeState {
   readonly interruptCount: number;
   readonly resumeCount: number;
   readonly unloadedNativeThreadIds: ReadonlyArray<string>;
-  readonly eventQueues: ReadonlyMap<string, Queue.Queue<ProviderAdapterV2Event, Cause.Done>>;
+  readonly eventQueues: ReadonlyMap<string, Queue.Queue<RuntimeSessionEvent, Cause.Done>>;
 }
 
 const emptyState: TestProviderRuntimeState = {
@@ -461,7 +461,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           yield* Ref.update(options.mcpConfigs, (configs) => [...configs, mcpConfig]);
         }
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapterV2Event, Cause.Done>();
+        const events = yield* Queue.unbounded<RuntimeSessionEvent, Cause.Done>();
         let session: OrchestrationV2ProviderSession = {
           ...makeProviderSession({
             providerSessionId: input.providerSessionId,
@@ -1003,7 +1003,7 @@ function makePendingRuntimeRequestEvents(input: {
         title: "Run command",
         requiresResponse: true,
       },
-    } satisfies ProviderAdapterV2Event;
+    } satisfies RuntimeSessionEvent;
     return { events, providerEvent, requestId, nodeId };
   });
 }
@@ -1901,7 +1901,7 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
           runtimePolicy,
         });
         const subscriber = yield* runtime.subscribeEvents!;
-        const observed = yield* Queue.unbounded<ProviderAdapterV2Event>();
+        const observed = yield* Queue.unbounded<RuntimeSessionEvent>();
         yield* subscriber.events.pipe(
           Stream.runForEach((event) => Queue.offer(observed, event)),
           Effect.ignore,
@@ -4779,7 +4779,7 @@ it.effect(
           String(failed.runtime.providerSessionId),
         );
         assert.isDefined(queue);
-        const publish = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
+        const publish = Effect.fnUntraced(function* (event: RuntimeSessionEvent) {
           const subscription = yield* failed.runtime.subscribeEvents!;
           yield* Queue.offer(queue!, event);
           // Observing the exact event ensures the manager has handled it before resuming.
