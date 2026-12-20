@@ -90,7 +90,6 @@ import {
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import { makeDeleteProjectThread } from "../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
-import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -1409,11 +1408,7 @@ describe("conversation read cursor", () => {
         Effect.scoped,
         Effect.provide(
           Layer.mergeAll(
-            EventSink.layer.pipe(
-              Layer.provideMerge(
-                Layer.merge(NativeEvents.layerFromOrchestrationEventStore, ProjectionStore.layer),
-              ),
-            ),
+            EventSink.layer.pipe(Layer.provideMerge(ProjectionStore.layer)),
             IdAllocator.layer,
             ThreadCommandExecutor.layer,
           ).pipe(Layer.provideMerge(Layer.fresh(memoryDbLayer))),
@@ -2000,7 +1995,7 @@ describe("conversation read cursor", () => {
             });
             const authorization = layerSourceAuthorizationWithFolders(folders);
             const native = EventSink.layer.pipe(
-              Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
+              Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
             );
             const domains = Layer.mergeAll(
               admissionLayer,

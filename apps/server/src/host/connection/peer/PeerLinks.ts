@@ -100,6 +100,12 @@ export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 export const LINKED_ENVIRONMENTS_OFF =
   "Linked environments is off on this machine. Turn it on in Settings → Labs.";
 
+export const missingPeerLink = (environmentId: EnvironmentId) =>
+  new PeerLinkError({
+    reason: "unknown_link",
+    message: `This environment is not linked to ${environmentId}. exodus_environment_links lists the linked ones.`,
+  });
+
 /**
  * Links from this environment to others. Linking signs this environment in to
  * the peer's `/mcp` as an outside agent with a pairing code from the peer, the
@@ -716,12 +722,8 @@ const make = Effect.gen(function* () {
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
-      const notLinked = new PeerLinkError({
-        reason: "unknown_link",
-        message: `This environment is not linked to ${environmentId}. exodus_environment_links lists the linked ones.`,
-      });
       const row = yield* readRow(environmentId);
-      if (Option.isNone(row)) return yield* notLinked;
+      if (Option.isNone(row)) return yield* missingPeerLink(environmentId);
       const link = yield* toLink(row.value);
       if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
         return yield* new PeerLinkError({
@@ -732,7 +734,8 @@ const make = Effect.gen(function* () {
       const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
         // An unlink between the two reads removes the row before its secret.
-        if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
+        if (Option.isNone(yield* readRow(environmentId)))
+          return yield* missingPeerLink(environmentId);
         return yield* new PeerLinkError({
           reason: "unknown_link",
           message: `The link to ${link.label} lost its credential. Link it again.`,

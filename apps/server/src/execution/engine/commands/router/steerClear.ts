@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
-import type { CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
+import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { OrchestratorV2DispatchResult } from "./dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";
@@ -140,7 +140,7 @@ export function makeSteerClear({
 export const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerClearReceipt")(
   function* (
     command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
+    receipt: ThreadCommandReceipt,
     storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
   ) {
     if (command.type === "queue.reconcile-steer-clear") {

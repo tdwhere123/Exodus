@@ -14,7 +14,7 @@ import * as VcsStatusBroadcaster from "../../../../src/workspace/source-control/
 import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
 import * as CheckpointCapture from "../../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointRollback from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -114,7 +114,7 @@ it.effect.each([
   const worker = EffectWorker.layer.pipe(Layer.provideMerge(Layer.merge(executor, outbox)));
 
   return Effect.gen(function* () {
-    const queue = yield* EffectOutbox.EffectOutboxV2;
+    const queue = yield* EffectOutbox.ExecutionOutbox;
     const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     yield* queue.enqueue([
       {

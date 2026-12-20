@@ -82,7 +82,7 @@ it.live.each(titleSources)(
         yield* fs.makeTempDirectoryScoped({ prefix: "title-extension-" }),
       );
       const at = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+      yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
       VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})`;
       yield* seedMainBot();
       yield* seedOtherBot();

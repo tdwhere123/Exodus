@@ -334,7 +334,7 @@ it.live(
       const fs = yield* FileSystem.FileSystem;
       const sql = yield* SqlClient.SqlClient;
       const scratch = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
-      const before = yield* sql`SELECT project_id FROM projection_projects`;
+      const before = yield* sql`SELECT project_id FROM exodus_projects`;
       expect(yield* fs.exists(scratch)).toBe(false);
       const scratchServices = ManagedProjectFolders.layer.pipe(
         Layer.provide(layerProjectServices),
@@ -364,7 +364,7 @@ it.live(
         }),
       ).toContain("capability_denied");
       expect(yield* fs.exists(scratch)).toBe(false);
-      expect(yield* sql`SELECT project_id FROM projection_projects`).toEqual(before);
+      expect(yield* sql`SELECT project_id FROM exodus_projects`).toEqual(before);
     }).pipe(Effect.provide(Layer.merge(authorizationLayer, layerTargets))),
 );
 

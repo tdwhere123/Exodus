@@ -47,7 +47,7 @@ import { CommandPolicyCapabilityUnsupportedError } from "../../../src/execution/
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
@@ -3288,7 +3288,7 @@ describe("orchestration v2 provider switching", () => {
         const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
-        const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
+        const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
         const dispatch = (ordinal: number, modelSelection: ModelSelection) =>
           orchestrator.dispatch({
             type: "message.dispatch",

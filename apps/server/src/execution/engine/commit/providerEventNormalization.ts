@@ -23,13 +23,14 @@ import * as Effect from "effect/Effect";
 import type { SchemaError } from "effect/Schema";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import type { AgentScope } from "@exodus/shared/AgentScope";
-import {
-  makeProviderFailure,
-  makeProviderFailureTurnItem,
-} from "@exodus/provider-core/server/failure";
+import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
-import { runtimeActivityRecords } from "./runtimeActivity.ts";
+import {
+  runtimeTurnTerminal,
+  runtimeActivityRecords,
+  buildSettledTokenUsage,
+} from "./runtimeActivity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -333,19 +334,22 @@ const normalizeSteerUpdated = Effect.fnUntraced(function* (
 const normalizeTurnTerminal = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" | "turn.settled" }>,
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" }>,
+  dismissInputs = true,
 ) {
-  const dismissed = yield* deps.dismissNativeUserInputs(
-    input,
-    event.providerTurnId,
-    undefined,
-    event.type === "turn.terminal" ? event.retainedRuntimeRequestIds : undefined,
-  );
-  if (event.type === "turn.terminal" && event.status !== "failed") {
+  const dismissed = dismissInputs
+    ? yield* deps.dismissNativeUserInputs(
+        input,
+        event.providerTurnId,
+        undefined,
+        event.retainedRuntimeRequestIds,
+      )
+    : [];
+  if (event.status !== "failed") {
     return dismissed;
   }
   const occurredAt = yield* DateTimeModule.now;
-  const reportedFailure = event.type === "turn.settled" ? runtimeFailure(event) : event.failure;
+  const reportedFailure = event.failure;
   const failure = (yield* deps.agentScope.oomKilled(input.threadId))
     ? { ...reportedFailure, message: "Killed: out of memory.", code: "oom_kill" }
     : reportedFailure;
@@ -362,41 +366,84 @@ const normalizeTurnTerminal = Effect.fnUntraced(function* (
         providerTurnId: event.providerTurnId,
         itemOrdinal: event.failureItemOrdinal,
         failure,
-        ...(event.type === "turn.terminal" && event.retry !== undefined
-          ? { retry: event.retry }
-          : {}),
-        ...(event.type === "turn.terminal" && event.retryStartedAt !== undefined
-          ? { retryStartedAt: event.retryStartedAt }
-          : {}),
+        ...(event.retry !== undefined ? { retry: event.retry } : {}),
+        ...(event.retryStartedAt !== undefined ? { retryStartedAt: event.retryStartedAt } : {}),
         occurredAt,
       }),
     }),
   ];
 });
 
-function runtimeFailure(event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>) {
-  return makeProviderFailure({
-    message: event.errorMessage ?? "Turn failed",
-    class: "provider_error",
-  });
-}
-
-/** Run finalization consumes this control only after commit has ingested the native event. */
-export function runtimeFailureTerminal(
-  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
-): Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal"; readonly status: "failed" }> {
-  return {
-    type: "turn.terminal",
-    driver: event.driver,
-    providerThreadId: event.providerThreadId,
-    providerTurnId: event.providerTurnId,
-    runOrdinal: event.runOrdinal,
-    failureItemOrdinal: event.failureItemOrdinal,
-    status: "failed",
-    failure: runtimeFailure(event),
-    threadDisposition: "reusable",
-  };
-}
+const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRuntimeTurnSettled")(
+  function* (
+    deps: NormalizationDeps,
+    input: ProviderEventIngestInput,
+    event: Extract<ProviderAdapterV2Event, { type: "turn.settled" }>,
+  ) {
+    const { driver } = event;
+    const tokenUsage = buildSettledTokenUsage(event);
+    const thread = {
+      ...event.providerThread,
+      ...(event.nativeSessionId
+        ? {
+            nativeThreadRef: {
+              driver,
+              nativeId: event.nativeSessionId,
+              strength: "strong" as const,
+            },
+            ...(event.nativeEntryId
+              ? {
+                  nativeConversationHeadRef: {
+                    driver,
+                    nativeId: event.nativeEntryId,
+                    strength: "strong" as const,
+                  },
+                }
+              : {}),
+          }
+        : {}),
+      status: "idle" as const,
+      updatedAt: event.timestamp,
+    };
+    const turn = {
+      ...event.providerTurn,
+      status: event.outcome,
+      completedAt: event.timestamp,
+      ...(event.nativeEntryId
+        ? { nativeTurnRef: { driver, nativeId: event.nativeEntryId, strength: "strong" as const } }
+        : {}),
+      ...(event.nativeSessionId
+        ? {
+            nativeThreadRef: {
+              driver,
+              nativeId: event.nativeSessionId,
+              strength: "strong" as const,
+            },
+          }
+        : {}),
+      ...(tokenUsage ? { tokenUsage } : {}),
+      ...(event.tokenUsage ? { turnTokenUsage: event.tokenUsage } : {}),
+    };
+    return [
+      yield* deps.makeDomainEvent(input, { type: "provider-thread.updated", payload: thread }),
+      ...(event.retainedEntryIds === undefined
+        ? []
+        : yield* deps.rollBackRewoundRuns(input, {
+            threadId: input.threadId,
+            providerThreadId: event.providerThreadId,
+            retainedNativeTurnIds: new Set(event.retainedEntryIds),
+          })),
+      // Preserve native branch reconciliation, interaction dismissal, then settled turn order.
+      ...(yield* deps.dismissNativeUserInputs(input, event.providerTurnId)),
+      yield* deps.makeDomainEvent(input, {
+        type: "provider-turn.updated",
+        payload: turn,
+        nodeId: turn.nodeId,
+      }),
+      ...(yield* normalizeTurnTerminal(deps, input, runtimeTurnTerminal(event), false)),
+    ];
+  },
+);
 
 export function runtimeContentIdentity(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
@@ -708,6 +755,7 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
     case "prompt_suggestion.updated":
       return [];
     case "turn.settled":
+      return yield* normalizeRuntimeTurnSettled(deps, input, event);
     case "turn.terminal":
       return yield* normalizeTurnTerminal(deps, input, event);
   }

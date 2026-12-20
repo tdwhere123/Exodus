@@ -291,7 +291,7 @@ it.effect("registers attachment metadata, reads every locator, and tombstones de
     yield* fs.writeFileString(path.join(workspace, "notes.md"), projectText);
     yield* fs.writeFileString(path.join(workspace, "artifact.md"), artifactText);
     yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, scripts_json, created_at, updated_at
         ) VALUES (${projectA}, 'Alpha', ${workspace}, '{}', ${now}, ${now})
       `;

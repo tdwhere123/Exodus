@@ -81,7 +81,7 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     const now = "2026-11-20T00:00:00.000Z";
     for (const projectId of [projectA, projectB]) {
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
       `;
     }
@@ -219,7 +219,7 @@ it.effect.each(["segment.switchProject", "segment.restore"] as const)(
       const now = "2026-11-20T00:00:00.000Z";
       for (const projectId of [projectA, projectB]) {
         yield* sql`
-          INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
           VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
         `;
       }

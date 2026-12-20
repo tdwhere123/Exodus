@@ -54,7 +54,7 @@ const seedProjectRoot = Effect.fn("HtmlRenderFixture.seedProjectRoot")(function*
   const sql = yield* SqlClient.SqlClient;
   const now = "2026-11-20T00:00:00.000Z";
   yield* sql`
-    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectA}, 'Render fixture', ${root}, '[]', ${now}, ${now})
   `;
   yield* sql`
@@ -578,9 +578,9 @@ describe("HtmlRender", () => {
 
         const scratch = scratchFolderRoot(config.baseDir, path);
         yield* fs.makeDirectory(scratch, { recursive: true });
-        yield* sql`UPDATE projection_projects SET workspace_root = ${scratch} WHERE project_id = ${projectA}`;
+        yield* sql`UPDATE exodus_projects SET workspace_root = ${scratch} WHERE project_id = ${projectA}`;
         yield* denied(yield* putFiles(scratch));
-        yield* sql`UPDATE projection_projects SET workspace_root = ${project} WHERE project_id = ${projectA}`;
+        yield* sql`UPDATE exodus_projects SET workspace_root = ${project} WHERE project_id = ${projectA}`;
 
         yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
         yield* denied(inside);

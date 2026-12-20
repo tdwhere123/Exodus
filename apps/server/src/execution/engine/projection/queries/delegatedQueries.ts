@@ -180,16 +180,16 @@ export function makeDelegatedQueries(deps: {
               WHERE thread_id = ${threadId} AND scope_id IN ${sql.in(nodes.flatMap((node) => (node.checkpointScopeId === null ? [] : [node.checkpointScopeId])))} ORDER BY ordinal_within_parent ASC, scope_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeCheckpointScopePayload, threadId)));
           const contextHandoffs = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_context_handoffs
+              SELECT payload_json FROM exodus_handoff_evidence
               WHERE thread_id = ${threadId} ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextHandoffPayload, threadId)));
           // The fork into this thread and the transfers its handoffs came from, not the thousands of delegated results.
           const contextTransfers = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_context_transfers
+              SELECT payload_json FROM exodus_handoff_evidence
               WHERE (target_thread_id = ${threadId} AND type = 'fork')
                 OR context_transfer_id IN (
                   SELECT json_extract(payload_json, '$.transferId')
-                  FROM orchestration_v2_projection_context_handoffs WHERE thread_id = ${threadId}
+                  FROM exodus_handoff_evidence WHERE thread_id = ${threadId}
                 )
               ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextTransferPayload, threadId)));

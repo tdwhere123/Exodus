@@ -19,7 +19,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { EffectOutboxV2 } from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
@@ -46,7 +46,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const worker = yield* OrchestrationEffectWorkerV2;
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
       const projectionReads = yield* ProjectionStoreV2;
       const query = yield* makeEvidenceQuery();
@@ -330,7 +330,7 @@ it.effect("a failed Run commit also rolls back the opening event and its deliver
     yield* sql`DROP TRIGGER fail_first_run`;
     yield* TestClock.adjust("1 minute");
     assert.isTrue(yield* worker.runOnce());
-    const effects = yield* (yield* EffectOutboxV2).listByCommandId(
+    const effects = yield* (yield* ExecutionOutbox).listByCommandId(
       CommandId.make("server:exodus:receipt:" + receipt.receiptId),
     );
     assert.equal(effects[0]?.status, "succeeded");

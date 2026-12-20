@@ -31,9 +31,9 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
@@ -79,7 +79,7 @@ it.effect("expires orphaned runtime requests before command readiness", () => {
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
       ),
@@ -131,7 +131,7 @@ it.effect("preserves async questions across startup and shutdown", () => {
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           cancelUnsettled: () => Effect.succeed([]),
           signalCancellations: () => Effect.void,
@@ -209,7 +209,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             listByCommandId: () =>
               Effect.succeed([
                 {
@@ -351,7 +351,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
         ),
@@ -417,7 +417,7 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           listByCommandId: () => Effect.succeed([]),
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
@@ -512,7 +512,7 @@ it.effect("recovery closes a secret card but leaves link cards and an unread ste
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           listByCommandId: () => Effect.succeed([]),
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
@@ -577,7 +577,7 @@ it.effect.each([
   const rootNodeId = NodeId.make("node_queued_restart");
   let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
     null;
-  const written: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+  const written: Array<EffectOutbox.PendingExecutionEffect> = [];
   const projection = {
     thread: {
       id: threadId,
@@ -743,7 +743,7 @@ it.effect.each([
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           // Three earlier restarts each cut a resend the worker had claimed.
           listByCommandId: () =>
             Effect.succeed(
@@ -912,7 +912,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
         ),
@@ -1045,7 +1045,7 @@ it.effect("cancels workflow members and child roots without run ids after restar
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
       ),
@@ -1210,7 +1210,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             listByCommandId: () => Effect.succeed([]),
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
@@ -1367,7 +1367,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             listByCommandId: () => Effect.succeed([]),
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
@@ -1497,7 +1497,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             listByCommandId: () => Effect.succeed([]),
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
@@ -1657,7 +1657,7 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           listByCommandId: () => Effect.succeed([]),
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
@@ -1792,7 +1792,7 @@ it.effect(
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             listByCommandId: () => Effect.succeed([]),
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
@@ -2020,7 +2020,7 @@ it.effect.each([
             Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
               runRecoveryOnce: Effect.succeed(false),
             }),
-            Layer.mock(EffectOutbox.EffectOutboxV2)({
+            Layer.mock(EffectOutbox.ExecutionOutbox)({
               reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
             }),
           ),
@@ -2082,7 +2082,7 @@ it.effect("lets a cut blocking delegate_task wake its parent like an async task"
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
         ),
@@ -2147,7 +2147,7 @@ it.effect.each(["running", "waiting"])(
             }),
             IdAllocator.layer,
             Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-            Layer.mock(EffectOutbox.EffectOutboxV2)({
+            Layer.mock(EffectOutbox.ExecutionOutbox)({
               listByCommandId: () => Effect.succeed([]),
               reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
             }),
@@ -2212,7 +2212,7 @@ it.effect("prepares no continuation for background work another provider thread 
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({}),
+          Layer.mock(EffectOutbox.ExecutionOutbox)({}),
         ),
       ),
     );
@@ -2239,7 +2239,7 @@ it.effect("prepares no continuation for background work another provider thread 
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({}),
+          Layer.mock(EffectOutbox.ExecutionOutbox)({}),
         ),
       ),
     );
@@ -2371,7 +2371,7 @@ it.effect.each([
               Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
                 runRecoveryOnce: Effect.succeed(false),
               }),
-              Layer.mock(EffectOutbox.EffectOutboxV2)({
+              Layer.mock(EffectOutbox.ExecutionOutbox)({
                 listByCommandId: () => Effect.succeed([]),
                 reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
               }),
@@ -2437,7 +2437,7 @@ it.effect("prepares later threads' continuations when one thread fails", () =>
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({}),
+          Layer.mock(EffectOutbox.ExecutionOutbox)({}),
         ),
       ),
     );
@@ -2479,7 +2479,7 @@ it.effect("prepares independent continuations together and waits for durable wri
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({}),
+          Layer.mock(EffectOutbox.ExecutionOutbox)({}),
         ),
       ),
     );
@@ -2502,7 +2502,7 @@ it.effect("skips restart discovery when no project enables continuation", () =>
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({}),
+          Layer.mock(EffectOutbox.ExecutionOutbox)({}),
         ),
       ),
     );
@@ -2576,7 +2576,7 @@ it.effect(
             Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
               runRecoveryOnce: Effect.succeed(false),
             }),
-            Layer.mock(EffectOutbox.EffectOutboxV2)({
+            Layer.mock(EffectOutbox.ExecutionOutbox)({
               listByCommandId: () => Effect.succeed([]),
               reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
             }),
@@ -2783,11 +2783,11 @@ it.effect.each(["startup", "shutdown"] as const)(
       assert.deepEqual(rows, [{ status: "stopped" }]);
       const projection = yield* projections.getThreadProjection(threadId);
       assert.equal(projection.providerThreads[0]?.status, "idle");
-      const eventStore = yield* EventStore.EventStoreV2;
-      const sequence = yield* eventStore.latestSequence();
+      const eventStore = yield* EventStore.OrchestrationEventStore;
+      const sequence = yield* eventStore.latestAgentSequence();
       assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
       yield* recovery.reconcile(trigger);
-      assert.equal(yield* eventStore.latestSequence(), sequence);
+      assert.equal(yield* eventStore.latestAgentSequence(), sequence);
     }).pipe(Effect.provide(layerRecoveryTest)),
 );
 
@@ -2857,8 +2857,8 @@ it.effect.each(["attached", "detached", "replaced"] as const)(
         state === "detached" ? [] : [threadId],
       );
       yield* recovery.reconcile("startup");
-      const eventStore = yield* EventStore.EventStoreV2;
-      const stored = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+      const eventStore = yield* EventStore.OrchestrationEventStore;
+      const stored = yield* eventStore.readAgentEvents({ threadId }).pipe(Stream.runCollect);
       const sessionUpdates = stored.flatMap(({ event }) =>
         event.type === "provider-session.updated"
           ? [

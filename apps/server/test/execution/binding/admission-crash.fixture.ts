@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 
-import { EffectOutboxV2 } from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { admitFixture } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
@@ -19,7 +19,7 @@ NodeRuntime.runMain(
       return yield* pauseForKill;
     } else if (phase === "mid-effect") {
       const receipt = yield* admitFixture();
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const succeed = outbox.succeed;
       // Pause after the real native receipt commits and before the effect worker can settle.
       Object.assign(outbox, {

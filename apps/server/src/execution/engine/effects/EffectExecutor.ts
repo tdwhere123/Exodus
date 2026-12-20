@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as RunFinalizationService from "../execution/RunFinalizationService.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ResourceCleanupService from "../reactions/ResourceCleanupService.ts";
-import type * as EffectOutbox from "../journal/EffectOutbox.ts";
+import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as CheckpointRollbackService from "../checkpoints/CheckpointRollbackService.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -33,7 +33,7 @@ import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 import { OutboxEffectHandlers } from "./outboxEffectHandlers.ts";
-import { EFFECT_RECOVERY_CLASS } from "../journal/effectRequests.ts";
+import { EFFECT_RECOVERY_CLASS } from "../../outbox/effectRequests.ts";
 import {
   OrchestratorCommandRejectedError,
   OrchestratorCommandPreviouslyRejectedError,
@@ -55,7 +55,7 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
 ) {}
 
 export const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecutionError);
-const mapEffectFailure = (effect: EffectOutbox.OrchestrationEffectV2) => (cause: unknown) =>
+const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unknown) =>
   new OrchestrationEffectExecutionError({
     effectId: effect.id,
     effectType: effect.request.type,
@@ -73,7 +73,7 @@ export const OUTBOX_EFFECT_TIMEOUT = Duration.seconds(30);
 
 export interface OrchestrationEffectExecutorV2Shape {
   readonly execute: (
-    effect: EffectOutbox.OrchestrationEffectV2,
+    effect: EffectOutbox.ExecutionEffect,
     options?: { readonly willRetry: boolean },
   ) => Effect.Effect<void, OrchestrationEffectExecutionError>;
 }
@@ -106,11 +106,7 @@ export const layerExecutor = Layer.effect(
     );
     const settings = yield* ServerSettings.ServerSettingsService;
     const { dispatchWorker, dispatchRoom, dispatchRichContinuation } = yield* OutboxEffectHandlers;
-    const startRun = (
-      effect: EffectOutbox.OrchestrationEffectV2,
-      runId: RunId,
-      willRetry: boolean,
-    ) =>
+    const startRun = (effect: EffectOutbox.ExecutionEffect, runId: RunId, willRetry: boolean) =>
       providerTurnStart.start({ threadId: effect.threadId, runId, willRetry }).pipe(
         Effect.catchCauseIf(
           (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
@@ -144,11 +140,11 @@ export const layerExecutor = Layer.effect(
         ),
       );
     type Continuation = Extract<
-      EffectOutbox.OrchestrationEffectV2["request"],
+      EffectOutbox.ExecutionEffect["request"],
       { type: "provider-runtime.continue" }
     >;
     function deliverCompletion(
-      effect: EffectOutbox.OrchestrationEffectV2,
+      effect: EffectOutbox.ExecutionEffect,
       sourceRunId: Continuation["sourceRunId"],
       completion: NonNullable<Continuation["delegatedCompletion"]>,
     ) {
@@ -622,7 +618,7 @@ export const layerExecutor = Layer.effect(
 // A running effect blocks its lane on this thread. Bound these calls so a hung operation
 // reaches settlement or reconciliation instead of holding its lease indefinitely.
 export const boundExecution =
-  (effect: EffectOutbox.OrchestrationEffectV2) =>
+  (effect: EffectOutbox.ExecutionEffect) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
     effect.request.type === "delegated-tasks.stop" ||
     (effect.request.type === "exodus.native.dispatch" &&

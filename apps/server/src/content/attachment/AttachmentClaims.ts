@@ -15,10 +15,10 @@ import {
   PENDING_ATTACHMENT_THREAD_SEGMENT,
   planAttachmentClaim,
   resolveAttachmentPath,
-} from "../../../content/attachment/attachmentStore.ts";
-import { copyManagedAttachmentFile } from "../../../content/attachment/managedAttachment.ts";
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as DocumentText from "../../../content/attachment/DocumentText.ts";
+} from "./attachmentStore.ts";
+import { copyManagedAttachmentFile } from "./managedAttachment.ts";
+import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import * as DocumentText from "./DocumentText.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
   "AttachmentClaimError",

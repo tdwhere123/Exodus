@@ -21,9 +21,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   botId,
   grantProject,
@@ -68,7 +67,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
-      const events = yield* OrchestrationEventStore;
+      const events = yield* EventStore.OrchestrationEventStore;
       const granted = yield* grantProject("request:grant");
       assert.equal(granted.outcome.kind, "success");
       assert.deepEqual(yield* readGrant(), { status: "active", revision: 1 });
@@ -210,7 +209,7 @@ it.effect(
       const providerInstanceId = ProviderInstanceId.make("pi");
 
       yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, default_model_selection_json,
           scripts_json, created_at, updated_at, deleted_at
         ) VALUES (
@@ -277,7 +276,7 @@ it.effect(
 
       const [projectRow] = yield* sql<{ readonly deletedAt: string | null }>`
         SELECT deleted_at AS deletedAt
-        FROM projection_projects
+        FROM exodus_projects
         WHERE project_id = ${projectA}
       `;
       assert.deepEqual(projectRow, { deletedAt: null });

@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 export interface ProjectionReplayVerification {
@@ -45,12 +45,12 @@ type ProjectionMetadataRow = {
 export const layer: Layer.Layer<
   ProjectionReplay,
   never,
-  EventStore.EventStoreV2 | ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
+  EventStore.OrchestrationEventStore | ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
 > = Layer.effect(
   ProjectionReplay,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const eventStore = yield* EventStore.EventStoreV2;
+    const eventStore = yield* EventStore.OrchestrationEventStore;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
 
     const verify = Effect.gen(function* () {
@@ -80,7 +80,7 @@ export const layer: Layer.Layer<
         WHERE projection_name = 'thread-projections'
         LIMIT 1
       `;
-      const expectedSequence = yield* eventStore.latestSequence();
+      const expectedSequence = yield* eventStore.latestAgentSequence();
       const schemaVersion = metadata[0]?.schema_version ?? 0;
       const projectionSequence = metadata[0]?.last_sequence ?? 0;
       return {
@@ -102,9 +102,8 @@ export const layer: Layer.Layer<
     const rebuild = Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const throughSequence = yield* eventStore.latestSequence();
-          yield* sql`DELETE FROM orchestration_v2_projection_context_transfers`;
-          yield* sql`DELETE FROM orchestration_v2_projection_context_handoffs`;
+          const throughSequence = yield* eventStore.latestAgentSequence();
+          yield* sql`DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL`;
           yield* sql`DELETE FROM orchestration_v2_projection_checkpoints`;
           yield* sql`DELETE FROM orchestration_v2_projection_checkpoint_scopes`;
           yield* sql`DELETE FROM orchestration_v2_projection_turn_items`;
@@ -120,19 +119,19 @@ export const layer: Layer.Layer<
           yield* sql`DELETE FROM orchestration_v2_projection_run_attempts`;
           yield* sql`DELETE FROM exodus_runs`;
           yield* sql`DELETE FROM orchestration_v2_projection_threads`;
-          yield* sql`DELETE FROM orchestration_v2_turn_item_positions`;
+          yield* sql`DELETE FROM exodus_timeline_positions`;
 
           const pageSize = 500;
           let lastSequence = 0;
           while (true) {
             const page = yield* eventStore
-              .read({ afterSequence: lastSequence, throughSequence, limit: pageSize })
+              .readAgentEvents({ afterSequence: lastSequence, throughSequence, limit: pageSize })
               .pipe(Stream.runCollect);
             for (const stored of page) {
               yield* projectionStore.apply(stored.event);
               if (stored.event.type === "turn-item.updated") {
                 yield* sql`
-                INSERT INTO orchestration_v2_turn_item_positions (
+                INSERT INTO exodus_timeline_positions (
                   thread_id,
                   turn_item_id,
                   ordinal

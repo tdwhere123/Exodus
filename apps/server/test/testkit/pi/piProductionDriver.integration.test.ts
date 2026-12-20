@@ -216,7 +216,7 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* fs.writeFileString(path.join(pi.harness.cwd, "note.txt"), "A local fixture.");
       const session = yield* launch(pi, { tools: ["read"] });
       yield* session.start("Read the local note");
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
       expect(pi.harness.endpoint.requests).toHaveLength(2);
       for (const request of pi.harness.endpoint.requests) {
         expect(request).toMatchObject({
@@ -430,7 +430,7 @@ describe("Pinned Pi production driver orchestration", () => {
           yield* compaction.start("/compact");
           const terminal = yield* compaction.settle;
           expect(
-            terminal?.type === "turn.terminal" ? terminal.status : undefined,
+            terminal?.type === "turn.settled" ? terminal.outcome : undefined,
             JSON.stringify(terminal),
           ).toBe("completed");
         }),
@@ -489,19 +489,17 @@ describe("Pinned Pi production driver orchestration", () => {
       expect(yield* statuses).toEqual(["submitted", "prepared"]);
       release.resolve();
       const events = yield* session.runtime.events.pipe(
-        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.takeUntil((event) => event.type === "turn.settled"),
         Stream.runCollect,
         Effect.timeout("10 seconds"),
       );
-      expect(events.at(-1)).toMatchObject({ status: "completed" });
-      const settled = events.findLast((event) => event.type === "provider_turn.updated");
+      expect(events.at(-1)).toMatchObject({ outcome: "completed" });
+      const settled = events.findLast((event) => event.type === "turn.settled");
       // Two summary requests and one subsequent skill response; the two seed turns
       // belong to separate provider turns. The final reply must not replace the summary cost.
       expect(pi.harness.endpoint.requestCount).toBe(5);
       expect(settled).toMatchObject({
-        providerTurn: {
-          turnTokenUsage: { usageStatus: "complete", inputTokens: 30, outputTokens: 15 },
-        },
+        tokenUsage: { usageStatus: "complete", inputTokens: 30, outputTokens: 15 },
       });
       expectLinkedSteer(pi.harness.endpoint.requests.at(-1)?.body);
       expect(yield* statuses).toEqual(["submitted", "submitted"]);

@@ -28,13 +28,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
-import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../src/protocol/command/McpInvocationContext.ts";
@@ -148,7 +148,7 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const outbox = Context.get(runtime, EffectOutbox.EffectOutboxV2);
+  const outbox = Context.get(runtime, EffectOutbox.ExecutionOutbox);
   const events = Context.get(runtime, EventSinkV2);
   return {
     pi,

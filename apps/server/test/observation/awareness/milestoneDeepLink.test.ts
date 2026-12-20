@@ -109,7 +109,7 @@ const seedProject = Effect.fn("DeepLinkFixture.seedProject")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, default_model_selection_json,
       scripts_json, created_at, updated_at, deleted_at
     ) VALUES (

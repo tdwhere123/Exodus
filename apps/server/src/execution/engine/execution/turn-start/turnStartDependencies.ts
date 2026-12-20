@@ -22,7 +22,7 @@ import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
 import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
-import * as TurnItemPositionStore from "../../journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../../kernel/TurnItemPositionStore.ts";
 import {
   makeSettleRunBeforeStart,
   makeResolveStartExecutionSkills,
@@ -55,7 +55,7 @@ export const captureTurnStartDependencies = Effect.fnUntraced(function* () {
   const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
   const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
   const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
-  const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+  const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
 
   const settleRunBeforeStart = makeSettleRunBeforeStart(idAllocator, eventSink);
   const resolveStartExecutionSkills = makeResolveStartExecutionSkills(

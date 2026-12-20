@@ -1,8 +1,5 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineIndex1Ddl = [
-  `CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)`,
-  `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
-  `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,
   `CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)`,
   `CREATE UNIQUE INDEX orchestration_v2_projection_run_attempts_run_ordinal_idx ON orchestration_v2_projection_run_attempts(run_id, attempt_ordinal)
   `,
@@ -24,9 +21,6 @@ export const engineIndex1Ddl = [
   `CREATE UNIQUE INDEX orchestration_v2_projection_checkpoints_scope_ordinal_idx ON orchestration_v2_projection_checkpoints(scope_id, ordinal_within_scope)
   `,
   `CREATE INDEX orchestration_v2_projection_checkpoints_thread_idx ON orchestration_v2_projection_checkpoints(thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_context_handoffs_thread_idx ON orchestration_v2_projection_context_handoffs(thread_id)`,
-  `CREATE INDEX orchestration_v2_projection_context_transfers_target_thread_idx ON orchestration_v2_projection_context_transfers(target_thread_id, status)
-  `,
   `CREATE INDEX orchestration_v2_projection_subagents_thread_idx ON orchestration_v2_projection_subagents(thread_id, started_at, subagent_id)`,
   `CREATE INDEX orchestration_v2_projection_subagents_provider_thread_idx ON orchestration_v2_projection_subagents(provider_thread_id)`,
   `CREATE INDEX orchestration_v2_projection_subagents_child_thread_idx ON orchestration_v2_projection_subagents(child_thread_id)`,
@@ -34,22 +28,6 @@ export const engineIndex1Ddl = [
   `,
   `CREATE INDEX orchestration_v2_projection_provider_session_bindings_thread_idx
     ON orchestration_v2_projection_provider_session_bindings(thread_id)
-  `,
-  `CREATE INDEX idx_exodus_domain_events_application_sequence ON exodus_domain_events(application_event_version, sequence)`,
-  `CREATE INDEX idx_exodus_domain_events_application_high_water
-    ON exodus_domain_events(sequence)
-    WHERE aggregate_kind = 'project'
-      OR (application_event_version = 2 AND aggregate_kind = 'thread')
-  `,
-  `CREATE INDEX idx_exodus_domain_events_agent_stream_sequence
-    ON exodus_domain_events(stream_id, sequence)
-    WHERE application_event_version = 2 AND aggregate_kind = 'thread'
-  `,
-  `CREATE INDEX exodus_domain_events_v2_created_threads_idx
-    ON exodus_domain_events(stream_id)
-    WHERE application_event_version = 2
-      AND aggregate_kind = 'thread'
-      AND event_type = 'thread.created'
   `,
   `CREATE INDEX orchestration_v2_projection_turn_items_recovery_idx
     ON orchestration_v2_projection_turn_items(thread_id)
@@ -118,9 +96,6 @@ export const engineIndex1Ddl = [
         AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
         AND run_id IS NOT NULL)
     )
-  `,
-  `CREATE INDEX orchestration_v2_projection_context_transfers_source_thread_status_idx
-    ON orchestration_v2_projection_context_transfers(source_thread_id, status)
   `,
   `CREATE INDEX orchestration_v2_projection_turn_items_thread_type_idx ON orchestration_v2_projection_turn_items(thread_id, type, status)`,
   `CREATE INDEX orchestration_v2_projection_threads_worktree_path_idx

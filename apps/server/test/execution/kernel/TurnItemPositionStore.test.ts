@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
 
 const layerTest = TurnItemPositionStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -14,7 +14,7 @@ const layerTest = TurnItemPositionStore.layer.pipe(
 it.effect("reuses an item's position without attempting another allocation insert", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const positions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const positions = yield* TurnItemPositionStore.TimelinePositions;
     const input = {
       threadId: ThreadId.make("thread:position-reuse"),
       turnItemId: TurnItemId.make("item:streaming"),
@@ -26,9 +26,9 @@ it.effect("reuses an item's position without attempting another allocation inser
     // BEFORE INSERT runs even when ON CONFLICT would discard the allocation.
     yield* sql`
       CREATE TEMP TRIGGER reject_redundant_position_insert
-      BEFORE INSERT ON orchestration_v2_turn_item_positions
+      BEFORE INSERT ON exodus_timeline_positions
       WHEN EXISTS (
-        SELECT 1 FROM orchestration_v2_turn_item_positions
+        SELECT 1 FROM exodus_timeline_positions
         WHERE thread_id = NEW.thread_id AND turn_item_id = NEW.turn_item_id
       )
       BEGIN
@@ -59,7 +59,7 @@ it.effect("reuses an item's position without attempting another allocation inser
 
 it.effect("places a run-start item ahead of the run's items, then appends once taken", () =>
   Effect.gen(function* () {
-    const positions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const positions = yield* TurnItemPositionStore.TimelinePositions;
     const threadId = ThreadId.make("thread:run-start");
     const allocate = (id: string, placement?: "run_start") =>
       positions.allocate({

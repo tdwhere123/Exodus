@@ -1,7 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { engineTable1Ddl } from "./v010/engine/engineTable1.ts";
-import { engineTable2Ddl } from "./v010/engine/engineTable2.ts";
 import { workspaceTable1Ddl } from "./v010/workspace/workspaceTable1.ts";
 import { workspaceTable2Ddl } from "./v010/workspace/workspaceTable2.ts";
 import { exodusTable1Ddl } from "./v010/product/exodusTable1.ts";
@@ -23,7 +22,6 @@ export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   for (const group of [
     engineTable1Ddl,
-    engineTable2Ddl,
     workspaceTable1Ddl,
     workspaceTable2Ddl,
     exodusTable1Ddl,

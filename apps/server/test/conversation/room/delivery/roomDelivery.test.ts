@@ -29,7 +29,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
@@ -267,7 +267,7 @@ it.effect("cannot cancel a recipient once its dispatch lease is claimed", () =>
   Effect.gen(function* () {
     const { first, second, command } = yield* seed();
     const sql = yield* SqlClient.SqlClient;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const item = Option.getOrThrow(yield* outbox.claimNext({ workerId: "active-worker" }));
     const recipient = item.threadId === first.threadId ? first : second;
     const request = command(RoomCancelDeliveryCommand, { deliveryId: recipient.deliveryId });

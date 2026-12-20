@@ -14,7 +14,7 @@ import * as Ref from "effect/Ref";
 
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -132,7 +132,7 @@ export function makePreparedRunCommands({
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.release" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -211,7 +211,7 @@ export function makePreparedRunCommands({
           commandId: command.commandId,
           threadId: command.threadId,
           request: { type: "provider-turn.start", runId: state.run.id },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     },
   );

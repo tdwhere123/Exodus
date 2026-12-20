@@ -16,8 +16,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
-import { transitionEffectInTx } from "../engine/journal/effectOutboxWrites.ts";
-import { REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS } from "../engine/journal/effectRequests.ts";
+import { transitionEffectInTx } from "../outbox/effectOutboxWrites.ts";
+import { REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS } from "../outbox/effectRequests.ts";
 
 type BarrierTarget = {
   readonly botId?: BotId;

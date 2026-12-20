@@ -456,7 +456,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
         const owner = yield* newDesktopSession;
         const projectId = ProjectId.make("inbox-test-project");
         yield* sql`
-          INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
           VALUES (${projectId}, 'Inbox test project', '/virtual/inbox-test-project', '[]', ${time()}, ${time()})
         `;
         const sub = yield* seedSubscription("project-notification", {
@@ -487,7 +487,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
             mark(main, false, EntityVersion.make(1)),
           ),
         ).toEqual({ kind: "not_found" });
-        yield* sql`UPDATE projection_projects SET deleted_at = ${time()} WHERE project_id = ${projectId}`;
+        yield* sql`UPDATE exodus_projects SET deleted_at = ${time()} WHERE project_id = ${projectId}`;
         expect(yield* listInboxNotificationArchive(desktop, owner, archivedList)).toEqual({
           kind: "archived",
           entries: [],

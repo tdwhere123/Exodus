@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { DispatchModeLimit, exceededDispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -44,13 +44,13 @@ export const ForceStopSettlement = Context.Reference<
 
 export interface CommandDispatchContext {
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+  readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
 }
 
 /** Per-dispatch accumulator setup; the enclosing dispatch operation owns the span. */
 export const createCommandDispatchContext = Effect.fnUntraced(function* () {
   const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-  const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+  const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
   return { events, effects } satisfies CommandDispatchContext;
 });
 

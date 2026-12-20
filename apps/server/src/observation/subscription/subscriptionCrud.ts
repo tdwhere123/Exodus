@@ -122,7 +122,7 @@ const validateOwnerInTx = Effect.fn("ObservationCrud.validateSubscriptionOwner")
   const sql = yield* SqlClient.SqlClient;
   if (sub.projectId !== null) {
     const [project] = yield* sql`
-      SELECT 1 FROM projection_projects WHERE project_id = ${sub.projectId} AND deleted_at IS NULL
+      SELECT 1 FROM exodus_projects WHERE project_id = ${sub.projectId} AND deleted_at IS NULL
     `;
     if (project === undefined) return yield* Effect.fail(invalidated);
   }

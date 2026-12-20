@@ -214,7 +214,7 @@ export const messageHitsQuery = (
     WITH eligible AS MATERIALIZED (
       SELECT threads.thread_id, threads.project_id
       FROM orchestration_v2_projection_threads AS threads
-      INNER JOIN projection_projects AS projects
+      INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
         AND threads.archived_at IS NULL
@@ -410,7 +410,7 @@ export const make = Effect.gen(function* () {
         projects.title AS "projectTitle",
         ${latestUserMessageAt(sql)} AS "latestUserMessageAt"
       FROM orchestration_v2_projection_threads AS threads
-      INNER JOIN projection_projects AS projects
+      INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
         AND threads.archived_at IS NULL
@@ -441,7 +441,7 @@ export const make = Effect.gen(function* () {
         projects.title AS "projectTitle",
         ${latestUserMessageAt(sql)} AS "latestUserMessageAt"
       FROM orchestration_v2_projection_threads AS threads
-      INNER JOIN projection_projects AS projects
+      INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
         AND threads.archived_at IS NULL

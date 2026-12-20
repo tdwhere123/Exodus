@@ -16,7 +16,6 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
 } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -52,11 +51,11 @@ import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import { hasUserStopHold } from "../../../kernel/queuePolicy.ts";
-import { CommandReceiptStoreV2, type CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
+import { CommandReceipts, type ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
-import * as EffectOutbox from "../../journal/EffectOutbox.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../outbox/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { EventSinkV2 } from "../../commit/EventSink.ts";
 import * as ProjectStore from "../../../../workspace/project/store/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -81,10 +80,7 @@ import {
 } from "../thread/retention/ThreadRetention.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
-import {
-  makeRemoteTaskWrites,
-  type RemoteTaskMutationCommand,
-} from "../delegation/remoteDelegation.ts";
+import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
 import {
   makeAccessRequestWriter,
   type AccessRequestRecordCommand,
@@ -130,15 +126,6 @@ export interface OrchestratorV2Shape {
     threadId: ThreadId,
     options?: { readonly sourceRunId?: RunId; readonly completedRunId?: RunId },
   ) => Effect.Effect<void, OrchestratorProjectionError>;
-  /** Commits cancellation with the child's Stop after descendants accept stopping. */
-  readonly cancelDelegatedTask: <E, R>(input: {
-    readonly parentThreadId: ThreadId;
-    readonly taskId: NodeId;
-    readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>;
-    readonly stopDescendants: (
-      mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"],
-    ) => Effect.Effect<void, E, R>;
-  }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
@@ -223,14 +210,14 @@ const createSystemEventWriter = (
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (
       events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
-      effects: ReadonlyArray<PendingOrchestrationEffectV2> = [],
+      effects: ReadonlyArray<PendingExecutionEffect> = [],
       options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
     ) {
       const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
       yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
     });
 
-  return { makeSystemEvent, writeSystemEvents };
+  return writeSystemEvents;
 };
 
 const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecutionAttachment")(
@@ -256,7 +243,7 @@ const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecuti
 
 const makeRestartContinuationReader = (
   awaitsRestartContinuation: ReturnType<typeof makeCommandRouter>["awaitsRestartContinuation"],
-  effectOutbox: Pick<EffectOutbox.EffectOutboxV2["Service"], "awaitSettled">,
+  effectOutbox: Pick<EffectOutbox.ExecutionOutbox["Service"], "awaitSettled">,
 ): Pick<OrchestratorV2Shape, "restartContinuationPending" | "awaitRestartContinuation"> => ({
   restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
     function (run) {
@@ -307,7 +294,7 @@ function makeReceiptReplay(
 ) {
   return Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
+    receipt: ThreadCommandReceipt,
     committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
   ) {
     yield* validateThreadCommandReceipt(command, receipt);
@@ -331,7 +318,7 @@ function makeReceiptReplay(
 const commitReceiptOnly = Effect.fn("orchestrationV2.dispatch.commitReceiptOnly")(function* (
   command: OrchestrationV2ServerCommand,
   eventSink: Pick<EventSinkV2["Service"], "latestSequence">,
-  commandReceipts: CommandReceiptStoreV2["Service"],
+  commandReceipts: CommandReceipts["Service"],
   replayCommandReceipt: ReturnType<typeof makeReceiptReplay>,
 ) {
   // A settle that ended nothing still records its receipt: a replayed Stop
@@ -381,12 +368,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
-  const commandReceipts = yield* CommandReceiptStoreV2;
+  const commandReceipts = yield* CommandReceipts;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const projectionStore = yield* ProjectionStoreV2;
-  const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
+  const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const providerAdapters = yield* ProviderAdapterRegistryV2;
@@ -405,7 +392,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const threadForkService = yield* ThreadForkServiceV2;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
+  const writeSystemEvents = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
     ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
@@ -440,7 +427,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commitWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: OrchestrationV2ServerCommand,
     preparePlan: typeof router.plan,
-    cancelledTask?: OrchestrationV2Subagent,
     bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
@@ -481,7 +467,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               Effect.catch((cause) => recordDispatchPlanRejection(eventSink, command, cause)),
             );
 
-            if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
+            if (isReceiptOnlyDispatchPlan(plan)) {
               return yield* commitReceiptOnly(
                 command,
                 eventSink,
@@ -495,16 +481,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               plan.events,
               execution.snapshotId,
             );
-            const cancelledTaskEvent =
-              cancelledTask === undefined
-                ? undefined
-                : yield* makeSystemEvent({
-                    type: "subagent.updated",
-                    threadId: cancelledTask.threadId,
-                    nodeId: cancelledTask.id,
-                    occurredAt: cancelledTask.updatedAt,
-                    payload: cancelledTask,
-                  }).pipe(mapDispatchError(command));
             if (
               command.type === "message.dispatch" &&
               command.dispatchMode.type === "start_immediately" &&
@@ -529,7 +505,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   plan,
                   acceptedAt,
                   execution: executionAttachment,
-                  cancelledTaskEvent,
                 }),
                 resultProof: queueResultProof(command, plan.events),
               })
@@ -569,20 +544,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const dispatchWithReceiptEffect = (
     command: OrchestrationV2ServerCommand,
-    cancelledTask?: OrchestrationV2Subagent,
     bindingOpen?: OpenThread | null,
-  ) => commitWithReceipt(command, router.plan, cancelledTask, bindingOpen);
-
-  const remoteTasks = makeRemoteTaskWrites(threadDispatch, (command) =>
-    commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
-  );
+  ) => commitWithReceipt(command, router.plan, bindingOpen);
 
   const writer = makeCommandWriter(
     threadDispatch,
     findThread,
     (threadId) =>
       appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(mapProjectionError(threadId)),
-    (command, opening) => dispatchWithReceiptEffect(command, undefined, opening),
+    dispatchWithReceiptEffect,
   );
 
   const childSettlement = yield* makeChildSettlement({
@@ -606,15 +576,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
     projectionStore,
     threadDispatch,
-    dispatchWithReceiptEffect,
-    remoteTasks,
     router,
   });
   const controls = OrchestratorV2.of({
     ...recovery,
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: writer.dispatch,
-    mutateRemoteTask: remoteTasks.mutateRemoteTask,
+    mutateRemoteTask: Effect.fn("Orchestrator.mutateRemoteTask")((command) =>
+      threadDispatch.withLock(
+        command.parentThreadId,
+        commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
+      ),
+    ),
     recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
       commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
     ),
@@ -687,9 +660,9 @@ export const layer: Layer.Layer<
   | FileSystem.FileSystem
   | Path.Path
   | CommandPolicyV2
-  | CommandReceiptStoreV2
+  | CommandReceipts
   | ContextHandoffServiceV2
-  | EffectOutbox.EffectOutboxV2
+  | EffectOutbox.ExecutionOutbox
   | EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProjectStore.ProjectStoreV2

@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import { expect, it } from "vite-plus/test";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -64,7 +64,7 @@ it("uses the thread provider for stale background work without provider threads"
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
+        Layer.mock(EffectOutbox.ExecutionOutbox)({
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
       ),

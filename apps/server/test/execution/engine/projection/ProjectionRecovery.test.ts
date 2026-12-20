@@ -25,7 +25,7 @@ import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { restartContinuationRun } from "../../../../src/execution/engine/reactions/RestartContinuation.ts";
 
@@ -117,7 +117,7 @@ const createRun = Effect.fn(function* (
 it.effect("selects unfinished recovery work without reading settled thread histories", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     for (let index = 0; index < 600; index += 1) {
@@ -389,7 +389,7 @@ it.effect("recovers terminal subagent results until their cross-thread transfer 
     );
     assert.deepEqual(yield* projections.getUnreadableThreadIds(), []);
     yield* sql`
-      UPDATE orchestration_v2_projection_context_transfers SET payload_json = '{}'
+      UPDATE exodus_handoff_evidence SET payload_json = '{}'
       WHERE context_transfer_id = ${transferId}
     `;
     assert.deepEqual(

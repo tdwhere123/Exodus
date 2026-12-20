@@ -24,7 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import { makeContextTransferCommands } from "../../../../../src/execution/engine/commands/thread/contextTransfer.ts";
 import { makeRecordCommands } from "../../../../../src/execution/engine/commands/thread/recordCommands.ts";
 
@@ -370,7 +370,7 @@ describe("commands/contextTransfer & recordCommands", () => {
       });
 
       const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
       yield* records.dispatchCreatedThreadRecord(
         {

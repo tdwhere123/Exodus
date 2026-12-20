@@ -237,7 +237,7 @@ if (!process.argv[2]) {
           const sql = yield* Sql.SqlClient;
           const ids = [];
           const projectId = "bench-observers";
-          yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
       VALUES (${projectId},'Synthetic',${root},'[]',${at},${at})`;
           const rssBefore = process.memoryUsage.rss();
           const watcher = Watch.makeWorkspaceFileWatcher();

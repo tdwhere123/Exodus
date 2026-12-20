@@ -557,7 +557,7 @@ const SEEDED_V2_TABLES = [
   "orchestration_v2_projection_threads",
 ] as const;
 
-const SEEDED_PROJECTION_TABLES = [...SEEDED_V2_TABLES, "projection_projects"] as const;
+const SEEDED_PROJECTION_TABLES = [...SEEDED_V2_TABLES, "exodus_projects"] as const;
 const SEEDED_TABLE_COLUMNS = {
   orchestration_v2_projection_threads: ["provider_instance_id"],
   exodus_runs: ["provider_instance_id"],
@@ -613,7 +613,7 @@ function seedDatabase(dbPath: string, workspaceRoot: string, now: number): void 
     const latestThreadMinutes = Math.min(...FIXTURE_THREADS.map((thread) => thread.minutesAgo));
     database
       .prepare(
-        `INSERT OR REPLACE INTO projection_projects (
+        `INSERT OR REPLACE INTO exodus_projects (
           project_id, title, workspace_root, default_model_selection_json, scripts_json,
           created_at, updated_at, deleted_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,

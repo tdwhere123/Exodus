@@ -37,7 +37,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -1023,7 +1023,7 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       reads.filter(
         (query) =>
           query.includes("FROM orchestration_v2_projection_checkpoints") ||
-          query.includes("FROM orchestration_v2_projection_context_transfers"),
+          query.includes("FROM exodus_handoff_evidence"),
       ),
     );
     assert.equal(
@@ -1201,7 +1201,7 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
 it.effect("a child deletion planning failure leaves no partial archive or cleanup", () =>
   Effect.gen(function* () {
     const projection = yield* ProjectionStoreV2;
-    const outbox = yield* EffectOutboxV2;
+    const outbox = yield* ExecutionOutbox;
     const writeRetention = yield* ThreadRetentionWrites;
     const parentId = ThreadId.make("side-chat-delete-failure-parent");
     const childId = ThreadId.make("side-chat-delete-failure-child");

@@ -36,7 +36,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import * as EventStore from "../../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -52,11 +52,11 @@ import * as ResourceWriterLease from "../../../../../src/workspace/files/leases/
 import * as BindingFixture from "../../../../access/session/Authorization.testkit.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
-import * as CommandReceiptStore from "../../../../../src/execution/engine/journal/CommandReceiptStore.ts";
-import { OrchestrationEffectRequestV2 } from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
+import { ExecutionEffectRequest } from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -99,7 +99,7 @@ const layerTest = ThreadManagementService.layer.pipe(
 );
 
 const isWriterTakeoverStopError = Schema.is(WriterTakeoverStopError);
-const encodeEffectRequest = Schema.encodeSync(Schema.fromJsonString(OrchestrationEffectRequestV2));
+const encodeEffectRequest = Schema.encodeSync(Schema.fromJsonString(ExecutionEffectRequest));
 
 const createTestThread = (threadId: ThreadId) =>
   Effect.gen(function* () {
@@ -375,7 +375,7 @@ it.effect.each([
         });
       }
       if (childState === "restart") {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         yield* outbox.enqueue([
           {
             id: `effect:restart-continuation:${runAtStart.id}`,
@@ -455,8 +455,8 @@ it.effect.each([
         if (type === "subagent.stop") {
           // A client that missed the cancel, such as one resumed from an older cache, still
           // shows the task as running. Its Stop gets the ended task back.
-          const eventStore = yield* EventStore.EventStoreV2;
-          const afterSequence = yield* eventStore.latestSequence({ threadId: parentThreadId });
+          const eventStore = yield* EventStore.OrchestrationEventStore;
+          const afterSequence = yield* eventStore.latestAgentSequence(parentThreadId);
           yield* orchestrator.dispatch({
             ...stop,
             commandId: CommandId.make(`stop-orphan-stale-client:${childState}`),
@@ -465,7 +465,7 @@ it.effect.each([
             subagentId: taskId,
           });
           const resent = yield* eventStore
-            .read({ threadId: parentThreadId, afterSequence })
+            .readAgentEvents({ threadId: parentThreadId, afterSequence })
             .pipe(Stream.runCollect);
           assert.deepEqual(
             resent.flatMap(({ event }) =>
@@ -1601,8 +1601,8 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       });
       yield* send(threadId, "queued", "queue_after_active");
       const stateBefore = yield* threadState(threadId);
-      const eventStore = yield* EventStore.EventStoreV2;
-      const afterSequence = yield* eventStore.latestSequence({ threadId });
+      const eventStore = yield* EventStore.OrchestrationEventStore;
+      const afterSequence = yield* eventStore.latestAgentSequence(threadId);
       const confirmedStatus =
         providerState === "completed" || providerState === "failed" || providerState === "cancelled"
           ? providerState
@@ -1663,7 +1663,9 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       const settled = yield* projections.getThreadProjection(threadId);
       const cancelled = settled.subagents.find((task) => task.id === subagent.id)!;
       if (confirmedOutcome === undefined) {
-        const events = yield* eventStore.read({ threadId, afterSequence }).pipe(Stream.runCollect);
+        const events = yield* eventStore
+          .readAgentEvents({ threadId, afterSequence })
+          .pipe(Stream.runCollect);
         assert.isFalse(
           events.some(
             ({ event }) =>
@@ -1684,7 +1686,9 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         return;
       }
 
-      const repaired = yield* eventStore.read({ threadId, afterSequence }).pipe(Stream.runCollect);
+      const repaired = yield* eventStore
+        .readAgentEvents({ threadId, afterSequence })
+        .pipe(Stream.runCollect);
       const terminal = repaired.flatMap(({ event }) =>
         (event.type === "subagent.updated" ||
           event.type === "node.updated" ||

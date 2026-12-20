@@ -145,6 +145,20 @@ const make = Effect.gen(function* () {
       },
     );
 
+  // Unlink removes the local row before revoking the peer, possibly during an in-flight call.
+  const linkRefused = Effect.fn("PeerMcpClient.linkRefused")(function* (
+    link: PeerLinks.ResolvedPeerLink["link"],
+  ) {
+    const current = yield* links.get(link.environmentId).pipe(Effect.mapError(fromLinkError));
+    if (Option.isNone(current))
+      return yield* fromLinkError(PeerLinks.missingPeerLink(link.environmentId));
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message:
+        "The linked environment no longer accepts this link. It may have been revoked there; link it again.",
+    });
+  });
+
   const openSession = Effect.fn("PeerMcpClient.openSession")(
     function* (
       { link, url, token }: PeerLinks.ResolvedPeerLink,
@@ -167,13 +181,11 @@ const make = Effect.gen(function* () {
       );
       const sessionId = initialized.headers["mcp-session-id"];
       if (initialized.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (initialized.status === 401) return yield* linkRefused(link);
       if (initialized.status !== 200 || sessionId === undefined) {
         return yield* new OrchestratorMcpFailure({
-          code: initialized.status === 401 ? "capability_denied" : "orchestration_error",
-          message:
-            initialized.status === 401
-              ? "The linked environment no longer accepts this link. It may have been revoked there; link it again."
-              : `The linked environment refused to start an MCP session (HTTP ${initialized.status}).`,
+          code: "orchestration_error",
+          message: `The linked environment refused to start an MCP session (HTTP ${initialized.status}).`,
         });
       }
       yield* recordLinkExpiry(link, initialized.headers);
@@ -241,13 +253,7 @@ const make = Effect.gen(function* () {
         yield* Ref.update(sessions, (current) => new Map(current).set(sessionKey, renewed));
         response = yield* callOnce(renewed);
       }
-      if (response.status === 401) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message:
-            "The linked environment no longer accepts this link. It may have been revoked there; link it again.",
-        });
-      }
+      if (response.status === 401) return yield* linkRefused(resolved.link);
       if (response.status === 403) return yield* linkedEnvironmentsOffThere;
       if (response.status !== 200) {
         return yield* new OrchestratorMcpFailure({

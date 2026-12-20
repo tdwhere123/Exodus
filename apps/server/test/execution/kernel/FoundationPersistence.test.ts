@@ -28,9 +28,9 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderAdapterV2Event } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Queue from "effect/Queue";
 import * as Arr from "effect/Array";
@@ -57,25 +57,25 @@ import * as Statement from "effect/sql/Statement";
 
 import { vi } from "vite-plus/test";
 
-import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import * as MaintenanceScheduler from "../../../../src/platform/clock/Scheduler.ts";
-import * as DatabaseStorage from "../../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
-import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import * as MaintenanceScheduler from "../../../src/platform/clock/Scheduler.ts";
+import * as DatabaseStorage from "../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadViewers from "../../../../src/execution/engine/live/ThreadViewers.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
+import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
-import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderRuntimeRecovery from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
+import * as ProviderRuntimeRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
 
 const workerStatements = vi.hoisted(
   (): Array<{ readonly readOnly: boolean; readonly sql: string }> => [],
@@ -346,7 +346,7 @@ it.effect(
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const store = yield* EventStore.EventStoreV2;
+      const store = yield* EventStore.OrchestrationEventStore;
       const now = yield* DateTime.now;
       const thread = makeThread(ThreadId.make("thread:single-stream-batch"), now);
       yield* sink.write({ events: [threadCreatedEvent({ id: "batch-created", thread, now })] });
@@ -423,7 +423,7 @@ it.effect(
         ["batch-first", "batch-second"],
       );
       assert.deepEqual(
-        yield* store.read({ afterSequence: highWater }).pipe(Stream.runCollect),
+        yield* store.readAgentEvents({ afterSequence: highWater }).pipe(Stream.runCollect),
         published,
       );
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
@@ -550,8 +550,10 @@ it.effect("commits other threads' writes ahead of a thread's queued provider sna
     yield* Fiber.join(sameThread);
     yield* Fiber.join(otherThread);
     yield* Fiber.join(childOfBusy);
-    const store = yield* EventStore.EventStoreV2;
-    const events = yield* store.read({ afterSequence: highWater }).pipe(Stream.runCollect);
+    const store = yield* EventStore.OrchestrationEventStore;
+    const events = yield* store
+      .readAgentEvents({ afterSequence: highWater })
+      .pipe(Stream.runCollect);
     assert.deepEqual(
       events.map((stored) => stored.event.id),
       [
@@ -677,7 +679,7 @@ it.effect.each(
       const node = nodeComparisonEvent(threads[0]!, now);
       yield* sink.write({ events: [node] });
       const highWater = yield* sink.latestSequence();
-      const store = yield* EventStore.EventStoreV2;
+      const store = yield* EventStore.OrchestrationEventStore;
       const publications = yield* Queue.unbounded<EventId>();
       yield* sink.stream({ afterSequence: highWater }).pipe(
         Stream.runForEach((stored) => Queue.offer(publications, stored.event.id)),
@@ -770,7 +772,9 @@ it.effect.each(
           assert.strictEqual(Cause.squash(exit.cause), jobError);
       }
       yield* TestClock.adjust(0);
-      const replay = yield* store.read({ afterSequence: highWater }).pipe(Stream.runCollect);
+      const replay = yield* store
+        .readAgentEvents({ afterSequence: highWater })
+        .pipe(Stream.runCollect);
       assert.deepEqual(
         replay.length === 0 ? [] : yield* Queue.takeN(publications, replay.length),
         replay.map((stored) => stored.event.id),
@@ -823,10 +827,10 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
   });
   return Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
-    const events = yield* EventStore.EventStoreV2;
+    const events = yield* EventStore.OrchestrationEventStore;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const now = yield* DateTime.now;
     const threads = Array.from({ length: 65 }, (_, i) =>
       ThreadId.make(`shutdown-group:${String(i).padStart(2, "0")}`),
@@ -894,7 +898,7 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
     let armed = fail;
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(ServerSettings.layerTest()),
-      Effect.provideService(EffectOutbox.EffectOutboxV2, {
+      Effect.provideService(EffectOutbox.ExecutionOutbox, {
         ...outbox,
         signalCancellations: (ids) =>
           Effect.gen(function* () {
@@ -942,7 +946,7 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
       assert.equal(effect.status, !fail || i < 32 ? "cancelled" : "pending");
     }
     assert.equal(
-      (yield* events.read({ afterSequence: 0 }).pipe(Stream.runCollect)).filter(
+      (yield* events.readAgentEvents({ afterSequence: 0 }).pipe(Stream.runCollect)).filter(
         (e) =>
           e.event.type === "provider-session.updated" && e.event.payload.id === sharedSession.id,
       ).length,
@@ -966,7 +970,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   it.effect("projects oversized tool bodies once before replay and live RPC retention", () =>
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
-      const store = yield* EventStore.EventStoreV2;
+      const store = yield* EventStore.OrchestrationEventStore;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
       const thread = makeThread(ThreadId.make("thread:large-stream-body"), now);
@@ -1055,7 +1059,9 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         if (stored.event.payload.type !== "dynamic_tool") return;
         assert.notProperty(stored.event.payload, "output");
       }
-      const persisted = yield* store.read({ threadId: thread.id }).pipe(Stream.runCollect);
+      const persisted = yield* store
+        .readAgentEvents({ threadId: thread.id })
+        .pipe(Stream.runCollect);
       const fullEvent = persisted.find((stored) => stored.sequence === completed!.sequence)!.event;
       assert.equal(fullEvent.type, "turn-item.updated");
       if (fullEvent.type !== "turn-item.updated") return;
@@ -1473,9 +1479,9 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     () =>
       Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
-        const eventStore = yield* EventStore.EventStoreV2;
-        const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const eventStore = yield* EventStore.OrchestrationEventStore;
+        const receipts = yield* CommandReceiptStore.CommandReceipts;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sql = yield* SqlClient.SqlClient;
         const now = yield* DateTime.now;
         const commandId = CommandId.make("command:foundation-atomic-failure");
@@ -1530,7 +1536,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         assert.isTrue(Option.isNone(yield* receipts.getByCommandId(commandId)));
         assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
         assert.deepEqual(
-          yield* eventStore.readByCommandId({ commandId }).pipe(
+          yield* eventStore.readAgentEvents({ commandId }).pipe(
             Stream.runCollect,
             Effect.map((events) => Array.from(events)),
           ),
@@ -1548,7 +1554,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   it.effect("replays every command event across bounded persistence pages", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const occurredAt = DateTime.formatIso(now);
@@ -1653,7 +1659,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         return Effect.succeed(statement);
       };
       const collectByCommandId = (id: CommandId) =>
-        eventStore.readByCommandId({ commandId: id }).pipe(
+        eventStore.readAgentEvents({ commandId: id }).pipe(
           Stream.provideService(Statement.CurrentTransformer, recordReads),
           Stream.runCollect,
           Effect.map((events) => Array.from(events)),
@@ -1706,7 +1712,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   it.effect("keeps one durable effect across command retries and executes it after recovery", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const now = yield* DateTime.now;
       const commandId = CommandId.make("command:foundation-effect-recovery");
       const threadId = ThreadId.make("thread:foundation-effect-recovery");
@@ -1758,7 +1764,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       );
       const layerWorker = EffectWorker.layerWithOptions({ workerId: "recovery-worker" }).pipe(
         Layer.provide(
-          Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+          Layer.merge(Layer.succeed(EffectOutbox.ExecutionOutbox, outbox), layerExecutor),
         ),
       );
       yield* Effect.gen(function* () {
@@ -1780,7 +1786,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:foundation-stale-provider-start");
       const runId = RunId.make("run:foundation-stale-provider-start");
@@ -2135,7 +2141,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     "persists shutdown continuation intent through the real event sink without domain events",
     () =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:shutdown-prepare");
         const runId = RunId.make("run:shutdown-prepare");
@@ -2212,7 +2218,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   it.effect("atomically cancels stale runs and their process-bound effects", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:foundation-process-loss");
@@ -2669,10 +2675,10 @@ it.effect.each(["direct", "provider-batch", "cancel-provider-batch"] as const)(
       const firstCommitted = yield* Deferred.make<void>();
       const releaseFirst = yield* Deferred.make<void>();
       const layerPausingOutbox = Layer.effect(
-        EffectOutbox.EffectOutboxV2,
+        EffectOutbox.ExecutionOutbox,
         Effect.gen(function* () {
-          const delegate = yield* EffectOutbox.EffectOutboxV2;
-          return EffectOutbox.EffectOutboxV2.of({
+          const delegate = yield* EffectOutbox.ExecutionOutbox;
+          return EffectOutbox.ExecutionOutbox.of({
             ...delegate,
             notifyAvailable: (count) =>
               Deferred.succeed(firstCommitted, undefined).pipe(
@@ -2916,10 +2922,10 @@ it.effect.each(["cancel transaction", "fail transaction", "cancel publication"] 
         Effect.andThen(Deferred.await(release)),
       );
       const layerPausingOutbox = Layer.effect(
-        EffectOutbox.EffectOutboxV2,
+        EffectOutbox.ExecutionOutbox,
         Effect.gen(function* () {
-          const delegate = yield* EffectOutbox.EffectOutboxV2;
-          return EffectOutbox.EffectOutboxV2.of({
+          const delegate = yield* EffectOutbox.ExecutionOutbox;
+          return EffectOutbox.ExecutionOutbox.of({
             ...delegate,
             enqueue: (effects) =>
               delegate
@@ -2955,7 +2961,7 @@ it.effect.each(["cancel transaction", "fail transaction", "cancel publication"] 
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const now = yield* DateTime.now;
         const first = makeThread(ThreadId.make("thread:interrupted-publish:first"), now);
         const marker = makeThread(ThreadId.make("thread:interrupted-publish:marker"), now);

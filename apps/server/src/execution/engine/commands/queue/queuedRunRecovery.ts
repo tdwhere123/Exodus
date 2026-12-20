@@ -26,7 +26,7 @@ import * as Option from "effect/Option";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { type CommandPolicyCapabilityUnsupportedError } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import type { EffectOutboxV2, PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { ExecutionOutbox, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -50,7 +50,7 @@ import {
 
 export type WriteQueueEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
-  effects?: ReadonlyArray<PendingOrchestrationEffectV2>,
+  effects?: ReadonlyArray<PendingExecutionEffect>,
 ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
 
 export interface QueuedRunClaim {
@@ -80,7 +80,7 @@ export interface QueuedRunClaim {
 }
 
 const readProcessLosses = Effect.fn("QueuedRunRecovery.readProcessLossCount")(function* (
-  effectOutbox: Pick<EffectOutboxV2["Service"], "get">,
+  effectOutbox: Pick<ExecutionOutbox["Service"], "get">,
   sourceRunId: RunId | undefined,
 ) {
   // A start retry is not a crash: carry the crash budget forward unchanged.
@@ -107,7 +107,7 @@ export function makeQueuedRunRecovery({
     ProjectionStoreV2["Service"],
     "getThreadRecords" | "getHeldQueuedRuns" | "hasRunInterruptRequest"
   >;
-  readonly effectOutbox: Pick<EffectOutboxV2["Service"], "get">;
+  readonly effectOutbox: Pick<ExecutionOutbox["Service"], "get">;
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly prepareQueuedRunContext: (input: QueuedRunClaim) => Effect.Effect<
     {

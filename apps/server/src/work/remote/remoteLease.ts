@@ -265,7 +265,7 @@ const projectWorkspaceRoot = Effect.fn("RemoteWorkerLease.projectRoot")(function
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ readonly workspace_root: string }>`
-    SELECT workspace_root FROM projection_projects
+    SELECT workspace_root FROM exodus_projects
     WHERE project_id = ${projectId} AND deleted_at IS NULL
   `;
   return row?.workspace_root;

@@ -1,5 +1,6 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const workspaceIndex1Ddl = [
+  `CREATE INDEX exodus_projects_workspace_root_idx ON exodus_projects(workspace_root, deleted_at)`,
   `CREATE INDEX idx_task_folders_real_root ON task_folders (real_root)`,
   `CREATE INDEX idx_auth_pairing_links_active ON auth_pairing_links(revoked_at, consumed_at, expires_at)`,
   `CREATE INDEX idx_auth_sessions_active ON auth_sessions(revoked_at, expires_at, issued_at)`,

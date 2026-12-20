@@ -82,15 +82,18 @@ try:
         for table in tables:
             if table.startswith('orchestration_v2_projection_') and table != 'orchestration_v2_projection_metadata':
                 db.execute(f'DELETE FROM "{table}"')
+            elif table == 'exodus_handoff_evidence':
+                db.execute('DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL')
             elif table.startswith('projection_thread') or table in (
-                'projection_projects', 'exodus_runs', 'exodus_messages', 'exodus_runtime_interactions',
+                'exodus_timeline_positions',
+                'exodus_projects', 'exodus_runs', 'exodus_messages', 'exodus_runtime_interactions',
             ):
                 db.execute(f'DELETE FROM "{table}"')
         db.execute("UPDATE exodus_effect_outbox SET status='cancelled', outcome_code='cancelled' WHERE status IN ('pending','running')")
         for table, rows in fixture.items():
             for row in rows:
                 row = shift(dict(row), delta)
-                if table == 'projection_projects':
+                if table == 'exodus_projects':
                     row['workspace_root'] = str(root)
                 if table == 'orchestration_v2_projection_threads':
                     payload = json.loads(row['payload_json'])

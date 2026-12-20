@@ -22,9 +22,9 @@ import { RichContinuationRequest } from "@exodus/contracts/content";
 import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
-} from "../../../protocol/command/DispatchEffect.ts";
+} from "../../protocol/command/DispatchEffect.ts";
 
-export const OrchestrationEffectRequestV2 = Schema.Union([
+export const ExecutionEffectRequest = Schema.Union([
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
   RichContinuationRequest,
@@ -146,7 +146,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     reason: Schema.optional(Schema.String),
   }),
 ]);
-export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
+export type ExecutionEffectRequest = typeof ExecutionEffectRequest.Type;
 
 export type EffectRecoveryClass = "replay_safe" | "reconcile_before_retry" | "process_bound";
 
@@ -172,12 +172,12 @@ export const EFFECT_RECOVERY_CLASS = {
   "attachment.cleanup": "replay_safe",
   "thread-title.generate": "replay_safe",
   "delegated-tasks.stop": "replay_safe",
-} as const satisfies Record<OrchestrationEffectRequestV2["type"], EffectRecoveryClass>;
+} as const satisfies Record<ExecutionEffectRequest["type"], EffectRecoveryClass>;
 
 const effectTypesForRecoveryClass = <C extends EffectRecoveryClass>(recoveryClass: C) =>
   (
     Object.entries(EFFECT_RECOVERY_CLASS) as ReadonlyArray<
-      readonly [OrchestrationEffectRequestV2["type"], EffectRecoveryClass]
+      readonly [ExecutionEffectRequest["type"], EffectRecoveryClass]
     >
   )
     .filter(([, entryClass]) => entryClass === recoveryClass)

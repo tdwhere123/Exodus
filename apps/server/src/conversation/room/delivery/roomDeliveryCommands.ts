@@ -32,7 +32,7 @@ import {
   isBindingControlCommand,
   type BindingControlCommand,
 } from "../../../execution/kernel/BindingExecution.ts";
-import { cancelPendingDispatchInTx } from "../../../execution/engine/journal/EffectOutbox.ts";
+import { cancelPendingDispatchInTx } from "../../../execution/outbox/EffectOutbox.ts";
 import { EVENT_LOG_PRUNED_THROUGH } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import {

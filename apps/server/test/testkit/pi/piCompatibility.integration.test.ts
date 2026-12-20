@@ -126,7 +126,7 @@ const startTurn = Effect.fn("PiCompatibility.startTurn")(function* (
 
 const collectTurn = (runtime: ProviderAdapterV2SessionRuntime) =>
   runtime.events.pipe(
-    Stream.takeUntil((event) => event.type === "turn.terminal" || event.type === "turn.settled"),
+    Stream.takeUntil((event) => event.type === "turn.settled"),
     Stream.runCollect,
   );
 
@@ -170,7 +170,7 @@ describe("Pinned Pi RPC compatibility", () => {
 
             yield* startTurn(session, "Local question");
             const events = yield* collectTurn(session.runtime);
-            expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+            expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
             const message = events.findLast((event) => event.type === "content.completed");
             expect(message).toMatchObject({ text: "Local response", kind: "text" });
           }),
@@ -236,7 +236,7 @@ describe("Pinned Pi RPC compatibility", () => {
       const session = yield* openPiThread(harness);
       yield* startTurn(session, "Read the two files, then reread the note");
       const events = yield* collectTurn(session.runtime);
-      expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
       const tools = events.filter(
         (event) => event.type === "tool.started" || event.type === "tool.completed",
       );
@@ -313,14 +313,13 @@ describe("Pinned Pi RPC compatibility", () => {
         });
         const interrupted = yield* collectTurn(session.runtime);
         expect(interrupted.at(-1)).toMatchObject({
-          type: "turn.terminal",
-          status: "interrupted",
-          threadDisposition: "reusable",
+          type: "turn.settled",
+          outcome: "interrupted",
         });
         expect(yield* Effect.promise(() => harness.endpoint.requests[0]!.disconnected)).toBe(true);
         yield* startTurn(session, "Continue after stop", 2);
         const recovered = yield* collectTurn(session.runtime);
-        expect(recovered.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+        expect(recovered.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
         expect(harness.endpoint.requestCount).toBe(2);
         expect(harness.launches).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(piTestServices)),
@@ -340,9 +339,23 @@ describe("Pinned Pi RPC compatibility", () => {
           const original = yield* openPiThread(harness);
           yield* startTurn(original, "Original question");
           const events = yield* collectTurn(original.runtime);
-          expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
-          return events.findLast((event) => event.type === "provider_thread.updated")!
-            .providerThread;
+          expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
+          const settled = events.findLast((event) => event.type === "turn.settled")!;
+          expect(settled.nativeSessionId).toBeDefined();
+          expect(settled.nativeEntryId).toBeDefined();
+          return {
+            ...original.thread,
+            nativeThreadRef: {
+              driver: settled.driver,
+              nativeId: settled.nativeSessionId!,
+              strength: "strong" as const,
+            },
+            nativeConversationHeadRef: {
+              driver: settled.driver,
+              nativeId: settled.nativeEntryId!,
+              strength: "strong" as const,
+            },
+          };
         }),
       );
       const sourceFile = nativeSessionFile(source);
@@ -355,7 +368,7 @@ describe("Pinned Pi RPC compatibility", () => {
       expect(resumed.thread.nativeThreadRef).toEqual(source.nativeThreadRef);
       yield* startTurn(resumed, "Resume question", 2);
       const resumedEvents = yield* collectTurn(resumed.runtime);
-      expect(resumedEvents.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(resumedEvents.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
       expect(harness.endpoint.requests[1]?.body).toMatchObject({
         messages: expect.arrayContaining([
           userMessage("Original question"),
@@ -375,7 +388,7 @@ describe("Pinned Pi RPC compatibility", () => {
       const fork = yield* openPiThread(harness, forked);
       yield* startTurn(fork, "Fork question");
       const forkEvents = yield* collectTurn(fork.runtime);
-      expect(forkEvents.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(forkEvents.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
       expect(harness.endpoint.requests[2]?.body).toMatchObject({
         messages: expect.arrayContaining([
           userMessage("Original question"),

@@ -61,7 +61,7 @@ const profile: InboundPeerWorkerProfile = {
 const seed = Effect.fn("InboundPeerWorkerGrantsTest.seed")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* runMigrations();
-  yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+  yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
     VALUES (${projectId}, 'Receiver','/receiver/project','[]','2026-03-24','2026-03-24'),
            (${otherProject}, 'Other','/receiver/other','[]','2026-03-24','2026-03-24')`;
   const auth = yield* AuthSessions.AuthSessionRepository;
@@ -154,7 +154,7 @@ it.effect("requires an authorized owner, a live attested peer and an active exac
       );
       expect(Result.getFailure(result)).toMatchObject({ value: { code: "invalid_target" } });
     }
-    yield* sql`UPDATE projection_projects SET archived_at = 'archived' WHERE project_id = ${projectId}`;
+    yield* sql`UPDATE exodus_projects SET archived_at = 'archived' WHERE project_id = ${projectId}`;
     const archived = yield* Effect.result(put(null));
     expect(Result.getFailure(archived)).toMatchObject({ value: { code: "invalid_target" } });
     expect(yield* listInboundPeerWorkerGrants(peerSessionId, owner)).toEqual([]);
@@ -201,7 +201,7 @@ it.effect(
       yield* seed();
       const sql = yield* SqlClient.SqlClient;
       yield* put(null);
-      yield* sql`UPDATE projection_projects SET workspace_root = '/changed' WHERE project_id = ${projectId}`;
+      yield* sql`UPDATE exodus_projects SET workspace_root = '/changed' WHERE project_id = ${projectId}`;
       expect(yield* read()).toBeUndefined();
       const changed = yield* put(1);
       expect(changed.projectRoot).toBe("/changed");

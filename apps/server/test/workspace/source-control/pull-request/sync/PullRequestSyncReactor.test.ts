@@ -2454,7 +2454,7 @@ describe("PullRequestSyncReactor", () => {
           const config = yield* ServerConfig.ServerConfig;
           const sql = yield* SqlClient.SqlClient;
           yield* sql`
-            INSERT INTO projection_projects (
+            INSERT INTO exodus_projects (
               project_id, title, workspace_root, has_custom_title, auto_pull,
               scripts_json, tracked_folders_json, created_at, updated_at
             ) VALUES (

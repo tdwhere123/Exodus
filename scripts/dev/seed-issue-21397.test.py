@@ -55,7 +55,7 @@ class SeederTest(unittest.TestCase):
         db.execute('PRAGMA journal_mode=WAL')
         for table, rows in FIXTURE.items():
             db.execute(f'CREATE TABLE "{table}" ({",".join(sorted({k for r in rows for k in r}))})')
-            db.execute(f'INSERT INTO "{table}" (thread_id) VALUES (?)' if table != 'projection_projects'
+            db.execute(f'INSERT INTO "{table}" (thread_id) VALUES (?)' if table != 'exodus_projects'
                        else f'INSERT INTO "{table}" (project_id) VALUES (?)', ['sentinel'])
         db.execute('CREATE TABLE orchestration_v2_projection_metadata (key)')
         db.execute("INSERT INTO orchestration_v2_projection_metadata VALUES ('kept')")

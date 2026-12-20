@@ -17,14 +17,14 @@ import {
   orchestrationEffectClaimsTotal,
   orchestrationEffectQueueWait,
 } from "../../../platform/observability/Metrics.ts";
-import * as EffectOutbox from "../journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import * as ProviderTurnStartService from "../execution/ProviderTurnStartService.ts";
 import {
   isOrchestrationEffectExecutionError,
   OrchestrationEffectExecutorV2,
   boundExecution,
 } from "./EffectExecutor.ts";
-import { EFFECT_RECOVERY_CLASS } from "../journal/effectRequests.ts";
+import { EFFECT_RECOVERY_CLASS } from "../../outbox/effectRequests.ts";
 export {
   OrchestrationEffectExecutionError,
   OrchestrationEffectExecutorV2,
@@ -33,7 +33,7 @@ export {
 } from "./EffectExecutor.ts";
 
 // Keep an owner for starting runs when persistence or restart cleanup fails.
-const ownsStartingRun = (effectType: EffectOutbox.OrchestrationEffectV2["request"]["type"]) =>
+const ownsStartingRun = (effectType: EffectOutbox.ExecutionEffect["request"]["type"]) =>
   effectType === "provider-turn.start" || effectType === "provider-turn.restart";
 
 const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
@@ -66,7 +66,7 @@ const retryWhileLocked = <A>(settlement: Effect.Effect<A, EffectOutbox.EffectOut
     Effect.retry(settlement, { schedule: lockRetrySchedule, while: isLockTimeout }),
   );
 
-type ClaimFilter = Omit<Parameters<EffectOutbox.EffectOutboxV2Shape["claimNext"]>[0], "workerId">;
+type ClaimFilter = Omit<Parameters<EffectOutbox.ExecutionOutboxShape["claimNext"]>[0], "workerId">;
 
 export interface OrchestrationEffectWorkerV2Shape {
   readonly awaitWork: Effect.Effect<void>;
@@ -90,9 +90,9 @@ export interface OrchestrationEffectWorkerOptions {
   readonly maxAttempts?: number;
 }
 
-function makeClaimRecovery(outbox: EffectOutbox.EffectOutboxV2Shape, workerId: string) {
+function makeClaimRecovery(outbox: EffectOutbox.ExecutionOutboxShape, workerId: string) {
   const requeueClaim = (
-    effect: EffectOutbox.OrchestrationEffectV2,
+    effect: EffectOutbox.ExecutionEffect,
     cause: Cause.Cause<unknown>,
     notExecuted = false,
   ) =>
@@ -128,7 +128,7 @@ function makeClaimRecovery(outbox: EffectOutbox.EffectOutboxV2Shape, workerId: s
             ),
           );
   const holdUnsettledClaim = (
-    effect: EffectOutbox.OrchestrationEffectV2,
+    effect: EffectOutbox.ExecutionEffect,
     cause: Cause.Cause<unknown>,
   ) => {
     if (Cause.hasInterruptsOnly(cause)) return Effect.void;
@@ -161,7 +161,7 @@ function makeClaimRecovery(outbox: EffectOutbox.EffectOutboxV2Shape, workerId: s
       );
   };
   const recoverPostSuccessSettlement = (
-    effect: EffectOutbox.OrchestrationEffectV2,
+    effect: EffectOutbox.ExecutionEffect,
     cause: Cause.Cause<unknown>,
   ) =>
     EFFECT_RECOVERY_CLASS[effect.request.type] === "reconcile_before_retry"
@@ -187,12 +187,12 @@ export const layerWithOptions = (
 ): Layer.Layer<
   OrchestrationEffectWorkerV2,
   never,
-  EffectOutbox.EffectOutboxV2 | OrchestrationEffectExecutorV2
+  EffectOutbox.ExecutionOutbox | OrchestrationEffectExecutorV2
 > =>
   Layer.effect(
     OrchestrationEffectWorkerV2,
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const executor = yield* OrchestrationEffectExecutorV2;
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
       const maxAttempts = Math.max(1, options.maxAttempts ?? 5);

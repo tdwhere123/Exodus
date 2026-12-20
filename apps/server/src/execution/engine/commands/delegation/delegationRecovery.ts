@@ -1,11 +1,5 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -14,41 +8,14 @@ import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
-  runOutcome,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "../router/commandRouter.ts";
-import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
-import {
-  mapDispatchError,
-  OrchestratorProjectionError,
-  type OrchestratorV2Error,
-} from "../router/errors.ts";
-import { isLiveRun } from "../stop/threadStop.ts";
+import { OrchestratorProjectionError } from "../router/errors.ts";
 import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
-import { delegatedTaskTerminalStatus, progressAfterTurn } from "./subagentFinalization.ts";
-
-import type { RemoteTaskMutationCommand } from "./remoteDelegation.ts";
-import { readWorkerCompletions } from "./workerCompletionEvidence.ts";
-
-type MutateRemoteTask = (
-  command: RemoteTaskMutationCommand,
-) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-
-interface RemoteTaskWrites {
-  readonly commitRemoteTaskMutation: MutateRemoteTask;
-  readonly mutateRemoteTask: MutateRemoteTask;
-}
-
-function writeUnderDescendantStopLock(
-  writes: RemoteTaskWrites,
-  heldThreadId: ThreadId,
-): MutateRemoteTask {
-  return (command) =>
-    command.parentThreadId === heldThreadId
-      ? writes.commitRemoteTaskMutation(command)
-      : writes.mutateRemoteTask(command);
-}
+import { delegatedTaskTerminalStatus } from "./subagentFinalization.ts";
+import { localWorkerResultPending, readWorkerCompletions } from "./workerCompletionEvidence.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 
 // Online settlement limits the lookup to one child. Startup also covers a
 // crash after committing a result and before reserving its parent notification.
@@ -71,11 +38,6 @@ interface RecoveryDependencies {
   readonly executionSql?: SqlClient.SqlClient;
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
-  readonly dispatchWithReceiptEffect: (
-    command: OrchestrationV2ServerCommand,
-    cancelledTask?: OrchestrationV2Subagent,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly remoteTasks: RemoteTaskWrites;
   readonly router: Pick<
     ReturnType<typeof makeCommandRouter>,
     | "finalizeAppOwnedSubagent"
@@ -92,8 +54,6 @@ export function makeDelegationRecovery({
   executionSql,
   projectionStore,
   threadDispatch,
-  dispatchWithReceiptEffect,
-  remoteTasks,
   router: {
     finalizeAppOwnedSubagent,
     finalizeDelegatedCompletionDelivery,
@@ -121,6 +81,11 @@ export function makeDelegationRecovery({
           (threadId) =>
             Effect.gen(function* () {
               const thread = yield* projectionStore.getThreadShell(threadId);
+              if (
+                thread?.forkedFrom?.type === "node" &&
+                isWorkerDelegationId(thread.forkedFrom.nodeId)
+              )
+                return;
               const parentThreadId = thread?.lineage.parentThreadId;
               if (parentThreadId === undefined || parentThreadId === null) return;
               yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
@@ -228,6 +193,12 @@ export function makeDelegationRecovery({
 
   const delegatedTaskResultPending = Effect.fn("Orchestrator.delegatedTaskResultPending")(
     function* (childThreadId: ThreadId, taskId?: NodeId) {
+      const workerPending = yield* localWorkerResultPending(executionSql, childThreadId, taskId);
+      if (workerPending !== undefined) return workerPending;
+      const thread = yield* projectionStore.getThread(childThreadId);
+      // Missing durable ownership is unknown, never permission to reconstruct a Worker from cards.
+      if (thread.forkedFrom?.type === "node" && isWorkerDelegationId(thread.forkedFrom.nodeId))
+        return true;
       const child = yield* projectionStore.getThreadRecords(
         childThreadId,
         ["runs", "messages", "subagents", "providerThreads", "providerTurns", "attempts"],
@@ -279,6 +250,11 @@ export function makeDelegationRecovery({
         );
       }
       const sourceRunId = options?.sourceRunId;
+      const thread = yield* projectionStore.getThread(threadId);
+      if (thread.forkedFrom?.type === "node" && isWorkerDelegationId(thread.forkedFrom.nodeId)) {
+        yield* recoverWorkers(threadId);
+        return;
+      }
       const parentThreadId = yield* appOwnedSubagentParentThreadId(projectionStore, threadId);
       if (parentThreadId === undefined) return;
       if (
@@ -302,91 +278,10 @@ export function makeDelegationRecovery({
       effect.pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
   );
 
-  const cancelDelegatedTask = Effect.fn("Orchestrator.cancelDelegatedTask")(function* <
-    E,
-    R,
-  >(input: {
-    readonly parentThreadId: ThreadId;
-    readonly taskId: NodeId;
-    readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>;
-    readonly stopDescendants: (mutateRemoteTask: MutateRemoteTask) => Effect.Effect<void, E, R>;
-  }) {
-    const { command } = input;
-    return yield* threadDispatch.withLock(
-      input.parentThreadId,
-      Effect.gen(function* () {
-        const { subagents } = yield* projectionStore
-          .getThreadRecords(input.parentThreadId, ["subagents"], { subagentIds: [input.taskId] })
-          .pipe(mapDispatchError(command));
-        const task = subagents.find(
-          (candidate) =>
-            candidate.id === input.taskId &&
-            candidate.origin === "app_owned" &&
-            candidate.childThreadId === command.threadId &&
-            isOrchestrationV2WorkActive(candidate.status),
-        );
-        const child = yield* projectionStore
-          .getThreadRecords(
-            command.threadId,
-            ["runs", "messages", "subagents", "providerThreads"],
-            { messageRoles: ["user"] },
-          )
-          .pipe(mapDispatchError(command));
-        const followUpRun = child.runs
-          .filter((run) => run.delegatedTaskId === input.taskId)
-          .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-        const unsettled =
-          followUpRun === undefined
-            ? child.thread.forkedFrom?.type === "node" &&
-              child.thread.forkedFrom.nodeId === input.taskId &&
-              progressAfterTurn(child).state !== "result_available"
-            : delegatedTaskTerminalStatus(runOutcome(followUpRun)) === null ||
-              delegatedTaskAwaitsWork(delegatedTaskRuns(child, input.taskId), child);
-        yield* threadDispatch.withLock(
-          command.threadId,
-          Effect.gen(function* () {
-            // Hold intake closed until descendants stop and this thread's Stop commits.
-            yield* input.stopDescendants(
-              writeUnderDescendantStopLock(remoteTasks, command.threadId),
-            );
-            const child = yield* projectionStore
-              .getThreadRecords(
-                command.threadId,
-                ["runs", "messages", "subagents", "providerThreads"],
-                { messageRoles: ["user"] },
-              )
-              .pipe(mapDispatchError(command));
-            const followUpRun = child.runs
-              .filter((run) => run.delegatedTaskId === input.taskId)
-              .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-            const monitorRunIds = new Set(
-              child.messages
-                .filter((message) => message.notification?.source.kind === "monitor")
-                .map((message) => message.runId),
-            );
-            const activeRun = child.runs
-              .filter((run) => isLiveRun(run) && !monitorRunIds.has(run.id))
-              .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-            const cancelledRun = followUpRun ?? activeRun ?? progressAfterTurn(child).resultRun;
-            const now = yield* DateTime.now;
-            const cancelledTask =
-              task !== undefined && unsettled && cancelledRun !== undefined
-                ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
-                : undefined;
-            // The marker, Stop receipt and interrupt outbox commit together under both locks.
-            yield* dispatchWithReceiptEffect(command, cancelledTask);
-          }),
-        );
-        yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));
-      }),
-    );
-  });
-
   return {
     reconcileWorkerCompletion: recoverWorkers,
     recoverDelegatedTasks,
     delegatedTaskResultPending,
     recoverDelegatedTask,
-    cancelDelegatedTask,
   };
 }

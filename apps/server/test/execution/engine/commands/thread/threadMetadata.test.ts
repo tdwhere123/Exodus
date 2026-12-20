@@ -23,7 +23,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import {
   hasRunningDelegatedTasks,
   makeThreadLifecycleCommands,
@@ -241,7 +241,7 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
       });
 
       const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
       const duplicateCreate = yield* Effect.exit(
         lifecycle.dispatchThreadCreate(

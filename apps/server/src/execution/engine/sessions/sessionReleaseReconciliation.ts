@@ -17,7 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import type * as EffectOutbox from "../journal/EffectOutbox.ts";
+import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type * as EventSink from "../commit/EventSink.ts";
 import {
   awaitingProviderThreadId,
@@ -596,7 +596,7 @@ export const writeReleasedWorkNote = Effect.fn("ProviderSessionManager.writeRele
         })),
       ),
     );
-    const effects = values.map(({ run }): EffectOutbox.PendingOrchestrationEffectV2 => ({
+    const effects = values.map(({ run }): EffectOutbox.PendingExecutionEffect => ({
       id: `effect:restart-continuation:${run.id}`,
       commandId: CommandId.make(`command:provider-exit-continuation:${run.id}`),
       threadId,

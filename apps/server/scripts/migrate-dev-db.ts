@@ -419,7 +419,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
 
   yield* sql`CREATE TEMP TABLE kept_projects AS
     SELECT p.project_id
-    FROM projection_projects p
+    FROM exodus_projects p
     LEFT JOIN (
       SELECT project_id, MAX(updated_at) AS last_stopped_at
       FROM stopped_families
@@ -456,7 +456,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* sql`DELETE FROM projection_projects
+      yield* sql`DELETE FROM exodus_projects
         WHERE project_id NOT IN (SELECT project_id FROM kept_projects)`;
       yield* sql`DELETE FROM ${sql(PROVIDER_SESSIONS_TABLE)}
         WHERE COALESCE(thread_id, '') NOT IN (SELECT thread_id FROM kept_threads)
@@ -469,7 +469,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
           `DELETE FROM "${name}" WHERE thread_id NOT IN (SELECT thread_id FROM kept_threads)`,
         ).unprepared;
       }
-      yield* sql`DELETE FROM orchestration_v2_projection_context_transfers
+      yield* sql`DELETE FROM exodus_handoff_evidence
         WHERE source_thread_id NOT IN (SELECT thread_id FROM kept_threads)
            OR target_thread_id NOT IN (SELECT thread_id FROM kept_threads)`;
       yield* sql`DELETE FROM exodus_domain_events
@@ -485,7 +485,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
           SELECT 1 FROM json_each(payload_json, '$.pullRequests') AS link
           WHERE json_extract(link.value, '$.watch') IS NOT NULL)`;
       // Copied threads keep their real worktree paths, where a settle script would run.
-      yield* sql`UPDATE projection_projects
+      yield* sql`UPDATE exodus_projects
         SET scripts_json = (
           SELECT json_group_array(json_remove(script.value, '$.runOnSettle') ORDER BY script.key)
           FROM json_each(scripts_json) AS script)
@@ -504,7 +504,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
       p.title,
       (SELECT COUNT(*) FROM orchestration_v2_projection_threads t
         WHERE t.project_id = p.project_id) AS threads
-    FROM projection_projects p
+    FROM exodus_projects p
     ORDER BY p.updated_at DESC`;
   const [events] = yield* sql<{ count: number }>`
     SELECT COUNT(*) AS count FROM exodus_domain_events`;

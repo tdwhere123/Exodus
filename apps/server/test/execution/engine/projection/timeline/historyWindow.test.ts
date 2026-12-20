@@ -36,7 +36,7 @@ import { projectTurnItemForWire } from "../../../../../src/execution/engine/hist
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
-import * as EventStore from "../../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   encodeThreadPayload,
   encodeTurnItemPayload,
@@ -357,9 +357,9 @@ function run(
 const commit = Effect.fn("ThreadFindTest.commit")(function* (
   events: readonly OrchestrationV2DomainEvent[],
 ) {
-  const store = yield* EventStore.EventStoreV2;
+  const store = yield* EventStore.OrchestrationEventStore;
   const projection = yield* ProjectionStore.ProjectionStoreV2;
-  yield* store.append({ events });
+  yield* store.appendAgentEvents({ events });
   yield* Effect.forEach(events, projection.apply, { discard: true });
 });
 const putItems = (items: readonly OrchestrationV2TurnItem[], version = "initial") =>

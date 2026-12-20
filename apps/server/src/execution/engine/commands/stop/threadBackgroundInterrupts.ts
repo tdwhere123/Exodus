@@ -8,7 +8,7 @@ import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2Pendin
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 
 export const threadBackgroundInterrupts = Effect.fn("Orchestrator.threadBackgroundInterrupts")(
@@ -37,7 +37,7 @@ export const threadBackgroundInterrupts = Effect.fn("Orchestrator.threadBackgrou
         latest.set(turn.providerThreadId, { turn, ordinal });
       }
     }
-    const effects: PendingOrchestrationEffectV2[] = [];
+    const effects: PendingExecutionEffect[] = [];
     for (const { turn } of latest.values()) {
       const sessionId = projection.providerThreads.find(
         (thread) => thread.id === turn.providerThreadId,

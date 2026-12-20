@@ -48,7 +48,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as NativeEvents from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { readPage as readDomainEventPage } from "../../../src/platform/sqlite/DomainEvents.ts";
@@ -99,7 +98,7 @@ const testLayer = Layer.unwrap(
     });
     const authorization = layerSourceAuthorizationWithFolders(folders);
     const native = EventSink.layer.pipe(
-      Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
+      Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
     );
     const domains = Layer.mergeAll(
       admissionLayer,

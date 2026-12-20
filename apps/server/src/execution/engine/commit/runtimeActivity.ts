@@ -1,3 +1,7 @@
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
+import { NonNegativeInt, PositiveInt } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import type { OrchestrationV2ProviderTurnTokenUsage } from "@exodus/contracts/execution";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
@@ -218,4 +222,63 @@ function interactionTurnItem(
     options: q.options.map((o) => ({ label: o.label, description: o.description })),
   }));
   return { ...base, type: "user_input_request", requestId, questions };
+}
+
+export function buildSettledTokenUsage(
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
+): OrchestrationV2ProviderTurnTokenUsage | undefined {
+  // Billing includes tool continuations and summaries. Only Pi measures the live window.
+  const ctxUsage = event.contextUsage;
+  const used = ctxUsage?.usedTokens;
+  const inTok = event.tokenUsage?.inputTokens;
+  const outTok = event.tokenUsage?.outputTokens;
+  if (used === undefined) return undefined;
+  return {
+    usedTokens: NonNegativeInt.make(used),
+    ...(ctxUsage?.maxTokens !== undefined
+      ? { maxTokens: NonNegativeInt.make(ctxUsage.maxTokens) }
+      : {}),
+    ...(ctxUsage?.autoCompactThreshold !== undefined
+      ? { autoCompactThreshold: PositiveInt.make(Math.max(1, ctxUsage.autoCompactThreshold)) }
+      : {}),
+    ...(ctxUsage?.promptCacheTtlMs !== undefined
+      ? { promptCacheTtlMs: PositiveInt.make(Math.max(1, ctxUsage.promptCacheTtlMs)) }
+      : {}),
+    ...(ctxUsage?.promptCacheExpiresAt !== undefined
+      ? { promptCacheExpiresAt: ctxUsage.promptCacheExpiresAt }
+      : {}),
+    ...(inTok !== undefined ? { inputTokens: inTok } : {}),
+    ...(outTok !== undefined ? { outputTokens: outTok } : {}),
+    ...(event.tokenUsage?.cachedInputTokens !== undefined
+      ? { cachedInputTokens: event.tokenUsage.cachedInputTokens }
+      : {}),
+    ...(event.tokenUsage?.reasoningTokens !== undefined
+      ? { reasoningOutputTokens: event.tokenUsage.reasoningTokens }
+      : {}),
+    updatedAt: DateTime.formatIso(event.timestamp),
+  };
+}
+function runtimeFailure(event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>) {
+  return makeProviderFailure({
+    message: event.errorMessage ?? "Turn failed",
+    class: "provider_error",
+  });
+}
+
+/** Run finalization consumes this control only after commit has ingested the native event. */
+export function runtimeTurnTerminal(
+  event: Extract<ProviderAdapterV2Event, { readonly type: "turn.settled" }>,
+): Extract<ProviderAdapterV2Event, { readonly type: "turn.terminal" }> {
+  const base = {
+    type: "turn.terminal" as const,
+    driver: event.driver,
+    providerThreadId: event.providerThreadId,
+    providerTurnId: event.providerTurnId,
+    runOrdinal: event.runOrdinal,
+    failureItemOrdinal: event.failureItemOrdinal,
+    threadDisposition: "reusable" as const,
+  };
+  return event.outcome === "failed"
+    ? { ...base, status: "failed", failure: runtimeFailure(event) }
+    : { ...base, status: event.outcome, failure: null };
 }

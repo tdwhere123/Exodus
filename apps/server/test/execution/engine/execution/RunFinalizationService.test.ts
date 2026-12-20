@@ -487,7 +487,7 @@ it.effect(
       const scopeId = CheckpointScopeId.make("scope-scratch-finalize");
       const runId = RunId.make("run-scratch-finalize");
       yield* sql`
-      INSERT INTO projection_projects (
+      INSERT INTO exodus_projects (
         project_id, title, workspace_root, has_custom_title, auto_pull,
         scripts_json, tracked_folders_json, created_at, updated_at
       ) VALUES (

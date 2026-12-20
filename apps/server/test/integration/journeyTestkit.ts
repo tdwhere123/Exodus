@@ -47,10 +47,9 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";
 import { OrchestratorV2 } from "../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EventSink from "../../src/execution/engine/commit/EventSink.ts";
-import * as CommandReceiptStore from "../../src/execution/engine/journal/CommandReceiptStore.ts";
-import * as EffectOutbox from "../../src/execution/engine/journal/EffectOutbox.ts";
-import * as AgentEventStore from "../../src/execution/engine/journal/EventStore.ts";
-import * as TurnItemPositionStore from "../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as CommandReceiptStore from "../../src/execution/kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../src/execution/outbox/EffectOutbox.ts";
+import * as TurnItemPositionStore from "../../src/execution/kernel/TurnItemPositionStore.ts";
 import * as ProjectStore from "../../src/workspace/project/store/ProjectStore.ts";
 import * as TaskFolderStore from "../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../../src/workspace/files/fs/WorkspaceFolders.ts";
@@ -291,7 +290,7 @@ export const seedProject = Effect.fn("JourneyTestkit.seedProject")(function* (in
   const sql = yield* SqlClient.SqlClient;
   yield* fs.makeDirectory(input.workspaceRoot, { recursive: true });
   yield* sql`
-    INSERT OR IGNORE INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    INSERT OR IGNORE INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${input.projectId}, ${input.title ?? input.projectId}, ${input.workspaceRoot}, '[]', ${JOURNEY_TIME}, ${JOURNEY_TIME})
   `;
 });
@@ -565,12 +564,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         StartupBarriers.layer,
       ).pipe(Layer.provideMerge(baseEnv));
 
-      const eventSinkLayer = EventSink.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(AgentEventStore.layerFromOrchestrationEventStore, ProjectionStore.layer),
-        ),
-        Layer.provideMerge(stores),
-      );
+      const eventSinkLayer = EventSink.layer.pipe(Layer.provideMerge(stores));
       const personas = PersonaDocuments.initializedLayer.pipe(Layer.provideMerge(baseEnv));
       const personaVersions = layerSnapshotPersonaVersions.pipe(Layer.provideMerge(personas));
       const admission = CommandAdmission.layer.pipe(

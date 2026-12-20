@@ -543,7 +543,7 @@ export const revalidateWorkerTarget = Effect.fn("WorkerAdmission.revalidateTarge
   const sql = yield* SqlClient.SqlClient;
   if (target.projectId !== null) {
     const [project] = yield* sql`
-      SELECT 1 FROM projection_projects
+      SELECT 1 FROM exodus_projects
       WHERE project_id = ${target.projectId} AND workspace_root = ${target.projectRoot}
         AND deleted_at IS NULL AND archived_at IS NULL
     `;

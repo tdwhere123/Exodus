@@ -1,5 +1,27 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusIndex1Ddl = [
+  `CREATE UNIQUE INDEX idx_exodus_domain_events_stream_version ON exodus_domain_events(aggregate_kind, stream_id, stream_version)`,
+  `CREATE INDEX idx_exodus_domain_events_stream_sequence ON exodus_domain_events(aggregate_kind, stream_id, sequence)`,
+  `CREATE INDEX idx_exodus_domain_events_command_id ON exodus_domain_events(command_id)`,
+  `CREATE INDEX idx_exodus_domain_events_application_sequence ON exodus_domain_events(application_event_version, sequence)`,
+  `CREATE INDEX idx_exodus_domain_events_application_high_water
+    ON exodus_domain_events(sequence)
+    WHERE aggregate_kind = 'project'
+      OR (application_event_version = 2 AND aggregate_kind = 'thread')
+  `,
+  `CREATE INDEX idx_exodus_domain_events_agent_stream_sequence
+    ON exodus_domain_events(stream_id, sequence)
+    WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+  `,
+  `CREATE INDEX exodus_domain_events_v2_created_threads_idx
+    ON exodus_domain_events(stream_id)
+    WHERE application_event_version = 2
+      AND aggregate_kind = 'thread'
+      AND event_type = 'thread.created'
+  `,
+  `CREATE INDEX idx_exodus_domain_events_exodus_sequence
+    ON exodus_domain_events(sequence) WHERE aggregate_kind = 'exodus'
+  `,
   `CREATE INDEX exodus_remote_worker_notices_pending_idx ON exodus_remote_worker_notices(created_at, notice_id) WHERE delivered_at IS NULL`,
   `CREATE UNIQUE INDEX exodus_runs_thread_ordinal_idx ON exodus_runs(thread_id, ordinal)`,
   `CREATE INDEX exodus_runs_provider_thread_idx ON exodus_runs(provider_thread_id)`,
@@ -100,6 +122,10 @@ export const exodusIndex1Ddl = [
   `CREATE INDEX exodus_compaction_records_conversation_idx
     ON exodus_compaction_records (conversation_id, binding_id, created_at DESC)
   `,
+  `CREATE INDEX exodus_handoff_evidence_thread_idx ON exodus_handoff_evidence(thread_id) WHERE thread_id IS NOT NULL`,
+  `CREATE INDEX exodus_handoff_evidence_source_thread_status_idx ON exodus_handoff_evidence(source_thread_id, status) WHERE source_thread_id IS NOT NULL`,
+  `CREATE INDEX exodus_handoff_evidence_target_thread_idx ON exodus_handoff_evidence(target_thread_id, status) WHERE target_thread_id IS NOT NULL`,
+  `CREATE INDEX exodus_handoff_evidence_fork_idx ON exodus_handoff_evidence(target_thread_id) WHERE type = 'fork'`,
   `CREATE INDEX exodus_handoff_evidence_target_binding_idx
     ON exodus_handoff_evidence (target_binding_id, created_at DESC)
   `,

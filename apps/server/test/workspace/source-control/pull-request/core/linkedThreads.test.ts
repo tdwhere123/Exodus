@@ -140,7 +140,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, scripts_json, created_at, updated_at
         ) VALUES ('project-1', 'Project', '/tmp/project', '[]', ${createdAt}, ${createdAt})
       `;

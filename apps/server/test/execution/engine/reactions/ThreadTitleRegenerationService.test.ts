@@ -31,8 +31,8 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as TextGeneration from "../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import { mainCaller, seedMainBot } from "../../../access/session/Authorization.testkit.ts";
 
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -348,7 +348,7 @@ describe("ThreadTitleRegenerationService", () => {
         const harness = makeHarness();
         yield* Effect.gen(function* () {
           const threads = yield* ThreadManagement.ThreadManagementService;
-          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const outbox = yield* EffectOutbox.ExecutionOutbox;
           const titles = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
           const threadId = yield* createThread({
             command: "protected-title:create",
@@ -395,7 +395,7 @@ describe("ThreadTitleRegenerationService", () => {
       const harness = makeHarness();
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagement.ThreadManagementService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         // An MCP launch names the thread, or leaves a placeholder, and sends no message.
         for (const [key, title, titleRenamed, compactFirst, expectedTitle, generates] of [
           [
@@ -478,7 +478,7 @@ describe("ThreadTitleRegenerationService", () => {
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagement.ThreadManagementService;
         const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const prefix = "thread:title:renamed-fork";
         const { sourceThreadId, forkRunId, forkThreadId } = yield* forkSeededSource(prefix);
         const rename = (key: string, threadId: ThreadId, title: string) =>
@@ -593,7 +593,7 @@ describe("ThreadTitleRegenerationService", () => {
       const harness = makeHarness();
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagement.ThreadManagementService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const threadId = yield* createThread({
           command: "command:title:arm:create",
           thread: "thread:title:arm",
@@ -699,7 +699,7 @@ describe("ThreadTitleRegenerationService", () => {
           const projection = yield* threads.getThreadProjection(threadId);
           assert.equal(projection.thread.title, "Fresh title");
           const completionId = CommandId.make(`${requestId}:title-complete`);
-          const titleEffects = yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+          const titleEffects = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
             completionId,
           );
           assert.deepEqual(
@@ -1012,7 +1012,7 @@ describe("ThreadTitleRegenerationService", () => {
         const threads = yield* ThreadManagement.ThreadManagementService;
         const writer = yield* ThreadTitleWrites;
         const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const threadId = yield* createThread({
           command: "command:title:race:create",
           thread: "thread:title:race",
@@ -1101,7 +1101,7 @@ describe("ThreadTitleRegenerationService", () => {
         assert.isTrue(replay.replayed);
         assert.lengthOf(replay.storedEvents, 1);
         assert.deepEqual(
-          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId),
+          yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(commandId),
           [],
         );
       }).pipe(Effect.provide(harness.layer));

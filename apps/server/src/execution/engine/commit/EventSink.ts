@@ -37,13 +37,13 @@ import { makeEventSinkWrite } from "./EventSinkWrite.ts";
 export { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";
-import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
-import * as EffectOutbox from "../journal/EffectOutbox.ts";
-import * as EventStore from "../journal/EventStore.ts";
+import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
+import * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
-import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 
 // Projecting `provider-thread.updated` also rewrites its app thread's row.
 const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
@@ -95,7 +95,7 @@ export interface EventSinkV2Shape {
     readonly guardPendingRuntimeClosures?: boolean;
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+    readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
   readonly writeIfRunCurrent: (input: {
     readonly guardPendingRuntimeClosures?: boolean;
@@ -110,7 +110,7 @@ export interface EventSinkV2Shape {
       readonly resultId: OrchestrationV2TurnItem["id"];
     };
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    readonly effects?: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+    readonly effects?: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) => Effect.Effect<
     {
       readonly committed: boolean;
@@ -168,23 +168,23 @@ export interface EventSinkV2Shape {
     EventSinkV2Error
   >;
   readonly commitCommand: (input: {
-    readonly resultProof?: CommandReceiptStore.CommandReceiptV2["resultProof"];
+    readonly resultProof?: CommandReceiptStore.ThreadCommandReceipt["resultProof"];
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
     readonly commandType: string;
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+    readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
     readonly execution?: CommandExecutionAssociation;
     readonly cancelUnsettledEffects?: Omit<
-      Parameters<EffectOutbox.EffectOutboxV2Shape["cancelUnsettled"]>[0],
+      Parameters<EffectOutbox.ExecutionOutboxShape["cancelUnsettled"]>[0],
       "threadId"
     >;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
   }) => Effect.Effect<
     {
-      readonly receipt: CommandReceiptStore.CommandReceiptV2;
+      readonly receipt: CommandReceiptStore.ThreadCommandReceipt;
       readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
       readonly committed: boolean;
       readonly cancelledEffectCount: number;
@@ -197,7 +197,7 @@ export interface EventSinkV2Shape {
     readonly commandType: string;
     readonly rejectedAt: DateTime.Utc;
     readonly error: string;
-  }) => Effect.Effect<CommandReceiptStore.CommandReceiptV2, EventSinkV2Error>;
+  }) => Effect.Effect<CommandReceiptStore.ThreadCommandReceipt, EventSinkV2Error>;
   readonly commitProjectCommand: (input: {
     readonly commandId: CommandId;
     readonly projectId: ProjectId;
@@ -205,7 +205,7 @@ export interface EventSinkV2Shape {
     readonly acceptedAt: DateTime.Utc;
     readonly event: UnsequencedProjectEvent;
   }) => Effect.Effect<
-    { readonly receipt: CommandReceiptStore.ProjectCommandReceiptV2; readonly committed: boolean },
+    { readonly receipt: CommandReceiptStore.ProjectCommandReceipt; readonly committed: boolean },
     EventSinkV2Error
   >;
   readonly commitRejectedProjectCommand: (input: {
@@ -214,7 +214,7 @@ export interface EventSinkV2Shape {
     readonly commandType: string;
     readonly rejectedAt: DateTime.Utc;
     readonly error: string;
-  }) => Effect.Effect<CommandReceiptStore.ProjectCommandReceiptV2, EventSinkV2Error>;
+  }) => Effect.Effect<CommandReceiptStore.ProjectCommandReceipt, EventSinkV2Error>;
   readonly stream: (input?: {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
@@ -246,13 +246,13 @@ export const liveDomainEvents = (sink: Pick<EventSinkV2Shape, "latestSequence" |
 const layerBase: Layer.Layer<
   EventSinkV2,
   never,
-  | CommandReceiptStore.CommandReceiptStoreV2
-  | EffectOutbox.EffectOutboxV2
-  | EventStore.EventStoreV2
+  | CommandReceiptStore.CommandReceipts
+  | EffectOutbox.ExecutionOutbox
+  | EventStore.OrchestrationEventStore
   | ProjectionStore.ProjectionStoreV2
   | ProjectStore.ProjectStoreV2
   | SqlClient.SqlClient
-  | TurnItemPositionStore.TurnItemPositionStoreV2
+  | TurnItemPositionStore.TimelinePositions
   | ThreadViewers.ThreadViewers
 > = Layer.effect(
   EventSinkV2,
@@ -260,12 +260,12 @@ const layerBase: Layer.Layer<
     const sql = yield* SqlClient.SqlClient;
     const participants = yield* EventSinkTransactionParticipants;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
-    const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
-    const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
-    const eventStore = yield* EventStore.EventStoreV2;
+    const commandReceipts = yield* CommandReceiptStore.CommandReceipts;
+    const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
+    const eventStore = yield* EventStore.OrchestrationEventStore;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
-    const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
     const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
     const runOutcomes = makeRunOutcomeRecorder((threadId) =>
       // One payload row; unlike the shell, it still resolves a deleted child thread.
@@ -359,8 +359,8 @@ const layerBase: Layer.Layer<
 
     const insertFinalReceipt = Effect.fn("EventSink.insertFinalReceipt")(function* <
       Receipt extends
-        | CommandReceiptStore.CommandReceiptV2
-        | CommandReceiptStore.ProjectCommandReceiptV2,
+        | CommandReceiptStore.ThreadCommandReceipt
+        | CommandReceiptStore.ProjectCommandReceipt,
     >(receipt: Receipt) {
       if (!(yield* commandReceipts.insertIfAbsent(receipt))) {
         // A competing connection cannot insert after BEGIN IMMEDIATE. If an
@@ -404,7 +404,7 @@ const layerBase: Layer.Layer<
               );
             }
             const storedEvents = yield* eventStore
-              .readByCommandId({ commandId: input.commandId })
+              .readAgentEvents({ commandId: input.commandId })
               .pipe(
                 Stream.runCollect,
                 Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> =>
@@ -438,7 +438,7 @@ const layerBase: Layer.Layer<
           if (input.commandType === "thread.fork" && (yield* hasMissingForkSource(input.events))) {
             const receipt = yield* insertFinalReceipt({
               ...receiptIdentity,
-              resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
+              resultSequence: yield* eventStore.latestAgentSequence(input.threadId),
               status: "rejected",
               error: "Cannot fork a missing or deleted thread.",
               resultProof: null,
@@ -457,7 +457,7 @@ const layerBase: Layer.Layer<
               ? input.events
               : yield* updateDelegatedCompletionOnly(input.events, (id) => id === runId),
           );
-          const storedEvents = yield* eventStore.append({
+          const storedEvents = yield* eventStore.appendAgentEvents({
             commandId: input.commandId,
             events: normalized,
           });
@@ -466,7 +466,7 @@ const layerBase: Layer.Layer<
             storedEvents.at(-1)?.sequence ??
             (input.effects.length === 0
               ? undefined
-              : yield* eventStore.latestSequence({ threadId: input.threadId }));
+              : yield* eventStore.latestAgentSequence(input.threadId));
           if (sequence === undefined) {
             return yield* Effect.die(
               new Error(`Command ${input.commandId} produced no orchestration events.`),
@@ -532,8 +532,8 @@ const layerBase: Layer.Layer<
     )(function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const sequence = yield* eventStore.latestSequence({ threadId: input.threadId });
-          const receipt: CommandReceiptStore.CommandReceiptV2 = {
+          const sequence = yield* eventStore.latestAgentSequence(input.threadId);
+          const receipt: CommandReceiptStore.ThreadCommandReceipt = {
             commandId: input.commandId,
             threadId: input.threadId,
             commandType: input.commandType,
@@ -610,7 +610,7 @@ const layerBase: Layer.Layer<
     )(function* (input: Parameters<EventSinkV2Shape["commitRejectedProjectCommand"]>[0]) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const receipt: CommandReceiptStore.ProjectCommandReceiptV2 = {
+          const receipt: CommandReceiptStore.ProjectCommandReceipt = {
             commandId: input.commandId,
             projectId: input.projectId,
             commandType: input.commandType,
@@ -676,9 +676,11 @@ const layerBase: Layer.Layer<
         commitRejectedProjectCommandEffect(input).pipe(mapWriteError(0, input.commandId)),
       stream: (input) => stream(input).pipe(Stream.mapError(mapStreamError(input))),
       latestSequence: (input) =>
-        eventStore.latestSequence(input).pipe(Effect.mapError(mapStreamError(input))),
+        eventStore
+          .latestAgentSequence(input?.threadId)
+          .pipe(Effect.mapError(mapStreamError(input))),
       readByCommandId: (input) =>
-        eventStore.readByCommandId(input).pipe(Stream.mapError(mapStreamError())),
+        eventStore.readAgentEvents(input).pipe(Stream.mapError(mapStreamError())),
     } satisfies EventSinkV2Shape);
   }),
 );
@@ -689,7 +691,7 @@ export const layerFromStores = layerBase;
 export const layer: Layer.Layer<
   EventSinkV2,
   never,
-  EventStore.EventStoreV2 | ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
+  EventStore.OrchestrationEventStore | ProjectionStore.ProjectionStoreV2 | SqlClient.SqlClient
 > = layerBase.pipe(
   Layer.provide(
     Layer.mergeAll(

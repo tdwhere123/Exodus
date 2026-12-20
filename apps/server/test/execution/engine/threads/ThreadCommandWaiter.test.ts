@@ -15,8 +15,8 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { assembleThreadWait } from "../../../../src/execution/engine/threads/management/ThreadCommandWaiter.ts";
@@ -47,7 +47,7 @@ it.effect("reports a wait error when the outbox cannot decode a restart continua
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const service = yield* ThreadManagementService.ThreadManagementService;
     const sql = yield* SqlClient.SqlClient;
     const projectId = ProjectId.make("project:wait-continuation");

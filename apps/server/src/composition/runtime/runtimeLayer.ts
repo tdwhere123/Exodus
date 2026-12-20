@@ -70,15 +70,14 @@ import * as CheckpointCaptureService from "../../execution/engine/checkpoints/Ch
 import * as CheckpointRollbackService from "../../execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
-import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../execution/kernel/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
-import * as EffectOutbox from "../../execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../execution/outbox/EffectOutbox.ts";
 import { makeRichContinuationDispatch } from "./continuation/richContinuationDispatch.ts";
 import { RichContinuationPort } from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
-import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ThreadLinkWrites } from "../../execution/engine/commands/thread/threadLinks.ts";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
@@ -108,7 +107,7 @@ import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/engine/continuity/ThreadForkService.ts";
-import * as TurnItemPositionStore from "../../execution/engine/journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../execution/kernel/TurnItemPositionStore.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { tryReserveOperationWorkspace } from "../../workspace/files/leases/workspaceLease.ts";
@@ -151,12 +150,8 @@ const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
   Layer.provide(layerWorkspaceFoldersProvided),
   Layer.provide(ProjectStore.layer),
 );
-const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
-  Layer.provide(layerEventInfrastructure),
-);
 const layerStores = Layer.mergeAll(
   layerEventInfrastructure,
-  layerEventStoreProvided,
   ProjectionStore.layer,
   ProjectStore.layer,
   CommandReceiptStore.layer,

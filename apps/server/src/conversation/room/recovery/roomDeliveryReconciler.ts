@@ -4,10 +4,10 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import {
-  EffectOutboxV2,
+  ExecutionOutbox,
   settleRecoveredDispatchInTx,
-  type OrchestrationEffectStatusV2,
-} from "../../../execution/engine/journal/EffectOutbox.ts";
+  type ExecutionEffectStatus,
+} from "../../../execution/outbox/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { admissionEffectCommandId } from "../../../execution/binding/DispatchEffect.ts";
 import { readInternalReceipt, readReceipt } from "../../../protocol/command/CommandReceipts.ts";
@@ -22,7 +22,7 @@ import {
 
 type RoomEffect = {
   readonly id: string;
-  readonly status: OrchestrationEffectStatusV2;
+  readonly status: ExecutionEffectStatus;
   readonly held: number;
 };
 
@@ -141,7 +141,7 @@ const reconcileOne = Effect.fn("RoomDeliveryReconciler.reconcileOne")(function* 
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
-  const outbox = yield* EffectOutboxV2;
+  const outbox = yield* ExecutionOutbox;
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {
       const delivery = yield* readRoomDelivery({ commandId });

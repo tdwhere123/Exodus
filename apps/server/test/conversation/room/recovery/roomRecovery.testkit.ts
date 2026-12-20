@@ -29,7 +29,7 @@ import { ProviderTurnControlServiceV2 } from "../../../../src/execution/engine/e
 import { ProviderTurnStartServiceV2 } from "../../../../src/execution/engine/execution/ProviderTurnStartService.ts";
 import { RunFinalizationService } from "../../../../src/execution/engine/execution/RunFinalizationService.ts";
 import { RuntimeRequestServiceV2 } from "../../../../src/execution/engine/execution/RuntimeRequestService.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -215,7 +215,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   const send = yield* BindingSend;
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
-  const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const outbox = yield* EffectOutbox.ExecutionOutbox;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const layerDispatchDependencies = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, sql),
@@ -251,6 +251,6 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   );
   return yield* EffectWorker.OrchestrationEffectWorkerV2.use((worker) => worker.runOnce()).pipe(
     Effect.provide(EffectWorker.layerWithOptions().pipe(Layer.provide(executor))),
-    Effect.provideService(EffectOutbox.EffectOutboxV2, outbox),
+    Effect.provideService(EffectOutbox.ExecutionOutbox, outbox),
   );
 });

@@ -43,7 +43,7 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
       AND (
         binding.project_id IS NULL OR (
           thread.project_id = binding.project_id AND EXISTS (
-            SELECT 1 FROM projection_projects AS project
+            SELECT 1 FROM exodus_projects AS project
             WHERE project.project_id = binding.project_id
               AND project.deleted_at IS NULL AND project.archived_at IS NULL
           )

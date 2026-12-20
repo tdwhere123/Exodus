@@ -17,7 +17,7 @@ export class TurnItemPositionStoreError extends Schema.TaggedError<TurnItemPosit
 
 const isTurnItemPositionStoreError = Schema.is(TurnItemPositionStoreError);
 
-export interface TurnItemPositionStoreV2Shape {
+export interface TimelinePositionsShape {
   readonly allocate: (input: {
     readonly threadId: ThreadId;
     readonly turnItemId: TurnItemId;
@@ -34,17 +34,16 @@ export interface TurnItemPositionStoreV2Shape {
   ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
 }
 
-export class TurnItemPositionStoreV2 extends Context.Service<
-  TurnItemPositionStoreV2,
-  TurnItemPositionStoreV2Shape
->()("@exodus/server/execution/engine/journal/TurnItemPositionStore/TurnItemPositionStoreV2") {}
+export class TimelinePositions extends Context.Service<TimelinePositions, TimelinePositionsShape>()(
+  "@exodus/server/execution/kernel/TurnItemPositionStore/TimelinePositions",
+) {}
 
-export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlClient> = Layer.effect(
-  TurnItemPositionStoreV2,
+export const layer: Layer.Layer<TimelinePositions, never, SqlClient.SqlClient> = Layer.effect(
+  TimelinePositions,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    const allocate: TurnItemPositionStoreV2Shape["allocate"] =
+    const allocate: TimelinePositionsShape["allocate"] =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(
         function* ({
@@ -57,7 +56,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
         }) {
           const existing = yield* sql<{ readonly ordinal: number }>`
           SELECT ordinal
-          FROM orchestration_v2_turn_item_positions
+          FROM exodus_timeline_positions
           WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId}
           LIMIT 1
         `;
@@ -84,10 +83,10 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
               return current;
             }
             yield* sql`
-            UPDATE orchestration_v2_turn_item_positions
+            UPDATE exodus_timeline_positions
             SET ordinal = (
               SELECT COALESCE(MAX(ordinal), ${lowerBound}) + 1
-              FROM orchestration_v2_turn_item_positions
+              FROM exodus_timeline_positions
               WHERE thread_id = ${threadId}
                 AND ordinal >= ${lowerBound}
                 AND ordinal <= ${upperBound}
@@ -96,7 +95,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           `;
           } else {
             yield* sql`
-            INSERT INTO orchestration_v2_turn_item_positions (thread_id, turn_item_id, ordinal)
+            INSERT INTO exodus_timeline_positions (thread_id, turn_item_id, ordinal)
             SELECT
               ${threadId},
               ${turnItemId},
@@ -105,7 +104,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
                   ? sql`CASE WHEN COALESCE(MIN(ordinal), ${upperBound}) > ${lowerBound} THEN ${lowerBound} ELSE MAX(ordinal) + 1 END`
                   : sql`COALESCE(MAX(ordinal), ${lowerBound}) + 1`
               }
-            FROM orchestration_v2_turn_item_positions
+            FROM exodus_timeline_positions
             WHERE thread_id = ${threadId}
               AND ordinal >= ${lowerBound}
               AND ordinal <= ${upperBound}
@@ -114,7 +113,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           }
           const rows = yield* sql<{ readonly ordinal: number }>`
           SELECT ordinal
-          FROM orchestration_v2_turn_item_positions
+          FROM exodus_timeline_positions
           WHERE thread_id = ${threadId} AND turn_item_id = ${turnItemId}
           LIMIT 1
         `;
@@ -138,7 +137,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           ),
       );
 
-    return TurnItemPositionStoreV2.of({
+    return TimelinePositions.of({
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
       normalize: Effect.fnUntraced(function* (item, runOrdinal) {

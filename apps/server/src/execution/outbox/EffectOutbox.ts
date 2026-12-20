@@ -13,18 +13,18 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
+import { HOUR_MS, registerInterval } from "../../platform/clock/scheduledWork.ts";
 import {
   reconcileEffectsAfterProcessLoss,
   reconcileNativeEffectsInTx,
-} from "../../recovery/nativeEffectRecovery.ts";
+} from "../recovery/nativeEffectRecovery.ts";
 import {
   restartContinuationPredicate,
   transitionEffectInTx,
   type TerminalEffectOutcome,
 } from "./effectOutboxWrites.ts";
 import {
-  OrchestrationEffectRequestV2,
+  ExecutionEffectRequest,
   PROCESS_BOUND_EFFECT_TYPES,
   RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
   REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
@@ -32,30 +32,30 @@ import {
 
 export {
   EFFECT_RECOVERY_CLASS,
-  OrchestrationEffectRequestV2,
+  ExecutionEffectRequest,
   PROCESS_BOUND_EFFECT_TYPES,
   type EffectRecoveryClass,
 } from "./effectRequests.ts";
 
-export const OrchestrationEffectStatusV2 = Schema.Literals([
+export const ExecutionEffectStatus = Schema.Literals([
   "pending",
   "running",
   "succeeded",
   "failed",
   "cancelled",
 ]);
-export type OrchestrationEffectStatusV2 = typeof OrchestrationEffectStatusV2.Type;
+export type ExecutionEffectStatus = typeof ExecutionEffectStatus.Type;
 
 /** Receipts deduplicate retries, and restart re-enqueues need far less than a week. Retain failed rows to keep deleted-thread worktrees. */
 export const SETTLED_EFFECT_RETENTION = Duration.days(7);
 const PRUNE_BATCH_SIZE = 500;
 
-export interface OrchestrationEffectV2 {
+export interface ExecutionEffect {
   readonly id: string;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
-  readonly request: OrchestrationEffectRequestV2;
-  readonly status: OrchestrationEffectStatusV2;
+  readonly request: ExecutionEffectRequest;
+  readonly status: ExecutionEffectStatus;
   readonly outcomeCode: EffectOutboxOutcomeCode | null;
   readonly attemptCount: number;
   readonly availableAt: string;
@@ -66,11 +66,11 @@ export interface OrchestrationEffectV2 {
   readonly lastError: string | null;
 }
 
-export interface PendingOrchestrationEffectV2 {
+export interface PendingExecutionEffect {
   readonly id: string;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
-  readonly request: OrchestrationEffectRequestV2;
+  readonly request: ExecutionEffectRequest;
   readonly availableAt?: DateTime.Utc;
   /** Only the startup scan of a still-open, undelivered cohort may reopen an exhausted wake. */
   readonly recoverCompletion?: true;
@@ -115,7 +115,7 @@ type RecoveredDispatchOutcome = Exclude<TerminalEffectOutcome, { status: "failed
 // the already observed dispatch in the same transaction; it never proves delivery.
 export const settleRecoveredDispatchInTx = Effect.fn("EffectOutbox.settleRecoveredDispatch")(
   function* (
-    effect: { readonly id: string; readonly status: OrchestrationEffectStatusV2 } | undefined,
+    effect: { readonly id: string; readonly status: ExecutionEffectStatus } | undefined,
     outcome: RecoveredDispatchOutcome,
   ) {
     if (effect === undefined || effect.status === "succeeded") return;
@@ -144,23 +144,23 @@ export const settleRecoveredDispatchInTx = Effect.fn("EffectOutbox.settleRecover
   },
 );
 
-export interface EffectOutboxV2Shape {
+export interface ExecutionOutboxShape {
   readonly awaitAvailable: Effect.Effect<void>;
   readonly notifyAvailable: (count?: number) => Effect.Effect<void>;
   /** Persist rows only. Notify workers after the surrounding transaction commits. */
   readonly enqueue: (
-    effects: ReadonlyArray<PendingOrchestrationEffectV2>,
+    effects: ReadonlyArray<PendingExecutionEffect>,
   ) => Effect.Effect<void, EffectOutboxError>;
   readonly get: (
     effectId: string,
-  ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
+  ) => Effect.Effect<Option.Option<ExecutionEffect>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionEffect>, EffectOutboxError>;
   readonly cancelUnsettled: (input: {
     readonly runId?: RunId;
     readonly threadId: ThreadId;
-    readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+    readonly effectTypes: ReadonlyArray<ExecutionEffectRequest["type"]>;
     readonly reason: string;
     readonly outcomeCode?: "cancelled" | "denied" | "unknown_native_effect";
   }) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
@@ -182,7 +182,7 @@ export interface EffectOutboxV2Shape {
     readonly workerId: string;
     readonly excludeRestartContinuations?: boolean;
     readonly maxRunningTitleGenerations?: number;
-  }) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
+  }) => Effect.Effect<Option.Option<ExecutionEffect>, EffectOutboxError>;
   readonly nextClaimableAt: (input?: {
     readonly maxRunningTitleGenerations?: number;
   }) => Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
@@ -212,8 +212,8 @@ export interface EffectOutboxV2Shape {
   readonly pruneSettled: Effect.Effect<number, EffectOutboxError>;
 }
 
-export class EffectOutboxV2 extends Context.Service<EffectOutboxV2, EffectOutboxV2Shape>()(
-  "@exodus/server/execution/engine/journal/EffectOutbox/EffectOutboxV2",
+export class ExecutionOutbox extends Context.Service<ExecutionOutbox, ExecutionOutboxShape>()(
+  "@exodus/server/execution/outbox/EffectOutbox/ExecutionOutbox",
 ) {}
 
 type EffectRow = {
@@ -233,10 +233,8 @@ type EffectRow = {
   readonly last_error: string | null;
 };
 
-const encodeRequest = Schema.encodeSync(Schema.fromJsonString(OrchestrationEffectRequestV2));
-const decodeRequest = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationEffectRequestV2),
-);
+const encodeRequest = Schema.encodeSync(Schema.fromJsonString(ExecutionEffectRequest));
+const decodeRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ExecutionEffectRequest));
 const decodeOutcomeCode = Schema.decodeUnknownEffect(Schema.NullOr(EffectOutboxOutcomeCode));
 
 const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
@@ -263,7 +261,7 @@ const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
     commandId: CommandId.make(row.command_id),
     threadId: ThreadId.make(row.thread_id),
     request,
-    status: row.status as OrchestrationEffectStatusV2,
+    status: row.status as ExecutionEffectStatus,
     outcomeCode,
     attemptCount: row.attempt_count,
     availableAt: row.available_at,
@@ -272,11 +270,11 @@ const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
     lastError: row.last_error,
-  } satisfies OrchestrationEffectV2;
+  } satisfies ExecutionEffect;
 });
 
-export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = Layer.effect(
-  EffectOutboxV2,
+export const layer: Layer.Layer<ExecutionOutbox, never, SqlClient.SqlClient> = Layer.effect(
+  ExecutionOutbox,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const available = yield* Queue.dropping<void>(64);
@@ -384,7 +382,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       return rows.length === 1;
     });
 
-    const service: EffectOutboxV2Shape = {
+    const service: ExecutionOutboxShape = {
       enqueue: Effect.fn("EffectOutbox.enqueue")(
         function* (effects) {
           const now = yield* DateTime.now;

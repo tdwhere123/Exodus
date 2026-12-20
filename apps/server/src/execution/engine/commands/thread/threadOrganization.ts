@@ -23,7 +23,7 @@ import type * as Ref from "effect/Ref";
 
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection, makeCommandEvent } from "../router/context.ts";
 import {
@@ -293,7 +293,7 @@ export interface ThreadOrganizationCommandDeps {
   readonly dispatchRuntimeRequestRespond: (
     command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchQueuedRunCancel: (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-run.cancel" }>,
@@ -320,7 +320,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
   const validateAndPrepareSettle = Effect.fnUntraced(function* (
     command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.settle" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* loadCommandProjection(projectionStore, command, [
       "runs",
@@ -485,7 +485,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     command: ThreadAvailabilityMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     if (thread.archivedAt !== null) {
       return yield* rejectDispatch(command, `Thread ${command.threadId} is archived.`);

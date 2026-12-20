@@ -21,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import {
   type CommandDispatchContext,
@@ -507,7 +507,7 @@ export function makeMessageRunStart(
             providerSessionId: session.id,
             detail: detachDetail,
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     }
     const pendingEffect = {
@@ -515,7 +515,7 @@ export function makeMessageRunStart(
       commandId: command.commandId,
       threadId: command.threadId,
       request: { type: "provider-turn.start", runId },
-    } satisfies PendingOrchestrationEffectV2;
+    } satisfies PendingExecutionEffect;
     if (!deferred) {
       yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
     }

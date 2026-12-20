@@ -24,7 +24,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { TurnItemPositionStoreV2 } from "../../execution/engine/journal/TurnItemPositionStore.ts";
+import type { TimelinePositions } from "../../execution/kernel/TurnItemPositionStore.ts";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { authorizePinnedSource } from "../../execution/context/dynamicContext.ts";
@@ -218,7 +218,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
   "ExodusForkBringBack.appendPassiveOriginCitation",
 )(function* (
   sql: SqlClient.SqlClient,
-  positions: TurnItemPositionStoreV2["Service"],
+  positions: TimelinePositions["Service"],
   input: {
     readonly bringBackId: string;
     readonly fork: ForkProjection;
@@ -320,7 +320,7 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
   function* (
     envelope: CommandEnvelope<typeof ForkBringBackConclusionCommand>,
     authorization: SourceAuthorization["Service"],
-    positions: TurnItemPositionStoreV2["Service"],
+    positions: TimelinePositions["Service"],
   ) {
     const payload = yield* decodePayload(envelope.payload).pipe(
       Effect.mapError(() => targetInvalidated),

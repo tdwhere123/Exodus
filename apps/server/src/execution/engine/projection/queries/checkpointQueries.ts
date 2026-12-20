@@ -172,18 +172,97 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
       decode: (payload) => decodeCheckpointPayload(payload),
     },
     {
-      name: "orchestration_v2_projection_context_handoffs",
+      name: "exodus_handoff_evidence",
       id: "context_handoff_id",
       decode: (payload) => decodeContextHandoffPayload(payload),
     },
     {
-      name: "orchestration_v2_projection_context_transfers",
+      name: "exodus_handoff_evidence",
       id: "context_transfer_id",
       decode: (payload) => decodeContextTransferPayload(payload),
     },
   ];
   return tables;
 }
+const findUnreadableThreadIds = Effect.fn("ProjectionStore.getUnreadableThreadIds")(
+  function* (sql: SqlClient.SqlClient) {
+    const actualThreadIds = new Set<ThreadId>();
+    const unreadable = new Set<ThreadId>();
+    const forkChildren = new Map<ThreadId, Array<ThreadId>>();
+    const tables = checkpointValidationTables(forkChildren);
+    const pageSize = 500;
+    for (const table of tables) {
+      const isTransfer = table.id === "context_transfer_id";
+      let afterRowId = 0;
+      while (true) {
+        const rows = yield* sql<{
+          readonly row_id: number;
+          readonly entity_id: string;
+          readonly thread_id: string | null;
+          readonly target_thread_id: string | null;
+          readonly payload_json: string;
+        }>`
+              SELECT rowid AS row_id, ${sql(table.id)} AS entity_id,
+                ${sql(isTransfer ? "source_thread_id" : "thread_id")} AS thread_id,
+                ${isTransfer ? sql`target_thread_id` : sql`NULL`} AS target_thread_id,
+                payload_json
+              FROM ${sql(table.name)}
+              WHERE rowid > ${afterRowId}
+                ${table.name === "exodus_handoff_evidence" ? sql`AND ${sql(table.id)} IS NOT NULL` : sql``}
+              ORDER BY rowid ASC LIMIT ${pageSize}
+            `;
+        for (const row of rows) {
+          if (table.name === "orchestration_v2_projection_threads") {
+            actualThreadIds.add(ThreadId.make(row.entity_id));
+          }
+          const decoded = yield* Effect.exit(
+            Effect.suspend(() => table.decode(row.payload_json, row.entity_id)),
+          );
+          if (decoded._tag === "Success") continue;
+          if (table.name === "orchestration_v2_projection_provider_sessions") {
+            const bindings = yield* sql<{ readonly thread_id: string }>`
+                  SELECT thread_id FROM orchestration_v2_projection_provider_session_bindings
+                  WHERE provider_session_id = ${row.entity_id}
+                `;
+            for (const binding of bindings) unreadable.add(ThreadId.make(binding.thread_id));
+          } else {
+            if (row.thread_id !== null) unreadable.add(ThreadId.make(row.thread_id));
+            if (row.target_thread_id !== null) unreadable.add(ThreadId.make(row.target_thread_id));
+          }
+          if (table.name === "orchestration_v2_projection_provider_threads") {
+            const owners = yield* sql<{ readonly thread_id: string }>`
+                  SELECT thread_id FROM orchestration_v2_projection_nodes
+                  WHERE node_id = (
+                    SELECT owner_node_id FROM orchestration_v2_projection_provider_threads
+                    WHERE provider_thread_id = ${row.entity_id}
+                  )
+                  UNION
+                  SELECT thread_id FROM orchestration_v2_projection_subagents
+                  WHERE provider_thread_id = ${row.entity_id}
+                `;
+            for (const owner of owners) unreadable.add(ThreadId.make(owner.thread_id));
+          }
+        }
+        if (rows.length < pageSize) break;
+        afterRowId = rows[rows.length - 1]!.row_id;
+        yield* Effect.yieldNow;
+      }
+    }
+    const pending = [
+      ...unreadable,
+      ...[...forkChildren.keys()].filter((sourceId) => !actualThreadIds.has(sourceId)),
+    ];
+    for (let index = 0; index < pending.length; index += 1) {
+      for (const childId of forkChildren.get(pending[index]!) ?? []) {
+        if (unreadable.has(childId)) continue;
+        unreadable.add(childId);
+        pending.push(childId);
+      }
+    }
+    return [...unreadable].filter((threadId) => actualThreadIds.has(threadId)).sort();
+  },
+  Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+);
 
 export function makeCheckpointQueries(deps: {
   readonly sql: SqlClient.SqlClient;
@@ -453,90 +532,10 @@ export function makeCheckpointQueries(deps: {
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
 
-  const getUnreadableThreadIds = Effect.fn("ProjectionStore.getUnreadableThreadIds")(
-    function* () {
-      const actualThreadIds = new Set<ThreadId>();
-      const unreadable = new Set<ThreadId>();
-      const forkChildren = new Map<ThreadId, Array<ThreadId>>();
-      const tables = checkpointValidationTables(forkChildren);
-      const pageSize = 500;
-      for (const table of tables) {
-        const isTransfer = table.name === "orchestration_v2_projection_context_transfers";
-        let afterRowId = 0;
-        while (true) {
-          const rows = yield* sql<{
-            readonly row_id: number;
-            readonly entity_id: string;
-            readonly thread_id: string | null;
-            readonly target_thread_id: string | null;
-            readonly payload_json: string;
-          }>`
-              SELECT rowid AS row_id, ${sql(table.id)} AS entity_id,
-                ${sql(isTransfer ? "source_thread_id" : "thread_id")} AS thread_id,
-                ${isTransfer ? sql`target_thread_id` : sql`NULL`} AS target_thread_id,
-                payload_json
-              FROM ${sql(table.name)}
-              WHERE rowid > ${afterRowId}
-              ORDER BY rowid ASC LIMIT ${pageSize}
-            `;
-          for (const row of rows) {
-            if (table.name === "orchestration_v2_projection_threads") {
-              actualThreadIds.add(ThreadId.make(row.entity_id));
-            }
-            const decoded = yield* Effect.exit(
-              Effect.suspend(() => table.decode(row.payload_json, row.entity_id)),
-            );
-            if (decoded._tag === "Success") continue;
-            if (table.name === "orchestration_v2_projection_provider_sessions") {
-              const bindings = yield* sql<{ readonly thread_id: string }>`
-                  SELECT thread_id FROM orchestration_v2_projection_provider_session_bindings
-                  WHERE provider_session_id = ${row.entity_id}
-                `;
-              for (const binding of bindings) unreadable.add(ThreadId.make(binding.thread_id));
-            } else {
-              if (row.thread_id !== null) unreadable.add(ThreadId.make(row.thread_id));
-              if (row.target_thread_id !== null)
-                unreadable.add(ThreadId.make(row.target_thread_id));
-            }
-            if (table.name === "orchestration_v2_projection_provider_threads") {
-              const owners = yield* sql<{ readonly thread_id: string }>`
-                  SELECT thread_id FROM orchestration_v2_projection_nodes
-                  WHERE node_id = (
-                    SELECT owner_node_id FROM orchestration_v2_projection_provider_threads
-                    WHERE provider_thread_id = ${row.entity_id}
-                  )
-                  UNION
-                  SELECT thread_id FROM orchestration_v2_projection_subagents
-                  WHERE provider_thread_id = ${row.entity_id}
-                `;
-              for (const owner of owners) unreadable.add(ThreadId.make(owner.thread_id));
-            }
-          }
-          if (rows.length < pageSize) break;
-          afterRowId = rows[rows.length - 1]!.row_id;
-          yield* Effect.yieldNow;
-        }
-      }
-      const pending = [
-        ...unreadable,
-        ...[...forkChildren.keys()].filter((sourceId) => !actualThreadIds.has(sourceId)),
-      ];
-      for (let index = 0; index < pending.length; index += 1) {
-        for (const childId of forkChildren.get(pending[index]!) ?? []) {
-          if (unreadable.has(childId)) continue;
-          unreadable.add(childId);
-          pending.push(childId);
-        }
-      }
-      return [...unreadable].filter((threadId) => actualThreadIds.has(threadId)).sort();
-    },
-    Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
-  );
-
   return {
     getCheckpointContext,
     getCheckpointCaptureContext,
     getCheckpointRollbackContext,
-    getUnreadableThreadIds,
+    getUnreadableThreadIds: () => findUnreadableThreadIds(sql),
   };
 }

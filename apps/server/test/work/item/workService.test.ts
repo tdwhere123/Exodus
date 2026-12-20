@@ -590,7 +590,7 @@ it.effect(
         )
       `;
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectB}, 'Project B', '/tmp/project-b', '[]', ${now}, ${now})
       `;
 
@@ -758,7 +758,7 @@ it.effect(
         WHERE bot_id IN (${mainCaller.botId}, ${otherBotId})
       `;
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES
           (${projectA}, 'Project A', ${projectRoot}, '[]', ${now}, ${now}),
           (${projectB}, 'Project B', ${projectRoot}, '[]', ${now}, ${now})

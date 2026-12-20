@@ -27,7 +27,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
+import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionStoreV2,
   ProjectionStoreV2Error,
@@ -75,15 +75,6 @@ export function delegatedTaskTerminalStatus(
       return null;
   }
 }
-
-// A waiting run has ended its turn, so its task waits only on the work it left.
-export const progressAfterTurn = (child: Parameters<typeof delegatedTaskProgress>[0]) =>
-  delegatedTaskProgress({
-    ...child,
-    runs: child.runs.map((run) =>
-      run.status === "waiting" ? { ...run, status: "completed" as const } : run,
-    ),
-  });
 
 function parentNodeAndTurnItemEvents(input: {
   readonly threadId: ThreadId;
@@ -181,7 +172,7 @@ function terminalTask(
 export interface SubagentFinalizationDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
-  readonly effectOutbox: EffectOutboxV2["Service"];
+  readonly effectOutbox: ExecutionOutbox["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
   readonly writeSystemEvents: WriteSystemEvents;
   readonly planDelegatedCompletionDelivery: ReturnType<
@@ -199,7 +190,7 @@ export interface SubagentFinalizationDeps {
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }
 
-function restartContinuationReader(effectOutbox: EffectOutboxV2["Service"]) {
+function restartContinuationReader(effectOutbox: ExecutionOutbox["Service"]) {
   const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
     effectOutbox
       .get(`effect:restart-continuation:${run.id}`)
@@ -554,9 +545,7 @@ export function makeSubagentFinalization({
 
       const now = yield* DateTime.now;
       const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
-      const resultText = isWorkerDelegationId(task.id)
-        ? `Worker ended with status ${terminalStatus}.`
-        : result.text;
+      const resultText = result.text;
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -650,17 +639,18 @@ export function makeSubagentFinalization({
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
   ) {
-    const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
-    const parentThreadId = child.thread.lineage.parentThreadId;
-    const forkedFrom = child.thread.forkedFrom;
+    const thread = yield* projectionStore.getThread(childThreadId);
+    const parentThreadId = thread.lineage.parentThreadId;
+    const forkedFrom = thread.forkedFrom;
     // WorkAttempt settlement reserves product completion from durable execution evidence.
     if (forkedFrom?.type === "node" && isWorkerDelegationId(forkedFrom.nodeId)) return;
     if (
-      child.thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.relationshipToParent !== "subagent" ||
       parentThreadId === null ||
       forkedFrom?.type !== "node"
     )
       return;
+    const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
     // Each task of this child names it, so the parent's other tasks stay unread.
     const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
       subagentChildThreadIds: [childThreadId],

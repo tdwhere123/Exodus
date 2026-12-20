@@ -178,7 +178,7 @@ it.live(
       );
       const session = yield* launch(pi);
       yield* session.start("Protected Azure question");
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
       expect(pi.http.permits).toEqual([204]);
       expect(permitIds).toEqual([[]]);
       expect(pi.harness.endpoint.requests).toMatchObject([

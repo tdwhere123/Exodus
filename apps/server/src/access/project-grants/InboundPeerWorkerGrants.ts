@@ -95,7 +95,7 @@ const activeProjectRoot = Effect.fn("InboundPeerWorkerGrants.activeProjectRoot")
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [project] = yield* sql<{ readonly workspace_root: string }>`
-    SELECT workspace_root FROM projection_projects
+    SELECT workspace_root FROM exodus_projects
     WHERE project_id = ${projectId} AND deleted_at IS NULL AND archived_at IS NULL
   `;
   return project?.workspace_root;

@@ -181,7 +181,7 @@ const seedRemoteProject = Effect.gen(function* () {
     ) VALUES (${botId}, ${projectId}, 'active', 1, ${t1}, ${t1})
   `;
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES (${projectId}, 'Remote', ${workspaceRoot}, '[]', ${t1}, ${t1})
   `;

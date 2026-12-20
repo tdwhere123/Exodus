@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import type { ExodusDispatchEffect } from "../../../src/protocol/command/DispatchEffect.ts";

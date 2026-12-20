@@ -23,7 +23,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { EffectOutboxV2 } from "../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../src/execution/outbox/EffectOutbox.ts";
 import * as SourceAuthorization from "../../src/access/disclosure/SourceAuthorization.ts";
 import { createSourceDisclosureInTx } from "../../src/access/disclosure/sourceDisclosureStore.ts";
 import * as BotService from "../../src/bot/identity/BotService.ts";
@@ -473,7 +473,7 @@ it.effect(
       expect(cancelled?.status).toBe("cancelled");
       expect(retried?.retryCount).toBeGreaterThanOrEqual(1);
       // Confirm stop command and outbox reference work cleanly too.
-      const outboxSvc = yield* EffectOutboxV2;
+      const outboxSvc = yield* ExecutionOutbox;
       expect(outboxSvc).toBeDefined();
       const missingStop = yield* Effect.flip(
         dispatchAsHuman({

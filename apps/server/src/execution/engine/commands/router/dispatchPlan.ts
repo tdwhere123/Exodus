@@ -14,11 +14,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { runtimeResponseMessageId } from "../../../binding/executionDispatch.ts";
-import type { CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
+import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
 import type {
-  OrchestrationEffectRequestV2,
-  PendingOrchestrationEffectV2,
-} from "../../journal/EffectOutbox.ts";
+  ExecutionEffectRequest,
+  PendingExecutionEffect,
+} from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import {
   formatCommandRejectionError,
@@ -80,13 +80,13 @@ export interface OrchestratorV2DispatchResult {
 
 export interface CancelUnsettledEffectsSpec {
   readonly runId?: RunId;
-  readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+  readonly effectTypes: ReadonlyArray<ExecutionEffectRequest["type"]>;
   readonly reason: string;
 }
 
 export interface CommandDispatchPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+  readonly effects: ReadonlyArray<PendingExecutionEffect>;
   readonly idempotentNoop?: true;
   readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec;
   readonly updateDelegatedCompletionOnlyRunId?: RunId;
@@ -255,16 +255,13 @@ export function shouldRecordRejectedCommandReceipt(cause: OrchestratorV2Error): 
   return cause._tag !== "OrchestratorThreadAboveModeLimitError" && !isRetryablePolicyLookup(cause);
 }
 
-export function isReceiptOnlyDispatchPlan(
-  plan: CommandDispatchPlan,
-  cancelledTask: unknown | undefined,
-): boolean {
-  return plan.events.length === 0 && plan.effects.length === 0 && cancelledTask === undefined;
+export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
+  return plan.events.length === 0 && plan.effects.length === 0;
 }
 
 export function validateThreadCommandReceipt(
   command: OrchestrationV2ServerCommand,
-  receipt: Pick<CommandReceiptV2, "status" | "error" | "threadId" | "commandType">,
+  receipt: Pick<ThreadCommandReceipt, "status" | "error" | "threadId" | "commandType">,
 ): Effect.Effect<
   void,
   | OrchestratorCommandPreviouslyRejectedError
@@ -350,15 +347,14 @@ export function buildCommandCommitInput(input: {
   readonly plan: CommandDispatchPlan;
   readonly acceptedAt: DateTime.Utc;
   readonly execution: Parameters<EventSinkV2Shape["commitCommand"]>[0]["execution"] | undefined;
-  readonly cancelledTaskEvent?: OrchestrationV2DomainEvent | undefined;
 }): Parameters<EventSinkV2Shape["commitCommand"]>[0] {
-  const { command, plan, acceptedAt, execution, cancelledTaskEvent } = input;
+  const { command, plan, acceptedAt, execution } = input;
   return {
     commandId: command.commandId,
     threadId: commandThreadId(command),
     commandType: command.type,
     acceptedAt,
-    events: cancelledTaskEvent === undefined ? plan.events : [...plan.events, cancelledTaskEvent],
+    events: plan.events,
     effects: plan.effects,
     ...(execution === undefined ? {} : { execution }),
     ...(plan.cancelUnsettledEffects === undefined

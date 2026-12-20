@@ -11,7 +11,7 @@ export const readSegmentProjectInTx = Effect.fn("SegmentStore.readProject")(func
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [project] = yield* sql<{ readonly cwd: string; readonly name: string }>`
-    SELECT workspace_root AS cwd, title AS name FROM projection_projects
+    SELECT workspace_root AS cwd, title AS name FROM exodus_projects
     WHERE project_id = ${projectId} AND deleted_at IS NULL
   `;
   return project;

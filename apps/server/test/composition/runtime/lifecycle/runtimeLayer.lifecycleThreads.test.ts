@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
@@ -1733,7 +1733,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         );
         yield* worker.drain();
         assert.deepEqual(yield* retriesOf, [], "the retry waits out its backoff");
-        const retryIntent = yield* (yield* EffectOutbox.EffectOutboxV2).get(
+        const retryIntent = yield* (yield* EffectOutbox.ExecutionOutbox).get(
           `effect:restart-continuation:${continuation.id}`,
         );
         assert.deepEqual(Option.getOrUndefined(retryIntent)?.request, {
@@ -1928,7 +1928,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             ...resume,
             commandId: CommandId.make(`${threadId}:resume-again`),
           });
-          const starts = yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+          const starts = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
             CommandId.make(`command:system:start-queued:${source.id}`),
           );
           const pendingStarts = starts.filter((effect) => effect.status === "pending");
@@ -1955,7 +1955,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);
         yield* orchestrator.dispatch({
           type: "thread.create",

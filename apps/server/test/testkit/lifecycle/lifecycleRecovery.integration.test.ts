@@ -50,7 +50,7 @@ import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
@@ -901,7 +901,7 @@ it.live(
             }),
           ),
         );
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         yield* outbox.enqueue([
           {
             id: "native-unproven",

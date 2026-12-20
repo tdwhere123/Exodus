@@ -49,7 +49,7 @@ import {
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as DelegatedTaskQuestionReactor from "../../../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
-import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -98,7 +98,7 @@ it.effect.each(
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const threadId = ThreadId.make("thread:instance-switch");
     const now = yield* DateTime.now;
     const sessionId = ProviderSessionId.make("session:instance-switch");
@@ -282,7 +282,7 @@ it.effect(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("thread:approval-feedback");
       const sessionId = ProviderSessionId.make("session:approval-feedback");
       const now = yield* DateTime.now;
@@ -601,7 +601,7 @@ it.effect(
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("thread:control-dispatch");
       const now = yield* DateTime.now;
       yield* orchestrator.dispatch({
@@ -859,9 +859,9 @@ it.effect(
       yield* sql`INSERT INTO orchestration_v2_projection_plans
         (plan_id, thread_id, run_id, node_id, kind, status, payload_json)
         VALUES ('obsolete-plan', ${threadId}, NULL, 'old-node', 'proposed', 'completed', '{"obsolete":true}')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_context_handoffs
-        (context_handoff_id, thread_id, target_run_id, to_provider_thread_id, strategy, status, updated_at, payload_json)
-        VALUES ('obsolete-handoff', ${threadId}, 'old-run', 'old-provider-thread', 'full_thread_summary', 'ready', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
+      yield* sql`INSERT INTO exodus_handoff_evidence
+        (context_handoff_id, thread_id, target_run_id, status, updated_at, payload_json)
+        VALUES ('obsolete-handoff', ${threadId}, 'old-run', 'ready', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
       for (const status of [
         "resolved_native",
         "resolved_portable",
@@ -869,7 +869,7 @@ it.effect(
         "consumed",
         "superseded",
       ]) {
-        yield* sql`INSERT INTO orchestration_v2_projection_context_transfers
+        yield* sql`INSERT INTO exodus_handoff_evidence
           (context_transfer_id, source_thread_id, target_thread_id, target_run_id,
             type, status, updated_at, payload_json)
           VALUES (${`obsolete-transfer:${status}`}, 'old-source', ${threadId}, NULL,
@@ -910,7 +910,7 @@ it.effect(
       });
       assert.isAbove(fresh.turnItems.at(-1)!.ordinal, 900);
       // Deletion reads transfer history separately to find side chats.
-      yield* sql`DELETE FROM orchestration_v2_projection_context_transfers
+      yield* sql`DELETE FROM exodus_handoff_evidence
         WHERE target_thread_id = ${threadId}`;
       // Archiving reads every task of the thread to stop the ones still running.
       yield* sql`DELETE FROM orchestration_v2_projection_subagents
@@ -2196,7 +2196,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
     addHistory("orchestration_v2_projection_nodes", "node_id");
     addHistory("orchestration_v2_projection_turn_items", "turn_item_id", ["node_id"]);
     addHistory("orchestration_v2_projection_subagents", "subagent_id", ["child_thread_id"]);
-    addHistory("orchestration_v2_projection_context_transfers", "context_transfer_id", [
+    addHistory("exodus_handoff_evidence", "context_transfer_id", [
       "source_thread_id",
       "target_thread_id",
     ]);
@@ -2508,7 +2508,7 @@ it.effect("keeps a snooze when a live question is cancelled or an approval is an
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const now = yield* DateTime.now;
     for (const kind of ["user_input", "command"] as const) {
       const threadId = ThreadId.make(`thread:snoozed-live-${kind}`);

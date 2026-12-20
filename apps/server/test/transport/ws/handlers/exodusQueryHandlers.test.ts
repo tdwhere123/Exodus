@@ -71,7 +71,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as NativeEvents from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
@@ -153,7 +152,7 @@ const makeRichViewActionCommandEnvelope = (input: {
 });
 
 const nativeLayer = EventSink.layer.pipe(
-  Layer.provideMerge(Layer.merge(NativeEvents.layer, ProjectionStore.layer)),
+  Layer.provideMerge(Layer.merge(OrchestrationEventStore.layer, ProjectionStore.layer)),
 );
 
 const baseHostResourcesLayer = Layer.succeed(HostResources, {

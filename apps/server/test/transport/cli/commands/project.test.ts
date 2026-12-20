@@ -31,7 +31,7 @@ import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretS
 import * as CliRuntime from "../../../../src/composition/startup/binCli.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimeLayer from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -388,10 +388,10 @@ const readNativeThreadState = Effect.fn("ProjectCliTest.readNativeThreadState")(
   const layer = yield* makeThreadPersistenceLayer(baseDir);
   return yield* Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const events = yield* EventStore.EventStoreV2;
+    const events = yield* EventStore.OrchestrationEventStore;
     return {
       thread: yield* projections.getThread(threadId),
-      events: yield* events.read({ threadId }).pipe(Stream.runCollect),
+      events: yield* events.readAgentEvents({ threadId }).pipe(Stream.runCollect),
     };
   }).pipe(Effect.provide(layer));
 });

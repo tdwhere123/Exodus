@@ -38,7 +38,7 @@ import { ManagedProjectFolders } from "../../../../src/workspace/project/store/M
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as EffectOutboxV2 from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as ExecutionOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkBotParticipant } from "../../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
@@ -112,7 +112,7 @@ const baseLayer = Layer.mergeAll(
 
 const testLayer = baseLayer.pipe(
   Layer.provide(layerWorkBotParticipant),
-  Layer.provideMerge(EffectOutboxV2.layer),
+  Layer.provideMerge(ExecutionOutbox.layer),
   Layer.provideMerge(authTestLayer),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -138,7 +138,7 @@ const seedRoomWorkerFixture = Effect.fn("RoomWorkerTest.seed")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, default_model_selection_json, scripts_json,
       created_at, updated_at, deleted_at, archived_at
     ) VALUES

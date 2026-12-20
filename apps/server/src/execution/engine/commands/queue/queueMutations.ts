@@ -23,7 +23,7 @@ import * as Ref from "effect/Ref";
 
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { isActiveRun, queuedRunsInDeliveryOrder } from "../../../kernel/queueOrder.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecords,
@@ -303,7 +303,7 @@ export function makeQueueMutationCommands({
   )(function* (
     command: PromoteToSteer,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* loadCommandProjection(
       projectionStore,

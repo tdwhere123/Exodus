@@ -400,7 +400,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     sql<{ with_fork: number | null; without_fork: number | null }>`
       WITH RECURSIVE showing(thread_id, deleted_at, through) AS (
         SELECT fork.thread_id, fork.deleted_at, fork_run.ordinal
-        FROM orchestration_v2_projection_context_transfers AS transfer
+        FROM exodus_handoff_evidence AS transfer
         JOIN orchestration_v2_projection_threads AS fork
           ON fork.thread_id = transfer.target_thread_id
         JOIN exodus_runs AS fork_run
@@ -414,7 +414,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
         UNION
         SELECT child.thread_id, child.deleted_at, showing.through
         FROM showing
-        JOIN orchestration_v2_projection_context_transfers AS transfer
+        JOIN exodus_handoff_evidence AS transfer
           ON transfer.source_thread_id = showing.thread_id AND transfer.type = 'fork'
         JOIN orchestration_v2_projection_threads AS child
           ON child.thread_id = transfer.target_thread_id

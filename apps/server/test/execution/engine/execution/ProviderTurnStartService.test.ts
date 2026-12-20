@@ -79,7 +79,7 @@ import * as ContextHandoffService from "../../../../src/execution/engine/continu
 import { withInlineContext } from "../../../../src/execution/engine/continuity/ContextHandoffDelivery.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as ProviderTurnControlService from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
@@ -113,7 +113,7 @@ import * as ProviderSessionManager from "../../../../src/execution/engine/sessio
 import * as ProviderTurnStart from "../../../../src/execution/engine/execution/ProviderTurnStartService.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
 import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
-import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../../../src/execution/kernel/TurnItemPositionStore.ts";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
@@ -207,7 +207,7 @@ function startWithMissingWorktree(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
         IdAllocator.layer,
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+        Layer.mock(TurnItemPositionStore.TimelinePositions)({}),
         Layer.succeed(FileSystem.FileSystem, {
           exists: () => Effect.succeed(false),
           realPath: (target: string) =>
@@ -1217,7 +1217,7 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         IdAllocator.layer,
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+        Layer.mock(TurnItemPositionStore.TimelinePositions)({}),
         layerWorktreeLocation(input.worktreesDir),
         layerNoTaskFolders,
         input.fileSystem === undefined
@@ -1345,10 +1345,10 @@ function layerStartEffectWorker(
 
 const enqueueStart = (
   projection: OrchestrationV2ThreadProjection,
-  request?: EffectOutbox.OrchestrationEffectRequestV2,
+  request?: EffectOutbox.ExecutionEffectRequest,
 ) =>
   Effect.gen(function* () {
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const run = projection.runs.at(-1)!;
     yield* outbox.enqueue([
       {
@@ -1639,7 +1639,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
           Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () => Effect.void,
           }),
-          Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+          Layer.mock(TurnItemPositionStore.TimelinePositions)({}),
           Layer.mock(EventSink.EventSinkV2)({
             consumeProviderEvents: (source, process, after) =>
               source.pipe(
@@ -1665,7 +1665,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
     let escapedStartError: RunExecutionService.RunExecutionServiceV2Error | undefined;
     return yield* Effect.gen(function* () {
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       harness.startRootRun.mockImplementation((input) =>
         Effect.gen(function* () {
           const execution = yield* RunExecutionService.RunExecutionServiceV2;
@@ -3546,7 +3546,7 @@ effectIt.effect(
                 }),
             }),
             IdAllocator.layer,
-            Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+            Layer.mock(TurnItemPositionStore.TimelinePositions)({}),
             layerWorktreeLocation(),
             layerNoTaskFolders,
             Layer.succeed(FileSystem.FileSystem, fs),

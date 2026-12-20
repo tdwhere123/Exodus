@@ -98,7 +98,7 @@ const readContextHandoffRows = (
   (fields !== undefined && !fields.includes("contextHandoffs")) || matchesNothing(handoffIds)
     ? Effect.succeed([])
     : sql<PayloadRow>`
-        SELECT payload_json FROM orchestration_v2_projection_context_handoffs
+        SELECT payload_json FROM exodus_handoff_evidence
         WHERE thread_id = ${threadId}
           ${
             handoffIds === undefined
@@ -582,18 +582,18 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_context_transfers
+            FROM exodus_handoff_evidence
             WHERE ${
               filter?.contextTransferStatuses === undefined
                 ? sql`(source_thread_id = ${threadId} OR target_thread_id = ${threadId})`
                 : // Each side seeks its (thread, status) index. One OR over both sides checks the
                   // status on every row the thread ever sent or received.
                   sql`rowid IN (
-                    SELECT rowid FROM orchestration_v2_projection_context_transfers
+                    SELECT rowid FROM exodus_handoff_evidence
                     WHERE source_thread_id = ${threadId}
                       AND status IN (SELECT value FROM json_each(${encodeIdList(filter.contextTransferStatuses)}))
                     UNION
-                    SELECT rowid FROM orchestration_v2_projection_context_transfers
+                    SELECT rowid FROM exodus_handoff_evidence
                     WHERE target_thread_id = ${threadId}
                       AND status IN (SELECT value FROM json_each(${encodeIdList(filter.contextTransferStatuses)}))
                   )`

@@ -37,7 +37,7 @@ import { prepareRootRunScope } from "../../../../workspace/source-control/git/ch
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import type {
   ProviderAdapterRegistryV2,
@@ -393,7 +393,7 @@ export function makeSteerDispatch({
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
       return;
     }
@@ -694,7 +694,7 @@ export function makeSteerDispatch({
             ? {}
             : { sessionTransition: restartSessionTransition }),
         },
-      } satisfies PendingOrchestrationEffectV2,
+      } satisfies PendingExecutionEffect,
     ]);
   });
 }

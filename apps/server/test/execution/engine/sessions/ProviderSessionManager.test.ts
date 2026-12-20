@@ -57,9 +57,9 @@ import {
   PiProviderCapabilitiesV2,
   normalizeCodexThreadLoadModelSelection,
 } from "../../../testkit/execution/testProviderCapabilities.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -2733,7 +2733,7 @@ it.effect(
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const registry = yield* McpSessionRegistry.McpSessionRegistry;
         const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-        const eventStore = yield* EventStore.EventStoreV2;
+        const eventStore = yield* EventStore.OrchestrationEventStore;
         const now = yield* DateTime.now;
         const owner = ThreadId.make("thread-provider-session-manager-stale-attach-owner");
         const threadId = ThreadId.make("thread-provider-session-manager-stale-attach");
@@ -2787,7 +2787,7 @@ it.effect(
         const token = config!.authorizationHeader.replace(/^Bearer\s+/, "");
         assert.equal((yield* registry.resolve(token))?.thread.threadId, threadId);
         const attachedEvents = eventStore
-          .read({ threadId, eventType: "provider-session.attached" })
+          .readAgentEvents({ threadId, eventType: "provider-session.attached" })
           .pipe(
             Stream.runCollect,
             Effect.map((events) => events.length),
@@ -3576,7 +3576,7 @@ it.effect.each(["stream failure", "detach"] as const)(
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const { threadId, providerSessionId, providerThreads, seededToolCalls } =
           yield* openSessionWithBackgroundCommand("provider-session-manager-exit-note");
         const now = yield* DateTime.now;

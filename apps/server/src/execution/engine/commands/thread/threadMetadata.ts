@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
@@ -65,7 +65,7 @@ export function pendingThreadTitleGenerationEffect(
   kind:
     | { readonly type: "initial"; readonly messageId: MessageId }
     | { readonly type: "regenerate" },
-): PendingOrchestrationEffectV2 {
+): PendingExecutionEffect {
   return {
     id: `effect:${commandId}:thread-title.generate`,
     commandId,
@@ -114,7 +114,7 @@ export const emitProviderSessionDetaches = Effect.fnUntraced(function* (input: {
   readonly revokeMcpCredential?: boolean;
   readonly now: DateTime.Utc;
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+  readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
 }) {
   const { idAllocator, command, liveSessions, reason, revokeMcpCredential, now, events, effects } =
     input;
@@ -146,7 +146,7 @@ export const emitProviderSessionDetaches = Effect.fnUntraced(function* (input: {
             // Terminal detaches revoke MCP credentials; reattachments need other detach reasons to preserve them.
             ...(revokeMcpCredential ? { revokeMcpCredential: true } : {}),
           },
-        } satisfies PendingOrchestrationEffectV2;
+        } satisfies PendingExecutionEffect;
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }),
     { concurrency: 1, discard: true },
@@ -293,7 +293,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "provider-session.detach" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* projectionStore
         .getThreadRecords(command.threadId, ["providerSessions"])
@@ -337,7 +337,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
           providerSessionId: command.providerSessionId,
           ...(command.reason === undefined ? {} : { detail: command.reason }),
         },
-      } satisfies PendingOrchestrationEffectV2;
+      } satisfies PendingExecutionEffect;
       yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
     },
   );
@@ -513,7 +513,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
       ThreadMetadataMutationCommand,
       { readonly type: "thread.model-selection.set" }
     >,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const { providerThread, providerTurn } = yield* projectionStore
       .getRunningTurnContext(command.threadId)
@@ -534,7 +534,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
             providerThreadId: providerThread.id,
             modelSelection: command.modelSelection,
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     }
   });
@@ -543,7 +543,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     command: ThreadMetadataMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     if (command.type === "thread.metadata.update") {
       yield* validateMetadataPreconditions(command, thread);

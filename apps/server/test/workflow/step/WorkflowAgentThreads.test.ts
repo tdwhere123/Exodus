@@ -209,7 +209,7 @@ const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (
   yield* store.stepStarted(runId, "fix", "agent");
   if (projectId !== null) {
     yield* sql`
-      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectId}, 'Fixture', '/fixture', '[]', ${now}, ${now})
     `;
     assert.equal((yield* grantProject("continue-grant")).outcome.kind, "success");
@@ -540,7 +540,7 @@ it.live.each(["before_check", "before_work_tx"] as const)(
           WHERE bot_id IN (${botId}, ${otherBotId})
         `;
         yield* sql`
-          INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
           VALUES (${projectA}, 'Project A', ${projectRoot}, '[]', ${now}, ${now})
         `;
 

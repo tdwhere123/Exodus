@@ -705,7 +705,7 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
   const fixture = yield* cleanupFixture(DEFAULT_SERVER_SETTINGS.storageCleanup, sql);
   const { repo, worktree, command } = fixture;
   const timestamp = DateTime.formatIso(at(0));
-  yield* sql`INSERT INTO projection_projects ${sql.insert({
+  yield* sql`INSERT INTO exodus_projects ${sql.insert({
     project_id: "project-1",
     title: "Checkpoint cleanup",
     workspace_root: repo,

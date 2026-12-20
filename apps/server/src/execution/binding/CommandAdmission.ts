@@ -20,7 +20,7 @@ import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import * as EffectOutbox from "../engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../outbox/EffectOutbox.ts";
 import type { EventSinkV2Shape } from "../engine/commit/EventSink.ts";
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
@@ -53,12 +53,12 @@ type AdmissionWriteFields<Value> = {
   readonly agentEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<
     | {
-        readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
+        readonly threadId: EffectOutbox.PendingExecutionEffect["threadId"];
         readonly request: Omit<ExodusDispatchEffect, "snapshotId">;
         readonly snapshot?: ExecutionSnapshotAdmission;
       }
     | {
-        readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
+        readonly threadId: EffectOutbox.PendingExecutionEffect["threadId"];
         readonly request: ExodusWorkerAnswerEffect;
         readonly snapshot?: never;
       }
@@ -185,7 +185,7 @@ export class CommandAdmission extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.OrchestrationEventStore;
-  const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const outbox = yield* EffectOutbox.ExecutionOutbox;
   const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);
 
   const transact = Effect.fn("ExodusCommandAdmission.transact")(function* <Value, Receipt>(

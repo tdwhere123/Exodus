@@ -41,19 +41,11 @@ export const engineIndex2Ddl = [
     ON orchestration_v2_projection_subagents(thread_id, subagent_id)
     WHERE origin = 'provider_native' AND status = 'completed'
   `,
-  `CREATE INDEX orchestration_v2_projection_context_transfers_fork_idx
-    ON orchestration_v2_projection_context_transfers(target_thread_id)
-    WHERE type = 'fork'
-  `,
   `CREATE INDEX orchestration_v2_projection_threads_worktree_path_key_idx
     ON orchestration_v2_projection_threads(
       CASE WHEN json_valid(payload_json)
         THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))
       END
     )
-  `,
-  `CREATE INDEX idx_projection_projects_workspace_root_deleted_at ON projection_projects(workspace_root, deleted_at)`,
-  `CREATE INDEX idx_exodus_domain_events_exodus_sequence
-    ON exodus_domain_events(sequence) WHERE aggregate_kind = 'exodus'
   `,
 ];

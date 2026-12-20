@@ -235,7 +235,7 @@ const seedBotAndProject = Effect.fn("GrantRequestTest.seedBotAndProject")(functi
     WHERE bot_id = ${botId}
   `;
   yield* sql`
-    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectB}, 'Project B', ${root}, '[]', ${fixtureTime}, ${fixtureTime})
   `;
   return root;

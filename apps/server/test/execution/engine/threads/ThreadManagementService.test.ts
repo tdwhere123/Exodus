@@ -36,9 +36,9 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
@@ -323,7 +323,7 @@ it.effect(
     )(dispatched);
 
     return Effect.gen(function* () {
-      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const receipts = yield* CommandReceiptStore.CommandReceipts;
       yield* receipts.insertIfAbsent({
         commandId,
         threadId,

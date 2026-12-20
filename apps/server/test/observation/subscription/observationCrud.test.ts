@@ -1327,7 +1327,7 @@ const otherRoomCaller = caller({
 const seedProjectAndRoom = Effect.fn("ReportDeliveryFixture.seedRoom")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectA}, 'Granted Project', '/workspace', '[]', ${t1}, ${t1})
   `;
   yield* seedMainBot();

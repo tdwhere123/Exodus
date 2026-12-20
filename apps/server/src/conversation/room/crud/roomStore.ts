@@ -267,7 +267,7 @@ const requireProjectExistsInTx = Effect.fn("ExodusRoomStore.requireProject")(fun
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [project] = yield* sql<{ readonly projectId: string }>`
-    SELECT project_id AS projectId FROM projection_projects
+    SELECT project_id AS projectId FROM exodus_projects
     WHERE project_id = ${projectId} AND deleted_at IS NULL
     LIMIT 1
   `;

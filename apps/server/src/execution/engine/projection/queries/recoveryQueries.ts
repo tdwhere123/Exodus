@@ -348,7 +348,7 @@ export function makeRecoveryQueries(
                      ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                     AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_context_transfers
+                    SELECT 1 FROM exodus_handoff_evidence
                     WHERE source_thread_id = child.thread_id
                       AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                       AND type = 'subagent_result'

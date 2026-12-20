@@ -95,7 +95,7 @@ const resolveProjectFile = Effect.fn("UnifiedSourceReader.resolveProjectFile")(f
   const sql = yield* SqlClient.SqlClient;
   const path = yield* Path.Path;
   const [project] = yield* sql<{ readonly workspaceRoot: string }>`
-    SELECT workspace_root AS workspaceRoot FROM projection_projects
+    SELECT workspace_root AS workspaceRoot FROM exodus_projects
     WHERE project_id = ${projectId} LIMIT 1
   `;
   if (project === undefined) return undefined;

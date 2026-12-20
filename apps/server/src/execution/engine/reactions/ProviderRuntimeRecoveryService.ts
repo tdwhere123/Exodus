@@ -3,7 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as EffectOutbox from "../journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
 import { sessionsLiveAtStart, type RecoverySession } from "./recovery/runtimeRecoveryDecisions.ts";
@@ -112,7 +112,7 @@ export const make = Effect.gen(function* () {
         if (Option.isSome(previous) && previous.value.request.type === "provider-runtime.continue")
           processLossCount += previous.value.request.processLossCount ?? 0;
       }
-      const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
+      const effects: Array<EffectOutbox.PendingExecutionEffect> = continuationRun
         ? [
             {
               id: `effect:restart-continuation:${continuationRun.id}`,
@@ -202,7 +202,7 @@ export const make = Effect.gen(function* () {
     let stoppedSessions = 0;
     let closedRequests = 0;
     let retiredEffects = 0;
-    const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+    const resends: Array<EffectOutbox.PendingExecutionEffect> = [];
     const stoppedThisPass = new Map<string, RecoverySession>();
     const grouped = trigger === "shutdown" && threadIds.length > 1;
     const groupSize = grouped ? 32 : 1;

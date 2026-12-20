@@ -27,7 +27,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import {
   claimPendingAttachments,
   releaseClaimedAttachments,
-} from "../../../src/execution/engine/journal/AttachmentClaims.ts";
+} from "../../../src/content/attachment/AttachmentClaims.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   deletePendingAttachment,

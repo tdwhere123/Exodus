@@ -2,7 +2,7 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
@@ -86,7 +86,7 @@ const make = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   const agentScope = yield* AgentScope;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+  const receipts = yield* CommandReceiptStore.CommandReceipts;
   const worktreeRestore = yield* ThreadWorktreeRestore;
   const {
     getProjectThreadRecords,
@@ -188,7 +188,6 @@ const make = Effect.gen(function* () {
     forceStopThread,
     awaitBackgroundTasks,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
-    cancelDelegatedTask: orchestrator.cancelDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
   });
 });
@@ -210,7 +209,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | ProjectionStore.ProjectionStoreV2
   | EventSinkV2
   | ServerSettings.ServerSettingsService
-  | CommandReceiptStore.CommandReceiptStoreV2
+  | CommandReceiptStore.CommandReceipts
 > = Layer.effect(ThreadManagementService, make).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
 export const layer = layerWithWorktreeRestore.pipe(Layer.provide(layerThreadWorktreeRestoreNoop));

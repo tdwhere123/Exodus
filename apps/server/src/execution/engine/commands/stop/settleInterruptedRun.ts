@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import * as RunExecutionService from "../../execution/RunExecutionService.ts";
 import { emitCommandEvent } from "../router/context.ts";
@@ -216,7 +216,7 @@ export const makeSettleInterruptedRun = ({
     readonly projection: SettleInterruptedProjection;
     readonly providerTurn: OrchestrationV2ProviderTurn;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly now: DateTime.Utc;
   }) {
     const attempt = input.projection.attempts.find(
@@ -303,7 +303,7 @@ export const makeSettleInterruptedRun = ({
             runId: run.id,
             scopeId,
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     }
   });

@@ -3,7 +3,7 @@ import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import type * as CommandReceiptStore from "../../journal/CommandReceiptStore.ts";
+import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
@@ -25,7 +25,7 @@ export const makeThreadDispatch = ({
     "dispatch" | "requestDelegatedTask"
   >;
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
-  readonly receipts: CommandReceiptStore.CommandReceiptStoreV2["Service"];
+  readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
 }) => {
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =

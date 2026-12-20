@@ -14,7 +14,7 @@ import type * as Ref from "effect/Ref";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
   createCommandDispatchContext,
@@ -83,7 +83,7 @@ export interface RecordCommandDeps {
   readonly dispatchMessage: (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
 }
 
@@ -305,7 +305,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* projectionStore
         .getRunCardRecords(command.threadId, command.runId, command.nodeId, "link_request")

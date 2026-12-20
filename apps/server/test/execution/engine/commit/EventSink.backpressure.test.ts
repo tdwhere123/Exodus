@@ -27,7 +27,7 @@ import * as Statement from "effect/sql/Statement";
 
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/management/threadManagementProjection.ts";
 import {

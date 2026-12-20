@@ -26,6 +26,7 @@ import {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
+  TurnTokenUsage,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
@@ -172,13 +173,31 @@ export const ProviderAdapterV2Event = Schema.Union([
     structuredOutput: Schema.optional(Schema.Unknown),
     details: Schema.optional(Schema.Unknown),
   }),
-  // Native failures reach commit before becoming a persisted error or a run terminal.
+  // The bridge binds ownership; commit materializes settled thread and turn records.
   Schema.Struct({
     type: Schema.Literal("turn.settled"),
-    outcome: Schema.Literal("failed"),
+    outcome: Schema.Literals(["completed", "interrupted", "cancelled", "failed"]),
     turnId: Schema.String,
     timestamp: Schema.DateTimeUtc,
     errorMessage: Schema.optional(Schema.String),
+    nativeSessionId: Schema.optional(Schema.String),
+    nativeEntryId: Schema.optional(Schema.String),
+    retainedEntryIds: Schema.optional(Schema.Array(Schema.String)),
+    assistantText: Schema.optional(Schema.String),
+    stopReason: Schema.optional(Schema.String),
+    activeModel: Schema.optional(Schema.String),
+    tokenUsage: Schema.optional(TurnTokenUsage),
+    contextUsage: Schema.optional(
+      Schema.Struct({
+        usedTokens: Schema.Number,
+        maxTokens: Schema.optional(Schema.Number),
+        autoCompactThreshold: Schema.optional(Schema.Number),
+        promptCacheTtlMs: Schema.optional(Schema.Number),
+        promptCacheExpiresAt: Schema.optional(Schema.String),
+      }),
+    ),
+    providerThread: OrchestrationV2ProviderThread,
+    providerTurn: OrchestrationV2ProviderTurn,
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,

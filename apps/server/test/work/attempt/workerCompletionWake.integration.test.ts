@@ -296,11 +296,7 @@ const wakeScenarios = [
   "switched Main segment",
   "projectless origin",
   "revoked cross-project grant",
-  "without task projection",
-  "coalesced without task projection",
-  "clear without task projection",
-  "revoked grant without task projection",
-  "cancel without task projection",
+  "cancelled worker",
 ] as const;
 
 const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* (
@@ -318,16 +314,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     scenario === "clear" ||
     scenario === "resume" ||
     scenario === "room resume" ||
-    scenario === "room clear" ||
-    scenario === "clear without task projection";
-  const clears =
-    scenario === "clear" ||
-    scenario === "room clear" ||
-    scenario === "clear without task projection";
-  const withoutTaskProjection = scenario.includes("without task projection");
-  const revoked =
-    scenario === "revoked cross-project grant" ||
-    scenario === "revoked grant without task projection";
+    scenario === "room clear";
+  const clears = scenario === "clear" || scenario === "room clear";
+  const revoked = scenario === "revoked cross-project grant";
   const { bot, room } = yield* startParent(pi, projectless, scenario.startsWith("room "));
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
@@ -373,10 +362,17 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     }
   }
   yield* Effect.promise(() => workersEntered).pipe(Effect.timeout("15 seconds"));
-  if (withoutTaskProjection) {
-    yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}`;
+  const assertNoTaskProjection = Effect.gen(function* () {
+    const state = yield* readParent;
+    expect(state.subagents).toEqual([]);
+    expect(state.nodes.filter((node) => node.kind === "subagent")).toEqual([]);
+    expect(state.turnItems.filter((item) => item.type === "subagent")).toEqual([]);
+  });
+  yield* assertNoTaskProjection;
+  for (const child of children) {
+    expect(yield* orchestration.delegatedTaskResultPending(child)).toBe(true);
   }
-  if (scenario === "cancel without task projection") {
+  if (scenario === "cancelled worker") {
     const attempt = yield* readWorkAttemptByChildThreadInTx(children[0]!);
     const item = attempt === undefined ? undefined : yield* readWorkItemInTx(attempt.workItemId);
     if (item === undefined) return yield* Effect.die("Expected admitted Worker");
@@ -434,11 +430,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   releaseWorkers();
   for (const child of children) {
     yield* waitForWork(child);
-    if (
-      !revoked &&
-      !(mixed && child === children[0]) &&
-      scenario !== "cancel without task projection"
-    ) {
+    if (!revoked && !(mixed && child === children[0]) && scenario !== "cancelled worker") {
       const attempt = yield* readWorkAttemptByChildThreadInTx(child);
       if (attempt?.result === null || attempt === undefined)
         return yield* Effect.die("Expected result");
@@ -453,6 +445,12 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
         },
       });
     }
+  }
+  yield* assertNoTaskProjection;
+  for (const child of children) {
+    expect(yield* orchestration.delegatedTaskResultPending(child)).toBe(false);
+    const childState = yield* projectionReads.getThreadProjection(child);
+    expect(childState.subagents).toEqual([]);
   }
   const wakes = (state: Effect.Success<typeof readParent>) =>
     state.messages.filter((message) => message.delegatedCompletion !== undefined);
@@ -497,7 +495,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     const allowed = yield* readWorkAttemptByChildThreadInTx(children[1]!);
     expect(wakes(queued)[0]?.delegatedCompletion?.taskIds).toEqual([allowed?.delegatedTaskId]);
   }
-  if (withoutTaskProjection) expect(queued.subagents).toEqual([]);
+  yield* assertNoTaskProjection;
   yield* orchestration.recoverDelegatedTasks;
   expect(wakes(yield* readParent)).toHaveLength(1);
   const wakeId = wakes(queued)[0]!.id;
@@ -546,6 +544,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   // Startup and duplicate post-commit repair must consume the same durable ownership.
   yield* orchestration.recoverDelegatedTasks;
   for (const child of children) yield* orchestration.recoverDelegatedTask(child);
+  yield* assertNoTaskProjection;
   expect(wakes(yield* readParent)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
   if (room !== null) {
@@ -566,47 +565,49 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   expect(pi.endpoint.requests).toHaveLength(children.length + 2);
 });
 
-it.live.each(wakeScenarios)("delivers Worker completion through native Pi for %s", (scenario) =>
-  Effect.gen(function* () {
-    const parentEntered = Promise.withResolvers<void>();
-    const workersEntered = Promise.withResolvers<void>();
-    const parent = Promise.withResolvers<void>();
-    const workers = Promise.withResolvers<void>();
-    const workerCount = scenario.startsWith("coalesced") ? 2 : 1;
-    let requestsEntered = 0;
-    const workerReply = {
-      chunks: [{ text: "Worker finished." }],
-      beforeReply: () => {
-        if (++requestsEntered === workerCount) workersEntered.resolve();
-        return workers.promise;
-      },
-    };
-    const pi = yield* makePiTestHarness({
-      replies: [
-        {
-          chunks: [{ text: "Parent finished." }],
-          beforeReply: () => {
-            parentEntered.resolve();
-            return parent.promise;
-          },
+it.live.each(wakeScenarios)(
+  "delivers Worker completion without task projections through native Pi for %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const parentEntered = Promise.withResolvers<void>();
+      const workersEntered = Promise.withResolvers<void>();
+      const parent = Promise.withResolvers<void>();
+      const workers = Promise.withResolvers<void>();
+      const workerCount = scenario.startsWith("coalesced") ? 2 : 1;
+      let requestsEntered = 0;
+      const workerReply = {
+        chunks: [{ text: "Worker finished." }],
+        beforeReply: () => {
+          if (++requestsEntered === workerCount) workersEntered.resolve();
+          return workers.promise;
         },
-        ...Array.from({ length: workerCount }, () => workerReply),
-        { chunks: [{ text: "Completion report." }] },
-      ],
-    });
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        parent.resolve();
-        workers.resolve();
-      }),
-    );
-    yield* runWakeScenario(
-      scenario,
-      pi,
-      parentEntered.promise,
-      workersEntered.promise,
-      parent.resolve,
-      workers.resolve,
-    ).pipe(Effect.provide(productionPiLayer(pi)));
-  }).pipe(Effect.provide(piTestServices)),
+      };
+      const pi = yield* makePiTestHarness({
+        replies: [
+          {
+            chunks: [{ text: "Parent finished." }],
+            beforeReply: () => {
+              parentEntered.resolve();
+              return parent.promise;
+            },
+          },
+          ...Array.from({ length: workerCount }, () => workerReply),
+          { chunks: [{ text: "Completion report." }] },
+        ],
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          parent.resolve();
+          workers.resolve();
+        }),
+      );
+      yield* runWakeScenario(
+        scenario,
+        pi,
+        parentEntered.promise,
+        workersEntered.promise,
+        parent.resolve,
+        workers.resolve,
+      ).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices)),
 );

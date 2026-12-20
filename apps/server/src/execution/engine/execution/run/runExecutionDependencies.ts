@@ -11,7 +11,7 @@ import * as ProviderEventIngestor from "../../commit/ProviderEventIngestor.ts";
 import * as RunFinalizationService from "../RunFinalizationService.ts";
 import * as RuntimePolicy from "../../projects/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../../../kernel/ThreadCommandExecutor.ts";
-import * as TurnItemPositionStore from "../../journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../../kernel/TurnItemPositionStore.ts";
 
 export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {
   const scope = yield* Effect.scope;
@@ -24,7 +24,7 @@ export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {
   const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
-  const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+  const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
   const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
   const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;

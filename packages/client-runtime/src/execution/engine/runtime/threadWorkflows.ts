@@ -7,7 +7,6 @@ import {
 } from "@exodus/contracts/execution";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
-import { copySorted } from "@exodus/shared/Array";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -19,11 +18,14 @@ type Run = Projection["runs"][number];
 type Message = Projection["messages"][number];
 type ProviderSession = Projection["providerSessions"][number];
 type DomainQueueRun = NonNullable<DomainProjectionSnapshot["executionRuns"]>[number]["run"];
-// Private Room projections still provide the full field. Queue controls only test presence.
+// Private Worker projections still provide the full field. Queue controls only test presence.
 type QueueRun = Omit<DomainQueueRun, "outputSchema"> & {
   readonly outputSchema?: Run["outputSchema"] | true;
 };
-type QueueProjection = Omit<Projection, "runs"> & { readonly runs: ReadonlyArray<QueueRun> };
+type QueueProjection = Pick<
+  Projection,
+  "thread" | "messages" | "providerThreads" | "providerSessions"
+> & { readonly runs: ReadonlyArray<QueueRun> };
 
 const ACTIVE_RUN_STATUSES = new Set<Run["status"]>(["preparing", "starting", "running", "waiting"]);
 const MERGE_BACK_RUN_STATUSES = new Set<Run["status"]>(["waiting", "completed"]);
@@ -164,22 +166,6 @@ function isAutomaticDelivery(message: Message | undefined): boolean {
   return message?.delegatedCompletion !== undefined || message?.notification !== undefined;
 }
 
-export function getUserQueuedThreadRuns<
-  R extends Pick<Run, "status" | "userMessageId">,
->(projection: {
-  readonly runs: ReadonlyArray<R>;
-  readonly messages: Projection["messages"];
-}): ReadonlyArray<R> {
-  if (!projection.runs.some((run) => run.status === "queued")) return [];
-
-  const automaticCompletionMessageIds = new Set(
-    projection.messages.filter(isAutomaticDelivery).map((message) => message.id),
-  );
-  return projection.runs.filter(
-    (run) => run.status === "queued" && !automaticCompletionMessageIds.has(run.userMessageId),
-  );
-}
-
 export interface ThreadQueueEntry {
   readonly run: QueueRun;
   readonly message: Message | undefined;
@@ -205,22 +191,29 @@ export interface ThreadQueue {
  */
 export function deriveThreadQueue(projection: QueueProjection): ThreadQueue {
   const activeRun = resolveActiveThreadRun(projection);
-  const messageById = new Map(projection.messages.map((message) => [message.id, message]));
-  const activeMessage = activeRun ? messageById.get(activeRun.userMessageId) : undefined;
+  const queued = projection.runs.filter((run) => run.status === "queued");
+  const messageById =
+    queued.length === 0
+      ? null
+      : new Map(projection.messages.map((message) => [message.id, message]));
+  const activeMessage = activeRun
+    ? messageById === null
+      ? projection.messages.findLast((message) => message.id === activeRun.userMessageId)
+      : messageById.get(activeRun.userMessageId)
+    : undefined;
   const turns = resolveThreadProviderSession(projection)?.capabilities.turns;
-  const entries = copySorted(
-    projection.runs.filter((run) => run.status === "queued"),
-    (left, right) => left.ordinal - right.ordinal,
-  ).map((run) => {
-    const message = messageById.get(run.userMessageId);
-    return {
-      run,
-      message,
-      hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
-      canSteer: queuedMessageForSteer(run, message)?.role === "user",
-      automatic: isAutomaticDelivery(message),
-    };
-  });
+  const entries = queued
+    .sort((left, right) => left.ordinal - right.ordinal)
+    .map((run) => {
+      const message = messageById?.get(run.userMessageId);
+      return {
+        run,
+        message,
+        hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
+        canSteer: queuedMessageForSteer(run, message)?.role === "user",
+        automatic: isAutomaticDelivery(message),
+      };
+    });
   return {
     activeRun,
     activeRunCanSteer:

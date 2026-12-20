@@ -260,7 +260,7 @@ describe("commands/dispatchPlan", () => {
         { events: [], effects: [] },
         {},
       );
-      assert.isTrue(isReceiptOnlyDispatchPlan(allowedEmpty, undefined));
+      assert.isTrue(isReceiptOnlyDispatchPlan(allowedEmpty));
 
       const runCreatedEvent = {
         id: EventId.make("evt:run-created"),

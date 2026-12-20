@@ -54,7 +54,6 @@ import { Rpc, RpcGroup, RpcServer, RpcSerialization } from "effect/rpc";
 import * as ServerEnvironment from "../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as SqlitePersistence from "../src/platform/sqlite/Sqlite.ts";
 import * as OrchestrationEventStore from "../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as EventStore from "../src/execution/engine/journal/EventStore.ts";
 import * as EventSink from "../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../src/workspace/project/store/ProjectStore.ts";
@@ -158,7 +157,6 @@ const decodeShellResumable = Schema.decodeUnknownEffect(
 );
 
 const layerPersistence = EventSink.layer.pipe(
-  Layer.provideMerge(EventStore.layerFromOrchestrationEventStore),
   Layer.provideMerge(ProjectionStore.layer),
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provideMerge(SqlitePersistence.layerMemory),

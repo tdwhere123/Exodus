@@ -22,9 +22,9 @@ import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { OrchestrationEffectRequestV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionEffectRequest } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
@@ -76,13 +76,13 @@ const layerDatabase = SqlitePersistence.layerMemory.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const decodeEffectRequest = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationEffectRequestV2),
+  Schema.fromJsonString(ExecutionEffectRequest),
 );
 
 const seedProject = Effect.fn("ProjectDeletionTest.seedProject")(function* (projectId: ProjectId) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, default_model_selection_json,
       scripts_json, created_at, updated_at, deleted_at
     ) VALUES (

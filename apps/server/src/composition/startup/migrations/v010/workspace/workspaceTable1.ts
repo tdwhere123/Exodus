@@ -1,5 +1,23 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const workspaceTable1Ddl = [
+  `CREATE TABLE exodus_projects (
+      project_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      workspace_root TEXT NOT NULL,
+      scripts_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      default_model_selection_json TEXT,
+      default_thread_env_mode TEXT,
+      favicon_path TEXT,
+      auto_pull INTEGER NOT NULL DEFAULT 0,
+      project_icon_json TEXT,
+      pinned_at TEXT,
+      archived_at TEXT,
+      has_custom_title INTEGER NOT NULL DEFAULT 0,
+      tracked_folders_json TEXT NOT NULL DEFAULT '[]'
+    ) STRICT`,
   `CREATE TABLE pull_request_files_viewed (
       provider TEXT NOT NULL,
       host TEXT NOT NULL,

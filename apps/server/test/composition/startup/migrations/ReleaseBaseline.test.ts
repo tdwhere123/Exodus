@@ -94,6 +94,10 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
           FROM sqlite_schema
           WHERE type = 'table'
             AND name IN (
+              'projection_projects',
+              'orchestration_v2_turn_item_positions',
+              'orchestration_v2_projection_context_handoffs',
+              'orchestration_v2_projection_context_transfers',
               'orchestration_v2_projection_turn_item_counts',
               'orchestration_v2_projection_thread_item_counts'
             )

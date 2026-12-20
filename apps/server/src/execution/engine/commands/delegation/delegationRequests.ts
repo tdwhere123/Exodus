@@ -1,22 +1,14 @@
+import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
 import { mayStartSubagentFollowup } from "../../../kernel/commandScope.ts";
 import {
   isProviderNativeSubagentThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type {
-  NodeId,
-  ProviderThreadId,
-  ProviderTurnId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderContinuationRequest } from "@exodus/provider-core/server/ProviderContinuationRequests";
 import {
@@ -31,7 +23,7 @@ import * as Ref from "effect/Ref";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
@@ -59,85 +51,10 @@ import {
   subagentUpdatedEvent,
 } from "./completionCohort.ts";
 import { pendingFollowupAttempt } from "./followupAttempt.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 
 const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
-
-export const emitAppOwnedTaskCreation = Effect.fnUntraced(function* (input: {
-  readonly idAllocator: IdAllocatorV2["Service"];
-  readonly command: OrchestrationV2ServerCommand;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly turnItemId: TurnItemId;
-  readonly runId: RunId;
-  readonly parentNodeId: NodeId;
-  readonly rootNodeId: NodeId;
-  readonly nodeProviderThreadId: ProviderThreadId | null;
-  readonly itemProviderThreadId: ProviderThreadId | null;
-  readonly providerTurnId: ProviderTurnId | null;
-  readonly ordinal: number;
-  readonly title: string;
-  readonly prompt: string;
-  readonly now: DateTime.Utc;
-  readonly task: OrchestrationV2Subagent;
-  readonly scopeDriver: boolean;
-}) {
-  const { task, now } = input;
-  const scope = {
-    threadId: task.threadId,
-    runId: input.runId,
-    nodeId: task.id,
-    ...(input.scopeDriver
-      ? { driver: task.driver, providerInstanceId: task.providerInstanceId }
-      : {}),
-    occurredAt: now,
-  };
-  const nodePayload: OrchestrationV2ExecutionNode = {
-    id: task.id,
-    threadId: task.threadId,
-    runId: input.runId,
-    parentNodeId: input.parentNodeId,
-    rootNodeId: input.rootNodeId,
-    kind: "subagent",
-    status: task.status,
-    countsForRun: false,
-    providerThreadId: input.nodeProviderThreadId,
-    providerTurnId: null,
-    nativeItemRef: null,
-    runtimeRequestId: null,
-    checkpointScopeId: null,
-    startedAt: now,
-    completedAt: null,
-  };
-  const turnItemPayload: OrchestrationV2TurnItem = {
-    id: input.turnItemId,
-    threadId: task.threadId,
-    runId: input.runId,
-    nodeId: task.id,
-    providerThreadId: input.itemProviderThreadId,
-    providerTurnId: input.providerTurnId,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: input.ordinal,
-    status: task.status,
-    title: input.title,
-    startedAt: now,
-    completedAt: null,
-    updatedAt: now,
-    type: "subagent",
-    subagentId: task.id,
-    origin: "app_owned",
-    driver: task.driver,
-    providerInstanceId: task.providerInstanceId,
-    childThreadId: task.childThreadId,
-    ...(task.remoteChild === undefined ? {} : { remoteChild: task.remoteChild }),
-    prompt: input.prompt,
-    result: null,
-  };
-  const emitEvent = emitCommandEvent(input.idAllocator, input.events, input.command);
-  yield* emitEvent({ ...scope, type: "node.updated", payload: nodePayload });
-  yield* emitEvent({ ...scope, type: "subagent.updated", payload: task });
-  yield* emitEvent({ ...scope, type: "turn-item.updated", payload: turnItemPayload });
-});
 
 export function makeDelegatedDeliveryOffers({
   projectionStore,
@@ -220,6 +137,8 @@ export function makeDelegatedDeliveryOffers({
     parentThreadId: ThreadId,
     childThreadId: ThreadId,
   ) {
+    const child = yield* projectionStore.getThread(childThreadId);
+    if (child.forkedFrom?.type === "node" && isWorkerDelegationId(child.forkedFrom.nodeId)) return;
     // A task's wake lives on the run that requested it; the parent's other wakes are not this child's.
     const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
       subagentChildThreadIds: [childThreadId],
@@ -256,58 +175,6 @@ export const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
   }
 });
 
-export function subagentCount(
-  projectionStore: Pick<ProjectionStoreV2["Service"], "getSubagentCount">,
-  threadId: ThreadId,
-) {
-  return projectionStore.getSubagentCount(threadId).pipe(mapProjectionError(threadId));
-}
-
-/** Writes a parent's app-owned task, and sets its node and turn items to the task's status. */
-export const writeAppOwnedTask = Effect.fn("Orchestrator.writeAppOwnedTask")(function* (
-  idAllocator: IdAllocatorV2["Service"],
-  input: {
-    readonly command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "run.interrupt" | "thread.stop" | "subagent.stop" }
-    >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly task: OrchestrationV2Subagent;
-    readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
-    readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
-    readonly now: DateTime.Utc;
-  },
-) {
-  const { command, task, now } = input;
-  const emitEvent = emitCommandEvent(idAllocator, input.events, command);
-  yield* emitEvent({
-    type: "subagent.updated",
-    threadId: command.threadId,
-    nodeId: task.id,
-    occurredAt: now,
-    payload: task,
-  });
-  const node = input.nodes.find((candidate) => candidate.id === task.id);
-  if (node !== undefined)
-    yield* emitEvent({
-      type: "node.updated",
-      threadId: command.threadId,
-      nodeId: node.id,
-      occurredAt: now,
-      payload: { ...node, status: task.status, completedAt: task.completedAt },
-    });
-  for (const item of input.turnItems) {
-    if (item.type !== "subagent" || item.subagentId !== task.id) continue;
-    yield* emitEvent({
-      type: "turn-item.updated",
-      threadId: command.threadId,
-      nodeId: task.id,
-      occurredAt: now,
-      payload: { ...item, status: task.status, completedAt: task.completedAt, updatedAt: now },
-    });
-  }
-});
-
 /**
  * Thread lineage and fork origin are immutable, so this
  * is safe to read without holding either thread's dispatch lock.
@@ -339,7 +206,7 @@ export interface DelegationRequestDeps {
   readonly dispatchMessage: (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly planDelegatedCompletionDelivery: ReturnType<
     typeof makeCompletionCohort
@@ -428,7 +295,10 @@ export function makeDelegationRequestCommands({
       parentTitle: parentThread.title,
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
-      ordinal: (yield* subagentCount(projectionStore, command.parentThreadId)) + 1,
+      ordinal:
+        workerSnapshot === undefined
+          ? (yield* subagentCount(projectionStore, command.parentThreadId)) + 1
+          : 1,
     });
     const childThread = makeSubagentChildThread({
       parentThread,
@@ -442,37 +312,26 @@ export function makeDelegationRequestCommands({
       createdBy: command.createdBy,
       creationSource: command.creationSource,
     });
-    const task: OrchestrationV2Subagent = {
-      id: taskNodeId,
-      threadId: command.parentThreadId,
-      runId: parentRun.id,
-      parentNodeId: command.parentNodeId,
-      origin: "app_owned",
-      createdBy: command.createdBy,
-      driver: targetAdapter.driver,
-      providerInstanceId: command.modelSelection.instanceId,
-      providerThreadId: null,
-      childThreadId,
-      nativeTaskRef: null,
-      prompt: command.task,
-      title: command.title ?? null,
-      model: command.modelSelection.model,
-      modelSelection: command.modelSelection,
-      ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
-      status: "running",
-      result: null,
-      startedAt: now,
-      completedAt: null,
-      updatedAt: now,
-    };
+    const task: OrchestrationV2Subagent | undefined =
+      workerSnapshot === undefined
+        ? createProjectedTask(command, taskNodeId, childThreadId, targetAdapter.driver, now)
+        : undefined;
     const { rootNodeId } = parentRun;
-    return { parentProjection, parentRun, rootNodeId, childThread, task, now };
+    return {
+      parentProjection,
+      parentRun,
+      rootNodeId,
+      childThread,
+      task,
+      now,
+      driver: targetAdapter.driver,
+    };
   });
 
   const planDelegatedTaskRequest = Effect.fn("Execution.planDelegatedTaskRequest")(function* (
     command: Delegation,
   ) {
-    const { parentProjection, parentRun, rootNodeId, childThread, task, now } =
+    const { parentProjection, parentRun, rootNodeId, childThread, task, now, driver } =
       yield* resolveDelegation(command);
     const childThreadId = childThread.id;
     const childMessageId = idAllocator.derive.delegatedTaskMessage(command);
@@ -483,29 +342,31 @@ export function makeDelegationRequestCommands({
     yield* emitEvent({
       type: "thread.created",
       threadId: childThreadId,
-      driver: task.driver,
+      driver,
       providerInstanceId: command.modelSelection.instanceId,
       occurredAt: now,
       payload: childThread,
     });
-    yield* emitAppOwnedTaskCreation({
-      idAllocator,
-      command,
-      events,
-      turnItemId: taskTurnItemId,
-      runId: parentRun.id,
-      parentNodeId: command.parentNodeId,
-      rootNodeId,
-      nodeProviderThreadId: null,
-      itemProviderThreadId: parentRun.providerThreadId,
-      providerTurnId: providerTurnForRun(parentProjection, parentRun)?.id ?? null,
-      ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, parentProjection),
-      title: command.title ?? childThread.title,
-      prompt: command.task,
-      now,
-      task,
-      scopeDriver: true,
-    });
+    if (task !== undefined) {
+      yield* emitAppOwnedTaskCreation({
+        idAllocator,
+        command,
+        events,
+        turnItemId: taskTurnItemId,
+        runId: parentRun.id,
+        parentNodeId: command.parentNodeId,
+        rootNodeId,
+        nodeProviderThreadId: null,
+        itemProviderThreadId: parentRun.providerThreadId,
+        providerTurnId: providerTurnForRun(parentProjection, parentRun)?.id ?? null,
+        ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, parentProjection),
+        title: command.title ?? childThread.title,
+        prompt: command.task,
+        now,
+        task,
+        scopeDriver: true,
+      });
+    }
 
     yield* dispatchMessage(
       {
@@ -556,7 +417,7 @@ export function makeDelegationRequestCommands({
         ...spawn,
         sourcePoint: {
           ...contextSourcePointForRun(parentProjection, parentRun),
-          turnItemId: taskTurnItemId,
+          ...(task === undefined ? {} : { turnItemId: taskTurnItemId }),
         },
         basePoint: null,
         sourceProviderInstanceId: parentRun.providerInstanceId,
@@ -585,6 +446,8 @@ export function makeDelegationRequestCommands({
     const { message, runId } = attempt;
     const child = yield* projectionStore.getThread(command.threadId);
     const { forkedFrom, lineage } = child;
+    // Product continuations belong to the admitted Attempt, including answers and restarts.
+    if (forkedFrom?.type === "node" && isWorkerDelegationId(forkedFrom.nodeId)) return;
     const parentThreadId = lineage.parentThreadId;
     // A send with no sender thread comes from a client acting for the owner, like a user send.
     if (

@@ -13,18 +13,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import {
   fingerprintRequest,
   insertInternalReceipt,
   readInternalReceipt,
-} from "../../../../src/protocol/command/CommandReceipts.ts";
+} from "../../../src/protocol/command/CommandReceipts.ts";
 import {
-  CommandReceiptStoreV2,
+  CommandReceipts,
   readNativeControlReceipt,
-  type CommandReceiptV2,
+  type ThreadCommandReceipt,
   layer,
-} from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+} from "../../../src/execution/kernel/CommandReceiptStore.ts";
 
 const acceptedAt = DateTime.makeUnsafe("2026-11-26T00:00:00.000Z");
 
@@ -34,10 +34,10 @@ it.effect(
   "keeps product and native keys independent and rolls back both receipt kinds together",
   () =>
     Effect.gen(function* () {
-      const store = yield* CommandReceiptStoreV2;
+      const store = yield* CommandReceipts;
       const sql = yield* SqlClient.SqlClient;
       const key = "shared-receipt-key";
-      const native: CommandReceiptV2 = {
+      const native: ThreadCommandReceipt = {
         commandId: CommandId.make(key),
         threadId: ThreadId.make("receipt-owner"),
         commandType: "thread.create",
@@ -93,7 +93,7 @@ it.effect(
 
 it.effect("persists and decodes structured result proofs while reading legacy null proofs", () =>
   Effect.gen(function* () {
-    const store = yield* CommandReceiptStoreV2;
+    const store = yield* CommandReceipts;
     const sql = yield* SqlClient.SqlClient;
 
     const resumeProof = {
@@ -106,7 +106,7 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
       affectedRunIds: [RunId.make("run-1"), RunId.make("run-2")],
     } as const;
 
-    const receipt: CommandReceiptV2 = {
+    const receipt: ThreadCommandReceipt = {
       commandId: CommandId.make("cmd-resume"),
       threadId: ThreadId.make("th-1"),
       commandType: "queue.resume",
@@ -181,7 +181,7 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
 
 it.effect("never treats a foreign native receipt as a missing control to dispatch again", () =>
   Effect.gen(function* () {
-    const store = yield* CommandReceiptStoreV2;
+    const store = yield* CommandReceipts;
     const sql = yield* SqlClient.SqlClient;
     const commandId = CommandId.make("native-control");
     const threadId = ThreadId.make("thread-1");

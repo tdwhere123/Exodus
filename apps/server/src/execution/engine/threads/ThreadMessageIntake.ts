@@ -13,7 +13,7 @@ import { isThreadRetentionCommand } from "../commands/thread/retention/ThreadRet
 import { isThreadOrganizationWrite } from "../commands/thread/threadOrganization.ts";
 import { isRuntimeRequestCommand } from "../commands/router/dispatchPlan.ts";
 
-import * as AttachmentClaims from "../journal/AttachmentClaims.ts";
+import * as AttachmentClaims from "../../../content/attachment/AttachmentClaims.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 

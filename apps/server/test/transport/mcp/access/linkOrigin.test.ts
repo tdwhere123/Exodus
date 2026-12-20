@@ -37,7 +37,7 @@ import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/Pr
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";

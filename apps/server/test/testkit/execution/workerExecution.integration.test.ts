@@ -47,9 +47,9 @@ import { ThreadManagementService } from "../../../src/execution/engine/threads/T
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { ProviderRuntimeRecoveryService } from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import {
-  EffectOutboxV2,
+  ExecutionOutbox,
   layer as effectOutboxLayer,
-} from "../../../src/execution/engine/journal/EffectOutbox.ts";
+} from "../../../src/execution/outbox/EffectOutbox.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { RuntimeRequestActor } from "../../../src/execution/engine/commands/thread/runtimeRequests.ts";
 import {
@@ -861,7 +861,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       const original = projection.runs[0]!;
       const originalSnapshot = yield* readExecutionSnapshot({ runId: original.id });
       expect(originalSnapshot?.snapshotId).toBe(recovered.attempt.executionSnapshotId);
-      yield* Effect.flatMap(EffectOutboxV2, (outbox) =>
+      yield* Effect.flatMap(ExecutionOutbox, (outbox) =>
         outbox.cancelUnsettled({
           threadId: childThreadId,
           effectTypes: ["provider-turn.start"],

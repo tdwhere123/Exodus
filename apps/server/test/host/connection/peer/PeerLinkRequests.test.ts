@@ -55,7 +55,7 @@ import * as ProjectService from "../../../../src/workspace/project/store/Project
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";

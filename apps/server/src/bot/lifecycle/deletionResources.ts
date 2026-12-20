@@ -319,7 +319,7 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
       path,
     );
     const workspaceRows = yield* sql<{ cwd: string }>`
-        SELECT workspace_root AS cwd FROM projection_projects WHERE deleted_at IS NULL
+        SELECT workspace_root AS cwd FROM exodus_projects WHERE deleted_at IS NULL
       `;
     const workspaces = (yield* Effect.forEach(workspaceRows, ({ cwd }) =>
       realPathIfPresent(cwd),

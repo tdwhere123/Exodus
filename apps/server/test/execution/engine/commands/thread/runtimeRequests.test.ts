@@ -36,7 +36,7 @@ import { OrchestratorV2 } from "../../../../../src/execution/engine/commands/rou
 import { EventSinkV2 } from "../../../../../src/execution/engine/commit/EventSink.ts";
 import { ProviderAdapterRegistryV2 } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { layerWithRegistry } from "../../../../testkit/provider/ProviderReplayHarness.ts";
-import type { PendingOrchestrationEffectV2 } from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../../../../src/execution/engine/policy/DispatchModeLimit.ts";
 import {
   makeRuntimeRequestCommands,
@@ -240,7 +240,7 @@ describe("commands/runtimeRequests", () => {
         });
 
         const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
         yield* commands.dispatchRuntimeRequestRespond(
           {
@@ -292,7 +292,7 @@ describe("commands/runtimeRequests", () => {
                 answeredBy: { kind: "user" },
               },
               nonhuman,
-              yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]),
+              yield* Ref.make<Array<PendingExecutionEffect>>([]),
             )
             .pipe(Effect.provideService(RuntimeRequestActor, actor));
           const record = (yield* Ref.get(nonhuman)).find(
@@ -411,7 +411,7 @@ describe("commands/runtimeRequests", () => {
         });
 
         const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
         yield* commands.dispatchRuntimeRequestRespond(
           {
@@ -575,7 +575,7 @@ describe("commands/runtimeRequests", () => {
         for (const rejectRun of [
           (
             events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-            effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+            effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands
               .dispatchRuntimeRequestRespond(
@@ -586,7 +586,7 @@ describe("commands/runtimeRequests", () => {
               .pipe(Effect.provideService(RuntimeRequestActor, "agent")),
           (
             events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-            effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+            effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands
               .dispatchRuntimeRequestRespond(
@@ -602,7 +602,7 @@ describe("commands/runtimeRequests", () => {
               ),
           (
             events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-            effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+            effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands.dispatchRuntimeRequestRespond(
               {
@@ -615,7 +615,7 @@ describe("commands/runtimeRequests", () => {
             ),
         ]) {
           const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-          const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+          const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
           const failed = yield* Effect.exit(rejectRun(events, effects));
           assert.isTrue(Exit.isFailure(failed));
           assert.deepEqual(yield* Ref.get(events), []);
@@ -624,7 +624,7 @@ describe("commands/runtimeRequests", () => {
 
         // Human user response succeeds.
         const humanEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const humanEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const humanEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands.dispatchRuntimeRequestRespond(
           { ...baseResponse, commandId: CommandId.make("cmd:human-ok") },
           humanEvents,
@@ -647,7 +647,7 @@ describe("commands/runtimeRequests", () => {
 
         // Identical human answer replay (new commandId, normalized answers) is idempotent.
         const replayEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const replayEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const replayEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands.dispatchRuntimeRequestRespond(
           {
             type: "runtime-request.respond",
@@ -664,7 +664,7 @@ describe("commands/runtimeRequests", () => {
 
         // Conflicting answer after resolution is rejected cleanly.
         const conflictEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const conflictEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const conflictEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         const conflict = yield* Effect.exit(
           commands.dispatchRuntimeRequestRespond(
             {
@@ -686,7 +686,7 @@ describe("commands/runtimeRequests", () => {
         completionWake = "always";
         currentRequest = { ...currentRequest, status: "pending", resolvedAt: null };
         const controlEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const controlEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const controlEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands
           .dispatchRuntimeRequestRespond(
             { ...baseResponse, commandId: CommandId.make("cmd:always-agent-ok") },
@@ -772,7 +772,7 @@ describe("commands/runtimeRequests", () => {
         });
 
         const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-        const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+        const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         const agentRejected = yield* Effect.exit(
           commands
             .dispatchRuntimeRequestRespond(

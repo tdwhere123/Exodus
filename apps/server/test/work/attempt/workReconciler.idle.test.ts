@@ -52,6 +52,7 @@ import {
   settleAttemptInTx,
 } from "../../../src/work/attempt/attemptSettlement.ts";
 import { recordConfirmedOriginObligationInTx } from "../../../src/work/attempt/originConfirmation.ts";
+import { localWorkerResultPending } from "../../../src/execution/engine/commands/delegation/workerCompletionEvidence.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";
 const botId = BotId.make("bot-idle-reconciler");
@@ -585,6 +586,7 @@ it.effect("accepts a dispatch receipt without inventing a Run before it is visib
     assert.deepEqual(yield* readAttemptAdmissionInTx(attempt), { confirmed: false, runId: null });
     yield* reconcileWorkOnStartup();
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.terminalOutcome, "cancelled");
+    assert.isFalse(yield* localWorkerResultPending(sql, worker.childThreadId));
   }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
 );
 
@@ -633,9 +635,14 @@ it.effect("keeps pending message questions as a terminal fence online and after 
     yield* settleAttemptInTx((yield* readWorkAttemptInTx(worker.attemptId))!, t1);
     yield* reconcileWorkOnStartup();
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "result_pending");
+    assert.isTrue(yield* localWorkerResultPending(sql, worker.childThreadId));
     yield* sql`UPDATE exodus_runtime_interactions SET status = 'resolved' WHERE runtime_request_id = 'question'`;
     yield* reconcileWorkOnStartup();
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.terminalOutcome, "failed");
+    assert.isFalse(yield* localWorkerResultPending(sql, worker.childThreadId));
+    // A late message question fences a committed result without reconstructing task progress.
+    yield* sql`UPDATE exodus_runtime_interactions SET status = 'pending' WHERE runtime_request_id = 'question'`;
+    assert.isTrue(yield* localWorkerResultPending(sql, worker.childThreadId));
   }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
 );
 
@@ -650,6 +657,7 @@ it.effect("keeps an unknown dispatch recoverable when cancelled before its Run a
     yield* cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null });
     yield* reconcileWorkOnStartup();
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+    assert.isTrue(yield* localWorkerResultPending(sql, worker.childThreadId));
     yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${worker.runId} WHERE snapshot_id = ${attempt.executionSnapshotId}`;
     yield* sql`UPDATE exodus_runs SET status = 'interrupted' WHERE run_id = ${worker.runId}`;
     yield* reconcileWorkOnStartup();
@@ -657,5 +665,9 @@ it.effect("keeps an unknown dispatch recoverable when cancelled before its Run a
     assert.equal(recovered.runId, worker.runId);
     assert.equal(recovered.terminalOutcome, "interrupted");
     assert.isTrue(recovered.isArchivedLateResult);
+    assert.isFalse(yield* localWorkerResultPending(sql, worker.childThreadId));
+    yield* reconcileWorkOnStartup();
+    assert.deepEqual(yield* readWorkAttemptInTx(worker.attemptId), recovered);
+    assert.isFalse(yield* localWorkerResultPending(sql, worker.childThreadId));
   }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
 );

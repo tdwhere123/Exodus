@@ -19,7 +19,7 @@ const hostProcess = await import(
 );
 const src = (name) =>
   import(NodeURL.pathToFileURL(NodePath.join(root, "apps/server/src", name)).href);
-const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, EventStore, EventSink, Ws] =
+const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, EventSink, Ws] =
   await Promise.all([
     mod("effect/Effect"),
     mod("effect/Layer"),
@@ -28,7 +28,6 @@ const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, EventStore, 
     src("platform/sqlite/Sqlite.ts"),
     src("platform/sqlite/OrchestrationEventStore.ts"),
     src("execution/engine/projection/ProjectionStore.ts"),
-    src("execution/engine/journal/EventStore.ts"),
     src("execution/engine/commit/EventSink.ts"),
     src("transport/ws/streams/threadStreams.ts"),
   ]);
@@ -289,7 +288,6 @@ try {
     };
   }).pipe(
     Effect.provide(EventSink.layer),
-    Effect.provide(EventStore.layerFromOrchestrationEventStore),
     Effect.provide(Layer.merge(Projection.layer, Events.layer)),
     Effect.provide(Sqlite.layerFromPath(file)),
     Effect.provide(Platform.layer),

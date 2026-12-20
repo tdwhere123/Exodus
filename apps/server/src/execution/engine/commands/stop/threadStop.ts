@@ -22,10 +22,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { isActiveRun, isBufferedProviderNotification } from "../../../kernel/queueOrder.ts";
-import type {
-  EffectOutboxError,
-  PendingOrchestrationEffectV2,
-} from "../../journal/EffectOutbox.ts";
+import type { EffectOutboxError, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
 import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
 import {
@@ -53,7 +50,7 @@ function delegatedTasksStopEffect(command: {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly reason?: string | undefined;
-}): PendingOrchestrationEffectV2 {
+}): PendingExecutionEffect {
   return {
     id: `effect:${command.commandId}:delegated-tasks.stop`,
     commandId: command.commandId,
@@ -436,13 +433,13 @@ export function makeStopCommands({
   }: {
     readonly command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly targetRunId: RunId | undefined;
     readonly reason: string;
   }) {
     if (targetRunId === undefined) return undefined;
     const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-    const interruptEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+    const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
     const interrupted = yield* Effect.exit(
       dispatchRunTermination(
         {
@@ -515,7 +512,7 @@ export function makeStopCommands({
   const dispatchThreadStop = Effect.fn("Orchestrator.dispatchThreadStop")(function* (
     command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* projectionStore
       .getThreadRecords(
@@ -562,7 +559,7 @@ export function makeStopCommands({
     });
     if (target !== undefined) {
       const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      const interruptEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+      const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
       const interrupted = yield* Effect.exit(
         dispatchRunInterrupt(
           {

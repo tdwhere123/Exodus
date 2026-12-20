@@ -51,13 +51,13 @@ export const readProjectPaths = (databasePath: string) => {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     const table = db
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'projection_projects'")
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_projects'")
       .get();
     if (table === undefined) return [];
     return db
       .prepare(
         `SELECT project_id AS projectId, workspace_root AS workspaceRoot
-         FROM projection_projects
+         FROM exodus_projects
          WHERE deleted_at IS NULL`,
       )
       .all() as Array<{ projectId: string; workspaceRoot: string }>;
@@ -211,8 +211,8 @@ export const applyPathRemaps = (
       }
     };
     db.exec("BEGIN");
-    remapColumn("projection_projects", "workspace_root");
-    remapColumn("projection_projects", "tracked_folders_json", false, { path: "tracked-folder" });
+    remapColumn("exodus_projects", "workspace_root");
+    remapColumn("exodus_projects", "tracked_folders_json", false, { path: "tracked-folder" });
     remapColumn("exodus_workbench_documents", "project_root", true);
     for (const column of ["root", "real_root", "project_root", "project_path"]) {
       remapColumn("task_folders", column);

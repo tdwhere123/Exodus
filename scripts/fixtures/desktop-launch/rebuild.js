@@ -26,7 +26,7 @@ function populate(path) {
   using db = new NodeSqlite.DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON; BEGIN");
   db.prepare(
-    `INSERT INTO projection_projects
+    `INSERT INTO exodus_projects
        (project_id, title, workspace_root, scripts_json, created_at, updated_at)
      VALUES (?, 'Launch Check', 'release-smoke-workspace', '[]', ?, ?)`,
   ).run(projectId, at, at);

@@ -23,7 +23,7 @@ import * as Orchestrator from "../../../../src/execution/engine/commands/router/
 import * as ProviderContinuationService from "../../../../src/execution/engine/reactions/ProviderContinuationService.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { workerDelegationCommandId } from "../../../../src/protocol/command/DispatchEffect.ts";
 
@@ -287,7 +287,7 @@ it.effect(
   "persists one completion effect, reclaims it after process loss, and checks Stop before execution",
   () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const offers = yield* ProviderContinuationRequests.ProviderContinuationRequests;
       yield* offers.offer(request);
       yield* offers.offer(request);
@@ -361,7 +361,7 @@ it.effect(
                 Layer.mock(ProjectionStore.ProjectionStoreV2)({
                   getThreadRecords: () => Effect.succeed(projection),
                 }),
-                Layer.mock(EffectOutbox.EffectOutboxV2)({
+                Layer.mock(EffectOutbox.ExecutionOutbox)({
                   enqueue: () =>
                     Effect.fail(new EffectOutbox.EffectOutboxError({ operation: "enqueue" })),
                   notifyAvailable: () =>

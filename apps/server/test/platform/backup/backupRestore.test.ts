@@ -274,7 +274,7 @@ const seedHome = (baseDir: string, missingProject: string, presentProject: strin
       )
     `;
     yield* sql`
-      INSERT INTO projection_projects (
+      INSERT INTO exodus_projects (
         project_id, title, workspace_root, scripts_json, created_at, updated_at
       ) VALUES
         ('project-missing', 'Missing', ${missingProject}, '[]', ${at}, ${at}),
@@ -378,7 +378,7 @@ const readRestored = (databasePath: string) => {
       .prepare("SELECT document_json FROM exodus_space_layout WHERE scope_key = 'local'")
       .get() as { document_json: string } | undefined;
     const projects = db
-      .prepare("SELECT project_id, workspace_root FROM projection_projects ORDER BY project_id")
+      .prepare("SELECT project_id, workspace_root FROM exodus_projects ORDER BY project_id")
       .all() as Array<{ project_id: string; workspace_root: string }>;
     return { bot, history, cursor, space, projects, integrity: integrityOk(databasePath) };
   } finally {
@@ -550,7 +550,7 @@ it.effect(
       yield* fs.makeDirectory(workspace);
       const db = new NodeSqlite.DatabaseSync(NodePath.join(source, "userdata/statev2.sqlite"));
       try {
-        db.prepare("UPDATE projection_projects SET workspace_root = ?").run(workspace);
+        db.prepare("UPDATE exodus_projects SET workspace_root = ?").run(workspace);
       } finally {
         db.close();
       }

@@ -1,3 +1,4 @@
+import { waitForExodusCommit } from "../../../../testkit/execution/waitForExodusCommit.testkit.ts";
 import * as Exit from "effect/Exit";
 import { makeCompletionCohort } from "../../../../../src/execution/engine/commands/delegation/completionCohort.ts";
 import { workerDelegationCommandId } from "../../../../../src/protocol/command/DispatchEffect.ts";
@@ -5,7 +6,7 @@ import {
   ProjectionStoreV2,
   layer as projectionStoreLayer,
 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as SourceControlProviderRegistry from "../../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -156,6 +157,7 @@ const layerTestProviderInstanceRegistry = Layer.merge(
 
 const layerTest = Layer.mergeAll(
   RuntimeLayer.layer,
+  RuntimeLayer.layerEventInfrastructure,
   RuntimeLayer.layerEventSink,
   ThreadCommandExecutor.layer,
   EffectOutbox.layer,
@@ -2039,12 +2041,10 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
           yield* settings.updateSettings({
             projectSettingsOverrides: { [projectId]: null, [targetProjectId]: null },
           });
-          const event = result.storedEvents.find(
-            ({ event }) => event.type === "subagent.updated",
-          )!.event;
-          if (event.type !== "subagent.updated")
-            return yield* Effect.die("Expected delegated task");
-          return { taskId: event.payload.id, childThreadId: event.payload.childThreadId! };
+          assert.isFalse(
+            result.storedEvents.some(({ event }) => event.type === "subagent.updated"),
+          );
+          return { taskId: IdAllocator.derive.delegatedTaskNode(command), childThreadId };
         });
         const sibling = yield* delegate(wake);
         const worker = yield* delegate("never");
@@ -2134,19 +2134,18 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
         );
         if (!workerFirst) {
           const first = yield* projectionReads.getThreadProjection(threadId);
-          assert.equal(
-            first.subagents.find((task) => task.id === worker.taskId)?.status,
-            "running",
-          );
+          assert.isFalse(first.subagents.some((task) => task.id === worker.taskId));
           yield* terminal(worker, outcome);
         }
         const final = yield* projectionReads.getThreadProjection(threadId);
         const workerTask = final.subagents.find((task) => task.id === worker.taskId);
-        // WorkAttempt owns the product outcome; the retired projection remains unchanged.
-        assert.equal(workerTask?.status, "running");
-        assert.isNull(workerTask?.result);
-        assert.isUndefined(workerTask?.completionDelivery);
-        const attempt = yield* readWorkAttemptByChildThreadInTx(worker.childThreadId);
+        assert.isUndefined(workerTask);
+        assert.isFalse(final.nodes.some((node) => node.id === worker.taskId));
+        const attempt = yield* waitForExodusCommit(
+          readWorkAttemptByChildThreadInTx(worker.childThreadId),
+          (row) => row?.phase === "result_committed",
+          "8 seconds",
+        );
         assert.equal(attempt?.completionWake, "never");
         assert.equal(attempt?.phase, "result_committed");
         assert.equal(attempt?.terminalOutcome, outcome === "completed" ? "failed" : outcome);
@@ -2155,7 +2154,7 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
         const item = final.turnItems.find(
           (row) => row.type === "subagent" && row.subagentId === worker.taskId,
         );
-        assert.equal(item?.type === "subagent" ? item.result : undefined, workerTask?.result);
+        assert.isUndefined(item);
         assert.lengthOf(final.runs, 2);
         const wakes = final.messages.filter((message) => message.delegatedCompletion !== undefined);
         assert.deepEqual(
@@ -3419,7 +3418,7 @@ it.layer(layerObservedCompletions)(
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -3644,7 +3643,7 @@ it.layer(layerObservedCompletions)(
               ? CommandId.make(`command:background-wake-finished-${delivery}`)
               : reconcileCommandId(`background-wake-finished-${delivery}`);
           if (delivery !== "live") {
-            const outbox = yield* EffectOutbox.EffectOutboxV2;
+            const outbox = yield* EffectOutbox.ExecutionOutbox;
             yield* outbox.cancelUnsettled({
               threadId: child.childThreadId,
               effectTypes: ["provider-turn.start"],
@@ -4293,17 +4292,28 @@ it.layer(layerObservedCompletions)(
           assert.equal(held?.status, "running");
 
           if (ending === "cancelled") {
-            yield* orchestrator.cancelDelegatedTask({
-              parentThreadId,
-              taskId: followupTaskId,
-              command: {
-                type: "thread.stop",
-                commandId: CommandId.make(`command:followup-command-cancel-${ending}`),
-                threadId: child.childThreadId,
-                stopDelegatedTasks: false,
-              },
-              stopDescendants: () => Effect.void,
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("command:followup-command-stop"),
+              threadId: child.childThreadId,
+              stopDelegatedTasks: false,
             });
+            // Replay a recorded cancellation while the provider still owes its stop update.
+            yield* eventSink.write({
+              commandId: reconcileCommandId("followup-command-cancelled"),
+              events: [
+                {
+                  id: EventId.make("event:followup-command-cancelled"),
+                  type: "subagent.updated",
+                  threadId: parentThreadId,
+                  nodeId: followupTaskId,
+                  occurredAt: now,
+                  payload: { ...held!, cancelledRunId: followupRun.id },
+                },
+              ],
+            });
+
+            yield* orchestrator.recoverDelegatedTasks;
             yield* eventSink.write({
               commandId: reconcileCommandId(`followup-command-stopped-${ending}`),
               events: [
@@ -4932,7 +4942,7 @@ it.layer(layerObservedCompletions)(
             observedByRunId: parentRunId,
           });
           if (outcome === "after-cancel") {
-            // A follow-up is its own task, even after task_cancel reached the original.
+            // A follow-up is its own task, even when the original records a cancellation.
             const settled = (yield* projectionReads.getThreadProjection(
               parentThreadId,
             )).subagents.find((task) => task.id === child.taskId)!;
@@ -5062,7 +5072,10 @@ it.layer(layerObservedCompletions)(
             });
           }
           if (outcome === "cancelled") {
-            // task_cancel reaches the follow-up after its turn ended, while background work runs.
+            // Recovery sees a recorded cancellation followed by a late completion.
+            const waiting = (yield* projectionReads.getThreadProjection(
+              parentThreadId,
+            )).subagents.find((task) => task.id === run.delegatedTaskId)!;
             yield* eventSink.write({
               commandId: reconcileCommandId("followup-waiting"),
               events: [
@@ -5074,18 +5087,21 @@ it.layer(layerObservedCompletions)(
                   occurredAt: now,
                   payload: { ...run, status: "waiting", startedAt: now },
                 },
+                {
+                  id: EventId.make("event:followup-cancelled"),
+                  type: "subagent.updated",
+                  threadId: parentThreadId,
+                  nodeId: waiting.id,
+                  occurredAt: now,
+                  payload: { ...waiting, cancelledRunId: run.id },
+                },
               ],
             });
-            yield* orchestrator.cancelDelegatedTask({
-              parentThreadId,
-              taskId: run.delegatedTaskId!,
-              command: {
-                type: "thread.stop",
-                commandId: CommandId.make(`cancel-followup-${outcome}`),
-                threadId: child.childThreadId,
-                stopDelegatedTasks: false,
-              },
-              stopDescendants: () => Effect.void,
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make(`cancel-followup-${outcome}`),
+              threadId: child.childThreadId,
+              stopDelegatedTasks: false,
             });
           }
           yield* eventSink.write({
@@ -6122,7 +6138,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     }),
   );
 
-  it.effect("cancelling a task whose child already finished keeps its completed result", () =>
+  it.effect("stopping finished children preserves their completion and interrupt results", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ThreadManagementService;
@@ -6190,17 +6206,13 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           },
         ],
       });
-      yield* orchestrator.cancelDelegatedTask({
-        parentThreadId: threadId,
-        taskId: child.taskId,
-        command: {
-          type: "thread.stop",
-          commandId: CommandId.make("cancel-finished-child"),
-          threadId: child.childThreadId,
-          stopDelegatedTasks: false,
-        },
-        stopDescendants: () => Effect.void,
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("cancel-finished-child"),
+        threadId: child.childThreadId,
+        stopDelegatedTasks: false,
       });
+      yield* orchestrator.recoverDelegatedTasks;
       const task = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
         (row) => row.id === child.taskId,
       );
@@ -6258,17 +6270,13 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           },
         ],
       });
-      yield* orchestrator.cancelDelegatedTask({
-        parentThreadId: threadId,
-        taskId: interrupted.taskId,
-        command: {
-          type: "thread.stop",
-          commandId: CommandId.make("cancel-finished-interrupted-child"),
-          threadId: interrupted.childThreadId,
-          stopDelegatedTasks: false,
-        },
-        stopDescendants: () => Effect.void,
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("cancel-finished-interrupted-child"),
+        threadId: interrupted.childThreadId,
+        stopDelegatedTasks: false,
       });
+      yield* orchestrator.recoverDelegatedTasks;
       const interruptedTask = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
         (row) => row.id === interrupted.taskId,
       );

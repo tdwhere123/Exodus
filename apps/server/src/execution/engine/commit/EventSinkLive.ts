@@ -14,7 +14,7 @@ import {
 } from "../../../platform/sqlite/BoundedLiveDelivery.ts";
 import type { LiveStreamBufferError } from "../../../platform/sqlite/Errors.ts";
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
-import type * as EventStore from "../journal/EventStore.ts";
+import type * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 
 /**
  * Bound each internal subscriber tail and resume from the last delivered durable
@@ -55,7 +55,7 @@ function replayAndResyncProjectedLiveEvents<
 }
 
 export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
-  readonly eventStore: EventStore.EventStoreV2["Service"];
+  readonly eventStore: EventStore.OrchestrationEventStore["Service"];
 }) {
   const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
   const liveEventsByType = new Map<
@@ -85,7 +85,7 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
     const loop = (afterSequence: number): Stream.Stream<OrchestrationV2StoredEvent, unknown> =>
       Stream.unwrap(
         input.eventStore
-          .read({
+          .readAgentEvents({
             afterSequence,
             throughSequence: catchInput.throughSequence,
             ...(catchInput.threadId === undefined ? {} : { threadId: catchInput.threadId }),
@@ -142,7 +142,7 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
         }
         const live = (fromSequence: number, project: typeof projectStoredEventForWire) => ({
           subscribe: PubSub.subscribe(pubsub),
-          latestSequence: input.eventStore.latestSequence(),
+          latestSequence: input.eventStore.latestAgentSequence(),
           afterSequence: fromSequence,
           filter: matches,
           replay: replay(fromSequence),

@@ -45,8 +45,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -114,7 +113,7 @@ const baseLayer = Layer.mergeAll(
   EventSink.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        EventStore.layer,
+        OrchestrationEventStore.layer,
         ProjectionStore.layer,
         EffectOutbox.layer,
         IdAllocator.layer,
@@ -216,7 +215,7 @@ it.effect("loads durable barriers before releasing startup waiters or admitting 
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const registry = yield* Barriers.StartupBarrierRegistry;
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const { workItem, attempt } = yield* seedWork();
     yield* attachAttemptRunIdInTx({ attemptId: attempt.attemptId, runId });
     const cancelled = yield* cancelWorkItemInTx({
@@ -300,7 +299,7 @@ it.effect(
   "expires lost callbacks, holds native dispatch, and records phases in startup order",
   () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("thread:lost-native");
       const store = yield* seedNativeThread(threadId);
@@ -1018,7 +1017,7 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       const snapshotId = ExecutionSnapshotId.make("snapshot:worker-deletion");
       const { workItem, attempt } = yield* seedWork(snapshotId);
       const sql = yield* SqlClient.SqlClient;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const effect = {
         id: "effect:deleting-worker",
         commandId,

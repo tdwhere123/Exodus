@@ -2,18 +2,15 @@ import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRunt
 import * as Effect from "effect/Effect";
 
 import type { OrchestratorV2 } from "../commands/router/Orchestrator.ts";
-import type { OrchestrationEffectV2 } from "../journal/EffectOutbox.ts";
+import type { ExecutionEffect } from "../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
 export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInterruptedSteers")(
   function* (
     orchestrator: Pick<OrchestratorV2["Service"], "reconcileSteerClear">,
     projections: Pick<ProjectionStoreV2["Service"], "findThread" | "getThreadRecords">,
-    effect: OrchestrationEffectV2,
-    request: Extract<
-      OrchestrationEffectV2["request"],
-      { readonly type: "provider-turn.interrupt" }
-    >,
+    effect: ExecutionEffect,
+    request: Extract<ExecutionEffect["request"], { readonly type: "provider-turn.interrupt" }>,
     clear: ProviderAdapterV2SteerClear | undefined,
   ) {
     if (request.subagent !== undefined) return;

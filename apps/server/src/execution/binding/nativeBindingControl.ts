@@ -19,7 +19,7 @@ import {
   type BindingControlCommand,
   type BindingExecution,
 } from "../kernel/BindingExecution.ts";
-import { readNativeControlReceipt } from "../engine/journal/CommandReceiptStore.ts";
+import { readNativeControlReceipt } from "../kernel/CommandReceiptStore.ts";
 import { isActiveRun } from "../kernel/queueOrder.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";
 

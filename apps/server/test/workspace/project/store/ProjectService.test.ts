@@ -163,7 +163,7 @@ it.effect("refuses new projects in the legacy T3 home and creates no directories
     }
     assert.deepEqual(yield* fs.readDirectory(data), ["keep.txt"]);
     assert.equal(yield* fs.readFileString(marker), "legacy fixture");
-    assert.deepEqual(yield* sql`SELECT project_id FROM projection_projects`, []);
+    assert.deepEqual(yield* sql`SELECT project_id FROM exodus_projects`, []);
     assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events`, []);
     assert.deepEqual(
       yield* sql`SELECT command_id FROM exodus_command_receipts WHERE command_id IS NOT NULL`,
@@ -193,7 +193,7 @@ it.effect("rejects canonical T3 home aliases and preserves old project rebind re
     yield* fs.symlink(protectedRoot, alias);
     const at = "2026-01-01T00:00:00.000Z";
     yield* sql`
-      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectId}, 'Alpha', ${protectedRoot}, '[]', ${at}, ${at})
     `;
     yield* sql`
@@ -222,7 +222,7 @@ it.effect("rejects canonical T3 home aliases and preserves old project rebind re
       asHome(service.update({ commandId: CommandId.make(key), projectId, workspaceRoot }));
     const deniedUpdate = yield* update("legacy:move:denied", alias).pipe(Effect.flip);
     assert.instanceOf(deniedUpdate, ProjectService.ProjectInvalidError);
-    assert.deepEqual(yield* sql`SELECT workspace_root FROM projection_projects`, [
+    assert.deepEqual(yield* sql`SELECT workspace_root FROM exodus_projects`, [
       { workspace_root: protectedRoot },
     ]);
     assert.deepEqual(yield* sql`SELECT sequence FROM exodus_domain_events`, []);
@@ -275,7 +275,7 @@ it.effect("resolves only the requested active project page in creation order", (
         deleted_at: index === 1 ? "2026-10-02T00:00:00.000Z" : null,
         auto_pull: 0,
       }));
-      yield* sql`INSERT INTO projection_projects ${sql.insert(rows)}`;
+      yield* sql`INSERT INTO exodus_projects ${sql.insert(rows)}`;
       const first = yield* service.listPage({ cursor: 0, limit: 2 });
       assert.deepEqual(
         first.projects.map((project) => project.id),
@@ -864,7 +864,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("project:atomic");
       yield* sql`
-        CREATE TRIGGER fail_project_row BEFORE INSERT ON projection_projects
+        CREATE TRIGGER fail_project_row BEFORE INSERT ON exodus_projects
         WHEN NEW.project_id = 'project:atomic'
         BEGIN SELECT RAISE(ABORT, 'injected row failure'); END
       `;
@@ -880,7 +880,7 @@ it.layer(layerTest)("ProjectService", (it) => {
         SELECT
           (SELECT COUNT(*) FROM exodus_domain_events WHERE command_id = ${input.commandId}) +
           (SELECT COUNT(*) FROM exodus_command_receipts WHERE command_id = ${input.commandId}) +
-          (SELECT COUNT(*) FROM projection_projects WHERE project_id = ${projectId}) AS count
+          (SELECT COUNT(*) FROM exodus_projects WHERE project_id = ${projectId}) AS count
       `;
       assert.equal(leftovers[0]?.count, 0);
       yield* sql`DROP TRIGGER fail_project_row`;

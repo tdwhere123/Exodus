@@ -236,7 +236,7 @@ export async function exerciseWorkerProject({
     // Registration is a product operation; SQL only observes its durable identity.
     const row = db
       .prepare(
-        "SELECT project_id AS id FROM projection_projects WHERE workspace_root=? AND deleted_at IS NULL",
+        "SELECT project_id AS id FROM exodus_projects WHERE workspace_root=? AND deleted_at IS NULL",
       )
       .get(workspace);
     NodeAssert.ok(row);

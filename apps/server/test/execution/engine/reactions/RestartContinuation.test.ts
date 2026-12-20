@@ -32,7 +32,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 
 const threadId = ThreadId.make("thread:restart");
 const runId = RunId.make("run:restart");
@@ -196,7 +196,7 @@ it.effect("recovers an admitted continuation after another crash before provider
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             get: () => Effect.succeedNone,
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
@@ -488,7 +488,7 @@ it.effect("does not cancel or resume a run that completes while shutdown intent 
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
           }),
         ),
@@ -584,7 +584,7 @@ it.effect.each([
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
+          Layer.mock(EffectOutbox.ExecutionOutbox)({
             get: (id) => {
               return Effect.succeed(
                 id === `effect:restart-continuation:${source}`
@@ -594,7 +594,7 @@ it.effect.each([
                         sourceRunId: source,
                         processLossCount: previousCount,
                       },
-                    } as EffectOutbox.OrchestrationEffectV2)
+                    } as EffectOutbox.ExecutionEffect)
                   : Option.none(),
               );
             },

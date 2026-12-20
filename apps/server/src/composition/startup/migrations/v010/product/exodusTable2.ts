@@ -1,5 +1,28 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const exodusTable2Ddl = [
+  `CREATE TABLE exodus_domain_events (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id TEXT NOT NULL UNIQUE,
+      aggregate_kind TEXT NOT NULL,
+      stream_id TEXT NOT NULL,
+      stream_version INTEGER NOT NULL,
+      event_type TEXT NOT NULL,
+      occurred_at TEXT NOT NULL,
+      command_id TEXT,
+      causation_event_id TEXT,
+      correlation_id TEXT,
+      actor_kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      metadata_json TEXT NOT NULL,
+      application_event_version INTEGER NOT NULL DEFAULT 1
+    ) STRICT`,
+  `CREATE TABLE exodus_timeline_positions (
+      thread_id TEXT NOT NULL,
+      turn_item_id TEXT NOT NULL,
+      ordinal INTEGER NOT NULL,
+      PRIMARY KEY (thread_id, turn_item_id),
+      UNIQUE (thread_id, ordinal)
+    ) STRICT`,
   `CREATE TABLE exodus_runs (
       run_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
@@ -72,12 +95,12 @@ export const exodusTable2Ddl = [
     ) STRICT
   `,
   `CREATE TABLE exodus_handoff_evidence (
-      handoff_id TEXT PRIMARY KEY CHECK (length(trim(handoff_id)) > 0),
-      conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
+      handoff_id TEXT UNIQUE CHECK (length(trim(handoff_id)) > 0),
+      conversation_id TEXT REFERENCES exodus_conversations(conversation_id),
       source_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),
-      target_binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),
+      target_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),
       target_run_id TEXT CHECK (target_run_id IS NULL OR length(trim(target_run_id)) > 0),
-      reason TEXT NOT NULL CHECK (
+      reason TEXT CHECK (
         reason IN (
           'project_switch_resume',
           'restart_with_summary',
@@ -96,8 +119,38 @@ export const exodusTable2Ddl = [
       summary_dropped_reason TEXT CHECK (
         summary_dropped_reason IS NULL OR length(trim(summary_dropped_reason)) > 0
       ),
-      created_at TEXT NOT NULL,
-      delivered_at TEXT CHECK (delivered_at IS NULL OR length(trim(delivered_at)) > 0)
+      created_at TEXT,
+      delivered_at TEXT CHECK (delivered_at IS NULL OR length(trim(delivered_at)) > 0),
+      context_handoff_id TEXT UNIQUE,
+      context_transfer_id TEXT UNIQUE,
+      thread_id TEXT,
+      source_thread_id TEXT,
+      target_thread_id TEXT,
+      type TEXT,
+      status TEXT,
+      updated_at TEXT,
+      payload_json TEXT,
+      CHECK (
+        (handoff_id IS NOT NULL AND conversation_id IS NOT NULL AND target_binding_id IS NOT NULL
+          AND reason IS NOT NULL AND created_at IS NOT NULL AND context_handoff_id IS NULL
+          AND context_transfer_id IS NULL AND thread_id IS NULL AND source_thread_id IS NULL
+          AND target_thread_id IS NULL AND type IS NULL AND status IS NULL
+          AND updated_at IS NULL AND payload_json IS NULL)
+        OR
+        (handoff_id IS NULL AND conversation_id IS NULL AND source_binding_id IS NULL
+          AND target_binding_id IS NULL AND reason IS NULL AND created_at IS NULL
+          AND compaction_id IS NULL AND delivered_at IS NULL AND included_sources_json = '[]'
+          AND excluded_sources_json = '[]' AND dropped_mixed_summary = 0 AND summary_dropped_reason IS NULL
+          AND status IS NOT NULL AND updated_at IS NOT NULL AND payload_json IS NOT NULL
+          AND (
+            (context_handoff_id IS NOT NULL AND context_transfer_id IS NULL
+              AND thread_id IS NOT NULL AND target_run_id IS NOT NULL
+              AND source_thread_id IS NULL AND target_thread_id IS NULL AND type IS NULL)
+            OR
+            (context_transfer_id IS NOT NULL AND context_handoff_id IS NULL AND thread_id IS NULL
+              AND source_thread_id IS NOT NULL AND target_thread_id IS NOT NULL AND type IS NOT NULL)
+          ))
+      )
     ) STRICT
   `,
   `CREATE TABLE "exodus_effect_outbox" (

@@ -5,7 +5,6 @@ import {
   canForkProjectedAssistantItem,
   deriveThreadQueue,
   deriveThreadQueueWorkflowState,
-  getUserQueuedThreadRuns,
   resolveLatestMergeBackRun,
   threadCanSteer,
   threadSupportsProviderHandoff,
@@ -74,11 +73,14 @@ describe("thread workflows", () => {
       },
     };
     const projection = {
+      thread: { activeProviderThreadId: null },
+      providerThreads: [],
+      providerSessions: [],
       runs: [{ id: "active", status: "running", userMessageId: "message", ordinal: 1 }],
       messages: [message],
     } as never;
 
-    expect(getUserQueuedThreadRuns(projection)).toEqual([]);
+    expect(deriveThreadQueueWorkflowState(projection).queuedRuns).toEqual([]);
     expect(metadataReads).toBe(0);
   });
 

@@ -352,7 +352,7 @@ const verifyAndPublishWorkerArtifactInTx = Effect.fn("WorkResultPublication.veri
     }
     const [binding] = yield* sql`
       SELECT 1 FROM exodus_execution_bindings AS binding
-      JOIN projection_projects AS project ON project.project_id = binding.project_id
+      JOIN exodus_projects AS project ON project.project_id = binding.project_id
       WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
         AND binding.cwd = ${snapshot.workspaceIdentity.cwd}
         AND project.archived_at IS NULL AND project.deleted_at IS NULL

@@ -62,7 +62,7 @@ export const activeGrants = (
         : sql`AND (s.local_project_id IS NULL OR EXISTS (
       SELECT 1 FROM exodus_execution_snapshots snap
       JOIN exodus_execution_bindings binding ON binding.binding_id=snap.binding_id AND binding.generation=snap.binding_generation
-      JOIN projection_projects p ON p.project_id=binding.project_id AND p.deleted_at IS NULL
+      JOIN exodus_projects p ON p.project_id=binding.project_id AND p.deleted_at IS NULL
       JOIN exodus_bot_project_grants pg ON pg.project_id=p.project_id AND pg.bot_id=g.bot_id AND pg.status='active'
       WHERE snap.run_id=${runId} AND binding.status='valid' AND binding.bot_id=g.bot_id
         AND p.project_id=s.local_project_id AND p.workspace_root=s.local_root AND binding.cwd=s.local_root

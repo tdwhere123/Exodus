@@ -19,7 +19,7 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import type {
   ProjectionStoreV2,
@@ -162,7 +162,7 @@ export function subagentUpdatedEvent(
 
 export type WriteSystemEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
-  effects?: ReadonlyArray<PendingOrchestrationEffectV2>,
+  effects?: ReadonlyArray<PendingExecutionEffect>,
   options?: { readonly updateDelegatedCompletionOnly?: boolean },
 ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
 

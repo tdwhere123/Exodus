@@ -5,7 +5,6 @@ import {
 import type { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
-import { layer as layerExodusEvents } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { RoomContextProvider } from "../../../src/conversation/room/context/roomContextProvider.ts";
 import {
   layerContextHandoffPort,
@@ -53,15 +52,15 @@ import * as GitTurnCheckpointService from "../../../src/workspace/source-control
 import * as CheckpointCaptureService from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointRollbackService from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as CommandPolicy from "../../../src/execution/engine/policy/CommandPolicy.ts";
-import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../../src/execution/engine/continuity/ContextHandoffService.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import { EventSinkTransactionParticipants } from "../../../src/execution/engine/commit/EventSinkParticipants.ts";
 import { associateExecutionRun } from "../../../src/execution/binding/executionSnapshots.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -89,7 +88,7 @@ import * as ThreadTitleRegenerationService from "../../../src/execution/engine/r
 import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../../src/workspace/files/fs/TaskFolderStore.ts";
-import * as TurnItemPositionStore from "../../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
 import * as RuntimeRequestService from "../../../src/execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadForkService from "../../../src/execution/engine/continuity/ThreadForkService.ts";
@@ -343,7 +342,7 @@ export function layerWithRegistry<Error>(
   | ThreadTitleWrites
   | ThreadRetentionWrites
   | BindingSend
-  | EffectOutbox.EffectOutboxV2
+  | EffectOutbox.ExecutionOutbox
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
   | ProjectionStore.ProjectionStoreV2
@@ -370,7 +369,7 @@ export function layerWithRegistry<Error>(
           layerTurnStartContext.pipe(Layer.provide(RoomContextProvider.layer)),
           layerWorkerSnapshotAccess,
         ).pipe(Layer.provide(Layer.merge(layerBoundAuthorization, layerDatabase)));
-  const layerExodusEventsProvided = layerExodusEvents.pipe(Layer.provide(layerDatabase));
+  const layerExodusEventsProvided = EventStore.layer.pipe(Layer.provide(layerDatabase));
   const layerExodusTurn =
     options.executionMcp === undefined
       ? Layer.empty
@@ -430,7 +429,7 @@ export function layerWithRegistry<Error>(
         ).pipe(Layer.provide(ProjectionStore.layer));
   const layerProjectionsProvided = layerProjectionStore.pipe(Layer.provide(layerDatabase));
   const layerStores = Layer.mergeAll(
-    EventStore.layer,
+    layerExodusEventsProvided,
     layerProjectionsProvided,
     ProjectStore.layer,
     CommandReceiptStore.layer,
@@ -681,7 +680,6 @@ export function layerWithRegistry<Error>(
         getThreadProjection: (threadId) =>
           projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
         recoverDelegatedTask: orchestrator.recoverDelegatedTask,
-        cancelDelegatedTask: orchestrator.cancelDelegatedTask,
         delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
       });
     }),

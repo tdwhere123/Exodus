@@ -774,7 +774,7 @@ const make = Effect.gen(function* () {
             default_thread_env_mode AS "defaultThreadEnvMode",
             auto_pull AS "autoPull",
             scripts_json AS "scripts"
-          FROM projection_projects
+          FROM exodus_projects
           WHERE deleted_at IS NULL
         `.pipe(
             NodeSqliteClient.readOnly,

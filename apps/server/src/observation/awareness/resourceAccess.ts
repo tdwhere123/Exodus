@@ -214,7 +214,7 @@ export const verifyLiveProjectExists = Effect.fn("MilestoneDeepLink.verifyLivePr
   function* (projectId: ProjectId) {
     const sql = yield* SqlClient.SqlClient;
     const [project] = yield* sql`
-      SELECT 1 FROM projection_projects
+      SELECT 1 FROM exodus_projects
       WHERE project_id = ${projectId} AND deleted_at IS NULL
       LIMIT 1
     `;

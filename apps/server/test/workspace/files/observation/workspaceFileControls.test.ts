@@ -83,7 +83,7 @@ const setup = Effect.fn("WorkspaceFileWatchControlsTest.setup")(function* (name:
   const projectId = ProjectId.make("file-controls-" + name);
   const subscriptionId = ObservationSubscriptionId.make("file-controls-" + name);
   yield* sql`
-    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})
   `;
   const seed = Effect.fn("WorkspaceFileWatchControlsTest.seed")(function* (

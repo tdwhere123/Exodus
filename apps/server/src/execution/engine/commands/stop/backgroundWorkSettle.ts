@@ -12,7 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { mapDispatchError, OrchestratorProjectionError } from "../router/errors.ts";
 import type { makeSettleBackgroundWork } from "./settleBackgroundWork.ts";
@@ -104,7 +104,7 @@ export const makeDispatchBackgroundWorkSettle = ({
       { readonly type: "thread.background-work.settle" }
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const [projection, stopped] = yield* Effect.all([
       projectionStore.getThreadRecords(

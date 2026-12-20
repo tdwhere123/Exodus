@@ -825,20 +825,24 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       })
       .pipe(Effect.withTracer(command.tracer));
     for (const [table, seeks] of [
-      ["turn_items", ["turn_items_thread_type_idx (thread_id=? AND type=?)"]],
-      ["nodes", ["nodes_settled_leaf_idx (thread_id=? AND <expr>=?)"]],
-      ["subagents", ["USING COVERING INDEX orchestration_v2_projection_subagents_settled_idx"]],
       [
-        "context_transfers",
+        "orchestration_v2_projection_turn_items",
+        ["turn_items_thread_type_idx (thread_id=? AND type=?)"],
+      ],
+      ["orchestration_v2_projection_nodes", ["nodes_settled_leaf_idx (thread_id=? AND <expr>=?)"]],
+      [
+        "orchestration_v2_projection_subagents",
+        ["USING COVERING INDEX orchestration_v2_projection_subagents_settled_idx"],
+      ],
+      [
+        "exodus_handoff_evidence",
         [
           "source_thread_status_idx (source_thread_id=? AND status=?)",
           "target_thread_idx (target_thread_id=? AND status=?)",
         ],
       ],
     ] as const) {
-      const query = command.statements.find((statement) =>
-        statement.includes(`FROM orchestration_v2_projection_${table}`),
-      );
+      const query = command.statements.find((statement) => statement.includes(`FROM ${table}`));
       assert.isDefined(query);
       const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
         .map((row) => row.detail)
@@ -7649,7 +7653,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
            'provider_native', 'running', ${nowIso}, '{}')
       `;
         yield* sql`
-        INSERT INTO orchestration_v2_projection_context_transfers (
+        INSERT INTO exodus_handoff_evidence (
           context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at,
           payload_json
         ) VALUES
@@ -7682,7 +7686,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
 
         const planOf = Effect.fn("planOf")(function* (table: string) {
-          const statement = statements.find((query) => query.includes(`FROM ${table}`))!;
+          const statement = statements.find(
+            (query) =>
+              query.includes(`FROM ${table}`) &&
+              (table !== "exodus_handoff_evidence" || query.includes("context_transfer_id")),
+          )!;
           const params = Array.from({ length: statement.split("?").length - 1 }, () => threadId);
           return (yield* sql.unsafe<{ readonly detail: string }>(
             `EXPLAIN QUERY PLAN ${statement}`,
@@ -7695,10 +7703,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             "orchestration_v2_projection_subagents",
             "orchestration_v2_projection_subagents_routable_idx",
           ],
-          [
-            "orchestration_v2_projection_context_transfers",
-            "orchestration_v2_projection_context_transfers_fork_idx",
-          ],
+          ["exodus_handoff_evidence", "exodus_handoff_evidence_fork_idx"],
         ] as const) {
           const plan = yield* planOf(table);
           assert.isTrue(

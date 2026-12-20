@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import { outputRequestProblem } from "../../../../../execution/engine/policy/messages/runOutput.ts";
 import * as ThreadLaunch from "../../../../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "../../../../../execution/engine/threads/ThreadMessageIntake.ts";
-import * as Claims from "../../../../../execution/engine/journal/AttachmentClaims.ts";
+import * as Claims from "../../../../../content/attachment/AttachmentClaims.ts";
 import * as Project from "../../../../../workspace/project/store/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../../../workspace/project/clone/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../../../workspace/project/store/ProjectMutation.ts";

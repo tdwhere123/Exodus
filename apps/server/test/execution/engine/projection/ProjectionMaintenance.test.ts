@@ -26,18 +26,16 @@ import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 
 const database = SqlitePersistence.layerMemory;
-const eventStoreProvided = EventStore.layer.pipe(Layer.provideMerge(database));
+const eventStoreProvided = OrchestrationEventStore.layer.pipe(Layer.provideMerge(database));
 const projectionStoreProvided = ProjectionStore.layer.pipe(Layer.provideMerge(database));
 const stores = Layer.mergeAll(database, eventStoreProvided, projectionStoreProvided);
 const layerTest = Layer.mergeAll(
   stores,
-  OrchestrationEventStore.layer.pipe(Layer.provide(database)),
   EventSink.layer.pipe(Layer.provide(stores)),
   ProjectionMaintenance.layer.pipe(Layer.provide(stores)),
 );
@@ -250,7 +248,7 @@ const remainingEventIds = (threadId: ThreadId) =>
 it.effect("prunes events the projections cover once the retained day has passed", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
-    const eventStore = yield* EventStore.EventStoreV2;
+    const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
@@ -266,12 +264,12 @@ it.effect("prunes events the projections cover once the retained day has passed"
 
     // The first pass only marks the head; nothing is a day old yet.
     assert.equal((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
-    const markedThrough = yield* eventStore.latestSequence();
+    const markedThrough = yield* eventStore.latestAgentSequence();
 
     // Repeating prompt A borrows it from the anchors written before the mark.
     yield* sink.write({ events: subagentEvents(threadId, now, 0, "repeat") });
     yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 3)] });
-    const highWater = yield* eventStore.latestSequence();
+    const highWater = yield* eventStore.latestAgentSequence();
     const projection = yield* projections.getThreadProjection(threadId);
 
     yield* TestClock.adjust("23 hours");
@@ -289,11 +287,11 @@ it.effect("prunes events the projections cover once the retained day has passed"
       "event:turn-item-compaction:command:3",
     ]);
     assert.equal(yield* events.prunedThroughSequence, markedThrough);
-    assert.equal(yield* eventStore.latestSequence(), highWater);
-    assert.equal(yield* eventStore.latestSequence({ threadId }), highWater);
+    assert.equal(yield* eventStore.latestAgentSequence(), highWater);
+    assert.equal(yield* eventStore.latestAgentSequence(threadId), highWater);
     assert.deepEqual(yield* projections.getThreadProjection(threadId), projection);
     const repeated = yield* eventStore
-      .read({ threadId, eventType: "subagent.updated", afterSequence: markedThrough })
+      .readAgentEvents({ threadId, eventType: "subagent.updated", afterSequence: markedThrough })
       .pipe(Stream.runCollect);
     assert.deepEqual(
       Array.from(repeated, (stored) =>
@@ -307,7 +305,7 @@ it.effect("prunes events the projections cover once the retained day has passed"
 it.effect("keeps the anchor a retained stream head borrows from", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
-    const eventStore = yield* EventStore.EventStoreV2;
+    const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
     const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("thread:prune-head");
@@ -323,7 +321,7 @@ it.effect("keeps the anchor a retained stream head borrows from", () =>
       yield* remainingEventIds(threadId),
       "event:turn-item-compaction:subagent-item:0",
     );
-    const stored = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+    const stored = yield* eventStore.readAgentEvents({ threadId }).pipe(Stream.runCollect);
     const head = Array.from(stored).at(-1)?.event;
     assert.deepEqual(
       head?.type === "turn-item.updated" && head.payload.type === "subagent"
@@ -338,7 +336,7 @@ it.effect("keeps an anchor that a row appended during the pass borrows from", ()
   Effect.scoped(
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
       const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:prune-race");
@@ -374,7 +372,7 @@ it.effect("keeps an anchor that a row appended during the pass borrows from", ()
       assert.equal((yield* Fiber.join(pass)).deletedEventCount, 0);
 
       const late = yield* eventStore
-        .read({ threadId, eventType: "subagent.updated" })
+        .readAgentEvents({ threadId, eventType: "subagent.updated" })
         .pipe(Stream.runCollect);
       assert.deepEqual(
         Array.from(late, (stored) =>

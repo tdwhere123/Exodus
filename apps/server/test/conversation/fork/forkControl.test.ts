@@ -29,7 +29,7 @@ import {
   insertForkRowAndBuildChangesInTx,
 } from "../../../src/conversation/fork/forkStore.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as NativeReceipts from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as NativeReceipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import { layerFromAdapters } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";

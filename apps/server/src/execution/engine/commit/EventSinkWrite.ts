@@ -16,18 +16,18 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { appendNormalizedEvents } from "./EventSinkConditionalWrite.ts";
 import { CurrentProviderBatch } from "./EventSinkProviderBatch.ts";
-import type * as EffectOutbox from "../journal/EffectOutbox.ts";
-import type * as EventStore from "../journal/EventStore.ts";
-import type * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
+import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
+import type * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
+import type * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 import type { RunOutcome } from "../live/RunMetrics.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 type EventSinkWriteInput<CE, PE> = {
   readonly sql: SqlClient.SqlClient;
-  readonly eventStore: EventStore.EventStoreV2["Service"];
-  readonly effectOutbox: EffectOutbox.EffectOutboxV2["Service"];
+  readonly eventStore: EventStore.OrchestrationEventStore["Service"];
+  readonly effectOutbox: EffectOutbox.ExecutionOutbox["Service"];
   readonly projectionStore: ProjectionStore.ProjectionStoreV2["Service"];
-  readonly turnItemPositions: TurnItemPositionStore.TurnItemPositionStoreV2["Service"];
+  readonly turnItemPositions: TurnItemPositionStore.TimelinePositions["Service"];
   readonly participants: {
     readonly onEventApplied: (
       sql: SqlClient.SqlClient,
@@ -63,7 +63,7 @@ type WriteRequest = {
   readonly guardPendingRuntimeClosures?: boolean;
   readonly commandId?: CommandId;
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+  readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
 };
 
 const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2["Service"]) =>
@@ -112,7 +112,7 @@ const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2
   });
 
 const normalizeEvents =
-  (turnItemPositions: TurnItemPositionStore.TurnItemPositionStoreV2["Service"]) =>
+  (turnItemPositions: TurnItemPositionStore.TimelinePositions["Service"]) =>
   (events: ReadonlyArray<OrchestrationV2DomainEvent>) => {
     const runOrdinals = new Map(
       events.flatMap((event) =>

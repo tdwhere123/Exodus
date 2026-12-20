@@ -41,7 +41,7 @@ function createSeedableSchema(dbPath: string): void {
   const database = new NodeSqlite.DatabaseSync(dbPath);
   try {
     database.exec(`
-      CREATE TABLE projection_projects (
+      CREATE TABLE exodus_projects (
         project_id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         workspace_root TEXT NOT NULL,
@@ -185,7 +185,7 @@ describe("fixtureEnvironment", () => {
 
       const db = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
       try {
-        const projects = db.prepare("SELECT project_id, title FROM projection_projects").all();
+        const projects = db.prepare("SELECT project_id, title FROM exodus_projects").all();
         expect(projects).toEqual([
           { project_id: FIXTURE_PROJECT.id, title: FIXTURE_PROJECT.title },
         ]);

@@ -118,7 +118,7 @@ const loadProjectWorkspaceRoot = Effect.fn("RuntimePolicyV2.loadProjectWorkspace
   if (Option.isSome(services.sqlOpt)) {
     const rows = yield* services.sqlOpt.value<{ readonly workspaceRoot: string }>`
         SELECT workspace_root AS workspaceRoot
-        FROM projection_projects
+        FROM exodus_projects
         WHERE project_id = ${projectId}
         LIMIT 1
       `.pipe(Effect.orElseSucceed(() => []));
@@ -142,7 +142,7 @@ const isScratchFolderOwnedByActiveProject = Effect.fn(
       )
     : Option.isSome(services.sqlOpt)
       ? yield* services.sqlOpt.value<{ readonly workspaceRoot: string }>`
-          SELECT workspace_root AS workspaceRoot FROM projection_projects WHERE deleted_at IS NULL
+          SELECT workspace_root AS workspaceRoot FROM exodus_projects WHERE deleted_at IS NULL
         `.pipe(
           Effect.map((rows) => rows.map((row) => row.workspaceRoot)),
           Effect.orElseSucceed(() => undefined),

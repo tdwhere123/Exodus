@@ -6,14 +6,11 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import type { BindingDelivery, BindingSender } from "../../binding/DispatchEffect.ts";
 import type { OrchestrationEventStoreError } from "../../../platform/sqlite/Errors.ts";
-import type {
-  OrchestrationEffectV2,
-  OrchestrationEffectRequestV2,
-} from "../journal/EffectOutbox.ts";
+import type { ExecutionEffect, ExecutionEffectRequest } from "../../outbox/EffectOutbox.ts";
 
-export type ClaimedRichContinuationEffect = Omit<OrchestrationEffectV2, "request"> & {
+export type ClaimedRichContinuationEffect = Omit<ExecutionEffect, "request"> & {
   readonly request: Extract<
-    OrchestrationEffectRequestV2,
+    ExecutionEffectRequest,
     { readonly type: "exodus.rich.continue" | "exodus.main-question.continue" }
   >;
 };

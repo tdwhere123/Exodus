@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import { makeRunTerminalEvents } from "../../../../src/execution/engine/execution/run/runTerminalEvents.ts";
-import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { GitTurnCheckpointService } from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
@@ -54,7 +54,7 @@ it.effect("settles only the persisted active attempt and enqueues its checkpoint
     const orchestrator = yield* OrchestratorV2;
     const eventSink = yield* EventSinkV2;
     const projections = yield* ProjectionStoreV2;
-    const outbox = yield* EffectOutboxV2;
+    const outbox = yield* ExecutionOutbox;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const checkpointService = yield* GitTurnCheckpointService;
     const { writeFinalRunEvents } = makeRunTerminalEvents({

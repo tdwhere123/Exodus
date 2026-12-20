@@ -99,7 +99,7 @@ const readEntries = (
       AND s.status IN ('active', 'paused')
       AND (
         (s.owner_kind = 'project' AND EXISTS (
-          SELECT 1 FROM projection_projects p WHERE p.project_id = s.owner_id AND p.deleted_at IS NULL
+          SELECT 1 FROM exodus_projects p WHERE p.project_id = s.owner_id AND p.deleted_at IS NULL
         ))
         OR (s.owner_kind = 'room' AND EXISTS (
           SELECT 1 FROM exodus_rooms room WHERE room.room_id = s.owner_id

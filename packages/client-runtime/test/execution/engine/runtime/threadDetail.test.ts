@@ -512,12 +512,30 @@ describe("derived thread state through a streamed message", () => {
   it("uses domain run removals while the old thread still contains its queued run", () => {
     using thread = setup();
     expect(thread.queue()?.queuedRuns).toHaveLength(1);
+    expect(thread.count()).toBe(1);
     thread.setReplaying(true);
+    expect(thread.count()).toBeNull();
     expect(thread.queue()).toBeNull();
     thread.setReplaying(false);
+    expect(thread.count()).toBe(1);
     expect(thread.queue()?.queuedRuns).toHaveLength(1);
     thread.removeDomainRuns();
+    expect(thread.count()).toBe(0);
     expect(thread.queue()?.queuedRuns).toHaveLength(0);
+  });
+
+  it("removes automatic deliveries from the queue badge and list together", () => {
+    using thread = setup();
+    expect(thread.count()).toBe(1);
+    thread.apply(
+      messageUpdated({
+        ...queuedMessage,
+        notification: { source: { kind: "monitor" }, outcome: "updated", summary: "Updated" },
+        updatedAt: later,
+      }),
+    );
+    expect(thread.count()).toBe(0);
+    expect(thread.queue()?.queuedRuns).toEqual([]);
   });
 
   it("withholds unbound Room runs while keeping the Worker queue private to its thread", () => {

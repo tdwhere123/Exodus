@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { EffectOutboxV2 } from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
@@ -256,7 +256,7 @@ it.effect(
     Effect.gen(function* () {
       const dbPath = yield* tempDb;
       yield* Effect.gen(function* () {
-        const outbox = yield* EffectOutboxV2;
+        const outbox = yield* ExecutionOutbox;
         yield* outbox.enqueue([
           {
             id: "native-provider-start",
@@ -321,7 +321,7 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
       yield* killAt(dbPath, phase);
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const outbox = yield* EffectOutboxV2;
+        const outbox = yield* ExecutionOutbox;
         const worker = yield* OrchestrationEffectWorkerV2;
         const store = yield* OrchestrationEventStore;
         const previous = phase === "before-commit" ? 0 : 1;

@@ -1,3 +1,4 @@
+import { writeAppOwnedTask } from "../delegation/projectedTask.ts";
 import { metadataUpdateContinuation } from "../../../kernel/commandScope.ts";
 import type {
   OrchestrationV2DomainEvent,
@@ -16,7 +17,7 @@ import type { ServerSettingsService } from "../../../../host/settings/serverSett
 import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
-import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
+import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type {
   ProjectionRecordFilter,
@@ -48,7 +49,6 @@ import {
   makeDelegatedDeliveryOffers,
   makeDelegationRequestCommands,
   refuseNativeSubagentMessage,
-  writeAppOwnedTask,
 } from "../delegation/delegationRequests.ts";
 import {
   makeRemoteDelegationCommands,
@@ -241,7 +241,7 @@ export function makeCommandRouter({
   readonly workspaceIsHeld: ContextTransferCommandDeps["workspaceIsHeld"];
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
-  readonly effectOutbox: EffectOutboxV2["Service"];
+  readonly effectOutbox: ExecutionOutbox["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly taskFolderStore: TaskFolderStore["Service"];

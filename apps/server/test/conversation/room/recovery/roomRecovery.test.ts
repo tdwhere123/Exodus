@@ -26,7 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { startEffectWorkerWithRelay } from "../../../../src/composition/startup/serverRuntimeStartup.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerSourceAuthorizationFromContext } from "../../../access/session/Authorization.testkit.ts";
 import { ExodusDispatchEffect } from "../../../../src/execution/binding/DispatchEffect.ts";
@@ -147,7 +147,7 @@ it.live.each(["lost process", "live settlement failure"] as const)(
         const roomId = yield* seedRoom();
         const receipt = yield* admitRoomMessage(roomSend(roomId));
         assert.equal(receipt.outcome.kind, "success");
-        const outbox = yield* EffectOutboxV2;
+        const outbox = yield* ExecutionOutbox;
         const claim = yield* outbox.claimNext({ workerId: "previous-process" });
         assert.isTrue(Option.isSome(claim));
         if (failure === "live settlement failure") {
@@ -362,7 +362,7 @@ it.live(
         yield* admitRoomMessage(roomSend(roomId));
         assert.isTrue(yield* runRoomEffect());
         const sql = yield* SqlClient.SqlClient;
-        const outbox = yield* EffectOutboxV2;
+        const outbox = yield* ExecutionOutbox;
         const [delivery] = yield* sql<{ threadId: ThreadId; runId: RunId }>`
         SELECT native_thread_id AS threadId, native_run_id AS runId FROM exodus_recipient_deliveries
         WHERE recipient_bot_id = ${cedar}`;
@@ -418,7 +418,7 @@ it.live("online settlement loss releases only its Room lease for domain reconcil
       yield* admitRoomMessage(roomSend(roomId));
       assert.isTrue(yield* runRoomEffect());
       const sql = yield* SqlClient.SqlClient;
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const [row] = yield* sql<{ commandId: CommandId; id: string }>`
         SELECT delivery.command_id AS commandId, effect.effect_id AS id
         FROM exodus_recipient_deliveries delivery

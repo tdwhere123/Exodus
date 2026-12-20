@@ -11,7 +11,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import {
   deriveThreadQueueWorkflowState,
-  getUserQueuedThreadRuns,
   type ThreadQueueWorkflowState,
 } from "./threadWorkflows.ts";
 import {
@@ -421,57 +420,52 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-assistant-message-text:${key}`));
   });
 
-  const queueProjectionAtomFamily = Atom.family((key: string) => {
-    let previousRuns: Parameters<typeof deriveThreadQueueWorkflowState>[0]["runs"] = [];
+  const queueWorkflowAtomFamily = Atom.family((key: string) => {
+    let previous: Parameters<typeof deriveThreadQueueWorkflowState>[0] | null = null;
+    let value: ThreadQueueWorkflowState | null = null;
     return Atom.make((get) => {
       const { environmentId, threadId } = parseThreadKey(key);
       const domain = AsyncResult.getOrElse(get(domainProjectionAtom(environmentId)), () => null);
       const threadState = get(threadStateValueAtomFamily(key));
       const projection = threadState.status === "live" ? Option.getOrNull(threadState.data) : null;
-      if (domain === null || projection?.thread.id !== threadId || Option.isSome(threadState.error))
-        return null;
       if (
+        domain === null ||
+        projection?.thread.id !== threadId ||
+        Option.isSome(threadState.error) ||
         domain.replaying ||
         domain.cursor === null ||
         domain.resync !== null ||
         domain.pendingSnapshot !== null
-      )
+      ) {
+        previous = null;
+        value = null;
         return null;
+      }
+      // Worker runs never enter the shared domain projection.
       const binding = Object.values(domain.bindings).find(
         (candidate) => candidate.threadId === threadId && candidate.status === "valid",
       );
-      // Worker runs never enter the shared domain projection.
-      if (binding?.kind === "ephemeral_worker") return projection;
-      const runs = selectThreadQueueRuns(domain, threadId);
-      if (runs === null) return null;
-      if (!arrayElementsEqual(previousRuns, runs)) previousRuns = runs;
-      return { ...projection, runs: previousRuns };
-    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue-projection:${key}`));
-  });
-
-  const queueWorkflowAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<
-      Parameters<typeof deriveThreadQueueWorkflowState>[0],
-      "thread" | "runs" | "messages" | "providerThreads" | "providerSessions"
-    > | null = null;
-    let value: ThreadQueueWorkflowState | null = null;
-    return Atom.make((get) => {
-      const projection = get(queueProjectionAtomFamily(key));
-      if (projection === null) {
+      const runs =
+        binding?.kind === "ephemeral_worker"
+          ? projection.runs
+          : selectThreadQueueRuns(domain, threadId);
+      if (runs === null) {
         previous = null;
         value = null;
-      } else if (
+        return null;
+      }
+      const { thread, messages, providerThreads, providerSessions } = projection;
+      if (
         previous === null ||
-        projection.thread !== previous.thread ||
-        projection.runs !== previous.runs ||
-        projection.messages !== previous.messages ||
-        projection.providerThreads !== previous.providerThreads ||
-        projection.providerSessions !== previous.providerSessions
+        thread !== previous.thread ||
+        messages !== previous.messages ||
+        providerThreads !== previous.providerThreads ||
+        providerSessions !== previous.providerSessions ||
+        !arrayElementsEqual(previous.runs, runs)
       ) {
-        const next = deriveThreadQueueWorkflowState(projection);
-        if (value === null || !queueWorkflowStatesEqual(value, next)) value = next;
-        const { thread, runs, messages, providerThreads, providerSessions } = projection;
         previous = { thread, runs, messages, providerThreads, providerSessions };
+        const next = deriveThreadQueueWorkflowState(previous);
+        if (value === null || !queueWorkflowStatesEqual(value, next)) value = next;
       }
       return value;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue:${key}`));
@@ -502,25 +496,12 @@ export function createEnvironmentThreadDetailAtoms<E>(
       return stop;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-run-stop:${key}`));
   });
-  const queuedCountAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<
-      Parameters<typeof deriveThreadQueueWorkflowState>[0],
-      "runs" | "messages"
-    > | null = null;
-    let count: number | null = null;
-    return Atom.make((get) => {
-      const projection = get(queueProjectionAtomFamily(key));
-      if (projection === null) {
-        previous = null;
-        count = null;
-      } else if (projection.runs !== previous?.runs || projection.messages !== previous?.messages) {
-        const { runs, messages } = projection;
-        previous = { runs, messages };
-        count = getUserQueuedThreadRuns(previous).length;
-      }
-      return count;
-    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue-count:${key}`));
-  });
+  const queuedCountAtomFamily = Atom.family((key: string) =>
+    Atom.make((get) => get(queueWorkflowAtomFamily(key))?.queuedRuns.length ?? null).pipe(
+      Atom.setIdleTTL(0),
+      Atom.withLabel(`environment-thread-queue-count:${key}`),
+    ),
+  );
 
   const turnSubagentsAtomFamily = Atom.family((key: string) => {
     let previous: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"> | null = null;

@@ -21,7 +21,7 @@ it.live("delivers a first guarded turn with bundled launch defaults and no tool 
     const session = yield* launch(pi);
     const question = "Acknowledge this isolated first-turn fixture.";
     yield* session.start(question);
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(pi.harness.endpoint.requests).toHaveLength(1);
     expect(pi.harness.endpoint.requests[0]?.rawBody).toContain(question);
   }).pipe(Effect.provide(layer)),
@@ -59,7 +59,7 @@ it.live("round-trips one authorized Host tool result through bundled Pi to the m
     );
     const session = yield* launch(pi, { tools: [id] });
     yield* session.start("Read the synthetic thread once.");
-    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
     expect(invocations).toBe(1);
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     expect(pi.harness.endpoint.requests[1]?.rawBody).toContain(marker);

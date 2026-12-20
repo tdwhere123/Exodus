@@ -43,8 +43,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
-import * as AgentEventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as RuntimePolicy from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -173,14 +172,7 @@ const forkServicesLayer = Layer.mergeAll(
   skillCatalogLayer,
   ProjectStore.layer,
   TimelineQuery.layer,
-  EventSink.layer.pipe(
-    Layer.provide(
-      Layer.merge(
-        AgentEventStore.layerFromOrchestrationEventStore.pipe(Layer.provide(EventStore.layer)),
-        ProjectionStore.layer,
-      ),
-    ),
-  ),
+  EventSink.layer.pipe(Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer))),
   NodeServices.layer,
   Layer.mock(BindingExecution)({}),
   Layer.mock(ProviderInstanceRegistry)({
@@ -390,7 +382,7 @@ const seedMainOrigin = Effect.fn("ForkTest.seedMainOrigin")(function* (options?:
   if (projectId !== null) {
     yield* grantProject("grant-a", { projectId });
     yield* sql`
-      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
     `;
   }
@@ -519,7 +511,7 @@ it.effect(
       expect(missingProject.reason).toBe("target_invalidated");
       expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectB}, 'Project B', '/repo/project-b', '[]', ${now}, ${now})
       `;
 
@@ -638,7 +630,7 @@ it.effect(
 
       yield* grantProject("grant-b", { projectId: projectB });
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectB}, 'Project B', '/repo/project-b', '[]', ${now}, ${now})
       `;
       // Disable global-review skill for this Bot.
@@ -1046,7 +1038,7 @@ it.effect(
       yield* fs.writeFileString(specFile, specBody);
       yield* grantProject("grant-b-dispatch", { projectId: projectB });
       yield* sql`
-      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectB}, 'Project B', ${projDir}, '[]', ${now}, ${now})
     `;
 

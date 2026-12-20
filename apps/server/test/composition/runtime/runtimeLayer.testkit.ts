@@ -36,8 +36,7 @@ import * as ProviderInstanceRegistry from "../../../src/execution/provider/regis
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -196,14 +195,7 @@ export const moveProject = (projectId: ProjectId, workspaceRoot: string, updated
 
 // Read-only oracle: projections still equal a replay of these unpruned test logs.
 const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
-  Layer.provide(
-    Layer.merge(
-      EventStore.layerFromOrchestrationEventStore.pipe(
-        Layer.provide(RuntimeLayer.layerEventInfrastructure),
-      ),
-      ProjectionStore.layer,
-    ),
-  ),
+  Layer.provide(Layer.merge(RuntimeLayer.layerEventInfrastructure, ProjectionStore.layer)),
 );
 
 export const layerTest = Layer.mergeAll(

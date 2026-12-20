@@ -55,7 +55,7 @@ it.live("mounts a saved subscription and releases the receipt owner's handle in 
     const projectId = ProjectId.make("files");
     const subscriptionId = ObservationSubscriptionId.make("saved-files");
     const at = "2026-12-05T07:00:00.000Z";
-    yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    yield* sql`INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})`;
     yield* createSubscriptionInTx({
       subscriptionId,

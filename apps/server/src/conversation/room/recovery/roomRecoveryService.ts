@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomReplyRunLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
-import { EffectOutboxV2 } from "../../../execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../../execution/outbox/EffectOutbox.ts";
 import { BindingExecution } from "../../../execution/kernel/BindingExecution.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { dispatchStopForRemovedMember } from "../crud/roomCrudService.ts";
@@ -124,14 +124,14 @@ export const layer = Layer.effect(
   RoomRecoveryService,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const outbox = yield* EffectOutboxV2;
+    const outbox = yield* ExecutionOutbox;
     const events = yield* OrchestrationEventStore;
     const threads = Option.getOrUndefined(yield* Effect.serviceOption(BindingExecution));
     return RoomRecoveryService.of({
       reconcile: Effect.fn("RoomRecoveryService.reconcile")(function* (input) {
         const recovery = reconcileRoomRecoveries(input).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.provideService(EffectOutboxV2, outbox),
+          Effect.provideService(ExecutionOutbox, outbox),
           Effect.provideService(OrchestrationEventStore, events),
         );
         const liveThreads =

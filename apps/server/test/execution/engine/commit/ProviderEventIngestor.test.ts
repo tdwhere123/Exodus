@@ -49,11 +49,12 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { committedChildUpdates } from "../../../../src/execution/engine/execution/childRunLifecycle.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
+import { runtimeTurnTerminal } from "../../../../src/execution/engine/commit/runtimeActivity.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
@@ -415,7 +416,7 @@ it.effect(
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -462,7 +463,7 @@ it.effect(
         `Failed to normalize provider event turn_item.updated for thread ${threadId}.`,
       );
       assert.instanceOf(error.cause, Schema.SchemaError);
-      assert.equal(yield* eventStore.latestSequence({ threadId }), 1);
+      assert.equal(yield* eventStore.latestAgentSequence(threadId), 1);
       assert.isEmpty((yield* projectionStore.getThreadProjection(threadId)).turnItems);
 
       const validEvent = {
@@ -484,7 +485,7 @@ layer("ProviderEventIngestorV2", (it) => {
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -531,13 +532,11 @@ layer("ProviderEventIngestorV2", (it) => {
       });
 
       const projection = yield* projectionStore.getThreadProjection(threadEvent.threadId);
-      const storedDomainEvents = yield* eventStore.read({}).pipe(Stream.runCollect);
+      const storedDomainEvents = yield* eventStore.readAgentEvents({}).pipe(Stream.runCollect);
       const afterFirstEvent = yield* eventStore
-        .read({ afterSequence: 1, threadId: threadEvent.threadId })
+        .readAgentEvents({ afterSequence: 1, threadId: threadEvent.threadId })
         .pipe(Stream.runCollect);
-      const latestThreadSequence = yield* eventStore.latestSequence({
-        threadId: threadEvent.threadId,
-      });
+      const latestThreadSequence = yield* eventStore.latestAgentSequence(threadEvent.threadId);
 
       assert.equal(storedEvents.length, 1);
       assert.equal(storedEvents[0]?.event.type, "provider-thread.updated");
@@ -1031,7 +1030,7 @@ layer("ProviderEventIngestorV2", (it) => {
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const threadEvent = yield* threadCreatedEvent(now);
@@ -1155,7 +1154,7 @@ layer("ProviderEventIngestorV2", (it) => {
       );
 
       const storedEvents = yield* eventStore
-        .read({ threadId: threadEvent.threadId })
+        .readAgentEvents({ threadId: threadEvent.threadId })
         .pipe(Stream.runCollect);
       const storedTerminals = Array.from(storedEvents).filter(
         (stored) =>
@@ -1176,7 +1175,7 @@ layer("ProviderEventIngestorV2", (it) => {
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const eventSink = yield* EventSink.EventSinkV2;
-        const eventStore = yield* EventStore.EventStoreV2;
+        const eventStore = yield* EventStore.OrchestrationEventStore;
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1351,7 +1350,7 @@ layer("ProviderEventIngestorV2", (it) => {
           )).runtimeRequests.map((request) => request.id),
           retainedRuntimeRequestIds,
         );
-        const replayed = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+        const replayed = yield* eventStore.readAgentEvents({ threadId }).pipe(Stream.runCollect);
         assert.equal(
           replayed.filter(
             (entry) =>
@@ -1370,7 +1369,7 @@ layer("ProviderEventIngestorV2", (it) => {
     () =>
       Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
-        const eventStore = yield* EventStore.EventStoreV2;
+        const eventStore = yield* EventStore.OrchestrationEventStore;
         const projections = yield* ProjectionStore.ProjectionStoreV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const now = yield* DateTime.now;
@@ -1524,7 +1523,7 @@ layer("ProviderEventIngestorV2", (it) => {
           projection.turnItems.find((entry) => entry.id === item.id)!.status,
           "completed",
         );
-        const history = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+        const history = yield* eventStore.readAgentEvents({ threadId }).pipe(Stream.runCollect);
         assert.isFalse(
           history.some(
             (stored) =>
@@ -1615,7 +1614,7 @@ layer("ProviderEventIngestorV2", (it) => {
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1635,6 +1634,34 @@ layer("ProviderEventIngestorV2", (it) => {
         driver: CODEX_DRIVER,
         providerThreadId,
         providerTurnId,
+        providerThread: {
+          id: providerThreadId,
+          driver: CODEX_DRIVER,
+          providerInstanceId: modelSelection.instanceId,
+          providerSessionId,
+          appThreadId: threadEvent.threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: "idle" as const,
+          firstRunOrdinal: null,
+          lastRunOrdinal: null,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        providerTurn: {
+          id: providerTurnId,
+          providerThreadId,
+          nodeId: NodeId.make("native-failed-node"),
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running" as const,
+          startedAt: now,
+          completedAt: null,
+        },
         runOrdinal: 1,
         failureItemOrdinal: 2,
       };
@@ -1645,6 +1672,12 @@ layer("ProviderEventIngestorV2", (it) => {
         providerThreadId,
       };
       const routing = makeProviderEventRoutingState({ identity, providerTurnId });
+      for (const outcome of ["completed", "interrupted", "cancelled", "failed"] as const) {
+        const terminal = runtimeTurnTerminal({ ...native, outcome });
+        assert.equal(terminal.status, outcome);
+        assert.equal(terminal.threadDisposition, "reusable");
+        assert.equal(terminal.failure === null, outcome !== "failed");
+      }
       assert.isTrue(routeProviderEvent(native, identity, routing)[0]);
       assert.isFalse(
         routeProviderEvent(
@@ -1660,8 +1693,10 @@ layer("ProviderEventIngestorV2", (it) => {
         threadId: threadEvent.threadId,
         event: native,
       });
-      assert.equal(stored.length, 1);
-      assert.equal(stored[0]?.event.type, "turn-item.updated");
+      assert.deepEqual(
+        stored.map(({ event }) => event.type),
+        ["provider-thread.updated", "provider-turn.updated", "turn-item.updated"],
+      );
       const projection = yield* projectionStore.getThreadProjection(threadEvent.threadId);
       const errors = projection.visibleTurnItems.filter(({ item }) => item.type === "error");
       assert.equal(errors.length, 1);
@@ -1685,9 +1720,47 @@ layer("ProviderEventIngestorV2", (it) => {
       });
       assert.equal(rejected.length, 0);
       const journal = yield* eventStore
-        .read({ threadId: threadEvent.threadId })
+        .readAgentEvents({ threadId: threadEvent.threadId })
         .pipe(Stream.runCollect);
       assert.equal(journal.filter(({ event }) => event.type === "turn-item.updated").length, 1);
+      // The same native settlement commits successful recovery references and usage together.
+      const completed = yield* ingestor.ingestNormalized({
+        providerSessionId,
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadEvent.threadId,
+        event: {
+          ...native,
+          outcome: "completed",
+          nativeSessionId: "recovered-native-session",
+          nativeEntryId: "recovered-native-entry",
+          contextUsage: { usedTokens: 4100, maxTokens: 10000 },
+          tokenUsage: {
+            usageStatus: "partial",
+            usageScope: "main_agent",
+            outputTokens: 7,
+            hasSubagents: false,
+          },
+        },
+      });
+      assert.deepEqual(
+        completed.map(({ event }) => event.type),
+        ["provider-thread.updated", "provider-turn.updated"],
+      );
+      const recoveredThread = completed[0]?.event;
+      assert.equal(recoveredThread?.type, "provider-thread.updated");
+      if (recoveredThread?.type !== "provider-thread.updated") return;
+      assert.equal(recoveredThread.payload.nativeThreadRef?.nativeId, "recovered-native-session");
+      assert.equal(
+        recoveredThread.payload.nativeConversationHeadRef?.nativeId,
+        "recovered-native-entry",
+      );
+      const recoveredTurn = completed[1]?.event;
+      assert.equal(recoveredTurn?.type, "provider-turn.updated");
+      if (recoveredTurn?.type !== "provider-turn.updated") return;
+      assert.equal(recoveredTurn.payload.status, "completed");
+      assert.equal(recoveredTurn.payload.tokenUsage?.usedTokens, 4100);
+      assert.isUndefined(recoveredTurn.payload.tokenUsage?.inputTokens);
+      assert.equal(recoveredTurn.payload.turnTokenUsage?.usageStatus, "partial");
     }),
   );
 
@@ -1695,7 +1768,7 @@ layer("ProviderEventIngestorV2", (it) => {
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1755,7 +1828,7 @@ layer("ProviderEventIngestorV2", (it) => {
       }
 
       const storedEvents = yield* eventStore
-        .read({ threadId: threadEvent.threadId, eventType: "turn-item.updated" })
+        .readAgentEvents({ threadId: threadEvent.threadId, eventType: "turn-item.updated" })
         .pipe(Stream.runCollect);
       const storedJson = JSON.stringify(Array.from(storedEvents, (stored) => stored.event));
       const projectedRead = yield* projectionStore.getTurnItem({
@@ -2891,7 +2964,7 @@ it.effect(
       const sink = yield* EventSink.EventSinkV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const ids = yield* IdAllocator.IdAllocatorV2;
       const thread = yield* threadCreatedEvent(timestamp);
       yield* sink.write({ events: [thread] });
@@ -3032,7 +3105,7 @@ it.effect(
         );
       }
       const replayed = yield* eventStore
-        .read({ threadId: thread.threadId })
+        .readAgentEvents({ threadId: thread.threadId })
         .pipe(Stream.runCollect);
       assert.deepEqual(
         replayed.flatMap(({ event }) =>
@@ -3097,7 +3170,7 @@ it.effect(
       const sink = yield* EventSink.EventSinkV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-      const eventStore = yield* EventStore.EventStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
       const ids = yield* IdAllocator.IdAllocatorV2;
       const thread = yield* threadCreatedEvent(timestamp);
       yield* sink.write({ events: [thread] });
@@ -3169,7 +3242,7 @@ it.effect(
       assert.deepEqual(restored.turnItems[0]?.updatedAt, usageAt);
       assert.deepEqual(restored.nodes[0]?.completedAt, timestamp);
       const replayed = yield* eventStore
-        .read({ threadId: thread.threadId })
+        .readAgentEvents({ threadId: thread.threadId })
         .pipe(Stream.runCollect);
       assert.deepEqual(
         replayed.flatMap(({ event }) =>

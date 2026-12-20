@@ -17,7 +17,7 @@ import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts"
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import type * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
-import type * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
+import type * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 import {
   type RunExecutionServiceV2Shape,
   rootProviderTurnInput,
@@ -68,7 +68,7 @@ export const layer: Layer.Layer<
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ServerSettings.ServerSettingsService
   | PreviewAgentActivity.PreviewAgentActivity
-  | TurnItemPositionStore.TurnItemPositionStoreV2
+  | TurnItemPositionStore.TimelinePositions
   | ThreadCommandExecutor.ThreadCommandExecutor
 > = Layer.effect(
   RunExecutionServiceV2,

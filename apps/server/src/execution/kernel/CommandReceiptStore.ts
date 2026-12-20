@@ -63,34 +63,34 @@ const encodeReceipt = Schema.encodeEffect(StoredReceipt);
 const decodeReceipt = Schema.decodeUnknownEffect(StoredReceipt);
 
 type ReceiptFields = Omit<typeof StoredReceipt.Type, "aggregateKind" | "aggregateId">;
-export type CommandReceiptV2 = ReceiptFields & { readonly threadId: ThreadId };
-export type ProjectCommandReceiptV2 = ReceiptFields & { readonly projectId: ProjectId };
-type AnyCommandReceiptV2 = CommandReceiptV2 | ProjectCommandReceiptV2;
+export type ThreadCommandReceipt = ReceiptFields & { readonly threadId: ThreadId };
+export type ProjectCommandReceipt = ReceiptFields & { readonly projectId: ProjectId };
+type AnyCommandReceipt = ThreadCommandReceipt | ProjectCommandReceipt;
 
-export class CommandReceiptStoreV2 extends Context.Service<
-  CommandReceiptStoreV2,
+export class CommandReceipts extends Context.Service<
+  CommandReceipts,
   {
     readonly insertIfAbsent: (
-      receipt: AnyCommandReceiptV2,
+      receipt: AnyCommandReceipt,
     ) => Effect.Effect<boolean, CommandReceiptStoreWriteError>;
     /** Check the shared native command ID on the committing transaction's connection. */
     readonly lookupForCommit: (
       commandId: CommandId,
-    ) => Effect.Effect<AnyCommandReceiptV2 | undefined, CommandReceiptStoreReadError>;
+    ) => Effect.Effect<AnyCommandReceipt | undefined, CommandReceiptStoreReadError>;
     readonly getByCommandId: (
       commandId: CommandId,
-    ) => Effect.Effect<Option.Option<CommandReceiptV2>, CommandReceiptStoreReadError>;
+    ) => Effect.Effect<Option.Option<ThreadCommandReceipt>, CommandReceiptStoreReadError>;
     readonly getProjectByCommandId: (
       commandId: CommandId,
-    ) => Effect.Effect<Option.Option<ProjectCommandReceiptV2>, CommandReceiptStoreReadError>;
+    ) => Effect.Effect<Option.Option<ProjectCommandReceipt>, CommandReceiptStoreReadError>;
   }
->()("@exodus/server/execution/engine/journal/CommandReceiptStore/CommandReceiptStoreV2") {}
+>()("@exodus/server/execution/kernel/CommandReceiptStore/CommandReceipts") {}
 
 // Read the proof and its owning receipt in the same snapshot, including during recovery.
 const readReceipt = Effect.fn("CommandReceiptStore.read")(function* (
   sql: SqlClient.SqlClient,
   commandId: CommandId,
-): Effect.fn.Return<AnyCommandReceiptV2 | undefined, SqlError | Schema.SchemaError> {
+): Effect.fn.Return<AnyCommandReceipt | undefined, SqlError | Schema.SchemaError> {
   const [row] = yield* sql`
     SELECT command_id AS "commandId", aggregate_kind AS "aggregateKind",
       aggregate_id AS "aggregateId", command_type AS "commandType",
@@ -132,7 +132,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const insertIfAbsent = Effect.fn("CommandReceiptStore.insertIfAbsent")(
-    function* (receipt: AnyCommandReceiptV2) {
+    function* (receipt: AnyCommandReceipt) {
       const row = yield* encodeReceipt(
         "projectId" in receipt
           ? { ...receipt, aggregateKind: "project", aggregateId: receipt.projectId }
@@ -165,7 +165,7 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
     );
 
-  return CommandReceiptStoreV2.of({
+  return CommandReceipts.of({
     insertIfAbsent,
     lookupForCommit: Effect.fn("CommandReceiptStore.lookupForCommit")(function* (commandId) {
       if (Option.isNone(yield* Effect.serviceOption(sql.transactionService))) {
@@ -193,4 +193,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(CommandReceiptStoreV2, make);
+export const layer = Layer.effect(CommandReceipts, make);

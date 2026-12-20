@@ -224,6 +224,21 @@ describe("Chapter anchors, compaction, and handoffs", () => {
           )
         `;
 
+        // A runtime replay cannot claim a conversation binding or change the evidence identity.
+        yield* sql`
+          INSERT INTO exodus_handoff_evidence (
+            context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json
+          ) VALUES ('handoff-1', 'thread-seg-1', 'thread-seg-2', 'fork', 'pending', ${timestamp}, '{}')
+        `;
+        yield* Effect.flip(sql`
+          UPDATE exodus_handoff_evidence SET target_binding_id = 'bind-seg-2'
+          WHERE context_transfer_id = 'handoff-1'
+        `);
+        yield* Effect.flip(sql`
+          UPDATE exodus_handoff_evidence SET context_handoff_id = 'runtime-handoff'
+          WHERE handoff_id = 'handoff-1'
+        `);
+
         // Invalid reason, invalid dropped flag, or dangling compaction_id must fail.
         yield* Effect.flip(sql`
           INSERT INTO exodus_handoff_evidence (

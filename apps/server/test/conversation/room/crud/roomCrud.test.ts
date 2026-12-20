@@ -78,7 +78,7 @@ const seedBotsAndProjects = Effect.gen(function* () {
       (${ARCHIVED_BOT}, 'Ash', 'gray', 'archived', 0, 1, ${timestamp}, ${timestamp})
   `;
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES
       (${PROJ_1}, 'Project One', '/tmp/proj-1', '[]', ${timestamp}, ${timestamp}),

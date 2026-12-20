@@ -41,7 +41,7 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
 
         const rows = yield* sql<{ readonly defaultModelSelection: string | null }>`
           SELECT default_model_selection_json AS "defaultModelSelection"
-          FROM projection_projects
+          FROM exodus_projects
           WHERE project_id = ${projectId}
         `;
         assert.strictEqual(rows[0]?.defaultModelSelection, JSON.stringify(modelSelection));

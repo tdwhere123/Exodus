@@ -60,7 +60,7 @@ import { seedMainBot } from "../../../access/session/Authorization.testkit.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
-import type { PendingOrchestrationEffectV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
@@ -83,7 +83,7 @@ import * as PreviewAgentActivity from "../../../../src/workspace/preview/session
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
 import * as RunFinalizationService from "../../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
+import * as TurnItemPositionStore from "../../../../src/execution/kernel/TurnItemPositionStore.ts";
 
 import {
   requestedProviderTurn,
@@ -118,7 +118,7 @@ const rootAppThread = (id: ThreadId) =>
     lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
   }) as OrchestrationV2AppThread;
 
-const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TimelinePositions)({
   allocate: () => Effect.succeed(1),
 });
 
@@ -1163,7 +1163,7 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
     const writes = yield* Ref.make<
       ReadonlyArray<{
         events: ReadonlyArray<OrchestrationV2DomainEvent>;
-        effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+        effects: ReadonlyArray<PendingExecutionEffect>;
       }>
     >([]);
     const layerTest = RunExecutionService.layer.pipe(
@@ -3951,7 +3951,7 @@ it.effect("skips post-turn pull request refresh for projectless managed scratch 
     const scratchProjectId = ProjectId.make("project:scratch-execution");
     const ids = backgroundScenarioIds("scratch-pr-skip");
     yield* sql`
-      INSERT INTO projection_projects (
+      INSERT INTO exodus_projects (
         project_id, title, workspace_root, has_custom_title, auto_pull,
         scripts_json, tracked_folders_json, created_at, updated_at
       ) VALUES (
@@ -4108,8 +4108,8 @@ function captureRootRunTermination(input: {
     const writtenItems = yield* Ref.make<ReadonlyArray<OrchestrationV2TurnItem>>([]);
     const finalEvents = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
     const observed = yield* Ref.make<ReadonlyArray<string>>([]);
-    const submittedEffects = yield* Ref.make<ReadonlyArray<PendingOrchestrationEffectV2>>([]);
-    const committedEffects = yield* Ref.make<ReadonlyArray<PendingOrchestrationEffectV2>>([]);
+    const submittedEffects = yield* Ref.make<ReadonlyArray<PendingExecutionEffect>>([]);
+    const committedEffects = yield* Ref.make<ReadonlyArray<PendingExecutionEffect>>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const captureTurnItem = (payload: OrchestrationV2TurnItem) =>
       Ref.update(writtenItems, (current) => [...current, payload]);
@@ -4708,7 +4708,7 @@ function runBackgroundItemScenario(
           Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () => Effect.void,
           }),
-          Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
+          Layer.mock(TurnItemPositionStore.TimelinePositions)({
             allocate: (input) =>
               (options?.onReserve?.(input.turnItemId) ?? Effect.void).pipe(Effect.as(1)),
           }),

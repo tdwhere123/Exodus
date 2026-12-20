@@ -248,7 +248,7 @@ describe("AgentRuntimeBridge", () => {
                   adapted.push(ev);
                   if (ev.type === "interaction.requested")
                     Deferred.doneUnsafe(sawPreReq, Exit.void);
-                  if (ev.type === "turn.terminal") Deferred.doneUnsafe(sawTerminal, Exit.void);
+                  if (ev.type === "turn.settled") Deferred.doneUnsafe(sawTerminal, Exit.void);
                 }),
               ).pipe(Effect.forkScoped);
 
@@ -377,16 +377,14 @@ describe("AgentRuntimeBridge", () => {
                 assert.isFalse(adapted.some((ev) => ev.type === "turn_item.updated"));
               }
 
-              const turnUpd = adapted.find(
-                (
-                  e,
-                ): e is Extract<
-                  ProviderAdapterV2Event,
-                  { readonly type: "provider_turn.updated" }
-                > => e.type === "provider_turn.updated" && e.providerTurn.status === "completed",
-              )!;
-              assert.isUndefined(turnUpd.providerTurn.tokenUsage);
-              assert.strictEqual(turnUpd.providerTurn.turnTokenUsage?.usageStatus, "partial");
+              const settled = adapted.find((e) => e.type === "turn.settled")!;
+              assert.isUndefined(settled.contextUsage);
+              assert.strictEqual(settled.tokenUsage?.usageStatus, "partial");
+              assert.isFalse(
+                adapted.some(
+                  (e) => e.type === "provider_turn.updated" && e.providerTurn.status !== "running",
+                ),
+              );
 
               const rolled = yield* runtime.rollbackThread({
                 providerThread: ensured,
@@ -454,13 +452,10 @@ describe("AgentRuntimeBridge", () => {
               if (event.type === "compaction.started" || event.type === "compaction.completed") {
                 items.push(event);
               }
-              if (
-                event.type === "provider_turn.updated" &&
-                event.providerTurn.status === "completed"
-              ) {
-                assert.deepEqual(event.providerTurn.turnTokenUsage, tokenUsage);
-                if (usedTokens === undefined) assert.isUndefined(event.providerTurn.tokenUsage);
-                else assert.strictEqual(event.providerTurn.tokenUsage?.usedTokens, usedTokens);
+              if (event.type === "turn.settled" && event.outcome === "completed") {
+                assert.deepEqual(event.tokenUsage, tokenUsage);
+                if (usedTokens === undefined) assert.isUndefined(event.contextUsage);
+                else assert.strictEqual(event.contextUsage?.usedTokens, usedTokens);
                 break;
               }
             }
@@ -530,7 +525,7 @@ describe("AgentRuntimeBridge", () => {
               timestamp,
               outcome: "completed",
             });
-            yield* until("turn.terminal");
+            yield* until("turn.settled");
             yield* runtime.startTurn(second);
             const b = ProviderTurnId.make(startedTurns[1]!.turnId);
             const request = {
@@ -716,13 +711,13 @@ describe("AgentRuntimeBridge", () => {
               },
               { type: "turn.settled", turnId: b, timestamp, outcome: "failed" },
             ]);
-            yield* until("turn.terminal");
+            yield* until("turn.settled");
             assert.isTrue(
               Exit.isFailure(yield* Effect.exit(runtime.respondToRuntimeRequest(response))),
             );
             assert.deepEqual(
               adapted.flatMap((ev) =>
-                ev.type === "turn.terminal" ? [[ev.providerTurnId, ev.status]] : [],
+                ev.type === "turn.settled" ? [[ev.providerTurnId, ev.outcome]] : [],
               ),
               [
                 [a, "completed"],
@@ -765,7 +760,7 @@ describe("AgentRuntimeBridge", () => {
               readonly output: string;
             }>();
             yield* Stream.runForEach(runtime.events, (event) => {
-              if (event.type === "turn.terminal") {
+              if (event.type === "turn.settled") {
                 return Queue.offer(terminals, {
                   turnId: event.providerTurnId,
                   chunks: writes.map(({ output }) => output.chunk),
@@ -1040,7 +1035,7 @@ describe("AgentRuntimeBridge", () => {
               timestamp,
               outcome: "failed",
             });
-            yield* until("turn.terminal");
+            yield* until("turn.settled");
             yield* runtime.startTurn({
               ...input,
               runId: RunId.make("next"),
@@ -1082,7 +1077,7 @@ describe("AgentRuntimeBridge", () => {
               timestamp,
               outcome: "failed",
             });
-            yield* until("turn.terminal");
+            yield* until("turn.settled");
             yield* Fiber.join(drained);
             assert.deepEqual(aborted, [
               { turnId: a, reason: "interrupt" },
@@ -1092,7 +1087,9 @@ describe("AgentRuntimeBridge", () => {
               seen.flatMap((e) =>
                 e.type === "provider_turn.updated"
                   ? [[e.providerTurn.id, e.providerTurn.status]]
-                  : [],
+                  : e.type === "turn.settled"
+                    ? [[e.providerTurnId, e.outcome]]
+                    : [],
               ),
               [
                 [a, "running"],

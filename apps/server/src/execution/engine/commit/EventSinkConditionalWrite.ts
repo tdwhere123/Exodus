@@ -16,15 +16,15 @@ import type {
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type * as EffectOutbox from "../journal/EffectOutbox.ts";
-import type * as EventStore from "../journal/EventStore.ts";
+import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
+import type * as EventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type { RunOutcome } from "../live/RunMetrics.ts";
 
 interface ConditionalWriteDeps<NE, GE, AE, CE> {
   readonly sql: SqlClient.SqlClient;
-  readonly eventStore: EventStore.EventStoreV2["Service"];
-  readonly effectOutbox: EffectOutbox.EffectOutboxV2["Service"];
+  readonly eventStore: EventStore.OrchestrationEventStore["Service"];
+  readonly effectOutbox: EffectOutbox.ExecutionOutbox["Service"];
   readonly projectedThreadIds: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
   ) => ReadonlyArray<ThreadId>;
@@ -64,7 +64,7 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
       ? yield* input.guardRuntimeClosures(events)
       : events,
   );
-  const storedEvents = yield* input.eventStore.append({
+  const storedEvents = yield* input.eventStore.appendAgentEvents({
     ...(options?.commandId === undefined ? {} : { commandId: options.commandId }),
     events: normalized,
   });
@@ -85,7 +85,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
       readonly resultId: OrchestrationV2TurnItem["id"];
     };
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    readonly effects?: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+    readonly effects?: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": writeInput.commandId ?? null,

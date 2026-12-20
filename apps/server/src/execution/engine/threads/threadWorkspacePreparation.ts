@@ -20,7 +20,7 @@ import type * as ManagedProjectFolders from "../../../workspace/project/store/Ma
 import type * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type * as TextGeneration from "../../provider/text-generation/TextGeneration.ts";
-import type * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
+import type * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type * as ThreadManagement from "./ThreadManagementService.ts";
 import type * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
@@ -50,7 +50,7 @@ export const makeCheckWorktreeBase = (
   git: GitWorkflow.GitWorkflowService["Service"],
   projects: ProjectService.ProjectService["Service"],
   managedFolders: ManagedProjectFolders.ManagedProjectFolders["Service"],
-  receipts: CommandReceiptStore.CommandReceiptStoreV2["Service"],
+  receipts: CommandReceiptStore.CommandReceipts["Service"],
   taskFolders: TaskFolders.TaskFolders["Service"],
 ): ThreadLaunchService["Service"]["checkWorktreeBase"] =>
   Effect.fn("ThreadLaunchService.checkWorktreeBase")(function* (input) {

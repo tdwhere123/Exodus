@@ -6,7 +6,7 @@ import type {
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
-import type { CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
+import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "./errors.ts";
 import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
@@ -86,8 +86,8 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
   queue: AcceptedQueueStarts,
   command: OrchestrationV2ServerCommand,
-  receipt: CommandReceiptV2,
-  proof: NonNullable<CommandReceiptV2["resultProof"]>,
+  receipt: ThreadCommandReceipt,
+  proof: NonNullable<ThreadCommandReceipt["resultProof"]>,
   replayingReceipt: boolean,
 ) {
   if (
@@ -191,7 +191,7 @@ export function makeAcceptedQueueStart({
 }) {
   return Effect.fn("orchestrationV2.dispatch.startAcceptedQueue")(function* (
     command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
+    receipt: ThreadCommandReceipt,
     replayingReceipt = false,
   ) {
     const proof = receipt.resultProof;

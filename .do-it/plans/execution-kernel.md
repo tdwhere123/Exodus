@@ -33,6 +33,14 @@
 
 ## 工作卡
 
+**本地主区续迁。** 删除 `engine/journal` 和 EventStoreV2 服务，提交、发布、重放直接共用平台日志。回执和时间线位置归内核，Outbox 归执行域，附件认领归内容域。项目表归工作区，交接证据合表，重放只清运行记录。基线改为 `1_ExodusV010HandoffEvidence`。新表约束禁止跨类型混入绑定、会话和压缩来源。同批移除 20 条旧引擎导入豁免，删除一条函数长度豁免并收紧其余上限。
+
+本地 Worker 不再生成父级子任务、节点或条目，取消走 WorkAttempt，移除无生产调用的取消入口。客户端队列徽标和列表共用一个选择器。会话桥按原生 `turn.settled` 提交结算，保留宿主控制终态与启动阶段事件。普通委派和远端任务仍有旧投影。旧生产目录仍有服务端 240 个文件，K4–K7、K9 未结。服务端和客户端运行源码合计 +1206/−1493，测试 +923/−817。
+
+- `node scripts/fixtures/desktop-launch/rebuild.js` 通过。主区 `pnpm --dir apps/server exec vp test run --maxWorkers 2 ReleaseBaseline releaseDatabaseFormat ProjectionRecovery.test ProjectionStore.test Orchestrator.control-reads ThreadFork.execution fork.test migrate-dev-db ProjectStore.test RemoteDelegation.test` 233 项通过。相同命令以 `ReleaseBaseline.test domain/conversations.test domain/forks.test permanentDeletion.test segments.test forkAndHandoff.e2e projectAccess.test ProjectService.test` 复核 41 项通过。
+- `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 threadDetail.test threadWorkflows.test` 56 项通过。服务端 `workerCompletionWake.integration workReconciler.idle WorkerDelegation workerDispatch workerCompletionEvidence ProviderEventIngestor.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test ProviderSessionManager.test ThreadCommandExecutor.test dispatchPlan.test Orchestrator.receipt-race` 11 文件 289 项通过。
+- 合入日志删改后，修复失效的结算函数导入、Worker 旧卡断言、本地解绑与远端拒绝竞态。服务端 `DelegatedCompletionDelivery.test RemoteDelegation.test PeerLinks.test ProviderEventIngestor.test FoundationPersistence.test EffectOutbox.test AttachmentClaims.test CommandReceiptStore.test TurnItemPositionStore.test ReleaseBaseline.test` 初次 273/275，通过订阅提交等待结果入库，并在测试中注入运行时共用的日志服务，复跑 `DelegatedCompletionDelivery.test` 75/75。各批有重叠，不合计。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false`、`pnpm lint`、`pnpm check:structure` 通过。同一最终候选全量验收仍为 NOT_VERIFIED。
+
 **本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，仍转换线程、回合及正常结束事件。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
 Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7583 个源文件，918 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [25 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。

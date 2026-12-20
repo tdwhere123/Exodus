@@ -172,7 +172,7 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
   }
   if (candidate.targetProjectId !== null) {
     const [project] = yield* sql`
-      SELECT 1 FROM projection_projects
+      SELECT 1 FROM exodus_projects
       WHERE project_id = ${candidate.targetProjectId} AND deleted_at IS NULL
     `;
     if (project === undefined) return yield* Effect.fail(invalidated);

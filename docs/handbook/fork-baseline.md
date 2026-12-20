@@ -33,6 +33,24 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Shared event log and Worker settlement
+
+Command commits, replay and publication share the SQLite event store. The
+execution kernel owns command receipts and timeline reservations, the Outbox
+owns execution effects, and content owns attachment claims. The inherited
+journal service and its extra dependency layer have been removed.
+
+Workspace owns `exodus_projects`. Conversation handoffs, runtime handoffs and
+transfers use disjoint identities in `exodus_handoff_evidence`. Rebuilding
+runtime history preserves binding evidence. The fresh database manifest is
+`1_ExodusV010HandoffEvidence`. Older internal databases require a fresh profile.
+
+Local Worker dispatch creates no parent task card. WorkAttempt owns the
+outcome, including cancellation and recovery. Ordinary delegation and remote
+tasks still have projected cards. Pi emits one settled turn to the commit path,
+which records usage, closes interactions and updates the thread and turn
+together. Queue badges and lists share the client workflow selector.
+
 ### Command ownership and native runtime activity
 
 Binding messages, metadata continuations, forks, delegated work and approvals

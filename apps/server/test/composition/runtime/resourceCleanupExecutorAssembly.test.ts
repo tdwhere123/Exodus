@@ -11,7 +11,7 @@ import * as CheckpointRollbackService from "../../../src/execution/engine/checkp
 import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import type * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import type * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -30,7 +30,7 @@ import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 
 const threadId = ThreadId.make("thread:resource-cleanup-assembly");
 
-const terminalCleanupEffect = (now: DateTime.Utc): EffectOutbox.OrchestrationEffectV2 => {
+const terminalCleanupEffect = (now: DateTime.Utc): EffectOutbox.ExecutionEffect => {
   const timestamp = DateTime.formatIso(now);
   return {
     id: "effect:resource-cleanup-assembly",

@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as CommandReceiptStore from "../../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimePolicy from "../../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -82,7 +82,7 @@ it.effect(
       failNextLookup = false;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const receipts = yield* CommandReceiptStore.CommandReceipts;
       const threadId = ThreadId.make("thread:policy-lookup-retry");
       const commandId = nativeDispatchCommandId("worker-effect-1");
       yield* orchestrator.dispatch({

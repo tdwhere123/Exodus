@@ -1403,7 +1403,7 @@ it.effect(
       const outside = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-render-outside-" });
       yield* seedMainBot();
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectA}, 'Render fixture', ${project}, '[]', ${timestamp}, ${timestamp})
       `;
       yield* sql`

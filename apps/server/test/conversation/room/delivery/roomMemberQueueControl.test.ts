@@ -95,7 +95,7 @@ const seedRoom = Effect.fn("RoomQueueControlTest.seedRoom")(function* (
   yield* Fixture.insertBot(Fixture.botId);
   yield* Fixture.insertBot(Fixture.otherBotId);
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES
       (${Fixture.projectA}, 'Room test project A', '/tmp', '[]', ${now}, ${now}),

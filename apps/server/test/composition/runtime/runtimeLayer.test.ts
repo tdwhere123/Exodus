@@ -44,7 +44,7 @@ import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCa
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -60,7 +60,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make(name);
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -137,7 +137,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("projects a rollback that fails every attempt and clears it on the next one", () =>
     Effect.gen(function* () {
       const projectionReads = yield* ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const { threadId, rollback } = yield* seedFailingRollbackThread("runtime-rollback-failure");
 
@@ -167,7 +167,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -389,7 +389,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("runtime-rollback-readiness");
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -618,7 +618,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const threadId = ThreadId.make("runtime-delivery-intent");
         yield* orchestrator.dispatch({
@@ -832,7 +832,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const store = yield* ProjectionStore.ProjectionStoreV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("stale-project-send");
       const oldProjectId = ProjectId.make("previous-dispatch-project");
       const projectId = ProjectId.make("current-dispatch-project");
@@ -1470,7 +1470,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           "Which color?\nBlue\n\nWhich sizes?\nSmall, Large",
         );
         assert.deepEqual(
-          (yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+          (yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
             CommandId.make(`recovery-answer-${trigger}-${scope}`),
           )).map((effect) => effect.request.type),
           ["provider-turn.start"],
@@ -1501,7 +1501,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const { requestId, nodeId, itemId } = yield* seedPendingQuestion(threadId, null, {
         type: "message",
       });
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const now = yield* DateTime.now;
       const beforeSnooze = yield* projectionReads.getThreadProjection(threadId);
       const snooze = {
@@ -1635,7 +1635,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("runtime-lost-answer");

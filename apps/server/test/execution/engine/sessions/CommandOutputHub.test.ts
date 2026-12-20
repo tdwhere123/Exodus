@@ -28,7 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 

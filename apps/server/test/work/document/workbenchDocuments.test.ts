@@ -231,7 +231,7 @@ it.effect("requires current project access for a custom destination and its Bot 
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("document-project");
       yield* sql`
-        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectId}, 'Documents', ${projectRoot}, '[]', ${at}, ${at})
       `;
       expect((yield* workbenchDocuments({ ...draft, projectId })).kind).toBe("denied");

@@ -1,4 +1,4 @@
-import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
+import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -16,13 +16,13 @@ import * as Layer from "effect/Layer";
 import {
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
-} from "../../../../src/content/attachment/attachmentStore.ts";
-import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+} from "../../../src/content/attachment/attachmentStore.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import {
   attachmentIsPendingUpload,
   claimPendingAttachments,
   releaseClaimedAttachments,
-} from "../../../../src/execution/engine/journal/AttachmentClaims.ts";
+} from "../../../src/content/attachment/AttachmentClaims.ts";
 
 const layerTest = Layer.mergeAll(NodeServices.layer).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-attachment-claims-" })),

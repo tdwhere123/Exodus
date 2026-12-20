@@ -32,7 +32,7 @@ export const rootFor = Effect.fn("Workbench.root")(function* (id: ProjectId) {
   const sql = yield* SqlClient.SqlClient;
   const [project] = yield* sql<{
     root: string;
-  }>`SELECT workspace_root AS root FROM projection_projects WHERE project_id=${id} AND deleted_at IS NULL`;
+  }>`SELECT workspace_root AS root FROM exodus_projects WHERE project_id=${id} AND deleted_at IS NULL`;
   if (!project) return null;
   return yield* Effect.promise(() => NodeFSP.realpath(project.root).catch(() => null));
 });

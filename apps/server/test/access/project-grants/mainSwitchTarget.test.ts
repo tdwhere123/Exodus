@@ -43,7 +43,7 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
       const other = `${root}/other`;
       yield* fs.makeDirectory(folder);
       const now = "2026-11-20T00:00:00.000Z";
-      yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+      yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
         VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
       const request = Effect.fn("GrantRequestTest.switch")(function* (
         id: string,
@@ -69,7 +69,7 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
       const first = yield* request("switch-before-change", false);
       if (change === "moved") {
         yield* fs.makeDirectory(other);
-        yield* sql`UPDATE projection_projects SET workspace_root = ${other} WHERE project_id = ${projectB}`;
+        yield* sql`UPDATE exodus_projects SET workspace_root = ${other} WHERE project_id = ${projectB}`;
       } else if (change === "replaced") {
         yield* fs.rename(folder, other);
         yield* fs.makeDirectory(folder);

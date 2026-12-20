@@ -19,7 +19,7 @@ import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sess
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";

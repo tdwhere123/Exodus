@@ -112,7 +112,7 @@ import {
 } from "../../bot/persona/service/PersonaCommands.ts";
 import { PersonaDocuments } from "../../bot/persona/storage/PersonaDocuments.ts";
 import { RichContentService } from "../../content/rich/richContentService.ts";
-import { EffectOutboxV2 } from "../../execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../execution/outbox/EffectOutbox.ts";
 import {
   buildRoomCrudCommandWrite,
   type RoomCrudCommandTag,
@@ -467,7 +467,7 @@ const dispatchObservationHumanCommand = Effect.fn("ExodusCommandDispatch.observa
 const dispatchRichViewAction = Effect.fn("ExodusCommandDispatch.richViewAction")(function* (
   richContent: RichContentService["Service"] | undefined,
   envelope: CommandEnvelope<typeof RichViewActionCommand>,
-  continuationOutbox: EffectOutboxV2["Service"] | undefined,
+  continuationOutbox: ExecutionOutbox["Service"] | undefined,
   principal: VerifiedHumanPrincipal | undefined,
 ): Effect.fn.Return<CommandReceipt<typeof RichViewActionCommand>, CommandError> {
   if (richContent === undefined) {
@@ -521,7 +521,7 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const observationCrud = Option.getOrUndefined(yield* Effect.serviceOption(ObservationCrud));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const richContent = Option.getOrUndefined(yield* Effect.serviceOption(RichContentService));
-  const continuationOutbox = Option.getOrUndefined(yield* Effect.serviceOption(EffectOutboxV2));
+  const continuationOutbox = Option.getOrUndefined(yield* Effect.serviceOption(ExecutionOutbox));
   const dispatchSegment = yield* makeSegmentDispatch();
   const dispatchProjectGrantRequest = yield* makeProjectGrantRequestDispatch();
   const removalCleanup: RemovalCleanupServices = {

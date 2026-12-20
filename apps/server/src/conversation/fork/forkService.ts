@@ -50,8 +50,8 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
-import * as NativeReceipts from "../../execution/engine/journal/CommandReceiptStore.ts";
-import * as TurnItemPositions from "../../execution/engine/journal/TurnItemPositionStore.ts";
+import * as NativeReceipts from "../../execution/kernel/CommandReceiptStore.ts";
+import * as TurnItemPositions from "../../execution/kernel/TurnItemPositionStore.ts";
 import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
@@ -210,11 +210,11 @@ const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const threads = yield* BindingExecution;
   const controlDeps = { sql, admission, threads };
-  const nativeReceipts = yield* NativeReceipts.CommandReceiptStoreV2;
+  const nativeReceipts = yield* NativeReceipts.CommandReceipts;
   const nativeCreation = yield* Semaphore.make(1);
   const authorization = yield* SourceAuthorization;
   const eventSink = yield* EventSinkV2;
-  const positions = yield* TurnItemPositions.TurnItemPositionStoreV2;
+  const positions = yield* TurnItemPositions.TimelinePositions;
   const deps = {
     providerRegistry: yield* ProviderRegistry,
     providerInstances: yield* ProviderInstanceRegistry,

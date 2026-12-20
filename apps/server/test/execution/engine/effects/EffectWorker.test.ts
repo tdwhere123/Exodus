@@ -33,7 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { CheckpointRestoreError } from "../../../../src/workspace/source-control/git/gitCheckpointRestore.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
@@ -59,11 +59,11 @@ function restartEffect(
   now: DateTime.Utc,
   sessionTransition: NonNullable<
     Extract<
-      EffectOutbox.OrchestrationEffectV2["request"],
+      EffectOutbox.ExecutionEffect["request"],
       { readonly type: "provider-turn.restart" }
     >["sessionTransition"]
   >,
-): EffectOutbox.OrchestrationEffectV2 {
+): EffectOutbox.ExecutionEffect {
   const timestamp = DateTime.formatIso(now);
   return {
     id: `effect:restart:${sessionTransition.type}`,
@@ -305,7 +305,7 @@ it.effect.each([
     });
     yield* Effect.gen(function* () {
       const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
-      const rollback: EffectOutbox.OrchestrationEffectV2 = {
+      const rollback: EffectOutbox.ExecutionEffect = {
         ...restartEffect(now, { type: "detach" }),
         request: {
           type: "provider-thread.rollback",
@@ -364,7 +364,7 @@ it.effect("requeues a claim when a pre-execution worker check fails", () =>
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-pre-execution-failure";
     const workerId = "worker-pre-execution-failure";
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+    const claimedEffect: EffectOutbox.ExecutionEffect = {
       id: effectId,
       commandId: CommandId.make("command:worker-pre-execution-failure"),
       threadId: ThreadId.make("thread:worker-pre-execution-failure"),
@@ -388,7 +388,7 @@ it.effect("requeues a claim when a pre-execution worker check fails", () =>
       }>
     >([]);
     const executionCount = yield* Ref.make(0);
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+    const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
       claimNext: () => Effect.succeedSome(claimedEffect),
       get: () =>
         Effect.fail(
@@ -436,7 +436,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-requeue-lock-timeout";
     const workerId = "worker-requeue-lock-timeout";
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+    const claimedEffect: EffectOutbox.ExecutionEffect = {
       id: effectId,
       commandId: CommandId.make("command:worker-requeue-lock-timeout"),
       threadId,
@@ -454,7 +454,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
     const lockedWrites = yield* Ref.make(3);
     const requeued = yield* Ref.make(false);
     const firstLockTimeout = yield* Deferred.make<void>();
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+    const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
       claimNext: () => Effect.succeedSome(claimedEffect),
       get: () => Effect.succeedSome(claimedEffect),
       awaitCancellation: () => Effect.never,
@@ -513,7 +513,7 @@ it.effect.each([
   { name: "terminalize", request: { type: "provider-turn.start", runId } },
 ] as const)("interrupts $name settlement retries when the worker shuts down", ({ request }) =>
   Effect.gen(function* () {
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+    const claimedEffect: EffectOutbox.ExecutionEffect = {
       ...restartEffect(yield* DateTime.now, { type: "detach" }),
       request,
     };
@@ -530,7 +530,7 @@ it.effect.each([
         cause: new SqlError.SqlError({ reason: new SqlError.LockTimeoutError({ cause: null }) }),
       });
     });
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+    const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
       claimNext: () => Effect.succeedSome(claimedEffect),
       get: () => Effect.succeedSome(claimedEffect),
       awaitCancellation: () => Effect.never,
@@ -570,7 +570,7 @@ it.effect("arms cancellation before the durable pre-execution check", () =>
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-cancellation-registration-race";
     const workerId = "worker-cancellation-registration-race";
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+    const claimedEffect: EffectOutbox.ExecutionEffect = {
       id: effectId,
       commandId: CommandId.make("command:worker-cancellation-registration-race"),
       threadId: ThreadId.make("thread:worker-cancellation-registration-race"),
@@ -589,7 +589,7 @@ it.effect("arms cancellation before the durable pre-execution check", () =>
     let cancellationArmed = false;
     const executionCount = yield* Ref.make(0);
     const settlementCount = yield* Ref.make(0);
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+    const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
       claimNext: () => Effect.succeedSome(claimedEffect),
       awaitCancellation: () => {
         cancellationArmed = true;
@@ -635,7 +635,7 @@ it.effect("holds a process-bound outcome unknown when success settlement fails",
     const now = DateTime.formatIso(yield* DateTime.now);
     const effectId = "effect:worker-process-bound-settlement-failure";
     const workerId = "worker-process-bound-settlement-failure";
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+    const claimedEffect: EffectOutbox.ExecutionEffect = {
       id: effectId,
       commandId: CommandId.make("command:worker-process-bound-settlement-failure"),
       threadId: ThreadId.make("thread:worker-process-bound-settlement-failure"),
@@ -656,7 +656,7 @@ it.effect("holds a process-bound outcome unknown when success settlement fails",
     const retries = yield* Ref.make(0);
     const terminalErrors = yield* Ref.make<ReadonlyArray<string>>([]);
     const executionCount = yield* Ref.make(0);
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+    const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
       claimNext: () => Effect.succeedSome(claimedEffect),
       get: () => Effect.succeedSome(claimedEffect),
       awaitCancellation: () => Effect.never,
@@ -713,7 +713,7 @@ it.effect("settles a delegated child once its restart continuation fails for goo
           Ref.update(recovered, (ids) => [...ids, childThreadId]),
       },
     });
-    const effect: EffectOutbox.OrchestrationEffectV2 = {
+    const effect: EffectOutbox.ExecutionEffect = {
       id: `effect:restart-continuation:${runId}`,
       commandId: CommandId.make("command:restart-continuation-failure"),
       threadId,

@@ -105,7 +105,7 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
   const settings = yield* settingsService.getSettings.pipe(Effect.option);
   const piReadiness = Option.isNone(settings) ? "unknown" : localPiReadiness(settings.value);
   const projectRows = yield* sql<{ readonly project_id: string; readonly title: string }>`
-    SELECT project_id, title FROM projection_projects
+    SELECT project_id, title FROM exodus_projects
     WHERE deleted_at IS NULL
     ORDER BY created_at ASC, project_id ASC
   `.pipe(Effect.orDie);

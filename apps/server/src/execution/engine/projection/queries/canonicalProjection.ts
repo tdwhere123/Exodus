@@ -430,7 +430,7 @@ export function makeCanonicalProjection(deps: {
         : sql<PayloadRow>`
             -- Megabytes on a long thread, and projectContextHandoffForWire drops both.
             SELECT json_remove(payload_json, '$.history', '$.delivery') AS payload_json
-            FROM orchestration_v2_projection_context_handoffs AS handoff
+            FROM exodus_handoff_evidence AS handoff
             WHERE handoff.thread_id = ${threadId}
               AND (
                 handoff.status IN ('pending', 'ready')
@@ -443,7 +443,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("contextTransfers")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_context_transfers
+            SELECT payload_json FROM exodus_handoff_evidence
             WHERE (source_thread_id = ${threadId} OR target_thread_id = ${threadId})
               AND (status IN ('pending','running','waiting')
                 OR target_run_id IN (SELECT value FROM json_each(${cohorts.runIds}))

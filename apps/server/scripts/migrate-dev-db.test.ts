@@ -61,7 +61,7 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
           runOnSettle: true,
         },
       ]);
-      yield* sql`INSERT INTO projection_projects
+      yield* sql`INSERT INTO exodus_projects
         (project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at)
         VALUES
         ('project-kept', 'Kept', '/tmp/kept', ${scripts}, '2026-08-01', '2026-08-01', NULL),
@@ -136,7 +136,7 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
       yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
         (provider_session_id, thread_id)
         VALUES ('session-shared', 'running-thread'), ('session-shared', 'stopped-thread')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_context_transfers
+      yield* sql`INSERT INTO exodus_handoff_evidence
         (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
         VALUES ('transfer-1', 'archived-thread', 'stopped-thread', 'provider_handoff', 'completed', '2026-08-01', '{}')`;
       yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
@@ -270,7 +270,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
               json_extract(payload_json, '$.pullRequests[0].watch') AS watch
             FROM orchestration_v2_projection_threads WHERE thread_id = 'stopped-thread'`;
           const [project] = yield* sql<{ scripts_json: string }>`
-            SELECT scripts_json FROM projection_projects WHERE project_id = 'project-kept'`;
+            SELECT scripts_json FROM exodus_projects WHERE project_id = 'project-kept'`;
           const [leftovers] = yield* sql<{
             auth: number;
             transfers: number;
@@ -278,7 +278,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
           }>`
             SELECT
               (SELECT COUNT(*) FROM auth_sessions) AS auth,
-              (SELECT COUNT(*) FROM orchestration_v2_projection_context_transfers) AS transfers,
+              (SELECT COUNT(*) FROM exodus_handoff_evidence) AS transfers,
               (SELECT COUNT(*) FROM peer_environment_links) AS links`;
           return { threads, events, sessions, pullRequest, project, leftovers };
         }),

@@ -11,7 +11,7 @@ import {
   ProviderContinuationRequests,
 } from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import * as EffectOutbox from "../journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import { isUndeliveredMailboxSteer } from "../policy/NotificationMailbox.ts";
 import { DisposeSystemWake, isSystemWakeDisposed } from "../../binding/systemWakeSnapshot.ts";
@@ -170,7 +170,7 @@ export const dispatchDelegatedCompletion = Effect.fn("ProviderContinuationServic
 export const layer = Layer.effect(
   ProviderContinuationRequests,
   Effect.gen(function* () {
-    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     return {
       offer: Effect.fn("ProviderContinuationService.offer")(function* (

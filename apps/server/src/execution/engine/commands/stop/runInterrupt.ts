@@ -20,9 +20,9 @@ import * as Ref from "effect/Ref";
 
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type {
-  OrchestrationEffectRequestV2,
-  PendingOrchestrationEffectV2,
-} from "../../journal/EffectOutbox.ts";
+  ExecutionEffectRequest,
+  PendingExecutionEffect,
+} from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
@@ -51,7 +51,7 @@ const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function
   },
   terminate: Effect.Effect<
     | {
-        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly effectTypes: ReadonlyArray<ExecutionEffectRequest["type"]>;
         readonly runId?: RunId;
         readonly reason: string;
       }
@@ -99,7 +99,7 @@ export function cancelledAppOwnedTask(
 function initialSteerClear(
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
   commandId: CommandId,
-  effects: ReadonlyArray<PendingOrchestrationEffectV2>,
+  effects: ReadonlyArray<PendingExecutionEffect>,
 ): NonNullable<OrchestrationV2QueuePause["hold"]>["steerClear"] {
   const messageIds = turnItems.flatMap((item) =>
     item.type === "user_message" &&
@@ -217,7 +217,7 @@ const settleMissingSessionInterrupt = Effect.fn("Orchestrator.settleMissingSessi
     >[0]["providerTurn"];
     readonly interruptRequestItem: OrchestrationV2TurnItem;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+    readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly stopThreadBackground: boolean;
     readonly now: DateTime.Utc;
   }) {
@@ -266,7 +266,7 @@ export function makeRunInterruptCommands({
   const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "subagent.stop" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* loadCommandProjection(projectionStore, command, [
       "runs",
@@ -382,7 +382,7 @@ export function makeRunInterruptCommands({
           providerTurnId: providerTurn.id,
           subagent: { id: subagent.id, nativeTaskId },
         },
-      } satisfies PendingOrchestrationEffectV2,
+      } satisfies PendingExecutionEffect,
     ]);
     return;
   });
@@ -390,7 +390,7 @@ export function makeRunInterruptCommands({
   const dispatchRunTermination = Effect.fn("Orchestrator.dispatchRunInterrupt")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
     stopThreadBackground = false,
   ) {
     const projection = yield* loadCommandProjection(
@@ -622,7 +622,7 @@ export function makeRunInterruptCommands({
               providerThreadId: supersededOwner.id,
               providerTurnId: supersededTurn.id,
             },
-          } satisfies PendingOrchestrationEffectV2,
+          } satisfies PendingExecutionEffect,
         ]);
       }
       return {
@@ -630,7 +630,7 @@ export function makeRunInterruptCommands({
         runId: run.id,
         reason: `Run ${run.id} was interrupted before its provider turn started.`,
       } satisfies {
-        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly effectTypes: ReadonlyArray<ExecutionEffectRequest["type"]>;
         readonly runId: RunId;
         readonly reason: string;
       };
@@ -712,7 +712,7 @@ export function makeRunInterruptCommands({
           providerThreadId: providerThread.id,
           providerTurnId: providerTurn.id,
         },
-      } satisfies PendingOrchestrationEffectV2,
+      } satisfies PendingExecutionEffect,
     ]);
     return undefined;
   });
@@ -720,7 +720,7 @@ export function makeRunInterruptCommands({
   const dispatchRunInterrupt = Effect.fn("Orchestrator.dispatchUserRunInterrupt")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
     stopThreadBackground = false,
   ) {
     const projection = yield* loadCommandProjection(

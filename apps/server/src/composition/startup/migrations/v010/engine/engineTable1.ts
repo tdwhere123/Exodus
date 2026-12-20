@@ -1,20 +1,9 @@
 // Exodus 0.1.0 fresh schema. One entry is one SQLite statement (including complete triggers).
 export const engineTable1Ddl = [
-  `CREATE TABLE exodus_domain_events (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-      event_id TEXT NOT NULL UNIQUE,
-      aggregate_kind TEXT NOT NULL,
-      stream_id TEXT NOT NULL,
-      stream_version INTEGER NOT NULL,
-      event_type TEXT NOT NULL,
-      occurred_at TEXT NOT NULL,
-      command_id TEXT,
-      causation_event_id TEXT,
-      correlation_id TEXT,
-      actor_kind TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      metadata_json TEXT NOT NULL,
-      application_event_version INTEGER NOT NULL DEFAULT 1
+  `CREATE TABLE orchestration_v2_projection_provider_session_bindings (
+      provider_session_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      PRIMARY KEY (provider_session_id, thread_id)
     )`,
   `CREATE TABLE orchestration_v2_projection_threads (
       thread_id TEXT PRIMARY KEY,
@@ -147,30 +136,6 @@ export const engineTable1Ddl = [
       captured_at TEXT NOT NULL,
       payload_json TEXT NOT NULL
     )`,
-  `CREATE TABLE orchestration_v2_projection_context_handoffs (
-      context_handoff_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      target_run_id TEXT NOT NULL,
-      to_provider_thread_id TEXT NOT NULL,
-      strategy TEXT NOT NULL,
-      status TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL
-    )`,
-  `CREATE TABLE orchestration_v2_projection_context_transfers (
-      context_transfer_id TEXT PRIMARY KEY,
-      source_thread_id TEXT NOT NULL,
-      target_thread_id TEXT NOT NULL,
-      target_run_id TEXT,
-      type TEXT NOT NULL,
-      status TEXT NOT NULL,
-      source_provider TEXT,
-      target_provider TEXT,
-      updated_at TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      source_provider_instance_id TEXT,
-      target_provider_instance_id TEXT
-    )`,
   `CREATE TABLE orchestration_v2_projection_subagents (
       subagent_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
@@ -188,13 +153,6 @@ export const engineTable1Ddl = [
       driver TEXT,
       provider_instance_id TEXT,
       completion_delivery_state TEXT
-    )`,
-  `CREATE TABLE orchestration_v2_turn_item_positions (
-      thread_id TEXT NOT NULL,
-      turn_item_id TEXT NOT NULL,
-      ordinal INTEGER NOT NULL,
-      PRIMARY KEY (thread_id, turn_item_id),
-      UNIQUE (thread_id, ordinal)
     )`,
   `CREATE TABLE orchestration_v2_projection_metadata (
       projection_name TEXT PRIMARY KEY,

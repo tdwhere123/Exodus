@@ -1,4 +1,5 @@
-import type { TurnItemId } from "@exodus/contracts/protocol/identity";
+import { runtimeTurnTerminal } from "../../commit/runtimeActivity.ts";
+import type { TurnItemId, ProviderTurnId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -8,10 +9,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
-import {
-  runtimeFailureTerminal,
-  runtimeContentIdentity,
-} from "../../commit/providerEventNormalization.ts";
+import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
 import {
   committedChildUpdates,
@@ -135,7 +133,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   ) {
     const rootTerminalAlreadySeen = (yield* Ref.get(terminalEvent)) !== null;
     const isRootProviderThreadUpdate =
-      event.type === "provider_thread.updated" &&
+      (event.type === "provider_thread.updated" || event.type === "turn.settled") &&
       event.providerThread.id === input.providerThread.id;
     const storedEvents = yield* providerEventIngestor.ingestNormalized({
       providerSessionId: input.providerSessionId,
@@ -166,6 +164,16 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     });
     if (isRootProviderThreadUpdate && rootTerminalAlreadySeen && storedEvents.length === 0) {
       yield* Ref.set(providerThreadOwnerLost, true);
+    }
+    if (event.type === "turn.settled") {
+      for (const { event: committed } of storedEvents) {
+        if (committed.type === "provider-thread.updated") {
+          yield* Ref.set(latestProviderThread, committed.payload);
+          streamState.rootSnapshotPendingWork = false;
+        } else if (committed.type === "provider-turn.updated") {
+          yield* Ref.set(latestRootProviderTurn, committed.payload);
+        }
+      }
     }
     for (const update of committedChildUpdates(deliveredEvent, storedEvents)) {
       yield* trackChildLifecycle(update, true);
@@ -272,25 +280,12 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
               .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
               .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
       streamState.rootTurnOwnershipChecked = true;
-      if (!owned) {
-        yield* Ref.get(latestProviderThread).pipe(
-          Effect.flatMap((providerThread) =>
-            input.session.interruptTurn({
-              providerThread,
-              providerTurnId: startedRootTurn.id,
-            }),
-          ),
-          Effect.catchCauseIf(
-            (cause) => !Cause.hasInterruptsOnly(cause),
-            (cause) =>
-              Effect.logWarning(
-                "orchestration V2 failed to interrupt a provider turn that started after Stop",
-                { runId: input.run.id, cause },
-              ),
-          ),
-          Effect.forkIn(scope),
-        );
-      }
+      if (!owned)
+        yield* interruptLateTurn(
+          input,
+          startedRootTurn.id,
+          yield* Ref.get(latestProviderThread),
+        ).pipe(Effect.forkIn(scope));
     } else if (deliveredEvent) {
       storedEventCount = yield* ingestDelivered(event, deliveredEvent);
     } else {
@@ -320,7 +315,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
     }
     if (event.type === "turn.terminal" || event.type === "turn.settled") {
-      const terminal = event.type === "turn.settled" ? runtimeFailureTerminal(event) : event;
+      const terminal = event.type === "turn.settled" ? runtimeTurnTerminal(event) : event;
       yield* Ref.set(terminalEvent, terminal);
       yield* finalizeRootRun(terminal);
     }
@@ -364,4 +359,21 @@ function heldContentPosition(
     return { threadId, runId, turnItemId };
   }
   return null;
+}
+
+function interruptLateTurn(
+  input: RunExecutionServiceV2StartRootRunInput,
+  providerTurnId: ProviderTurnId,
+  providerThread: RunExecutionServiceV2StartRootRunInput["providerThread"],
+) {
+  return input.session.interruptTurn({ providerThread, providerTurnId }).pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) =>
+        Effect.logWarning("Failed to interrupt a provider turn that started after Stop", {
+          runId: input.run.id,
+          cause,
+        }),
+    ),
+  );
 }

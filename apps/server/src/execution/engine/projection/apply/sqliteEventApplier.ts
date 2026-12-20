@@ -377,72 +377,27 @@ export function makeSqliteEventApplier(deps: {
     `;
   });
 
-  const upsertContextHandoffRow = Effect.fnUntraced(function* (
-    handoff: OrchestrationV2ContextHandoff,
+  const upsertRuntimeEvidence = Effect.fn("HandoffEvidence.upsertRuntimeEvidence")(function* (
+    evidence: OrchestrationV2ContextHandoff | OrchestrationV2ContextTransfer,
   ) {
-    const payloadJson = yield* encodeContextHandoffPayload(handoff);
+    const transfer = "sourceThreadId" in evidence;
+    const payloadJson = yield* transfer
+      ? encodeContextTransferPayload(evidence)
+      : encodeContextHandoffPayload(evidence);
     const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_context_handoffs (
-        context_handoff_id,
-        thread_id,
-        target_run_id,
-        to_provider_thread_id,
-        strategy,
-        status,
-        updated_at,
-        payload_json
+      INSERT INTO exodus_handoff_evidence (
+        context_handoff_id, thread_id, context_transfer_id, source_thread_id, target_thread_id,
+        type, target_run_id, status, updated_at, payload_json
+      ) VALUES (
+        ${transfer ? null : evidence.id}, ${transfer ? null : evidence.threadId},
+        ${transfer ? evidence.id : null}, ${transfer ? evidence.sourceThreadId : null},
+        ${transfer ? evidence.targetThreadId : null}, ${transfer ? evidence.type : null},
+        ${evidence.targetRunId}, ${evidence.status}, ${stringField(payload, "updatedAt")}, ${payloadJson}
       )
-      VALUES (
-        ${handoff.id},
-        ${handoff.threadId},
-        ${handoff.targetRunId},
-        ${handoff.toProviderThreadId},
-        ${handoff.strategy},
-        ${handoff.status},
-        ${stringField(payload, "updatedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(context_handoff_id)
+      ON CONFLICT(${sql(transfer ? "context_transfer_id" : "context_handoff_id")})
       DO UPDATE SET
         thread_id = excluded.thread_id,
-        target_run_id = excluded.target_run_id,
-        to_provider_thread_id = excluded.to_provider_thread_id,
-        strategy = excluded.strategy,
-        status = excluded.status,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `;
-  });
-
-  const upsertContextTransferRow = Effect.fnUntraced(function* (
-    transfer: OrchestrationV2ContextTransfer,
-  ) {
-    const payloadJson = yield* encodeContextTransferPayload(transfer);
-    const payload = parseEncodedPayload(payloadJson);
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_context_transfers (
-        context_transfer_id,
-        source_thread_id,
-        target_thread_id,
-        target_run_id,
-        type,
-        status,
-        updated_at,
-        payload_json
-      )
-      VALUES (
-        ${transfer.id},
-        ${transfer.sourceThreadId},
-        ${transfer.targetThreadId},
-        ${transfer.targetRunId},
-        ${transfer.type},
-        ${transfer.status},
-        ${stringField(payload, "updatedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(context_transfer_id)
-      DO UPDATE SET
         source_thread_id = excluded.source_thread_id,
         target_thread_id = excluded.target_thread_id,
         target_run_id = excluded.target_run_id,
@@ -560,11 +515,9 @@ export function makeSqliteEventApplier(deps: {
           case "checkpoint.rollback-requested":
             break;
           case "context-handoff.updated":
-            yield* upsertContextHandoffRow(event.payload);
-            break;
           case "context-transfer.created":
           case "context-transfer.updated":
-            yield* upsertContextTransferRow(event.payload);
+            yield* upsertRuntimeEvidence(event.payload);
             break;
         }
 

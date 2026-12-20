@@ -14,7 +14,6 @@ import * as Effect from "effect/Effect";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
-import { buildSettledTokenUsage } from "./settledTokenUsage.ts";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -165,7 +164,6 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   emit: EmitEvent,
 ) {
   const ctxUsage = event.contextUsage;
-  const tokenUsageSnapshot = buildSettledTokenUsage(event);
   const outcome =
     turn.abortRequested && event.outcome === "failed" ? ("interrupted" as const) : event.outcome;
   const compacted = turn.compactionItem;
@@ -181,75 +179,24 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
       timestamp: event.timestamp,
     });
   }
-  const updatedThread: OrchestrationV2ProviderThread = event.nativeSessionId
-    ? {
-        ...thread,
-        nativeThreadRef: { driver, nativeId: event.nativeSessionId, strength: "strong" },
-        ...(event.nativeEntryId
-          ? {
-              nativeConversationHeadRef: {
-                driver,
-                nativeId: event.nativeEntryId,
-                strength: "strong",
-              },
-            }
-          : {}),
-        status: "idle",
-        updatedAt: event.timestamp,
-      }
-    : { ...thread, status: "idle", updatedAt: event.timestamp };
   yield* publishSessionStatus(driver, state, emit, (cur) => ({
     ...cur,
     status: state.stopRequested ? "stopped" : outcome === "failed" ? "error" : "ready",
     lastError: outcome === "failed" ? (event.errorMessage ?? "Turn failed") : null,
     updatedAt: event.timestamp,
   }));
-  yield* emit({
-    type: "provider_thread.updated",
-    driver,
-    providerThread: updatedThread,
-    ...(event.retainedEntryIds ? { retainedNativeTurnIds: [...event.retainedEntryIds] } : {}),
-  });
-  yield* emit({
-    type: "provider_turn.updated",
-    driver,
-    threadId: turn.threadId,
-    providerTurn: {
-      ...turn.providerTurn,
-      status: outcome,
-      completedAt: event.timestamp,
-      ...(event.nativeEntryId
-        ? { nativeTurnRef: { driver, nativeId: event.nativeEntryId, strength: "strong" } }
-        : {}),
-      ...(event.nativeSessionId
-        ? { nativeThreadRef: { driver, nativeId: event.nativeSessionId, strength: "strong" } }
-        : {}),
-      ...(tokenUsageSnapshot ? { tokenUsage: tokenUsageSnapshot } : {}),
-      ...(event.tokenUsage ? { turnTokenUsage: event.tokenUsage } : {}),
-    },
-  });
   owner.release(turn);
-  const baseTerminal = {
-    type: "turn.terminal" as const,
+  yield* emit({
+    ...event,
+    outcome,
     driver,
+    providerThread: thread,
+    providerTurn: turn.providerTurn,
     providerThreadId: thread.id,
     providerTurnId: turn.providerTurn.id,
     runOrdinal: PositiveInt.make(Math.max(1, turn.runOrdinal)),
-    threadDisposition: "reusable" as const,
-  };
-  yield* emit(
-    outcome === "failed"
-      ? {
-          ...event,
-          outcome: "failed",
-          driver,
-          providerThreadId: thread.id,
-          providerTurnId: turn.providerTurn.id,
-          runOrdinal: baseTerminal.runOrdinal,
-          failureItemOrdinal: PositiveInt.make(Math.max(1, turn.nextItemOrdinal)),
-        }
-      : { ...baseTerminal, status: outcome, failure: null },
-  );
+    failureItemOrdinal: PositiveInt.make(Math.max(1, turn.nextItemOrdinal)),
+  });
   if (state.stopRequested && state.endEvents) {
     yield* state.endEvents();
   }

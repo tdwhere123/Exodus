@@ -2330,7 +2330,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         [scriptedProject, null, null, 0, scriptsJson],
       ] as const) {
         yield* sql`
-          INSERT INTO projection_projects (
+          INSERT INTO exodus_projects (
             project_id, title, workspace_root, default_model_selection_json,
             default_thread_env_mode, auto_pull, scripts_json, created_at, updated_at
           )
@@ -2392,7 +2392,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const sql = yield* SqlClient.SqlClient;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, auto_pull, scripts_json, created_at, updated_at
         )
         VALUES (

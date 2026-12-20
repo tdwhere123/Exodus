@@ -54,7 +54,7 @@ import {
   admissionEffectCommandId,
   workerDelegationCommandId,
 } from "../../src/execution/binding/DispatchEffect.ts";
-import { EffectOutboxV2 } from "../../src/execution/engine/journal/EffectOutbox.ts";
+import { ExecutionOutbox } from "../../src/execution/outbox/EffectOutbox.ts";
 import { WorkReconciler } from "../../src/work/attempt/workReconciler.ts";
 import { WorkService } from "../../src/work/item/workService.ts";
 import {
@@ -236,7 +236,7 @@ it.effect(
         UPDATE exodus_execution_snapshots SET run_id = ${childRunId}
         WHERE snapshot_id = ${convWork.attempt.executionSnapshotId}
       `;
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const effects = yield* outbox.listByCommandId(admissionEffectCommandId(convStart.receiptId));
       const effect = effects.find((item) => item.threadId === convWork.childThreadId);
       assert(effect?.request.type === "exodus.native.dispatch");
@@ -834,7 +834,7 @@ it.effect(
           },
         },
       } satisfies CommandEnvelope;
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const effectId = richContinuationEffectId(continueId);
       expect(yield* Effect.flip(dispatchAsHuman(continueEnvelope, principal))).toMatchObject({
         _tag: "permission_denied",

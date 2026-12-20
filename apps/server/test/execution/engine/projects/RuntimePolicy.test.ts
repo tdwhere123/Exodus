@@ -484,7 +484,7 @@ it.effect(
       const scratchProjectId = ProjectId.make("project:managed-scratch");
       const promotedProjectId = ProjectId.make("project:promoted");
       yield* sql`
-      INSERT INTO projection_projects (
+      INSERT INTO exodus_projects (
         project_id, title, workspace_root, has_custom_title, auto_pull,
         scripts_json, tracked_folders_json, created_at, updated_at
       ) VALUES (
@@ -541,7 +541,7 @@ it.effect(
         }),
         promotedProjectId,
       );
-      yield* sql`ALTER TABLE projection_projects RENAME TO unavailable_projects`;
+      yield* sql`ALTER TABLE exodus_projects RENAME TO unavailable_projects`;
       assert.isUndefined(
         yield* RuntimePolicy.resolveBusinessProjectId({
           cwd: promotedDir,
@@ -561,7 +561,7 @@ it.effect(
       assert.equal(refused._tag, "RuntimePolicyResolveError");
       assert.equal(refused.reason, "enumeration");
       assert.equal(dispatchFailureAction(refused, true).action, "retry");
-      yield* sql`ALTER TABLE unavailable_projects RENAME TO projection_projects`;
+      yield* sql`ALTER TABLE unavailable_projects RENAME TO exodus_projects`;
       const recovered = yield* policy.resolve({
         thread: { ...boundThread, worktreePath: promotedDir },
         modelSelection,

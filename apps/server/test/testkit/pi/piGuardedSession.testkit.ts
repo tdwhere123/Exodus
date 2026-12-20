@@ -264,7 +264,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
       return yield* bound.startTurn(turn);
     });
   const settle = runtime.events.pipe(
-    Stream.takeUntil((event) => event.type === "turn.terminal" || event.type === "turn.settled"),
+    Stream.takeUntil((event) => event.type === "turn.settled"),
     Stream.runCollect,
     Effect.map((events) => events.at(-1)),
   );

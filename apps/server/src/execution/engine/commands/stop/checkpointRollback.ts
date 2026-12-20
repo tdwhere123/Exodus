@@ -17,7 +17,7 @@ import {
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "../../checkpoints/CheckpointRestoreSafety.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type * as ProjectStore from "../../../../workspace/project/store/ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
@@ -52,7 +52,7 @@ export function makeCheckpointRollbackCommands({
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "checkpoint.rollback" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* loadCommandProjection(
         projectionStore,
@@ -282,7 +282,7 @@ export function makeCheckpointRollbackCommands({
             checkpointId: targetCheckpoint.id,
             scopeId: targetScope.id,
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     },
   );

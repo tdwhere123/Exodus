@@ -10,12 +10,12 @@ import * as Effect from "effect/Effect";
 import type { EventSinkV2 } from "../../commit/EventSink.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 export interface ThreadDeletionPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+  readonly effects: ReadonlyArray<PendingExecutionEffect>;
 }
 
 export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
@@ -30,7 +30,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
   const { command, projection, now, idAllocator } = input;
   const events: Array<OrchestrationV2DomainEvent> = [];
-  const effects: Array<PendingOrchestrationEffectV2> = [];
+  const effects: Array<PendingExecutionEffect> = [];
   let current = projection;
   const emitEvent = Effect.fn("ThreadDeletion.emitEvent")(function* <
     Event extends OrchestrationV2DomainEvent,

@@ -213,7 +213,7 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
     : undefined;
   if (
     row.localProjectId &&
-    !(yield* sql`SELECT 1 FROM projection_projects WHERE project_id=${row.localProjectId} AND workspace_root=${row.root} AND deleted_at IS NULL`)
+    !(yield* sql`SELECT 1 FROM exodus_projects WHERE project_id=${row.localProjectId} AND workspace_root=${row.root} AND deleted_at IS NULL`)
       .length
   )
     return { outcome: "unavailable" as const, discovered: [] };
@@ -280,7 +280,7 @@ const configure = Effect.fn("ExternalMcp.configure")(function* (
   if (change.kind === "configureCodeGraph") {
     const [row] = yield* sql<{
       root: string;
-    }>`SELECT workspace_root AS root FROM projection_projects WHERE project_id=${change.projectId} AND deleted_at IS NULL`;
+    }>`SELECT workspace_root AS root FROM exodus_projects WHERE project_id=${change.projectId} AND deleted_at IS NULL`;
     if (!row?.root) return yield* reject("invalid_configuration");
     root = row.root;
     project = change.projectId;

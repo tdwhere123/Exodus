@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
 import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
@@ -35,7 +35,7 @@ export class ThreadTitleWrites extends Context.Service<
 export const providerThreadTitleEffect = (
   command: Pick<CompleteThreadTitleCommand, "commandId" | "threadId">,
   title: string,
-): PendingOrchestrationEffectV2 => ({
+): PendingExecutionEffect => ({
   id: `effect:${command.commandId}:provider-session.apply-thread-title`,
   commandId: command.commandId,
   threadId: command.threadId,

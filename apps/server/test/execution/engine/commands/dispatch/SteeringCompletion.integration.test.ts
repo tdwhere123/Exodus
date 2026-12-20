@@ -39,7 +39,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -48,7 +48,7 @@ import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderRep
 import * as ThreadManagementService from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
-import * as CommandReceiptStore from "../../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "../../../../../src/execution/engine/policy/messages/UserFacingErrors.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import {
@@ -1106,12 +1106,12 @@ it.effect.each(
         const promotionId = CommandId.make(
           `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,
         );
-        const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+        const receipts = yield* CommandReceiptStore.CommandReceipts;
         assert.include(Option.getOrThrow(yield* receipts.getByCommandId(promotionId)), {
           status: "accepted",
           commandType: "queued-message.promote-to-steer",
         });
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         assert.deepEqual(
           (yield* outbox.listByCommandId(promotionId)).map(({ request, attemptCount }) => [
             request.type,
@@ -1563,7 +1563,7 @@ it.effect.each(declinedSteerTimings)(
         const queued = pending.runs.find(
           (run) => run.userMessageId === messageId && run.id !== first.runId,
         );
-        const effects = yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+        const effects = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
           CommandId.make("steer"),
         );
         assert.deepEqual(
@@ -2355,7 +2355,7 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const outbox = yield* EffectOutbox.ExecutionOutbox;
           const sink = yield* EventSink.EventSinkV2;
           const threadId = yield* startFirstTurn;
           const first = started[0]!;

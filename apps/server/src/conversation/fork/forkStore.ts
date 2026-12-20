@@ -422,7 +422,7 @@ const readNativeForkTransferInTx = Effect.fn("ExodusForkStore.readNativeForkTran
   }>`
     SELECT status, json_extract(payload_json, '$.error') AS error,
            json_extract(payload_json, '$.resolution.strategy') AS strategy
-    FROM orchestration_v2_projection_context_transfers
+    FROM exodus_handoff_evidence
     WHERE target_thread_id = ${threadId} AND type = 'fork'
     ORDER BY updated_at DESC, context_transfer_id DESC
     LIMIT 1
@@ -441,7 +441,7 @@ export const hasPendingNativeForkPlanInTx = Effect.fn("ExodusForkStore.hasPendin
   ) {
     const [row] = yield* sql`
       SELECT 1
-      FROM orchestration_v2_projection_context_transfers AS transfer
+      FROM exodus_handoff_evidence AS transfer
       JOIN orchestration_v2_projection_threads AS target ON target.thread_id = transfer.target_thread_id
       JOIN orchestration_v2_projection_threads AS origin ON origin.thread_id = transfer.source_thread_id
       WHERE transfer.type = 'fork' AND transfer.status = 'pending'

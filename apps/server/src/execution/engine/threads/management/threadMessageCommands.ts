@@ -2,7 +2,7 @@ import type { OrchestrationV2Command, OrchestrationV2TurnItem } from "@exodus/co
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import type * as CommandReceiptStore from "../../journal/CommandReceiptStore.ts";
+import type * as CommandReceiptStore from "../../../kernel/CommandReceiptStore.ts";
 import * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
@@ -32,7 +32,7 @@ export const makeThreadMessageCommands = ({
   "getThreadRecords" | "getProjectThreadRecords" | "hasReceipt" | "dispatch"
 > & {
   readonly orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">;
-  readonly receipts: CommandReceiptStore.CommandReceiptStoreV2["Service"];
+  readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
   readonly worktreeRestore: ThreadWorktreeRestore["Service"];
 }) => {
   const sendToThread: ThreadManagementServiceShape["sendToThread"] = Effect.fn(

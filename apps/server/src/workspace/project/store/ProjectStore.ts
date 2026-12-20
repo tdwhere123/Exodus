@@ -137,7 +137,7 @@ export const make = Effect.gen(function* () {
         created_at AS "createdAt",
         updated_at AS "updatedAt",
         deleted_at AS "deletedAt"
-      FROM projection_projects
+      FROM exodus_projects
       WHERE ${sql.and([
         ...(request.includeDeleted ? [] : [sql`deleted_at IS NULL`]),
         ...(request.projectId === undefined ? [] : [sql`project_id = ${request.projectId}`]),
@@ -154,7 +154,7 @@ export const make = Effect.gen(function* () {
     encodeRow(row).pipe(
       Effect.flatMap(
         (encoded) => sql`
-          INSERT INTO projection_projects (
+          INSERT INTO exodus_projects (
             project_id,
             title,
             has_custom_title,
@@ -193,11 +193,11 @@ export const make = Effect.gen(function* () {
           ON CONFLICT (project_id)
           DO UPDATE SET
             title = CASE
-              WHEN projection_projects.has_custom_title = 1 AND excluded.has_custom_title = 0
-                THEN projection_projects.title
+              WHEN exodus_projects.has_custom_title = 1 AND excluded.has_custom_title = 0
+                THEN exodus_projects.title
               ELSE excluded.title
             END,
-            has_custom_title = MAX(projection_projects.has_custom_title, excluded.has_custom_title),
+            has_custom_title = MAX(exodus_projects.has_custom_title, excluded.has_custom_title),
             workspace_root = excluded.workspace_root,
             default_model_selection_json = excluded.default_model_selection_json,
             default_thread_env_mode = excluded.default_thread_env_mode,

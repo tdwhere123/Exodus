@@ -15,7 +15,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as DomainEvents from "../../../src/platform/sqlite/DomainEvents.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -61,7 +60,7 @@ const fileStoreLayer = (dbPath: string) =>
 
 const fileSinkLayer = (dbPath: string) =>
   EventSink.layer.pipe(
-    Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+    Layer.provideMerge(Layer.merge(OrchestrationEventStore.layer, ProjectionStore.layer)),
     Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
     Layer.provide(NodeServices.layer),
   );

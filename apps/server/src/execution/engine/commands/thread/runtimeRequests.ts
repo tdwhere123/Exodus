@@ -35,7 +35,7 @@ import {
 } from "../../../binding/executionDispatch.ts";
 import { questionWakeMessageId } from "../../../binding/systemWakeSnapshot.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -152,7 +152,7 @@ export interface RuntimeRequestCommandDeps {
   readonly dispatchMessage: (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly recordSubagentFollowup: (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -333,7 +333,7 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
     replies: ReadonlyArray<string>,
     answeredBy: RuntimeRequestAnswerActor | undefined,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
     override?: {
       readonly botId: BotId;
       readonly record: NonNullable<OrchestrationV2ConversationMessage["workerQuestionOverride"]>;
@@ -437,7 +437,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
     function* (
       command: RuntimeResponse,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const context = yield* projectionStore
         .getRuntimeResponseContext(command.threadId, command.requestId)
@@ -639,7 +639,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
                 bindingGeneration: mainQuestion.bindingGeneration,
                 text: replies.join("\n\n"),
               },
-            } satisfies PendingOrchestrationEffectV2,
+            } satisfies PendingExecutionEffect,
           ]);
           return;
         }
@@ -678,7 +678,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
             ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
             ...(answers === undefined ? {} : { answers }),
           },
-        } satisfies PendingOrchestrationEffectV2,
+        } satisfies PendingExecutionEffect,
       ]);
     },
   );
@@ -687,7 +687,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const request = yield* projectionStore
         .getRuntimeRequest(command.threadId, command.requestId)

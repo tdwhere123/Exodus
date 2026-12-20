@@ -6,6 +6,52 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { workerRunLineage } from "../../../binding/continuation/workerRunLineage.ts";
 import { mapDelegatedCompletionError } from "../router/errors.ts";
 
+export const localWorkerResultPending = Effect.fn("Execution.localWorkerResultPending")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  childThreadId: ThreadId,
+  taskId?: NodeId,
+) {
+  if (sql === undefined) return undefined;
+  const [attempt] = yield* mapDelegatedCompletionError(sql<{
+    taskId: NodeId | null;
+    phase: string;
+    snapshotId: ExecutionSnapshotId | null;
+    runId: RunId | null;
+  }>`
+      SELECT attempt.delegated_task_id AS taskId, attempt.phase,
+        attempt.execution_snapshot_id AS snapshotId, attempt.run_id AS runId
+      FROM exodus_work_attempts attempt
+      JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+        AND work.work_item_id = attempt.work_item_id
+      WHERE attempt.child_thread_id = ${childThreadId} AND attempt.target_environment_id = 'local'
+    `);
+  if (attempt === undefined) return undefined;
+  if (attempt.phase !== "result_committed" || (taskId !== undefined && taskId !== attempt.taskId))
+    return true;
+  // Rejected dispatch and confirmed unstarted cancellation commit without admitting a Run.
+  if (attempt.runId === null) return false;
+  // A message question on an owned continuation fences an already committed result too.
+  const [latest] = yield* mapDelegatedCompletionError(sql<{ status: string; pending: number }>`
+      ${workerRunLineage(sql, childThreadId)}
+      SELECT run.status, EXISTS (
+        SELECT 1 FROM owned pending
+        JOIN exodus_runtime_interactions question ON question.run_id = pending.run_id
+          AND question.thread_id = ${childThreadId}
+        WHERE pending.initial_id = ${attempt.snapshotId} AND question.kind = 'user_input'
+          AND question.status = 'pending'
+          AND json_extract(question.payload_json, '$.responseCapability.type') = 'message'
+      ) AS pending
+      FROM owned JOIN exodus_runs run ON run.run_id = owned.run_id AND run.thread_id = ${childThreadId}
+      WHERE owned.initial_id = ${attempt.snapshotId}
+      ORDER BY run.ordinal DESC LIMIT 1
+    `);
+  return (
+    latest === undefined ||
+    latest.pending !== 0 ||
+    !["completed", "failed", "cancelled", "interrupted"].includes(latest.status)
+  );
+});
+
 // Reservation and acknowledgement must agree on which receipt proves observation.
 const observedDelivery = (sql: SqlClient.SqlClient) => sql`EXISTS (
         SELECT 1 FROM exodus_work_deliveries delivery

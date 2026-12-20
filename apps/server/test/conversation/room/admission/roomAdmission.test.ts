@@ -240,7 +240,7 @@ it.effect("uses the Room project only for the recipient with a live grant", () =
     const { sql, room, send, root } = yield* seed();
     const projectId = ProjectId.make("room-project");
     yield* sql`
-      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
       VALUES (${projectId}, 'Project', ${root}, '[]', ${time}, ${time})
     `;
     yield* sql`UPDATE exodus_rooms SET project_id = ${projectId} WHERE room_id = ${room.roomId}`;

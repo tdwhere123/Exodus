@@ -6,8 +6,8 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import {
   restartContinuationPredicate,
   transitionEffectInTx,
-} from "../engine/journal/effectOutboxWrites.ts";
-import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../engine/journal/effectRequests.ts";
+} from "../outbox/effectOutboxWrites.ts";
+import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../outbox/effectRequests.ts";
 import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,

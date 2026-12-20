@@ -34,7 +34,7 @@ const readProjectRoots = Effect.fn("WorkspaceFileWatch.readProjectRoots")(functi
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<{ workspaceRoot: string; trackedFolders: string | null }>`
     SELECT workspace_root AS workspaceRoot, tracked_folders_json AS trackedFolders
-    FROM projection_projects
+    FROM exodus_projects
     WHERE deleted_at IS NULL
       ${projectId === undefined ? sql`` : sql`AND project_id = ${projectId}`}
   `;

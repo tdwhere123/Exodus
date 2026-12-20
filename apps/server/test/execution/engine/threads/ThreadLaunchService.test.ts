@@ -71,10 +71,10 @@ import * as ProviderRegistryMock from "../../../testkit/provider/providerRegistr
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as TextGeneration from "../../../../src/execution/provider/text-generation/TextGeneration.ts";
 
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as TaskFolders from "../../../../src/workspace/files/fs/TaskFolders.ts";
@@ -674,7 +674,7 @@ it.effect.each([" /COMPACT "])(
       yield* Effect.gen(function* () {
         const launches = yield* ThreadLaunch.ThreadLaunchService;
         const threads = yield* ThreadManagement.ThreadManagementService;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const launched = yield* launches.launch({
           ...launchInput({
             command: "compact-title",
@@ -726,7 +726,7 @@ it.effect("keeps native maintenance commands out of steering and restart message
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       for (const scenario of [
         {
           name: "compact-steer",
@@ -819,7 +819,7 @@ it.effect("arms durable title generation after accepting the first message", () 
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
       const input = {
         ...launchInput({
@@ -917,7 +917,7 @@ it.effect("a rejected initial message leaves no title change and no new thread",
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("thread:launch:reused-title-failure");
       yield* threads.dispatch({
         type: "thread.create",
@@ -1657,7 +1657,7 @@ it.effect("does not release a prepared run after the project disables its provid
       yield* Deferred.succeed(allowSetup, undefined);
       const projection = yield* preparationSettled(launched.threadId);
       assert.equal(projection.runs[0]?.status, "failed");
-      const effects = yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+      const effects = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
         CommandId.make("command:launch:disable-during-preparation:release"),
       );
       assert.isFalse(
@@ -2768,7 +2768,7 @@ it.effect("cancels tracked setup before provider work is released", () =>
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const input = launchInput({
         command: "launch:cancel-tracked",
         thread: "thread:cancel-tracked",
@@ -3043,7 +3043,7 @@ it.effect("starts the agent of a new worktree thread only after its branch is re
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const input = launchInput({
         command: "launch:release-after-rename",
         thread: "thread:release-after-rename",

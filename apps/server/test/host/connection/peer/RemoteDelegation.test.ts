@@ -77,7 +77,7 @@ import * as RepositoryIdentityResolver from "../../../../src/workspace/project/s
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
@@ -1195,7 +1195,7 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
             const query = span.attributes.get("db.query.text");
             if (
               typeof query === "string" &&
-              /\bSELECT\s+payload_json\s+FROM orchestration_v2_projection_(?:runs|context_transfers)\b/i.test(
+              /\bSELECT\s+payload_json\s+FROM (?:exodus_runs|exodus_handoff_evidence)\b/i.test(
                 query,
               )
             ) {

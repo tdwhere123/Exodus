@@ -182,7 +182,7 @@ const seed = Effect.fn("WorkspaceFileWatchTest.seed")(function* (
   const sql = yield* SqlClient.SqlClient;
   const projectId = config.projectId ?? ProjectId.make(`project-${id}`);
   yield* sql`
-    INSERT INTO projection_projects (
+    INSERT INTO exodus_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})
   `;
@@ -840,7 +840,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("project-files-auth");
       yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, scripts_json, created_at, updated_at
         ) VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})
       `;
@@ -872,7 +872,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* reject(path.join(root, "..", path.basename(outside)), "files-parent");
       const rootProject = ProjectId.make("project-files-root");
       yield* sql`
-        INSERT INTO projection_projects (
+        INSERT INTO exodus_projects (
           project_id, title, workspace_root, scripts_json, created_at, updated_at
         ) VALUES (${rootProject}, 'Root', '/', '[]', ${at}, ${at})
       `;

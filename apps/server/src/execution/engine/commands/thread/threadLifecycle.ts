@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent } from "../router/context.ts";
@@ -75,13 +75,13 @@ export interface ThreadLifecycleCommandDeps {
     command: ThreadAvailabilityMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchThreadMetadataMutation: (
     command: ThreadMetadataMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
 
@@ -244,7 +244,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
   const dispatchThreadMutation = Effect.fn("orchestrationV2.dispatch.threadMutation")(function* (
     command: ThreadMutationCommand,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const thread = yield* projectionStore
       .getThread(command.threadId)
@@ -279,7 +279,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
   const dispatchThreadAutoSettle = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.auto-settle" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     // Recheck live state; changes and explicit overrides take precedence over the sweep snapshot.
     const thread = yield* projectionStore

@@ -46,7 +46,6 @@ import { ProjectEnrichmentService } from "../../../../src/workspace/project/stor
 import * as OrchestrationHttp from "../../../../src/transport/http/routes/orchestrationHttp.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
   makeThreadTranscriptQuery,
@@ -132,7 +131,7 @@ const serveOrchestrationHttp = (allowed: () => boolean) =>
     const services = yield* Layer.build(
       Layer.mergeAll(
         EventSink.layer.pipe(
-          Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+          Layer.provideMerge(Layer.merge(OrchestrationEventStore.layer, ProjectionStore.layer)),
         ),
         OrchestrationEventStore.layer,
         ProjectStore.layer,

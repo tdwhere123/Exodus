@@ -21,17 +21,17 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { ServerActivation } from "../../../../src/platform/lifecycle/serverActivation.ts";
-import { nativeCommandReferences } from "../../../../src/protocol/command/DispatchEffect.ts";
-import { unknownNativeEffectReason } from "../../../../src/execution/recovery/nativeEffectRecovery.ts";
-import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
+import { nativeCommandReferences } from "../../../src/protocol/command/DispatchEffect.ts";
+import { unknownNativeEffectReason } from "../../../src/execution/recovery/nativeEffectRecovery.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import {
-  EffectOutboxV2,
+  ExecutionOutbox,
   EFFECT_RECOVERY_CLASS,
   layer,
-} from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+} from "../../../src/execution/outbox/EffectOutbox.ts";
 
 const scheduleTestTime = "2026-11-26T00:00:00.000Z";
 // Set the date before the hourly cleanup fiber is installed; moving decades forward afterwards replays every hour.
@@ -44,7 +44,7 @@ it.effect.each(["execution-failure", "settlement-failure", "timeout"] as const)(
   "reconciles live native %s using receipts and holds missing evidence unknown",
   (failure) =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       for (const evidence of ["accepted", "rejected", "absent"] as const) {
         const id = `effect:online:${failure}:${evidence}`;
@@ -71,7 +71,7 @@ it.effect.each(["execution-failure", "settlement-failure", "timeout"] as const)(
           maxAttempts: 1,
         }).pipe(
           Layer.provide(
-            Layer.succeed(EffectOutboxV2, {
+            Layer.succeed(ExecutionOutbox, {
               ...outbox,
               ...(failure === "settlement-failure"
                 ? {
@@ -139,7 +139,7 @@ it.effect.each(["000-corrupt", "zzz-corrupt"])(
   (availableAt) =>
     Effect.gen(function* () {
       const now = scheduleTestTime;
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const pending = {
         commandId: CommandId.make("command:unreadable-schedule"),
@@ -175,7 +175,7 @@ it.effect(
   "tracks outcome codes across transitions, unblocks corrupt timestamp rows as unreadable, and retains unknown_native_effect",
   () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       assert.equal(EFFECT_RECOVERY_CLASS["exodus.native.dispatch"], "reconcile_before_retry");
       assert.equal(EFFECT_RECOVERY_CLASS["provider-runtime.continue"], "replay_safe");
@@ -283,7 +283,7 @@ it.effect(
   "settles receipt-backed native effects and keeps ambiguous sends outside the claim queue",
   () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutboxV2;
+      const outbox = yield* ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const effect = (id: string) => ({
         id,
@@ -372,7 +372,7 @@ const layerIsolatedOutbox = Layer.fresh(EffectOutbox.layer.pipe(Layer.provideMer
 it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (it) => {
   it.effect("interrupts a running process-bound effect when it is cancelled", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-cancel-running-effect");
       const threadId = ThreadId.make("thread:foundation-cancel-running-effect");
       const effectId = "effect:foundation-cancel-running-effect";
@@ -406,7 +406,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         workerId: "cancellation-worker",
       }).pipe(
         Layer.provide(
-          Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+          Layer.merge(Layer.succeed(EffectOutbox.ExecutionOutbox, outbox), layerExecutor),
         ),
       );
 
@@ -433,7 +433,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("does not resolve awaitSettled waiters until the cancel is signalled", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-settle-on-cancel");
       const threadId = ThreadId.make("thread:foundation-settle-on-cancel");
       const effectId = "effect:foundation-settle-on-cancel";
@@ -512,7 +512,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         outcomeCode: null,
       };
       const executionCount = yield* Ref.make(0);
-      const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+      const layerOutbox = Layer.mock(EffectOutbox.ExecutionOutbox)({
         claimNext: () => Effect.succeedSome(claimedEffect),
         get: () =>
           Effect.succeedSome({
@@ -546,7 +546,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("allows only one worker to claim an available effect", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-exclusive-claim");
       yield* outbox.enqueue([
         {
@@ -579,7 +579,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("wakes a settle waiter when its effect finishes", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const effectId = "effect:foundation-await-settled";
       yield* outbox.enqueue([
         {
@@ -608,7 +608,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("runs title generation beside critical work while serializing each lane", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-title-effect-lane");
       const threadId = ThreadId.make("thread:foundation-title-effect-lane");
       const titleEffectId = "effect:foundation-title-effect-lane:a-title";
@@ -708,7 +708,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("ignores deadlines blocked by a running effect on the same thread", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const now = yield* DateTime.now;
       const future = DateTime.add(now, { seconds: 10 });
       const commandId = CommandId.make("command:foundation-next-claimable");
@@ -779,13 +779,13 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("prunes settled effects past retention in batches and keeps the rest", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const now = yield* DateTime.now;
       const insert = (
         prefix: string,
         count: number,
-        status: EffectOutbox.OrchestrationEffectStatusV2,
+        status: EffectOutbox.ExecutionEffectStatus,
         completedAgo: Duration.Duration | null,
       ) => {
         const completedAt =
@@ -833,7 +833,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("fails an effect this build cannot decode and claims the thread's next effect", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const nowIso = DateTime.formatIso(yield* DateTime.now);
       const workerId = "undecodable-worker";
@@ -898,7 +898,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     "keeps a %s continuation's crash budget past outbox retention",
     (status) =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sql = yield* SqlClient.SqlClient;
         const now = yield* DateTime.now;
         const old = DateTime.formatIso(DateTime.subtractDuration(now, Duration.days(8)));
@@ -928,7 +928,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("wakes claimers when cancellation unblocks same-thread work", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-cancellation-wakeup");
       const threadId = ThreadId.make("thread:foundation-cancellation-wakeup");
       yield* outbox.enqueue([
@@ -983,7 +983,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("keeps later thread effects behind an earlier effect waiting to retry", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const workerId = "retry-order-worker";
       const commandId = CommandId.make("command:foundation-retry-order");
       const threadId = ThreadId.make("thread:foundation-retry-order");
@@ -1051,7 +1051,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("runs distinct threads concurrently while serializing effects within a thread", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-concurrent-effects");
       const threadA = ThreadId.make("thread:foundation-concurrent-effects:a");
       const threadB = ThreadId.make("thread:foundation-concurrent-effects:b");
@@ -1088,7 +1088,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
       }).pipe(
         Layer.provide(
           Layer.merge(
-            Layer.succeed(EffectOutbox.EffectOutboxV2, {
+            Layer.succeed(EffectOutbox.ExecutionOutbox, {
               ...outbox,
               succeed: (input) =>
                 outbox
@@ -1162,7 +1162,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("starts a provider turn while slow title generations are running", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const commandId = CommandId.make("command:foundation-title-starvation");
       const titleThreads = ["a", "b", "c"].map((suffix) =>
         ThreadId.make(`thread:foundation-title-starvation:${suffix}`),
@@ -1174,7 +1174,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
       }).pipe(
         Layer.provide(
           Layer.merge(
-            Layer.succeed(EffectOutbox.EffectOutboxV2, outbox),
+            Layer.succeed(EffectOutbox.ExecutionOutbox, outbox),
             Layer.succeed(
               EffectWorker.OrchestrationEffectExecutorV2,
               EffectWorker.OrchestrationEffectExecutorV2.of({
@@ -1234,7 +1234,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("holds pending titles at the running-title cap without waking idle workers", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const cap = { maxRunningTitleGenerations: 1 };
       const title = (name: string) => ({
         id: `effect:foundation-title-cap:${name}`,
@@ -1264,7 +1264,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("does not reclaim a running effect after its process-local lease expires", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const sql = yield* SqlClient.SqlClient;
       const commandId = CommandId.make("command:foundation-no-live-reclaim");
       const threadId = ThreadId.make("thread:foundation-no-live-reclaim");
@@ -1307,7 +1307,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         workerId: "no-live-reclaim-worker",
       }).pipe(
         Layer.provide(
-          Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+          Layer.merge(Layer.succeed(EffectOutbox.ExecutionOutbox, outbox), layerExecutor),
         ),
       );
 
@@ -1336,7 +1336,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     "starts later thread work behind a delegated-task stop that never returns (replayed: $replayed)",
     ({ replayed }) =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const key = `foundation-hung-delegated-stop:${replayed}`;
         const threadId = ThreadId.make(`thread:${key}`);
         const stopEffectId = `effect:${key}:stop`;
@@ -1368,7 +1368,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
           workerId: "hung-delegated-stop-worker",
         }).pipe(
           Layer.provide(
-            Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+            Layer.merge(Layer.succeed(EffectOutbox.ExecutionOutbox, outbox), layerExecutor),
           ),
         );
 
@@ -1420,7 +1420,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     "starts another thread's turn while every worker holds a start that never returns",
     () =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const key = "foundation-hung-provider-starts";
         const wedgedThreadIds = [0, 1].map((index) =>
           ThreadId.make(`thread:${key}:wedged:${index}`),
@@ -1461,7 +1461,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
           workerId: "hung-provider-starts-worker",
         }).pipe(
           Layer.provide(
-            Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+            Layer.merge(Layer.succeed(EffectOutbox.ExecutionOutbox, outbox), layerExecutor),
           ),
         );
 
@@ -1510,7 +1510,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
 
   it.effect("leaves restart continuation pending until normal worker claims are enabled", () =>
     Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("thread:activation-restart");
       const commandId = CommandId.make("command:activation-restart");
       yield* outbox.enqueue([
@@ -1560,7 +1560,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     "keeps %s continuation in the recovery claim lane",
     (kind) =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutboxV2;
+        const outbox = yield* ExecutionOutbox;
         const sql = yield* SqlClient.SqlClient;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`thread:completion-lane:${kind}`);
@@ -1621,7 +1621,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     "retires live provider effects and requeues $type after process loss",
     (replayRequest) =>
       Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sql = yield* SqlClient.SqlClient;
         const commandId = CommandId.make(
           `command:foundation-reclaim-running:${replayRequest.type}`,

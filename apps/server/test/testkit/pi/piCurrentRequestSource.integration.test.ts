@@ -44,7 +44,7 @@ it.live.each(["different project", "older digest"] as const)(
         createdAt: "2026-11-20T00:00:00.000Z",
       });
       yield* session.start(text);
-      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
       expect(pi.harness.endpoint.requests).toHaveLength(1);
       const modelBody = JSON.stringify(pi.harness.endpoint.requests[0]?.body);
       expect(modelBody).toContain(text);
