@@ -722,8 +722,6 @@ export function layerWithRegistry<Error>(
           projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
         getThreadProjection: (threadId) =>
           projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
-        recoverDelegatedTask: (yield* DelegationRecovery).recoverDelegatedTask,
-        delegatedTaskResultPending: (yield* DelegationRecovery).delegatedTaskResultPending,
       });
     }),
   ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));

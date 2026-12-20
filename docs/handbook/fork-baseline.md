@@ -33,6 +33,17 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Execution command capabilities
+
+Removed the universal orchestrator service and its runtime-response alias.
+Internal commands, task requests, remote task updates, access requests and queue
+recovery share the command journal and binding lock. Startup takes delegation
+recovery independently. The old entry point now exports only layer composition.
+
+Removed the unused WebSocket search enrichment and the empty mobile search
+subscription. MCP still searches across threads. Git uses the existing range
+query for both individual turns and the full history.
+
 ### Session lifetime and thread search
 
 The session bridge consumes Pi's start acknowledgement once. Admission already

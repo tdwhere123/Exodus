@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -234,6 +235,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(QueueRecoveryWrites, native),
+        Layer.mock(DelegationRecovery)({}),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.fresh(layerOutboxEffectHandlers),
         Layer.mock(CheckpointRollbackServiceV2)({}),

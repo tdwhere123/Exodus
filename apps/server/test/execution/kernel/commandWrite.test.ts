@@ -20,8 +20,8 @@ import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as Projections from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as Receipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import type { CommandJournal } from "../../../src/execution/kernel/commandJournal.ts";
-import { OrchestratorDispatchError } from "../../../src/execution/kernel/commandErrors.ts";
 import { executeCommand } from "../../../src/execution/kernel/commandWrite.ts";
+import { validatePlannedWriteCommand } from "../../../src/execution/kernel/commandPlan.ts";
 
 const now = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
 const message = {
@@ -51,6 +51,43 @@ const noFollowUps = {
   advanceAfterSteer: () => Effect.die("no advancement expected"),
   startAcceptedQueue: () => Effect.void,
 };
+
+it.effect("rejects a dedicated writer command in shared planning and replays its denial", () =>
+  Effect.gen(function* () {
+    const receipts = yield* Receipts.CommandReceipts;
+    const journal = yield* EventSink.EventSinkV2;
+    const input = { command: visit, journal, receipts, ...noFollowUps };
+    const denied = yield* executeCommand({
+      ...input,
+      prepare: Effect.succeed({
+        command: visit,
+        opening: false,
+        snapshotId: undefined,
+        plan: validatePlannedWriteCommand(visit).pipe(
+          Effect.flatMap(() => Effect.die("dedicated writes cannot reach shared planning")),
+        ),
+        beforeCommit: () => Effect.die("a rejected plan cannot commit"),
+      }),
+    }).pipe(Effect.flip);
+    assert.equal(denied._tag, "OrchestratorDispatchError");
+    const receipt = yield* receipts.getByCommandId(visit.commandId);
+    assert.isTrue(Option.isSome(receipt));
+    if (Option.isSome(receipt)) {
+      assert.equal(receipt.value.status, "rejected");
+      assert.equal(receipt.value.commandType, visit.type);
+      assert.equal(receipt.value.threadId, visit.threadId);
+    }
+    const replay = yield* executeCommand({
+      ...input,
+      prepare: Effect.die("a recorded denial must replay before planning"),
+    }).pipe(Effect.flip);
+    assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
+    const events = yield* journal
+      .readByCommandId({ commandId: visit.commandId })
+      .pipe(Stream.runCollect);
+    assert.equal(Array.from(events).length, 0);
+  }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect(
   "persists an empty visit receipt and replays it without preparing or accepting another target",
@@ -82,39 +119,6 @@ it.effect(
       }).pipe(Effect.flip);
       assert.equal(conflict._tag, "OrchestratorCommandIdConflictError");
     }).pipe(Effect.provide(testLayer)),
-);
-
-it.effect("persists a planning rejection and replays denial without planning again", () =>
-  Effect.gen(function* () {
-    const receipts = yield* Receipts.CommandReceipts;
-    const journal = yield* EventSink.EventSinkV2;
-    const input = { command: visit, journal, receipts, ...noFollowUps };
-    const denied = yield* executeCommand({
-      ...input,
-      prepare: Effect.succeed({
-        command: visit,
-        opening: false,
-        snapshotId: undefined,
-        plan: Effect.fail(
-          new OrchestratorDispatchError({
-            commandId: visit.commandId,
-            commandType: visit.type,
-            cause: "denied",
-          }),
-        ),
-        beforeCommit: () => Effect.die("denied plan cannot commit"),
-      }),
-    }).pipe(Effect.flip);
-    assert.equal(denied._tag, "OrchestratorDispatchError");
-    const stored = yield* receipts.getByCommandId(visit.commandId);
-    assert.isTrue(Option.isSome(stored));
-    if (Option.isSome(stored)) assert.equal(stored.value.status, "rejected");
-    const replay = yield* executeCommand({
-      ...input,
-      prepare: Effect.die("denial owns this id"),
-    }).pipe(Effect.flip);
-    assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
-  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"] as const)(

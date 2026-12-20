@@ -1,3 +1,4 @@
+import type { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
@@ -115,7 +116,11 @@ type ProjectRecordArgs = Parameters<ThreadOwner["getProjectThreadRecords"]>;
 
 /** Fills list/read TM methods tests still mock as primitives. */
 export const withThreadOwnerQueries = (
-  impl: Partial<ThreadOwner>,
+  {
+    delegatedTaskResultPending,
+    ...impl
+  }: Partial<ThreadOwner> &
+    Partial<Pick<DelegationRecovery["Service"], "delegatedTaskResultPending">>,
   eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream"> = {
     latestSequence: () => Effect.succeed(0),
     stream: () => Stream.empty,
@@ -183,8 +188,7 @@ export const withThreadOwnerQueries = (
             getThreadShell: getThreadShell ?? (() => Effect.succeed(null)),
             getRunCount: impl.getRunCount ?? (() => Effect.succeed(0)),
             getThreadRecords,
-            delegatedTaskResultPending:
-              impl.delegatedTaskResultPending ?? (() => Effect.succeed(false)),
+            delegatedTaskResultPending: delegatedTaskResultPending ?? (() => Effect.succeed(false)),
           },
           eventSink,
           getProjectThreadRecords,

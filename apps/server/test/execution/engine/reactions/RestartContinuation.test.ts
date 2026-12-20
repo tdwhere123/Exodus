@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { assert, it } from "@effect/vitest";
 import {
   MessageId,
@@ -34,6 +35,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 
+const layerRecovery = Layer.mock(DelegationRecovery)({ recoverDelegatedTask: () => Effect.void });
 const threadId = ThreadId.make("thread:restart");
 const runId = RunId.make("run:restart");
 const instanceId = ProviderInstanceId.make("codex");
@@ -259,10 +261,10 @@ it.effect.each(["completed", "waiting", "cancelled"] as const)(
       >[0][] = [];
       yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
         Effect.provide(
-          Layer.merge(
+          Layer.mergeAll(
+            layerRecovery,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadRecords: () => Effect.succeed(projection),
-              recoverDelegatedTask: () => Effect.void,
               dispatch: (command) => {
                 commands.push(command);
                 return Effect.succeed({} as never);
@@ -291,7 +293,6 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
     >[0][] = [];
     const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadRecords: () => Effect.succeed(projection),
-      recoverDelegatedTask: () => Effect.void,
       dispatch: (command) => {
         commands.push(command);
         if (command.type === "message.dispatch")
@@ -299,7 +300,8 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
         return Effect.succeed({} as never);
       },
     });
-    const layerEnabled = Layer.merge(
+    const layerEnabled = Layer.mergeAll(
+      layerRecovery,
       layerThreads,
       ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
     );
@@ -333,7 +335,8 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
     projection = { ...projection, runs: [projection.runs[0]!] };
     yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
+          layerRecovery,
           layerThreads,
           ServerSettings.layerTest({ continueThreadsAfterServerUpdate: false }),
         ),
@@ -498,9 +501,9 @@ it.effect("does not cancel or resume a run that completes while shutdown intent 
       Effect.provide(
         Layer.mergeAll(
           ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+          layerRecovery,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: () => Effect.succeed(projection),
-            recoverDelegatedTask: () => Effect.void,
             dispatch: () =>
               Effect.sync(() => {
                 dispatched = true;
@@ -522,10 +525,10 @@ const continuationDispatches = (
     const dispatches: Array<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = [];
     yield* continueRestartedRun({ threadId, sourceRunId }).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
+          layerRecovery,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: () => Effect.succeed(projection),
-            recoverDelegatedTask: () => Effect.void,
             dispatch: (command) => {
               if (command.type === "message.dispatch") dispatches.push(command);
               return Effect.succeed({} as never);
@@ -743,11 +746,11 @@ it.effect.each([
       let dispatched = 0;
       yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
         Effect.provide(
-          Layer.merge(
+          Layer.mergeAll(
+            layerRecovery,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadRecords: (id) =>
                 Effect.succeed((id === parentThreadId ? parent : child) as never),
-              recoverDelegatedTask: () => Effect.void,
               dispatch: () =>
                 Effect.sync(() => {
                   dispatched += 1;

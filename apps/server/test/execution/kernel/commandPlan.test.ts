@@ -37,6 +37,7 @@ import {
   threadCreateInitialMessage,
   validateDispatchPlan,
   validateThreadCommandReceipt,
+  validatePlannedWriteCommand,
 } from "../../../src/execution/kernel/commandPlan.ts";
 import {
   normalizeRejectedDispatchError,
@@ -69,6 +70,20 @@ const baseMessageCommand: Extract<
 };
 
 describe("kernel/commandPlan", () => {
+  it.effect("admits shared writes and rejects unknown runtime command tags", () =>
+    Effect.gen(function* () {
+      const admitted = yield* validatePlannedWriteCommand(baseMessageCommand);
+      assert.strictEqual(admitted, baseMessageCommand);
+      // Simulate an untyped caller without changing the valid command fixture.
+      const invalid = { ...baseMessageCommand };
+      Reflect.set(invalid, "type", "command.unknown");
+      const denied = yield* validatePlannedWriteCommand(invalid).pipe(Effect.flip);
+      assert.equal(denied._tag, "OrchestratorDispatchError");
+      assert.equal(denied.commandId, commandId);
+      assert.equal(denied.commandType, "command.unknown");
+    }),
+  );
+
   it("resolves target thread id across thread, delegated parent, and fork commands", () => {
     assert.equal(commandThreadId(baseMessageCommand), threadId);
     assert.equal(

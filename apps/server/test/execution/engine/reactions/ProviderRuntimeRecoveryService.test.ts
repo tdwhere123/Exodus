@@ -2298,7 +2298,6 @@ it.effect(
           Effect.sync(() => {
             dispatched.push(command);
           }).pipe(Effect.as({ sequence: 1, storedEvents: [] } as never)),
-        recoverDelegatedTask: () => Effect.void,
       });
       const layer = ProviderRuntimeRecovery.layer.pipe(
         Layer.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true })),

@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { QueueRecoveryWrites } from "../commands/router/commandWrites.ts";
 import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -102,6 +103,7 @@ export const layerExecutor = Layer.effect(
     const threadTitleRegeneration =
       yield* ThreadTitleRegenerationService.ThreadTitleRegenerationService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const recovery = yield* DelegationRecovery;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const reconcileSteers = reconcileInterruptedSteers.bind(
       undefined,
@@ -170,23 +172,22 @@ export const layerExecutor = Layer.effect(
         const willRetry = options?.willRetry ?? false;
         switch (effect.request.type) {
           case "provider-runtime.continue": {
-            const { sourceRunId, delegatedCompletion } = effect.request;
+            const { sourceRunId, delegatedCompletion, processLossCount, cause } = effect.request;
             if (delegatedCompletion !== undefined)
               return deliverCompletion(effect, sourceRunId, delegatedCompletion);
             return continueRestartedRun({
               threadId: effect.threadId,
               sourceRunId,
-              ...(effect.request.processLossCount === undefined
-                ? {}
-                : { processLossCount: effect.request.processLossCount }),
-              ...(effect.request.cause === undefined ? {} : { cause: effect.request.cause }),
+              ...(processLossCount === undefined ? {} : { processLossCount }),
+              ...(cause === undefined ? {} : { cause }),
             }).pipe(
               Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+              Effect.provideService(DelegationRecovery, recovery),
               Effect.provideService(ServerSettings.ServerSettingsService, settings),
               Effect.tapError(() =>
                 willRetry
                   ? Effect.void
-                  : threads.recoverDelegatedTask(effect.threadId, { sourceRunId }),
+                  : recovery.recoverDelegatedTask(effect.threadId, { sourceRunId }),
               ),
               Effect.mapError(mapEffectFailure(effect)),
             );
@@ -462,7 +463,7 @@ export const layerExecutor = Layer.effect(
               .pipe(
                 // Completion bookkeeping must survive a missed live run update, including capture retries.
                 Effect.andThen(
-                  threads.recoverDelegatedTask(effect.threadId, {
+                  recovery.recoverDelegatedTask(effect.threadId, {
                     completedRunId: effect.request.runId,
                   }),
                 ),

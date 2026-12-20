@@ -35,7 +35,7 @@ const call = (id: string, args: Record<string, unknown>, name = toolName) => ({
 });
 
 it.live(
-  "delivers the reviewed snapshot to a projectless Main and keeps Pi's proposed update pending",
+  "keeps Main proposals pending and denies stale reads and proposals after accept or revoke",
   () =>
     Effect.gen(function* () {
       const pi = yield* makePiTestHarness({});
@@ -84,34 +84,45 @@ it.live(
           { chunks: [{ text: "Please review." }] },
         );
         const dispatch = yield* makeCommandDispatch(principal);
-        const { outcome } = yield* dispatch({
-          command: MainSendCommand,
-          requestId: RequestId.make("main"),
-          expectedVersion: null,
-          payload: { botId: bot.botId, text: "Suggest a change to our shared plan." },
+        const send = Effect.fn("SharedMatters.send")(function* (id: string, text: string) {
+          const start = pi.endpoint.requestCount;
+          const { outcome } = yield* dispatch({
+            command: MainSendCommand,
+            requestId: RequestId.make(id),
+            expectedVersion: null,
+            payload: { botId: bot.botId, text },
+          });
+          if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
+          const { threadId, messageId } = yield* decodeMainSend(outcome.value);
+          const result = yield* (yield* EventSinkV2)
+            .stream({ bounded: true, threadId, afterSequence: 0 })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  (event.type === "run.created" || event.type === "run.updated") &&
+                  event.payload.userMessageId === messageId &&
+                  ["completed", "failed", "interrupted", "cancelled"].includes(
+                    event.payload.status,
+                  ),
+              ),
+              Stream.runHead,
+              Effect.timeout("30 seconds"),
+            );
+          expect(Option.getOrThrow(result).event.payload).toMatchObject({ status: "completed" });
+          const turn = pi.endpoint.requests.slice(start);
+          for (const request of turn) expect(request.rawBody).not.toContain(privateText.decisions);
+          return turn;
         });
-        if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
-        const { threadId, messageId } = yield* decodeMainSend(outcome.value);
-        const result = yield* (yield* EventSinkV2)
-          .stream({ bounded: true, threadId, afterSequence: 0 })
-          .pipe(
-            Stream.filter(
-              ({ event }) =>
-                (event.type === "run.created" || event.type === "run.updated") &&
-                event.payload.userMessageId === messageId &&
-                ["completed", "failed", "interrupted", "cancelled"].includes(event.payload.status),
-            ),
-            Stream.runHead,
-            Effect.timeout("30 seconds"),
-          );
-        expect(Option.getOrThrow(result).event.payload).toMatchObject({ status: "completed" });
-        const requests = pi.endpoint.requests.map((r) => r.rawBody);
+        const first = yield* send("main", "Suggest a change to our shared plan.");
+        const requests = first.map((r) => r.rawBody);
         expect(requests).toHaveLength(5);
         expect(requests[2]).toContain(snapshotId);
         expect(requests[2]).not.toContain(shared.goal);
         expect(requests[3]).toContain(shared.goal);
-        expect(requests.join("")).not.toContain(privateText.decisions);
-        expect(yield* queryMatters(principal, read)).toMatchObject({
+        const pending = yield* queryMatters(principal, read);
+        if (pending.kind !== "open") throw new Error("Missing matter");
+        expect(pending).toMatchObject({
+          card: { pendingSuggestions: 1 },
           text: privateText,
           shares: [{ snapshotId, suggestion: proposal }],
         });
@@ -125,6 +136,91 @@ it.live(
           deltas.map(({ event }) => event.change).filter((change) => change.kind === "invalidate"),
         ).toEqual([{ kind: "invalidate", scope: "matters" }]);
         expect(JSON.stringify(deltas)).not.toContain(privateText.decisions);
+
+        const retry = Effect.fn("SharedMatters.retry")(function* (id: string, key: string) {
+          const readId = id + "_read";
+          const proposeId = id + "_propose";
+          pi.endpoint.enqueue(
+            call(id + "_find", { query: MatterToolName }, "tool_search"),
+            call(readId, { snapshotId: key, progress: null, next: null }),
+            call(proposeId, { snapshotId: key, ...proposal }),
+            { chunks: [{ text: "The previous share is unavailable." }] },
+          );
+          const turn = yield* send(id, "Check the previous snapshot and retry the suggestion.");
+          expect(turn).toHaveLength(4);
+          for (const [index, toolId] of [readId, proposeId].entries()) {
+            expect(turn[index + 2]?.body).toMatchObject({
+              messages: expect.arrayContaining([
+                expect.objectContaining({
+                  role: "tool",
+                  tool_call_id: toolId,
+                  content: expect.stringContaining(
+                    "Use a current Main share with no conflicting pending suggestion.",
+                  ),
+                }),
+              ]),
+            });
+          }
+          return turn;
+        });
+        const accepted = yield* changeMatter(principal, {
+          action: "review",
+          decision: "accept",
+          requestId: RequestId.make("accept"),
+          matterId,
+          botId: bot.botId,
+          snapshotId,
+          expectedVersion: pending.card.version,
+        });
+        const reviewed = yield* queryMatters(principal, read);
+        if (reviewed.kind !== "open" || !reviewed.shares[0]) throw new Error("Missing share");
+        const rotated = reviewed.shares[0].snapshotId;
+        expect(rotated).not.toBe(snapshotId);
+        expect(reviewed).toMatchObject({
+          card: { version: accepted.version },
+          text: { ...privateText, ...proposal },
+          shares: [{ text: shared, suggestion: null }],
+        });
+        expect(reviewed.card.pendingSuggestions).toBeUndefined();
+        yield* retry("after_accept", snapshotId);
+        expect(yield* queryMatters(principal, read)).toEqual(reviewed);
+
+        const revoked = yield* changeMatter(principal, {
+          action: "revoke",
+          requestId: RequestId.make("revoke"),
+          matterId,
+          botId: bot.botId,
+          expectedVersion: accepted.version,
+        });
+        const withdrawn = yield* queryMatters(principal, read);
+        expect(withdrawn).toMatchObject({
+          card: { version: revoked.version },
+          shares: [],
+        });
+        yield* retry("after_revoke", rotated);
+        expect(yield* queryMatters(principal, read)).toEqual(withdrawn);
+
+        // Earlier tool results remain in Main history. Only the replacement goal is unseen.
+        const replacement = { ...shared, goal: "Pack the cobalt compass" };
+        const reshared = yield* changeMatter(principal, {
+          action: "share",
+          requestId: RequestId.make("reshare"),
+          matterId,
+          botId: bot.botId,
+          expectedVersion: revoked.version,
+          text: replacement,
+        });
+        const current = yield* queryMatters(principal, read);
+        if (current.kind !== "open" || !current.shares[0]) throw new Error("Missing new share");
+        expect(current).toMatchObject({
+          card: { version: reshared.version },
+          shares: [{ text: replacement, suggestion: null }],
+        });
+        expect(current.card.pendingSuggestions).toBeUndefined();
+        expect([snapshotId, rotated]).not.toContain(current.shares[0].snapshotId);
+        const retried = yield* retry("after_reshare", rotated);
+        for (const request of retried) expect(request.rawBody).not.toContain(replacement.goal);
+        expect(yield* queryMatters(principal, read)).toEqual(current);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

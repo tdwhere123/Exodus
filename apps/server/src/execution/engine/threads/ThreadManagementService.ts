@@ -65,7 +65,7 @@ const make = Effect.gen(function* () {
   const delegateTask = yield* DelegatedTaskRequests;
   const mutateRemoteTask = yield* RemoteTaskWrites;
   const recordAccessRequest = yield* AccessRequestWrites;
-  const recovery = yield* DelegationRecovery;
+  const { delegatedTaskResultPending } = yield* DelegationRecovery;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSinkV2;
   const outbox = yield* ExecutionOutbox;
@@ -106,7 +106,7 @@ const make = Effect.gen(function* () {
     getShellSnapshot,
     listActiveShellIndex,
     getRunCount,
-    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
+    delegatedTaskResultPending,
     projections,
     eventSink,
   });
@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
     getProjectThreadRecords,
     dispatch,
     writeCommand,
-    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
+    delegatedTaskResultPending,
     eventSink,
     outbox,
     layerScope,
@@ -190,8 +190,6 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    recoverDelegatedTask: recovery.recoverDelegatedTask,
-    delegatedTaskResultPending: recovery.delegatedTaskResultPending,
   });
 });
 

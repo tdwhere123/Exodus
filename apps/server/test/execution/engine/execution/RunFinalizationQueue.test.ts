@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -99,7 +100,8 @@ it.effect.each([
         Layer.mock(CheckpointRollback.CheckpointRollbackServiceV2)({}),
         Layer.mock(RuntimeRequests.RuntimeRequestServiceV2)({}),
         Layer.mock(ThreadTitles.ThreadTitleRegenerationService)({}),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
+        Layer.mock(DelegationRecovery)({
           recoverDelegatedTask: () => Effect.void,
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),

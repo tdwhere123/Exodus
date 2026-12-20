@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
@@ -371,10 +372,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
   (effect, input) =>
     effect.pipe(
       Effect.andThen(
-        Effect.gen(function* () {
-          const threads = yield* ThreadManagementService.ThreadManagementService;
-          yield* threads.recoverDelegatedTask(input.threadId, { sourceRunId: input.sourceRunId });
-        }),
+        Effect.flatMap(DelegationRecovery, ({ recoverDelegatedTask }) =>
+          recoverDelegatedTask(input.threadId, { sourceRunId: input.sourceRunId }),
+        ),
       ),
     ),
 );

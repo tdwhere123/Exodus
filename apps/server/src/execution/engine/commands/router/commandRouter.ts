@@ -67,12 +67,9 @@ import {
   isRunControlCommand,
   commandSpanAttributes,
   threadCreateInitialMessage,
+  validatePlannedWriteCommand,
 } from "../../../kernel/commandPlan.ts";
-import {
-  mapDispatchError,
-  OrchestratorDispatchError,
-  type OrchestratorV2Error,
-} from "../../../kernel/commandErrors.ts";
+import { mapDispatchError, type OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
 import { makeMessageDispatchCommands } from "../dispatch/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "../queue/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
@@ -91,14 +88,6 @@ import {
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
 } from "../thread/threadMetadata.ts";
 import { makeThreadOrganizationCommands } from "../thread/threadOrganization.ts";
-
-const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
-  Effect.fail(
-    new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-    }),
-  );
 
 function makeMessagePlanner(
   projectionStore: ProjectionStoreV2["Service"],
@@ -553,13 +542,22 @@ export function makeCommandRouter({
     dispatchQueuedRunCancel,
     dispatchQueuedRunEdit,
   });
-  const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
-    command: Exclude<
-      OrchestrationV2ServerCommand,
-      { type: "message.dispatch" | "delegated_task.request" }
-    >,
+  const planMessage = makeMessagePlanner(
+    projectionStore,
+    dispatchThreadCreate,
+    dispatchMessage,
+    recordSubagentFollowup,
+  );
+  const plan = Effect.fn("Execution.planCommand")(function* (
+    input: OrchestrationV2ServerCommand,
+    opening: Parameters<typeof planMessage>[1],
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const command = yield* validatePlannedWriteCommand(input);
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
+    if (isRunControlCommand(command)) return yield* planRunControl(command);
+    if (isRuntimeRequestCommand(command)) return yield* planRuntimeRequest(command);
+    if (command.type === "message.dispatch") return yield* planMessage(command, opening);
+    if (command.type === "delegated_task.request") return yield* planDelegatedTaskRequest(command);
 
     const dispatchContext = yield* createCommandDispatchContext();
     const { events, effects } = dispatchContext;
@@ -659,7 +657,7 @@ export function makeCommandRouter({
         yield* dispatchCreatedThreadRecord(command, events);
         break;
       default:
-        return yield* dispatchUnsupported(command);
+        command satisfies never;
     }
     return yield* finalizeCommandDispatchPlan(dispatchContext, {
       cancelUnsettledEffects,
@@ -691,12 +689,6 @@ export function makeCommandRouter({
     return yield* finalizeCommandDispatchPlan(context);
   });
 
-  const planMessage = makeMessagePlanner(
-    projectionStore,
-    dispatchThreadCreate,
-    dispatchMessage,
-    recordSubagentFollowup,
-  );
   return {
     planRemoteTaskMutation,
     retentionParticipants: {
@@ -705,16 +697,7 @@ export function makeCommandRouter({
     },
     planAccessRequestRecord,
     planRunControl,
-    plan: (command: OrchestrationV2ServerCommand, opening: Parameters<typeof planMessage>[1]) =>
-      command.type === "message.dispatch"
-        ? planMessage(command, opening)
-        : command.type === "delegated_task.request"
-          ? planDelegatedTaskRequest(command)
-          : isRunControlCommand(command)
-            ? planRunControl(command)
-            : isRuntimeRequestCommand(command)
-              ? planRuntimeRequest(command)
-              : dispatchOnce(command),
+    plan,
     findThread,
     queue,
     requeueUnreadSteers,

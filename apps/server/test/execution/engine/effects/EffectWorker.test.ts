@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -78,6 +79,7 @@ function interruptEffect(now: DateTime.Utc): EffectOutbox.ExecutionEffect {
 function layerExecutorFor(input: {
   readonly events: Ref.Ref<ReadonlyArray<string>>;
   readonly threads?: Partial<ThreadManagementService.ThreadManagementService["Service"]>;
+  readonly recovery?: Pick<DelegationRecovery["Service"], "recoverDelegatedTask">;
   readonly continueAfterRestart?: boolean;
   readonly interrupt?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["interrupt"];
   readonly steer?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["steer"];
@@ -144,6 +146,7 @@ function layerExecutorFor(input: {
       Layer.mergeAll(
         layerDependencies,
         Layer.mock(QueueRecoveryWrites)({}),
+        Layer.mock(DelegationRecovery)(input.recovery ?? {}),
         Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ThreadManagementService.ThreadManagementService)(input.threads ?? {}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -664,6 +667,8 @@ it.effect("settles a delegated child once its restart continuation fails for goo
       continueAfterRestart: true,
       threads: {
         getThreadRecords: () => Effect.fail(new Error("provider instance removed") as never),
+      },
+      recovery: {
         recoverDelegatedTask: (childThreadId) =>
           Ref.update(recovered, (ids) => [...ids, childThreadId]),
       },
@@ -736,6 +741,8 @@ it.effect.each([3, 4])(
             } as unknown as OrchestrationV2ThreadProjection),
           dispatch: () =>
             Ref.update(events, (entries) => [...entries, "dispatch"]).pipe(Effect.as({} as never)),
+        },
+        recovery: {
           recoverDelegatedTask: () =>
             Ref.update(events, (entries) => [...entries, "recover-child"]),
         },

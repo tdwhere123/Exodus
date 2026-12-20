@@ -1,3 +1,4 @@
+import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import { QueueRecoveryWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { SnapshotPersonaVersions } from "../../../../src/execution/binding/executionSnapshots.ts";
 import * as ProviderMcpCredentialsTestkit from "../../../testkit/provider/ProviderMcpCredentials.testkit.ts";
@@ -1316,6 +1317,7 @@ function layerStartEffectWorker(
       Layer.mergeAll(
         harness.layer,
         Layer.mock(QueueRecoveryWrites)({}),
+        Layer.mock(DelegationRecovery)({}),
         Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),

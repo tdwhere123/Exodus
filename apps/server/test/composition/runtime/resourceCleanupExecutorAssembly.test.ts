@@ -19,6 +19,7 @@ import * as ProviderTurnStartService from "../../../src/execution/engine/executi
 import * as RuntimeRequestService from "../../../src/execution/engine/execution/RuntimeRequestService.ts";
 import * as ResourceCleanupService from "../../../src/execution/engine/reactions/ResourceCleanupService.ts";
 import * as ThreadTitleRegenerationService from "../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
+import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
 import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
@@ -71,6 +72,7 @@ const layerExecutorDependencies = Layer.mergeAll(
   Layer.mock(ThreadTitleRegenerationService.ThreadTitleRegenerationService)({}),
   Layer.mock(QueueRecoveryWrites)({}),
   Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
+  Layer.mock(DelegationRecovery)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ProjectionStore.ProjectionStoreV2)({
     findThread: () => Effect.succeed(null),

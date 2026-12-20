@@ -4,7 +4,6 @@ import type {
   RemoteTaskWrites,
   AccessRequestWrites,
 } from "../../commands/router/commandWrites.ts";
-import type { DelegationRecovery } from "../../../recovery/DelegationRecovery.ts";
 import type { TerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import type { WorkspaceThreadSnapshot } from "../../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
@@ -610,6 +609,4 @@ export interface ThreadManagementServiceShape {
     void,
     CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
-  readonly recoverDelegatedTask: DelegationRecovery["Service"]["recoverDelegatedTask"];
-  readonly delegatedTaskResultPending: DelegationRecovery["Service"]["delegatedTaskResultPending"];
 }

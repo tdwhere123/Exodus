@@ -50,21 +50,93 @@ export function isRunControlCommand(
   return runControlTagSet.has(command.type);
 }
 
+const runtimeRequestTags = [
+  "runtime-request.respond",
+  "thread.user-input.dismiss",
+  "runtime-request.delivery.fail",
+] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
+const runtimeRequestTagSet: ReadonlySet<string> = new Set(runtimeRequestTags);
+
 export type RuntimeRequestCommand = Extract<
   OrchestrationV2ServerCommand,
-  {
-    type: "runtime-request.respond" | "thread.user-input.dismiss" | "runtime-request.delivery.fail";
-  }
+  { type: (typeof runtimeRequestTags)[number] }
 >;
 
 export function isRuntimeRequestCommand(
   command: OrchestrationV2ServerCommand,
 ): command is RuntimeRequestCommand {
-  return (
-    command.type === "runtime-request.respond" ||
-    command.type === "thread.user-input.dismiss" ||
-    command.type === "runtime-request.delivery.fail"
-  );
+  return runtimeRequestTagSet.has(command.type);
+}
+
+// Only these commands use the shared planner. Dedicated writers supply their own plans
+// to the same kernel receipt transaction, without entering this command family.
+const plannedWriteTags = [
+  ...runControlTags,
+  ...runtimeRequestTags,
+  "message.dispatch",
+  "delegated_task.request",
+  "thread.create",
+  "thread.auto-settle",
+  "thread.settle",
+  "thread.unsettle",
+  "thread.snooze",
+  "thread.unsnooze",
+  "thread.auto-settle.set",
+  "thread.runtime-mode.set",
+  "thread.interaction-mode.set",
+  "thread.model-selection.set",
+  "provider.switch",
+  "thread.metadata.update",
+  "provider-session.detach",
+  "thread.project.adopt-folder",
+  "notification.delivery.accept",
+  "prepared-run.release",
+  "prepared-run.progress",
+  "prepared-run.fail",
+  "prepared-run.retry",
+  "subagent.stop",
+  "run.output.submit",
+  "checkpoint.rollback",
+  "checkpoint.rollback.fail",
+  "thread.background-work.settle",
+  "thread.interrupt.unresponsive",
+  "thread.fork",
+  "thread.merge_back",
+  "delegated_task.wake-policy",
+  "delegated_task.completion-delivery.acknowledge",
+  "delegated_task.completion-delivery.dispose",
+  "thread.created.record",
+] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
+const plannedWriteTagSet: ReadonlySet<string> = new Set(plannedWriteTags);
+
+type PlannedWriteCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { type: (typeof plannedWriteTags)[number] }
+>;
+
+export type InternalWriteCommand = Exclude<
+  PlannedWriteCommand,
+  { type: "delegated_task.request" | "queue.reconcile-steer-clear" }
+>;
+
+function isPlannedWriteCommand(
+  command: OrchestrationV2ServerCommand,
+): command is PlannedWriteCommand {
+  return plannedWriteTagSet.has(command.type);
+}
+
+export function validatePlannedWriteCommand(
+  command: OrchestrationV2ServerCommand,
+): Effect.Effect<PlannedWriteCommand, OrchestratorDispatchError> {
+  return isPlannedWriteCommand(command)
+    ? Effect.succeed(command)
+    : Effect.fail(
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Command does not belong to the shared write planner.",
+        }),
+      );
 }
 
 export interface OrchestratorV2DispatchResult {

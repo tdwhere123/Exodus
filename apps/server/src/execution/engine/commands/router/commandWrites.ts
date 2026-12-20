@@ -6,36 +6,20 @@ import type {
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
-import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
-import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
-import type { ThreadLinkMutationCommand } from "../thread/threadLinks.ts";
-import type { ThreadOrganizationWrite } from "../thread/threadOrganization.ts";
-import type { ThreadRetentionCommand } from "../thread/retention/ThreadRetention.ts";
-import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
 import type {
-  AccessRequestRecordCommand,
-  makeAccessRequestWriter,
-} from "../thread/recordCommands.ts";
+  InternalWriteCommand,
+  OrchestratorV2DispatchResult,
+} from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
+import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
+import type { makeAccessRequestWriter } from "../thread/recordCommands.ts";
 
 // Internal commands still pass binding grants, mode checks, receipts and the kernel lock.
 // Dedicated writers below keep their own command families out of this capability.
 export class InternalCommandWrites extends Context.Service<
   InternalCommandWrites,
   (
-    command: Exclude<
-      OrchestrationV2ServerCommand,
-      | {
-          type:
-            | "delegated_task.request"
-            | "thread.title.regeneration.complete"
-            | "queue.reconcile-steer-clear";
-        }
-      | ThreadLinkMutationCommand
-      | RemoteTaskMutationCommand
-      | ThreadOrganizationWrite
-      | ThreadRetentionCommand
-      | AccessRequestRecordCommand
-    >,
+    command: InternalWriteCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
 >()("@exodus/server/execution/engine/commands/router/commandWrites/InternalCommandWrites") {}
 
