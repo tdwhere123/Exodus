@@ -75,6 +75,22 @@ function buildSessionOpenInput(
   };
 }
 
+function matchesExecution(
+  live: LiveSessionEntry,
+  requested: ProviderAdapterV2OpenSessionInput["execution"],
+) {
+  const skills = requested?.skills ?? [];
+  return (
+    live.execution?.runId === requested?.identity.runId &&
+    live.execution?.bindingId === requested?.identity.bindingId &&
+    live.execution?.bindingGeneration === requested?.identity.bindingGeneration &&
+    live.executionSkills.length === skills.length &&
+    live.executionSkills.every(
+      (skill, index) => skill.name === skills[index]?.name && skill.path === skills[index]?.path,
+    )
+  );
+}
+
 export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   sessions,
   commandOutput,
@@ -248,16 +264,13 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         }
         const key = sessionKey(input.providerSessionId);
         const live = (yield* Ref.get(sessions)).get(key);
-        if (
-          live !== undefined &&
-          (live.execution?.runId !== execution?.runId ||
-            live.execution?.bindingId !== execution?.bindingId ||
-            live.execution?.bindingGeneration !== execution?.bindingGeneration)
-        ) {
+        if (live !== undefined && !matchesExecution(live, input.execution)) {
           if (live.busyTurns.size > 0)
-            return yield* openError("The previous Run still owns this provider session.");
+            return yield* openError("An active turn still owns this provider session.");
           // Native sessions can resume on a fresh process. An older process or retry
           // must never acquire the successor Run's immutable credential.
+          // Re-prepared native packages also need a new process: the old process
+          // still mounts its original private tree, even within the same frozen Run.
           yield* releaseEntry({
             providerSessionId: input.providerSessionId,
             reason: "manual_shutdown",
@@ -343,6 +356,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
                 .supportsMultipleProviderThreadsPerSession,
           }),
           ...(execution === undefined ? {} : { execution }),
+          executionSkills: input.execution?.skills.map(({ name, path }) => ({ name, path })) ?? [],
           openedWithLinkedEnvironments,
           runtime,
           exposedRuntime,

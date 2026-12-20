@@ -22,7 +22,7 @@ import type { freezeTurnStartInput } from "./freezeTurnStartInput.ts";
 import type { makeTurnStartSettlement } from "./turnStartSettlement.ts";
 import type { TurnStartInput } from "./turnStartTypes.ts";
 
-// A reused session or an abandoned start never adopts the newly staged native skills.
+// The manager replaces sessions with different mounts; abandoned starts retain permit cleanup.
 export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
   eventSink,
   managedFolders,

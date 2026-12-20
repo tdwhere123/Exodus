@@ -33,6 +33,10 @@ import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readManagedSkillPackages } from "../../../src/host/settings/managedSkillPackages.ts";
+import { makeManagedSkillFiles } from "../../../src/execution/binding/skillResolution.ts";
+import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
+import { listExecutionAdoptions } from "../../../src/execution/binding/executionAdoption.ts";
+import { ProviderSessionManagerV2 } from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { ManagedSkillFileToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
@@ -169,10 +173,16 @@ it.live(
 );
 
 // External artifact is opt-in. CI does not require a separate do-it checkout.
-for (const project of [false, true])
+for (const { project, reprepare } of [
+  { project: false, reprepare: false },
+  { project: true, reprepare: false },
+  { project: false, reprepare: true },
+])
   it.live.skipIf(!packageRoot)(
     "mounts the reviewed do-it Pi package only for an authorized Run and retires its hooks (project=" +
       project +
+      ", reprepare=" +
+      reprepare +
       ")",
     () =>
       Effect.gen(function* () {
@@ -216,6 +226,7 @@ for (const project of [false, true])
               ]),
         });
         const trace = pi.home + "/events";
+        let replacementPaths: readonly string[] = [];
         const events = () =>
           NodeFS.existsSync(trace) ? NodeFS.readFileSync(trace, "utf8").trim().split("\n") : [];
         // Observe only completed calls to the actual extension in the test child.
@@ -417,12 +428,76 @@ for (const project of [false, true])
             payload: { botId: bot.botId, skillId, enabled: true },
           });
           expect(grant.outcome.kind).toBe("success");
-          const authorized = yield* send(1);
+          const authorized = yield* Effect.gen(function* () {
+            if (!reprepare) return yield* send(1);
+            const manager = yield* ProviderSessionManagerV2;
+            const sql = yield* SqlClient.SqlClient;
+            const prepare = yield* makeManagedSkillFiles(sql);
+            const open = manager.open;
+            let checked = false;
+            let retriedRunId: Parameters<typeof listExecutionAdoptions>[0] | undefined;
+            yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                vi.spyOn(manager, "open").mockImplementation((input) =>
+                  Effect.gen(function* () {
+                    if (checked || !input.execution?.skills.length) return yield* open(input);
+                    checked = true;
+                    const { runId } = input.execution.identity;
+                    const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    );
+                    if (!snapshot) return yield* Effect.die("Missing frozen snapshot");
+                    // Simulate a recovered start that already opened the same frozen Run.
+                    // The actual permit still owns its independently prepared replacement.
+                    const oldSkills = yield* prepare(snapshot);
+                    const priorInput = {
+                      ...input,
+                      execution: { ...input.execution, skills: oldSkills },
+                    };
+                    const before = pi.endpoint.requests.length;
+                    const prior = yield* open(priorInput);
+                    expect(yield* open(priorInput)).toBe(prior);
+                    expect(yield* prior.observeExecution!).toMatchObject({
+                      skills: oldSkills.map(({ name, path }) => ({ name, path })),
+                    });
+                    const replacement = yield* open(input);
+                    replacementPaths = input.execution.skills.map(({ path }) => path);
+                    expect(replacement).not.toBe(prior);
+                    expect(pi.endpoint.requests).toHaveLength(before);
+                    expect(yield* replacement.observeExecution!).toMatchObject({
+                      skills: input.execution.skills.map(({ name, path }) => ({ name, path })),
+                    });
+                    for (const skill of oldSkills)
+                      expect(NodeFS.existsSync(skill.path)).toBe(false);
+                    for (const skill of input.execution.skills)
+                      expect(NodeFS.existsSync(skill.path)).toBe(true);
+                    expect(
+                      yield* readExecutionSnapshot({ runId }).pipe(
+                        Effect.provideService(SqlClient.SqlClient, sql),
+                      ),
+                    ).toEqual(snapshot);
+                    retriedRunId = runId;
+                    return replacement;
+                  }).pipe(Effect.scoped, Effect.orDie),
+                ),
+              ),
+              (spy) => Effect.sync(() => spy.mockRestore()),
+            );
+            const result = yield* send(1);
+            expect(checked).toBe(true);
+            if (!retriedRunId) return yield* Effect.die("Missing retried Run");
+            const adoptions = yield* listExecutionAdoptions(retriedRunId);
+            expect(adoptions).toHaveLength(1);
+            expect(adoptions[0]!.discrepancies).toEqual([]);
+            return result;
+          }).pipe(Effect.scoped);
+          for (const path of replacementPaths) expect(NodeFS.existsSync(path)).toBe(true);
           expect(authorized).toContain(reminder);
           expect(authorized).toContain("Locate the load-bearing path from entry through mutation");
           if (!project) expect(authorized).not.toContain("do-it-retrospective/SKILL.md");
           expect(authorized).not.toContain("Find the decision that changed the outcome.");
           expect(events().filter((name) => name !== "session_shutdown")).toEqual([
+            ...(reprepare ? ["session_start"] : []),
             "session_start",
             "before_agent_start",
             "context",
@@ -430,9 +505,12 @@ for (const project of [false, true])
           ]);
           yield* change("disable", 2);
           expect(yield* send(2)).not.toContain(reminder);
+          expect(pi.endpoint.requests).toHaveLength(project ? 6 : 3);
           return skillId;
         }).pipe(Effect.scoped, Effect.provide(boot()));
+        for (const path of replacementPaths) expect(NodeFS.existsSync(path)).toBe(false);
         expect(events()).toEqual([
+          ...(reprepare ? ["session_start", "session_shutdown"] : []),
           "session_start",
           "before_agent_start",
           "context",

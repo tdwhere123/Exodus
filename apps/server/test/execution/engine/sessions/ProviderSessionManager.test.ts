@@ -751,6 +751,111 @@ function layerTest(input: {
   ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 }
 
+it.effect(
+  "reopens changed skill mounts within one Run and preserves busy and revoked sessions",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const allowed = yield* Ref.make(true);
+      const dispatched = yield* Ref.make(0);
+      const sourceAuthorizationLayer = Layer.mock(SourceAuthorization.SourceAuthorization)({
+        authorizeExecution: () =>
+          Ref.get(allowed).pipe(
+            Effect.map((live) =>
+              live
+                ? { decision: "allow" as const, subject: "exodus" as const }
+                : { decision: "deny" as const, reason: "binding_invalidated" as const },
+            ),
+          ),
+        isWorkerThread: () => Effect.succeed(false),
+      });
+      yield* Effect.gen(function* () {
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const threadId = ThreadId.make("skill-mount-retry");
+        const providerSessionId = ProviderSessionId.make("provider-session:skill-mount-retry");
+        const now = yield* DateTime.now;
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        const identity = {
+          runId,
+          bindingId: BindingId.make("skill-mount-retry"),
+          bindingGeneration: 1,
+        };
+        const input = {
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          execution: {
+            identity,
+            projectId: null,
+            allowedToolIds: [],
+            skills: [{ name: "review", path: "/private/first/skills/review/SKILL.md" }],
+          },
+        };
+        const first = yield* manager.open(input);
+        assert.strictEqual(yield* manager.open(input), first);
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        const replacementInput = {
+          ...input,
+          execution: {
+            ...input.execution,
+            skills: [{ name: "review", path: "/private/second/skills/review/SKILL.md" }],
+          },
+        };
+        const second = yield* manager.open(replacementInput);
+        assert.notStrictEqual(second, first);
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.equal(yield* Ref.get(dispatched), 0);
+        assert.strictEqual(yield* manager.open(replacementInput), second);
+
+        yield* second.startTurn({
+          appThread: (yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadProjection(
+            threadId,
+          )).thread,
+          threadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+            text: "review",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal(yield* Ref.get(dispatched), 1);
+        assert.isTrue(Exit.isFailure(yield* manager.open(input).pipe(Effect.exit)));
+        assert.strictEqual(yield* manager.open(replacementInput), second);
+        yield* Ref.set(allowed, false);
+        assert.isTrue(Exit.isFailure(yield* manager.open(input).pipe(Effect.exit)));
+        assert.isTrue(Exit.isFailure(yield* manager.open(replacementInput).pipe(Effect.exit)));
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.equal(yield* Ref.get(dispatched), 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            sourceAuthorizationLayer,
+            startTurn: Ref.update(dispatched, (count) => count + 1),
+          }),
+        ),
+      );
+    }),
+);
+
 const layerPausingMcpRegistry = (pause: {
   readonly armed: Ref.Ref<boolean>;
   readonly paused: Deferred.Deferred<void>;

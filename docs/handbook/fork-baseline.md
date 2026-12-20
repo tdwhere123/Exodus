@@ -50,6 +50,9 @@ The session bridge consumes Pi's start acknowledgement once. Admission already
 records the turn owner. Native EOF and errors drain through the session queue.
 The turn permit cleans up staged skill packages unless a session adopts them.
 Replaced and abandoned starts no longer retain package directories until shutdown.
+Session reuse checks the ordered names and paths of adopted skills alongside
+Run and binding identity. Re-preparing the same Run can produce a new private
+directory. In that case an idle session reopens and a busy one rejects the open.
 
 Removed the single-thread search RPCs, their SQL reader and the finite-stream
 cache used only by that search. Conversation history uses the timeline reader.

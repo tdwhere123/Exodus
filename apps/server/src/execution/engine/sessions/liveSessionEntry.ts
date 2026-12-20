@@ -20,6 +20,8 @@ export type ProviderSessionEventQueue = Queue.Queue<
 
 export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
   readonly execution?: ExecutionRunIdentity;
+  /** Exact mounts passed to the adapter; Run identity alone cannot prove they are still usable. */
+  readonly executionSkills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** null marks an unknown catalog; undefined means MCP refresh is not configured. */
