@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
   ProjectId,
+  MessageId,
   ProviderInstanceId,
   BotId,
   RequestId,
@@ -133,6 +134,48 @@ const seed = Effect.fn("RoomAdmissionTest.seed")(function* () {
     admitRoomMessage(request).pipe(Effect.provideService(ManagedProjectFolders, folders));
   return { sql, room, root, envelope, send, folders };
 });
+
+it.effect("records history without an active coordinator or any execution resources", () =>
+  Effect.gen(function* () {
+    const { sql, room, envelope, send, root } = yield* seed();
+    const fs = yield* FileSystem.FileSystem;
+    yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${first}`;
+    const payload = { roomId: room.roomId, text: "Read this later", recordOnly: true };
+    for (const extra of [
+      { mentions: [{ kind: "bot" as const, botId: second }] },
+      { replyToMessageId: MessageId.make("missing-message") },
+      { text: "   " },
+    ]) {
+      const error = yield* Effect.flip(send({ ...envelope, payload: { ...payload, ...extra } }));
+      assert.equal(error._tag, "target_invalidated");
+    }
+    const record = { ...envelope, payload };
+    const receipt = yield* send(record);
+    assert.equal(receipt.outcome.kind, "success");
+    assert.deepEqual(yield* send(record), receipt);
+    const conflict = yield* Effect.flip(
+      send({ ...envelope, payload: { ...payload, recordOnly: false } }),
+    );
+    assert.equal(conflict._tag, "request_conflict");
+    assert.deepEqual(
+      yield* sql`
+      SELECT m.seq, m.body_text AS text FROM exodus_room_messages m
+      JOIN exodus_source_refs s ON s.source_id = m.source_id AND s.owner_id = m.room_id
+    `,
+      [{ seq: 1, text: payload.text }],
+    );
+    assert.deepEqual(
+      yield* sql`
+      SELECT (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
+             (SELECT COUNT(*) FROM exodus_effect_outbox) AS effects,
+             (SELECT COUNT(*) FROM exodus_execution_bindings) AS bindings,
+             (SELECT COUNT(*) FROM exodus_execution_snapshots) AS snapshots
+    `,
+      [{ deliveries: 0, effects: 0, bindings: 0, snapshots: 0 }],
+    );
+    assert.deepEqual(yield* fs.readDirectory(root), []);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "commits one official source, both delivery snapshots and outbox effects in the receipt transaction",

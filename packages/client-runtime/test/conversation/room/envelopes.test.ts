@@ -80,6 +80,12 @@ it("builds queue commands for one Room member", () => {
 });
 
 describe("Exodus Room client-runtime envelopes and selectors", () => {
+  it("preserves an explicit history-only send and its reply target", () => {
+    const payload = { roomId: room1, text: "For later", recordOnly: true, replyToMessageId: msg1 };
+    const envelope = makeSendRoomMessageEnvelope({ ...payload, requestId: "record" });
+    expect(decodeRoomCommand(envelope).payload).toEqual(payload);
+  });
+
   it("builds valid Room command envelopes and binds dispatch to operate permission", () => {
     const dispatch = createExodusDispatchCommand(
       Atom.runtime(

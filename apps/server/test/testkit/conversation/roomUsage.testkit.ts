@@ -41,7 +41,13 @@ export const createUsageRoom = Effect.fn("RoomTest.createUsageRoom")(function* (
 export const checkRoomUsage = Effect.fn("RoomTest.checkUsage")(function* (
   roomId: RoomId,
   requests: ReadonlyArray<{ body: unknown }>,
-  expected: { initial: BotId[]; runs: BotId[]; calls: number[]; publicMessages: number },
+  expected: {
+    initial: BotId[];
+    runs: BotId[];
+    calls: number[];
+    inputTokens?: number[];
+    publicMessages: number;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   // Run completion can precede the last public reply commit.
@@ -94,7 +100,7 @@ export const checkRoomUsage = Effect.fn("RoomTest.checkUsage")(function* (
   const occurrences = messagesByRequest.map((messages) =>
     messages.flatMap(({ role, content }, index) =>
       JSON.stringify(content ?? "")
-        .split(original)
+        .split(JSON.stringify(original).slice(1, -1))
         .slice(1)
         .map(() => ({ role, index })),
     ),
@@ -112,23 +118,32 @@ export const checkRoomUsage = Effect.fn("RoomTest.checkUsage")(function* (
     FROM exodus_usage_cost_ledger
   `;
   expect(ledger).toHaveLength(runs.length);
+  expect(expected.calls).toHaveLength(deliveries.length);
+  if (expected.inputTokens !== undefined)
+    expect(expected.inputTokens).toHaveLength(deliveries.length);
   for (const [index, { botId, runId }] of deliveries.entries()) {
     const count = expected.calls[index]!;
     expect(ledger).toContainEqual({
       botId,
       runId,
-      input: count * 10,
+      input: expected.inputTokens?.[index] ?? count * 10,
       output: count * 5,
       state: "known",
     });
   }
   // The programmable endpoint reports fixed counters for each response.
   // Keep the observed ledger separate: a tool continuation is not a new Run.
-  const reported = { input: requests.length * 10, output: requests.length * 5 };
+  const reported = {
+    input: expected.inputTokens?.reduce((a, b) => a + b, 0) ?? requests.length * 10,
+    output: requests.length * 5,
+  };
+  expect(ledger.reduce((total, row) => total + row.input!, 0)).toBe(reported.input);
+  expect(ledger.reduce((total, row) => total + row.output!, 0)).toBe(reported.output);
   const recorded = ledger.map(({ input, output }) => ({ input, output }));
   yield* Effect.log("Room usage", {
     initial: deliveries.filter((d) => d.messageId === timeline[0]!.messageId).length,
     runs: runs.length,
+    participants: new Set(runs.map(({ botId }) => botId)).size,
     requests: requests.length,
     continuations,
     reported,

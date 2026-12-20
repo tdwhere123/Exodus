@@ -83,6 +83,31 @@ it.effect("runs background Git in its own lane so user commands never queue behi
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect("launches Git in the selected subdirectory of a linked worktree", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const repository = yield* makeTmpDir();
+    const worktree = yield* makeTmpDir();
+    yield* initRepoWithCommit(repository);
+    yield* git(repository, ["worktree", "add", "--detach", worktree]);
+    for (const root of [repository, worktree]) {
+      yield* fs.makeDirectory(path.join(root, "same name"));
+    }
+
+    const result = yield* driver.execute({
+      operation: "test.worktreeLocation",
+      cwd: path.join(worktree, "same name"),
+      args: ["rev-parse", "--show-toplevel", "--show-prefix"],
+    });
+    const [root, prefix] = result.stdout.trimEnd().split(/\r?\n/u);
+    assert.isDefined(root);
+    assert.equal(NodeFS.realpathSync.native(root), NodeFS.realpathSync.native(worktree));
+    assert.equal(prefix, "same name/");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(["root", "nested", "worktree"] as const)(
   "skips clean filters while the %s index is locked and resumes after unlock",
   (location) =>

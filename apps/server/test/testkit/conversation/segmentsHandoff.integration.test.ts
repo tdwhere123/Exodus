@@ -2,6 +2,7 @@ import { InternalCommandWrites } from "../../../src/execution/engine/commands/ro
 // @effect-diagnostics nodeBuiltinImport:off - verify the installed pinned test runtime at suite registration.
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
@@ -299,6 +300,9 @@ it.live(
           ({ userMessageId }) => userMessageId === queuedA.messageId,
         );
         assert(runningA?.activeAttemptId != null);
+        // The current Main pointer is B. Check Pi's observed process location before Stop.
+        const host = NodeOS.hostname();
+        expect(runningA.executionLocation).toEqual({ host, cwd: NodeFS.realpathSync(cwdA) });
         const stopped = yield* main.stopRun({
           botId: bot.botId,
           runId: runningA.id,
@@ -308,9 +312,13 @@ it.live(
         const interrupted = yield* terminal(orchestrator, queuedA);
         expect(interrupted.status).toBe("interrupted");
         const recordsB = yield* projectionReads.getThreadRecords(b.binding.threadId, ["runs"]);
-        expect(
-          recordsB.runs.find(({ userMessageId }) => userMessageId === sentB.messageId)?.status,
-        ).toBe("running");
+        const runningB = recordsB.runs.find(
+          ({ userMessageId }) => userMessageId === sentB.messageId,
+        );
+        expect(runningB).toMatchObject({
+          status: "running",
+          executionLocation: { host, cwd: NodeFS.realpathSync(cwdB) },
+        });
         bGate.resolve();
         const completedB = yield* terminal(orchestrator, sentB);
         expect(completedB.status).toBe("completed");

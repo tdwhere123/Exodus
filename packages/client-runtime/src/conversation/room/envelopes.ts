@@ -217,6 +217,7 @@ export const makeSendRoomMessageEnvelope = (input: {
   readonly requestId: string;
   readonly roomId: RoomId;
   readonly text: string;
+  readonly recordOnly?: boolean;
   readonly mentions?: ReadonlyArray<RoomMention>;
   readonly replyToMessageId?: MessageId | null;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
@@ -229,6 +230,7 @@ export const makeSendRoomMessageEnvelope = (input: {
     payload: encodeSendRoomMessagePayload({
       roomId: input.roomId,
       text: input.text,
+      ...(input.recordOnly === undefined ? {} : { recordOnly: input.recordOnly }),
       ...(input.mentions === undefined ? {} : { mentions: [...input.mentions] }),
       ...(input.replyToMessageId === undefined ? {} : { replyToMessageId: input.replyToMessageId }),
       ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),

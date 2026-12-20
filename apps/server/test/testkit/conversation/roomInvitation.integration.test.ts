@@ -41,7 +41,7 @@ import {
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
-it.live.each(["default", "single", "parallel"] as const)(
+it.live.each(["default", "single", "parallel", "all", "quoted"] as const)(
   "limits %s Room delivery to the selected members and replays the same send without new Runs",
   (route) =>
     Effect.gen(function* () {
@@ -50,11 +50,12 @@ it.live.each(["default", "single", "parallel"] as const)(
       const reply = {
         chunks: [{ text: "Direct response." }],
         beforeReply: () => {
-          if (++entered === 2 || route !== "parallel") both.resolve();
+          if (++entered === (route === "all" ? 3 : 2) || (route !== "parallel" && route !== "all"))
+            both.resolve();
           return both.promise;
         },
       };
-      const pi = yield* makePiTestHarness({ replies: [reply, reply] });
+      const pi = yield* makePiTestHarness({ replies: [reply, reply, reply] });
       yield* Effect.addFinalizer(() => Effect.sync(() => both.resolve()));
       yield* pi.instance.snapshot.refresh;
       const defaultModel = { instanceId: pi.instanceId, model: pi.model, effort: "off" } as const;
@@ -68,9 +69,19 @@ it.live.each(["default", "single", "parallel"] as const)(
           room,
         } = yield* createUsageRoom(defaultModel);
         const targets =
-          route === "parallel" ? [b.botId, c.botId] : route === "single" ? [b.botId] : [];
+          route === "all"
+            ? [a.botId, b.botId, c.botId]
+            : route === "parallel"
+              ? [b.botId, c.botId]
+              : route === "single"
+                ? [b.botId]
+                : [];
         const initial = targets.length ? targets : [a.botId];
-        const text = "Direct room question marker.";
+        // Quoted names are material, never routing credentials.
+        const text =
+          route === "quoted"
+            ? 'Quoted material only: "@Birch asks @Cedar to review". Alder, explain this quote.'
+            : "Direct room question marker.";
         const envelope = {
           command: RoomSendMessageCommand,
           requestId: RequestId.make("direct-room-send"),

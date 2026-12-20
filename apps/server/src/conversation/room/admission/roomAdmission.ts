@@ -26,7 +26,6 @@ import {
   type RecipientDelivery,
   type Room,
   type RoomMessage,
-  type RoomMention,
 } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -61,7 +60,20 @@ import {
 type AdmissionWrite = Effect.Success<Parameters<CommandAdmission["Service"]["admit"]>[1]>;
 type RoomDispatch = AdmissionWrite["effects"][number];
 const revision = Revision.make(1);
-const decodeSend = Schema.decodeUnknownEffect(SendRoomMessagePayload);
+const decodeSend = Schema.decodeUnknownEffect(
+  SendRoomMessagePayload.check(
+    // Only resource mentions and a reply link can be stored alongside the text
+    // without a delivery snapshot.
+    Schema.makeFilter(
+      (input) =>
+        !input.recordOnly ||
+        (!input.mentions?.some((mention) => mention.kind === "bot") &&
+          !input.attachments?.length &&
+          input.composerContext === undefined &&
+          !input.heldQueueDispositions?.length),
+    ),
+  ),
+);
 const MessageInputs = Schema.Struct({
   attachments: SendRoomMessagePayload.fields.attachments,
   composerContext: SendRoomMessagePayload.fields.composerContext,
@@ -143,14 +155,16 @@ export function readRoomCommandReplay(envelope: CommandEnvelope) {
   return readRoomCommandReplayImpl(envelope);
 }
 
-const loadRouting = Effect.fn("RoomAdmission.route")(function* (
-  roomId: Room["roomId"],
-  mentions: ReadonlyArray<RoomMention>,
-) {
+const loadRouting = Effect.fn("RoomAdmission.route")(function* ({
+  roomId,
+  mentions = [],
+  recordOnly,
+}: SendRoomMessagePayload) {
   const room = yield* readRoomByIdInTx(roomId).pipe(
     Effect.mapError((error) => (error._tag === "SqlError" ? error : invalidRoomTarget)),
   );
   if (room === undefined) return yield* Effect.fail(invalidRoomTarget);
+  if (recordOnly) return { room, botIds: [] };
   const activeBotIds = yield* readActiveRoomBotIds(room);
   const recipients = routeRoomMessage({
     coordinatorBotId: room.coordinatorBotId,
@@ -479,7 +493,7 @@ const commitRoomMessage = Effect.fn("RoomAdmission.commitMessage")(function* (
   preparedRoom: Room,
   prepared: ReadonlyArray<PreparedRoomMember>,
 ) {
-  const { room, botIds } = yield* loadRouting(payload.roomId, payload.mentions ?? []).pipe(
+  const { room, botIds } = yield* loadRouting(payload).pipe(
     Effect.mapError((error) => (error._tag === "SqlError" ? error : invalidRoomTarget)),
   );
   if (
@@ -524,7 +538,7 @@ export const admitRoomMessage = Effect.fn("RoomAdmission.send")(function* (
   if (payload.text.trim().length === 0 && (payload.attachments?.length ?? 0) === 0) {
     return yield* Effect.fail(invalidRoomTarget);
   }
-  const { room, botIds } = yield* loadRouting(payload.roomId, payload.mentions ?? []);
+  const { room, botIds } = yield* loadRouting(payload);
   yield* assertReplyTarget(room.roomId, payload.replyToMessageId ?? null);
   const admission = yield* CommandAdmission;
   const prepared: Array<PreparedRoomMember> = [];

@@ -138,6 +138,7 @@ export type SetRoomProjectPayload = typeof SetRoomProjectPayload.Type;
 export const SendRoomMessagePayload = strictCommandStruct({
   roomId: RoomId,
   text: Schema.String,
+  recordOnly: Schema.optionalKey(Schema.Boolean),
   mentions: Schema.optionalKey(Schema.Array(RoomMention)),
   replyToMessageId: Schema.optionalKey(Schema.NullOr(MessageId)),
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
