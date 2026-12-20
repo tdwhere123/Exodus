@@ -10,7 +10,7 @@ import type * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
-import * as MilestoneHub from "../../../src/execution/engine/milestones/MilestoneHub.ts";
+import * as MilestoneHub from "../../../src/workflow/observation/MilestoneHub.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { WorkflowWaitDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";

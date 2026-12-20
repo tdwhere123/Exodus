@@ -89,7 +89,6 @@ function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
     creationSource: "web",
     activeRunId: null,
     latestVisibleMessage: null,
-    hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
     lastVisitedAt: null,

@@ -108,15 +108,8 @@ export function makeMessageRunStart(
     readonly followsThreadSelection: boolean;
     readonly pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
   }) {
-    const {
-      dispatchMode,
-      freshContext,
-      output,
-      delegatedCompletion,
-      dispatchText,
-      notification,
-      completeSourcePlan,
-    } = admitted;
+    const { dispatchMode, freshContext, output, delegatedCompletion, dispatchText, notification } =
+      admitted;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
@@ -281,7 +274,6 @@ export function makeMessageRunStart(
       completedAt: null,
       checkpointId: null,
       contextHandoffId: start.kind === "direct" ? null : start.contextHandoffId,
-      ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
         : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
@@ -442,7 +434,6 @@ export function makeMessageRunStart(
       });
     }
     yield* emitEvent({ ...runEvent, type: "run.created", payload: run });
-    yield* completeSourcePlan(now);
     const supersededForkTransfer = supersedesForkTransfer
       ? pendingForkTransferForThread(projection)
       : undefined;

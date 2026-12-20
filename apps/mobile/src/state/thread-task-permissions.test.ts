@@ -389,7 +389,6 @@ describe("mobile task permissions", () => {
       providerTurns: [],
       runtimeRequests: [],
       messages: [],
-      plans: [],
       turnItems: [],
       checkpointScopes: [],
       checkpoints: [],

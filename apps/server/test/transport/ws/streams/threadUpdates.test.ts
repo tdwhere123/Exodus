@@ -313,7 +313,6 @@ describe("thread updates", () => {
           providerTurns: [],
           runtimeRequests: [],
           messages: [],
-          plans: [],
           turnItems: [],
           checkpointScopes: [],
           checkpoints: [],

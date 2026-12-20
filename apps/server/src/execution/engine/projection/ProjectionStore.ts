@@ -5,7 +5,6 @@ import type {
   CheckpointScopeId,
   MessageId,
   NodeId,
-  PlanId,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
@@ -19,7 +18,6 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
-  OrchestrationV2PlanArtifact,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
@@ -371,10 +369,6 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     providerTurnId: ProviderTurnId,
   ) => Effect.Effect<ProjectionPendingUserInputs, ProjectionStoreV2Error>;
-  readonly getPlan: (
-    threadId: ThreadId,
-    planId: PlanId,
-  ) => Effect.Effect<OrchestrationV2PlanArtifact | undefined, ProjectionStoreV2Error>;
   readonly hasUnpairedRunInterruptRequest: (
     threadId: ThreadId,
     requestId: TurnItemId,
@@ -654,7 +648,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadRecords: (threadId, fields, filter) =>
         threadSnapshots.getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
       getRuntimeRequest: readOnReader(delegatedQueries.getRuntimeRequest),
-      getPlan: readOnReader(delegatedQueries.getPlan),
       getProviderControlContext: readOnReader(controlQueries.getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(recoveryQueries.getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(recoveryQueries.getLimitRecoveryWakeAt),

@@ -145,7 +145,6 @@ function summarizeThreadRun(
       : turnStatus === "pending" || turnStatus === "running"
         ? {}
         : { turnEnded: true }),
-    ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };
 }
 

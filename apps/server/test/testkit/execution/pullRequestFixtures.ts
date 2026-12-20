@@ -59,7 +59,6 @@ export function v2PullRequestThread(thread: PullRequestTestThread): Orchestratio
     latestUserMessageAt: thread.latestUserMessageAt
       ? DateTime.makeUnsafe(thread.latestUserMessageAt)
       : null,
-    hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
     createdAt: DateTime.makeUnsafe(thread.createdAt),

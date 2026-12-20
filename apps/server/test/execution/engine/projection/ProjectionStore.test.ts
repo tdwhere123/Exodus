@@ -2294,26 +2294,6 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
         completedAt: status === "running" ? null : now,
       },
     });
-    if (kind === "todo_list") {
-      yield* store.apply({
-        id: EventId.make(`event:settled-leaf-nodes:${name}:plan`),
-        type: "plan.updated",
-        threadId,
-        runId: run.id,
-        nodeId: id,
-        driver,
-        occurredAt: now,
-        payload: {
-          id: PlanId.make(`plan:settled-leaf-nodes:${name}`),
-          threadId,
-          runId: run.id,
-          nodeId: id,
-          status: "active",
-          kind: "todo_list",
-          steps: [],
-        },
-      });
-    }
   }
   // No row or node of this run is in the window.
   const settledCheckpointId = CheckpointId.make("checkpoint:settled-leaf-nodes:earlier-run");
@@ -2362,10 +2342,6 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
   // long thread would ride along with each window, with its nodes and subagents.
   const liveWindow = (yield* store.getThreadSnapshotWindow(threadId, { rowLimit: 1 })).projection;
   assert.deepEqual(nodeNames(liveWindow), ["active-run-todo", "settled-run-live-tool"]);
-  assert.deepEqual(
-    liveWindow.plans.map((plan) => plan.id),
-    [PlanId.make("plan:settled-leaf-nodes:active-run-todo")],
-  );
   // Clients show the diff of the last finished turn from this record.
   assert.deepEqual(
     liveWindow.checkpoints.map((checkpoint) => checkpoint.id),
@@ -3841,31 +3817,6 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
-  // regression: #21969 keep corrupt plan JSON in the typed read error
-  it.effect("returns a typed read error for malformed stored plan JSON", () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const sql = yield* SqlClient.SqlClient;
-      const threadId = yield* addRolledBackRecoveryCandidate("corrupt-plan");
-      const planId = PlanId.make("plan:corrupt");
-      yield* sql`INSERT INTO orchestration_v2_projection_plans
-        (plan_id, thread_id, node_id, kind, status, payload_json)
-        VALUES (${planId}, ${threadId}, 'node:corrupt-plan', 'proposed_plan', 'active', '{broken')`;
-
-      const failure = yield* store
-        .getPlan(threadId, planId)
-        .pipe(
-          Effect.flip,
-          Effect.ensuring(
-            Effect.orDie(
-              sql`DELETE FROM orchestration_v2_projection_plans WHERE plan_id = ${planId}`,
-            ),
-          ),
-        );
-      assert.strictEqual(failure._tag, "ProjectionStoreReadError");
-    }),
-  );
-
   // regression: #25157 streamed payloads are not re-parsed to read their indexed timestamps
   it.effect("indexes streamed payload timestamps without parsing the payload JSON", () =>
     Effect.gen(function* () {

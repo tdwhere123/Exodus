@@ -106,7 +106,6 @@ function timelineProjection(itemCount: number): OrchestrationV2ThreadProjection 
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: visibleTurnItems.map((row) => row.item),
     checkpointScopes: [],
     checkpoints: [],

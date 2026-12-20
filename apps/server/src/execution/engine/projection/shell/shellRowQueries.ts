@@ -42,7 +42,6 @@ export type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
-  readonly has_actionable_proposed_plan: number;
 };
 
 export type ShellRunRow = {
@@ -402,14 +401,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                   AND NOT ${isIdleCompactionMessage("message")}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_user_authored_message_at,
-              EXISTS (
-                SELECT 1
-                FROM orchestration_v2_projection_plans plan
-                WHERE plan.thread_id = t.thread_id
-                  AND plan.kind = 'proposed_plan'
-                  AND plan.status = 'active'
-              ) AS has_actionable_proposed_plan
+              ) AS latest_user_authored_message_at
             FROM orchestration_v2_projection_threads t
             LEFT JOIN exodus_runs active ON active.run_id = (
               SELECT r.run_id

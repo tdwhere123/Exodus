@@ -87,7 +87,7 @@ export class MilestoneHub extends Context.Service<
       Scope.Scope
     >;
   }
->()("@exodus/server/execution/engine/milestones/MilestoneHub") {}
+>()("@exodus/server/workflow/observation/MilestoneHub") {}
 
 interface Kept {
   readonly event: MilestoneEvent;

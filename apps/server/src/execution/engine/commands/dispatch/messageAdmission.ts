@@ -108,7 +108,7 @@ export function makeMessageAdmission({
   getProjectionWithPendingEvents,
 }: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessagesById" | "getPlan">;
+  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessagesById">;
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
   readonly providerSessions: Pick<ProviderSessionManagerV2["Service"], "get">;
   readonly commandPolicy: Pick<CommandPolicyV2["Service"], "decideSteeringExecution">;
@@ -571,56 +571,6 @@ export function makeMessageAdmission({
         : delegatedCompletion === undefined
           ? command.text
           : delegatedCompletionWakeDetail(delegatedCompletion.taskIds, projection.subagents);
-    const sourcePlanProjection =
-      command.sourcePlanRef === undefined
-        ? null
-        : yield* getProjectionWithPendingEvents(command.sourcePlanRef.threadId, events);
-    const sourcePlanArtifact =
-      command.sourcePlanRef === undefined
-        ? undefined
-        : yield* projectionStore
-            .getPlan(command.sourcePlanRef.threadId, command.sourcePlanRef.planId)
-            .pipe(mapDispatchError(command));
-    const sourcePlan = sourcePlanArtifact?.kind === "proposed_plan" ? sourcePlanArtifact : null;
-    if (command.sourcePlanRef !== undefined && sourcePlan === null) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Proposed plan ${command.sourcePlanRef.planId} does not exist on thread ${command.sourcePlanRef.threadId}.`,
-      });
-    }
-    if (
-      sourcePlanProjection !== null &&
-      sourcePlanProjection.thread.projectId !== projection.thread.projectId
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Proposed plan ${command.sourcePlanRef?.planId} belongs to a different project.`,
-      });
-    }
-    if (sourcePlan !== null && sourcePlan.status !== "active") {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Proposed plan ${sourcePlan.id} is not active.`,
-      });
-    }
-    const completeSourcePlan = (occurredAt: DateTime.Utc) =>
-      sourcePlan === null
-        ? Effect.void
-        : emit(
-            events,
-            command,
-          )({
-            type: "plan.updated",
-            threadId: sourcePlan.threadId,
-            ...(sourcePlan.runId === null ? {} : { runId: sourcePlan.runId }),
-            nodeId: sourcePlan.nodeId,
-            occurredAt,
-            payload: { ...sourcePlan, status: "completed" },
-          });
-
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
@@ -691,7 +641,6 @@ export function makeMessageAdmission({
       delegatedCompletion,
       notification,
       dispatchText,
-      completeSourcePlan,
       steerWhenReadyRunId,
     };
   });

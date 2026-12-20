@@ -97,7 +97,6 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     creationSource: "web",
     activeRunId: null,
     latestVisibleMessage: null,
-    hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
     lastVisitedAt: null,

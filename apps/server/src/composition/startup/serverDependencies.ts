@@ -26,8 +26,7 @@ import * as GitTurnCheckpointService from "../../workspace/source-control/git/Gi
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
 import * as DelegatedTaskQuestionReactor from "../../execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as PullRequestSyncReactor from "../../execution/engine/reactions/PullRequestSyncReactor.ts";
-import * as MilestoneHub from "../../execution/engine/milestones/MilestoneHub.ts";
-import * as OrchestrationMilestones from "../../execution/engine/milestones/OrchestrationMilestones.ts";
+import * as MilestoneHub from "../../workflow/observation/MilestoneHub.ts";
 import * as EventRetention from "../../platform/sqlite/EventRetention.ts";
 import * as ProjectionStoreV2 from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -438,11 +437,7 @@ export const makeRuntimeDependencies = (input: {
       Layer.provide(DelegatedTaskQuestionReactor.layer),
       Layer.provide(ProjectionStoreV2.layer),
     ),
-    Layer.effectDiscard(
-      Effect.gen(function* () {
-        yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
-      }),
-    ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+    RuntimeLayer.layerThreadMilestones,
     ReplayMarkers.layer,
     Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   )

@@ -94,7 +94,6 @@ function makeProjection(
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],
@@ -339,7 +338,6 @@ describe("shellState", () => {
       pendingRuntimeRequest: null,
       latestUserMessageAt: null,
       latestUserAuthoredMessageAt: null,
-      hasActionableProposedPlan: false,
       pendingBackgroundTasks: [],
       providerInstanceHistory: [],
       goal: null,
@@ -445,7 +443,6 @@ describe("shellState", () => {
       pendingRuntimeRequest: null,
       latestUserMessageAt: t0,
       latestUserAuthoredMessageAt: t0,
-      hasActionableProposedPlan: true,
       pendingBackgroundTasks: [],
       providerInstanceHistory: [providerInstanceId],
       goal: null,
@@ -460,6 +457,5 @@ describe("shellState", () => {
     assert.strictEqual(awareness.id, shell.id);
     assert.strictEqual(awareness.latestRunStopRequested, true);
     assert.strictEqual(awareness.latestRunBackgroundWake, true);
-    assert.strictEqual(awareness.hasActionableProposedPlan, true);
   });
 });

@@ -254,7 +254,6 @@ export {
   OrchestrationV2CheckpointUnavailableError,
   OrchestrationV2ConversationMessage,
   OrchestrationV2HeldQueueDisposition,
-  OrchestrationV2PlanArtifact,
   OrchestrationV2PlanStep,
   OrchestrationV2QueuePause,
   OrchestrationV2ThreadVisit,

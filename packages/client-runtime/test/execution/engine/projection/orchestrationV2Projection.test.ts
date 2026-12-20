@@ -98,7 +98,6 @@ const emptyProjection = {
   providerTurns: [],
   runtimeRequests: [],
   messages: [],
-  plans: [],
   turnItems: [],
   checkpointScopes: [],
   checkpoints: [],

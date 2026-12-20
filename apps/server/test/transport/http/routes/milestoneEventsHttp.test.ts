@@ -19,7 +19,7 @@ import { HttpClient, HttpRouter } from "effect/http";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as EnvironmentAuth from "../../../../src/access/session/EnvironmentAuth.ts";
-import * as MilestoneHub from "../../../../src/execution/engine/milestones/MilestoneHub.ts";
+import * as MilestoneHub from "../../../../src/workflow/observation/MilestoneHub.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";

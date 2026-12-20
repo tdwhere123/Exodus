@@ -664,26 +664,8 @@ export function buildBoundedThreadProjection(input: {
 }): BoundedProjectionResult {
   const policy = input.policy ?? THREAD_HISTORY_PAGE_POLICY;
   const threadId = input.projection.thread.id;
-  const runOrdinals = new Map(input.projection.runs.map((run) => [run.id, run.ordinal]));
-  let latestTodoList: (typeof input.projection.plans)[number] | undefined;
-  let latestTodoListOrdinal = -1;
-  for (const plan of input.projection.plans) {
-    const ordinal = plan.runId === null ? undefined : runOrdinals.get(plan.runId);
-    if (
-      plan.kind === "todo_list" &&
-      plan.status !== "superseded" &&
-      ordinal !== undefined &&
-      ordinal >= latestTodoListOrdinal
-    ) {
-      latestTodoList = plan;
-      latestTodoListOrdinal = ordinal;
-    }
-  }
   const controlProjection = {
     ...input.projection,
-    plans: input.projection.plans.filter(
-      (plan) => plan.status === "active" || plan.id === latestTodoList?.id,
-    ),
     contextHandoffs: input.projection.contextHandoffs.filter(
       (handoff) => handoff.status === "pending" || handoff.status === "ready",
     ),
@@ -734,28 +716,9 @@ export function buildBoundedThreadProjection(input: {
   }
   const turnItems = [...turnItemById.values()];
 
-  const visiblePlanIds = new Set(
-    turnItems.flatMap((item) =>
-      item.type === "proposed_plan" || item.type === "todo_list" ? [String(item.planId)] : [],
-    ),
-  );
   const visibleHandoffIds = new Set(
     turnItems.flatMap((item) => (item.type === "handoff" ? [String(item.contextHandoffId)] : [])),
   );
-  const plans = input.projection.plans
-    .filter(
-      (plan) =>
-        plan.status === "active" ||
-        plan.id === latestTodoList?.id ||
-        visiblePlanIds.has(String(plan.id)),
-    )
-    .map((plan) =>
-      plan.status === "active" || plan.id === latestTodoList?.id
-        ? plan
-        : plan.kind === "proposed_plan"
-          ? { ...plan, markdown: "", detailInTurnItem: true as const }
-          : { ...plan, explanation: undefined, detailInTurnItem: true as const },
-    );
   const contextHandoffs = input.projection.contextHandoffs
     .filter(
       (handoff) =>
@@ -771,7 +734,6 @@ export function buildBoundedThreadProjection(input: {
 
   const projection = {
     ...controlProjection,
-    plans,
     contextHandoffs,
     messages: messagesForBoundedProjection(controlProjection, turnItems),
     turnItems,

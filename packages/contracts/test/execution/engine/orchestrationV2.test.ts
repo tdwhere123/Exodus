@@ -183,7 +183,6 @@ describe("orchestration V2 contracts", () => {
       providerTurns: [],
       runtimeRequests: [],
       messages: [],
-      plans: [],
       turnItems: [future, known],
       checkpointScopes: [],
       checkpoints: [],
@@ -316,10 +315,7 @@ describe("orchestration V2 contracts", () => {
         approvalsCanOriginateFromSubagents: false,
       },
       planning: {
-        emitsTodoList: true,
-        emitsProposedPlan: false,
         supportsStructuredQuestions: true,
-        planDeltasHaveItemIds: false,
       },
       subagents: {
         supportsSubagents: false,
@@ -517,7 +513,6 @@ describe("thread open stats", () => {
       pendingRuntimeRequest: null,
       latestVisibleMessage: null,
       latestUserMessageAt: null,
-      hasActionableProposedPlan: false,
       itemCount: 0,
       visibleItemCount: 0,
       createdAt: "2026-10-01T00:00:00.000Z",

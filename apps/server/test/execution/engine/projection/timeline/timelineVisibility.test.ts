@@ -155,7 +155,6 @@ function makeEmptyProjection(
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],

@@ -30,7 +30,6 @@ import {
   decodeContextTransferPayload,
   decodeMessagePayload,
   decodeNodePayload,
-  decodePlanJson,
   decodeProviderSessionPayload,
   decodeProviderThreadPayload,
   decodeProviderTurnPayload,
@@ -150,11 +149,6 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
       name: "exodus_messages",
       id: "message_id",
       decode: (payload) => decodeMessagePayload(payload),
-    },
-    {
-      name: "orchestration_v2_projection_plans",
-      id: "plan_id",
-      decode: (payload) => decodePlanJson(payload),
     },
     {
       name: "orchestration_v2_projection_turn_items",

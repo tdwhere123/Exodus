@@ -41,7 +41,6 @@ export function makeThreadProjectionFixture(): OrchestrationV2ThreadProjection {
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],

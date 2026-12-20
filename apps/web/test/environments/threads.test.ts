@@ -51,7 +51,6 @@ function wireThreadShell(
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: null,
-    hasActionableProposedPlan: false,
     pendingBackgroundTasks: [],
     providerInstanceHistory: [],
     itemCount: 0,

@@ -433,7 +433,6 @@ export function createBenchmarkDataset(): BenchmarkDataset {
           pendingRuntimeRequest: null,
           latestVisibleMessage: null,
           latestUserMessageAt: updatedUtc,
-          hasActionableProposedPlan: false,
           pendingBackgroundTasks: [],
           providerInstanceHistory: [BENCHMARK_PROVIDER_ID],
           itemCount: NonNegativeInt.make(segTurnItems.length),

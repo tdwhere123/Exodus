@@ -92,7 +92,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       pendingRuntimeRequest: null,
       latestVisibleMessage: null,
       latestUserMessageAt: null,
-      hasActionableProposedPlan: false,
       itemCount: 0,
       visibleItemCount: 0,
       createdAt: NOW,

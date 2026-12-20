@@ -194,7 +194,6 @@ export function pendingThreadCreationShell(
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: timestamp,
-    hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
     createdAt: timestamp,

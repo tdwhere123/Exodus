@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkflowMilestoneFactParticipant } from "../../observation/fact-sink/workflowAdmissionPort.ts";
-import * as MilestoneHub from "../../execution/engine/milestones/MilestoneHub.ts";
+import * as MilestoneHub from "../observation/MilestoneHub.ts";
 import {
   ObservationExecutionDueHint,
   WorkflowWaitDueHint,

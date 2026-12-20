@@ -69,7 +69,6 @@ function makeCandidate(
     creationSource: "web",
     activeRunId: null,
     latestVisibleMessage: null,
-    hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
     lastVisitedAt: null,

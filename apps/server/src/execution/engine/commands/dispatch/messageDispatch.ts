@@ -143,7 +143,6 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
   rootNode,
   checkpointScope,
   message,
-  completeSourcePlan,
 }: Pick<CommandDispatchContext, "events"> & {
   readonly idAllocator: Parameters<typeof emitCommandEvent>[0];
   readonly command: MessageDispatchCommand;
@@ -162,7 +161,6 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly checkpointScope: OrchestrationV2CheckpointScope | null;
   readonly message: OrchestrationV2ConversationMessage;
-  readonly completeSourcePlan: AdmittedMessage["completeSourcePlan"];
 }) {
   const emitEvent = emitCommandEvent(idAllocator, events, command);
   const runEvent = {
@@ -197,7 +195,6 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
     ...runEvent,
     payload: run,
   });
-  yield* completeSourcePlan(now);
   yield* emitEvent({
     type: "run-attempt.created",
     ...runEvent,
@@ -449,7 +446,6 @@ export function makeMessageDispatchCommands(
       notification,
       queuedRunStop,
       steerWhenReadyRunId,
-      completeSourcePlan,
       freshContext,
       output,
     } = admitted;
@@ -587,7 +583,6 @@ export function makeMessageDispatchCommands(
       completedAt: null,
       checkpointId: null,
       contextHandoffId: handoffId,
-      ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
         : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
@@ -674,7 +669,6 @@ export function makeMessageDispatchCommands(
       rootNode,
       checkpointScope,
       message,
-      completeSourcePlan,
     });
     if (queuedRunStop !== undefined) {
       return yield* stopRunForQueuedCommand({

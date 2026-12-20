@@ -16,11 +16,11 @@ import {
 import {
   type EnvironmentThreadShell,
   resolveThreadProviderStack,
+  isThreadWorking,
 } from "@exodus/client-runtime/execution";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import {
   createInboxReturnTracker,
-  isThreadWorking,
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
   sortActiveThreadsByOrderKey,

@@ -3,7 +3,6 @@ import {
   type ContextHandoffId,
   type MessageId,
   type NodeId,
-  type PlanId,
   type ProviderThreadId,
   type ProviderTurnId,
   type RunAttemptId,
@@ -34,7 +33,6 @@ import {
   decodeContextTransferPayload,
   decodeMessagePayload,
   decodeNodePayload,
-  decodePlanJson,
   decodeProviderSessionPayload,
   decodeProviderThreadPayload,
   decodeProviderTurnPayload,
@@ -309,19 +307,6 @@ export function makeDelegatedQueries(deps: {
               (item) => item.type === "user_input_request" && requestIds.has(item.requestId),
             ),
           };
-        }),
-      )
-      .pipe(Effect.mapError(controlReadError(threadId)));
-
-  const getPlan = (threadId: ThreadId, planId: PlanId) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          yield* requireThread(threadId);
-          const rows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_plans
-          WHERE thread_id = ${threadId} AND plan_id = ${planId}`;
-          return rows[0] === undefined ? undefined : yield* decodePlanJson(rows[0].payload_json);
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
@@ -659,7 +644,6 @@ export function makeDelegatedQueries(deps: {
     getTurnStartContext,
     getTurnStartHistory,
     getPendingNativeUserInputs,
-    getPlan,
     isNodeStored,
     getRuntimeRequest,
     getRuntimeResponseContext,

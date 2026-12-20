@@ -78,7 +78,6 @@ import {
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ConversationMessage,
-  OrchestrationV2PlanArtifact,
 } from "./v2ThreadRecords.ts";
 import {
   isUnknownTurnItem,
@@ -101,7 +100,6 @@ export const OrchestrationV2ThreadProjection = Schema.Struct({
   providerTurns: Schema.Array(OrchestrationV2ProviderTurn),
   runtimeRequests: Schema.Array(OrchestrationV2RuntimeRequest),
   messages: Schema.Array(OrchestrationV2ConversationMessage),
-  plans: Schema.Array(OrchestrationV2PlanArtifact),
   turnItems: turnItemArray(OrchestrationV2TurnItem),
   checkpointScopes: Schema.Array(OrchestrationV2CheckpointScope),
   checkpoints: Schema.Array(OrchestrationV2Checkpoint),
@@ -200,7 +198,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  hasActionableProposedPlan: Schema.Boolean,
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -381,7 +378,6 @@ export const OrchestrationV2ThreadProjectionJson = OrchestrationV2ThreadProjecti
     providerTurns: Schema.Array(OrchestrationV2ProviderTurnJson),
     runtimeRequests: Schema.Array(OrchestrationV2RuntimeRequestJson),
     messages: Schema.Array(OrchestrationV2ConversationMessageJson),
-    plans: Schema.Array(OrchestrationV2PlanArtifact),
     turnItems: turnItemArray(OrchestrationV2TurnItemJson),
     checkpointScopes: Schema.Array(OrchestrationV2CheckpointScopeJson),
     checkpoints: Schema.Array(OrchestrationV2CheckpointJson),

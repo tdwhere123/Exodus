@@ -664,37 +664,20 @@ export function staleTodoListThreadBatches(
     });
     message("user", `Continue the migration, step ${index}.`);
 
-    // The list is done but never closed: the node stays running and the plan stays active.
+    // The list is done but never closed: the node stays running.
     const steps = Array.from({ length: 6 }, (_, step) => ({
       id: `step-${step + 1}`,
       text: `Migrate module group ${index}.${step + 1} and run its checks`,
       status: live && step > 2 ? ("pending" as const) : ("completed" as const),
     }));
     node(todoNodeId, "todo_list", "running");
-    events.push(
-      {
-        ...common,
-        id: EventId.make(`stale-todo-plan-${index}`),
-        type: "plan.updated",
-        nodeId: todoNodeId,
-        payload: {
-          id: planId,
-          threadId,
-          runId,
-          nodeId: todoNodeId,
-          status: "active",
-          kind: "todo_list",
-          steps,
-        },
-      },
-      {
-        ...common,
-        id: EventId.make(`stale-todo-plan-item-${index}`),
-        type: "turn-item.updated",
-        nodeId: todoNodeId,
-        payload: { ...base("todo", "Todo list", todoNodeId), type: "todo_list", planId, steps },
-      },
-    );
+    events.push({
+      ...common,
+      id: EventId.make(`stale-todo-plan-item-${index}`),
+      type: "turn-item.updated",
+      nodeId: todoNodeId,
+      payload: { ...base("todo", "Todo list", todoNodeId), type: "todo_list", planId, steps },
+    });
 
     for (let subagent = 0; subagent < STALE_TODO_SUBAGENTS_PER_RUN; subagent++) {
       const subagentId = NodeId.make(`node:run:${runKey}:subagent:${subagent + 1}`);

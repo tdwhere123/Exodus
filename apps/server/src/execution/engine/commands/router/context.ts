@@ -155,7 +155,6 @@ export const readCommandProjectionRecords = (
         return {
           ...records,
           checkpoints: [],
-          plans: [],
           contextHandoffs: [],
           visibleTurnItems: [],
           updatedAt: records.thread.updatedAt,

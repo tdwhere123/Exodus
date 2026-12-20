@@ -573,7 +573,6 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             records: {
               nodes: staleTodo.nodes.length,
               subagents: staleTodo.subagents.length,
-              plans: staleTodo.plans.length,
               providerTurns: staleTodo.providerTurns.length,
               checkpoints: staleTodo.checkpoints.length,
             },

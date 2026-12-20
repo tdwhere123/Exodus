@@ -274,7 +274,6 @@ export function makeShellQueries(deps: {
         pendingRuntimeRequest,
         latestUserMessageAt: decodeNullableTimestamp(row.latest_user_message_at),
         latestUserAuthoredMessageAt,
-        hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
         pendingBackgroundTasks,
         providerInstanceHistory: providerInstanceHistoryForShell({
           threadId: thread.id,

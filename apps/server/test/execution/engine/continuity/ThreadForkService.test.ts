@@ -107,7 +107,6 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],

@@ -60,10 +60,7 @@ export const PiProviderCapabilitiesV2 = {
     approvalsCanOriginateFromSubagents: false,
   },
   planning: {
-    emitsTodoList: false,
-    emitsProposedPlan: false,
     supportsStructuredQuestions: true,
-    planDeltasHaveItemIds: false,
   },
   subagents: {
     supportsSubagents: true,
@@ -158,10 +155,7 @@ export const CodexProviderCapabilitiesV2 = {
     approvalsCanOriginateFromSubagents: true,
   },
   planning: {
-    emitsTodoList: true,
-    emitsProposedPlan: true,
     supportsStructuredQuestions: true,
-    planDeltasHaveItemIds: true,
   },
   subagents: {
     supportsSubagents: true,
@@ -255,10 +249,7 @@ export const ClaudeProviderCapabilitiesV2 = {
     approvalsCanOriginateFromSubagents: false,
   },
   planning: {
-    emitsTodoList: true,
-    emitsProposedPlan: true,
     supportsStructuredQuestions: true,
-    planDeltasHaveItemIds: false,
   },
   subagents: {
     supportsSubagents: true,
@@ -352,10 +343,7 @@ export const CursorProviderCapabilitiesV2 = {
     approvalsCanOriginateFromSubagents: false,
   },
   planning: {
-    emitsTodoList: true,
-    emitsProposedPlan: true,
     supportsStructuredQuestions: false,
-    planDeltasHaveItemIds: true,
   },
   subagents: {
     supportsSubagents: true,
@@ -446,10 +434,7 @@ export const AcpProviderCapabilitiesV2 = {
     approvalsCanOriginateFromSubagents: false,
   },
   planning: {
-    emitsTodoList: true,
-    emitsProposedPlan: false,
     supportsStructuredQuestions: true,
-    planDeltasHaveItemIds: false,
   },
   subagents: {
     supportsSubagents: false,

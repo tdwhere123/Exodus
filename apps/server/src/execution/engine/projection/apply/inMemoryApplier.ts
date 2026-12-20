@@ -99,7 +99,6 @@ export function emptyProjection(
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],
@@ -277,11 +276,6 @@ export function applyToProjection(
         ...base,
         turnItems: upsertById(base.turnItems, event.payload),
       });
-    case "plan.updated":
-      return {
-        ...base,
-        plans: upsertById(base.plans, event.payload),
-      };
     case "checkpoint-scope.created":
       return {
         ...base,

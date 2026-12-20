@@ -41,7 +41,6 @@ import {
   OrchestrationV2CheckpointRollbackRequest,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ConversationMessage,
-  OrchestrationV2PlanArtifact,
   OrchestrationV2QueuePause,
   OrchestrationV2ThreadVisit,
 } from "./v2ThreadRecords.ts";
@@ -185,11 +184,6 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("turn-item.updated"),
     payload: OrchestrationV2TurnItem,
-  }),
-  Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
-    type: Schema.Literal("plan.updated"),
-    payload: OrchestrationV2PlanArtifact,
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -515,11 +509,6 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("turn-item.updated"),
     payload: OrchestrationV2TurnItemJson,
-  }),
-  Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
-    type: Schema.Literal("plan.updated"),
-    payload: OrchestrationV2PlanArtifact,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

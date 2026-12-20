@@ -33,11 +33,18 @@
 
 ## 工作卡
 
-**K4 停止（接续 `24de7bbf8`）。** 删除未接入产品的 `forceStopThread` RPC、客户端权限、移动端入口、专用结算、会话释放分支及进程强杀接口。保留绑定级 Stop、排队控制、退出回收和 OOM 诊断。超时仍表示未确认，迟到的真实结算仍可写入。源码 +19/−701、测试目录 +29/−762，删除函数豁免 1 项，收紧 5 项。
+**K7 旧计划投影与订阅（接续 `1921b6d58`）。** 删除不再有生产创建者的 `orchestration_v2_projection_plans` 表及索引、`plan.updated`、`sourcePlanRef`、完成回调和活动列表标志。保留历史条目正文、工作流、事项计划、提问及 plan 模式权限限制。初始化清单更新为 `1_ExodusV010ExecutionRecords`。工作流直接发布里程碑，删除引擎的独立里程碑服务及四条导入例外。旧目录还剩服务端 232 文件、客户端 44 文件、旧投影表 11 张。源码 +239/−637、测试目录 +72/−285、传输集成 +11/−36。
+
+- 在这一版正式构建运行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`，`main-stop main-reconnect worker-project approval approval-allow room-handoff main worker room-reconnect project-access` 十条通过。
+- 传输预算最初失败，同一轮 26 条 WebSocket 消息，上限 8。实时订阅批量投递，补读按剩余条数与字节容量组批，超大单条或满队列仍可推进一个补读项，客户端确认前不释放。原门槛下复验单轮 1 条，线上传输 1,249 字节、解码 21,883 字节。
+- Node 26.13.1、pnpm 12.14.0。运行 `node scripts/fixtures/desktop-launch/rebuild.js`，`pnpm check:structure`、`pnpm lint`（16 警告）、`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck`（37/37）、`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build`（6/6）通过。
+- 使用 `pnpm --dir <包> exec vp test run --maxWorkers 2 <筛选>` 分阶段复查。服务端 `storageCleanup.test ReleaseBaseline.test Orchestrator.control-reads.test ThreadForkService.test ProviderTurnControlService.test ProviderTurnStartService.test WireProjection.test threadHistoryPaging.test ProjectionStore.test shellState.test timelineVisibility.test IdleCompactionService.test ThreadSettlementService.test ThreadTransportPerformance.test --testTimeout 15000` 557 项，`EventSink.backpressure.test EventSink.test threadUpdates.test threadStreams.test ThreadStream.test ShellStream.test ThreadTransportPerformance.test test/transport/ws/ws.test.ts --testTimeout 15000` 90 项，`BoundedLiveDelivery.test eventJournal.boundary.test MilestoneHub.test threadMilestones.test WorkflowStore.test milestoneEventsHttp.test observationFeedWait.test OrchestrationEventStore.test --testTimeout 15000` 41 项。单 worker `integration/transferBudgetV2.integration.test.ts` 通过。移动端 `environment-cache-store.test homeThreadList.test thread-provider-instance.test pending-thread-creation.test thread-task-permissions.test threadListV2.test` 113 项，契约 `orchestrationV2.test` 40 项，客户端 `models.test shellCacheEncoding.test shellReducer.test` 37 项，Web `test/environments/threads.test test/environments/shell.test` 8 项。
+
+**K4 停止（接续 `24de7bbf8`）。** 删除未接入产品的 `forceStopThread` RPC、客户端权限、移动端入口、专用结算、会话释放分支及进程强杀接口。保留绑定级 Stop、排队控制、退出回收和 OOM 诊断。超时仍表示未确认，迟到的真实结算仍可写入。源码 +28/−717、测试目录 +89/−824，删除函数豁免 1 项，收紧 5 项。
 
 - Node 26.13.1、pnpm 12.14.0。用 `pnpm --dir apps/server exec vp test run --maxWorkers 2 ThreadStop.test ThreadManagementService.test ProviderSessionManager.test EffectWorker.test ProviderTurnControlService.test resourceCleanupExecutorAssembly.test rpcCoverage.test agentScope.test test/transport/ws/ws.test.ts --testTimeout 15000` 通过 8 文件 233 项。`packages/client-runtime` 同参数 `commandPermissions.test threadRunPresentation.test` 43 项，单 worker `rpcCoverage.test` 1 项通过。结构检查通过，lint 16 警告。修复 WS 创建路径的服务依赖声明后 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37。真实桌面和移动端 UI 为 `NOT_VERIFIED`。
 
-**当前集成（接续 `615a3c7b2`）。** 删除 `engine/projects` 和 `engine/live`，移除 18 条引擎导入豁免、两条函数长度豁免。服务端旧目录余 235 个文件，客户端余 44 个文件，仍有 12 张 `orchestration_v2_projection_*` 表。服务端、契约和应用源码合计 +1056/−1988，测试目录 +845/−1071。
+**早期集成（接续 `615a3c7b2`）。** 删除 `engine/projects` 和 `engine/live`，移除 18 条引擎导入豁免、两条函数长度豁免。服务端旧目录余 235 个文件，客户端余 44 个文件，仍有 12 张 `orchestration_v2_projection_*` 表。服务端、契约和应用源码合计 +1056/−1988，测试目录 +845/−1071。
 
 - **K4** 工作区解析目录，绑定层复核准入快照。删除旧策略服务和生产重放钩子。前一次派发回执不明时保持未知，直到同一命令的回执可核对。Worker 接单时保留冻结的派发标识，标识本身不证明已派发。
 - **K6** 原生与宿主共用 `turn.settled`。删除旧终态转换、提示词预测订阅、适配器覆盖模型选项与计划的入口、独立后台标记与请求快照。真实会话级交互只写请求与节点。正常 Run 交互仍有时间线条目。运行指标在同一事务判定终态转换，提交后上报。

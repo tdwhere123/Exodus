@@ -169,7 +169,6 @@ function makeProjection(visibleTurnItems: OrchestrationV2ProjectedTurnItem[]) {
     providerTurns: [],
     runtimeRequests: [{ id: "req-1" }],
     messages: [],
-    plans: [],
     turnItems: visibleTurnItems.map((row) => row.item),
     checkpointScopes: [],
     checkpoints: [],
@@ -811,15 +810,6 @@ describe("threadHistoryPaging", () => {
     const projection = makeProjection(Array.from({ length: 200 }, (_, index) => makeRow(index)));
     const populated = {
       ...projection,
-      plans: Array.from({ length: 120 }, (_, index) => ({
-        id: `plan-${index}`,
-        threadId: THREAD,
-        runId: null,
-        nodeId: `node-${index}`,
-        status: "completed",
-        kind: "proposed_plan",
-        markdown: "p".repeat(2_097_152),
-      })),
       contextHandoffs: Array.from({ length: 120 }, (_, index) => ({
         id: `handoff-${index}`,
         threadId: THREAD,
@@ -844,12 +834,7 @@ describe("threadHistoryPaging", () => {
     const serializedBytes = Buffer.byteLength(JSON.stringify(bounded.projection), "utf8");
 
     expect(serializedBytes).toBeLessThanOrEqual(THREAD_HISTORY_PAGE_POLICY.maxEncodedBytes);
-    expect(bounded.projection.plans).toEqual([]);
     expect(bounded.projection.contextHandoffs).toEqual([]);
-    expect(populated.plans).toHaveLength(120);
-    expect(
-      populated.plans[0]?.kind === "proposed_plan" ? populated.plans[0].markdown.length : 0,
-    ).toBe(2_097_152);
   });
 
   it.each([40_000, 80_000])(
@@ -915,29 +900,6 @@ describe("threadHistoryPaging", () => {
     },
   );
 
-  it("preserves oversized actionable state", () => {
-    const projection = makeProjection([makeRow(0)]);
-    const actionable = {
-      ...projection,
-      plans: [
-        {
-          id: "plan-actionable",
-          threadId: THREAD,
-          runId: null,
-          nodeId: "node-actionable",
-          status: "active",
-          kind: "proposed_plan",
-          markdown: "a".repeat(2_097_152),
-        },
-      ],
-    } as unknown as typeof projection;
-
-    const bounded = buildBoundedThreadProjection({ projection: actionable, snapshotSequence: 9 });
-
-    expect(bounded.projection.plans[0]).toEqual(actionable.plans[0]);
-    expect(bounded.projection.visibleTurnItems).toEqual(actionable.visibleTurnItems);
-  });
-
   it.each([false, true])(
     "keeps agent-only turns visible when checkpoint file lists fill the byte budget (stored interrupt request: %s)",
     (withInterruptRequest) => {
@@ -979,7 +941,7 @@ describe("threadHistoryPaging", () => {
     },
   );
 
-  it("keeps paged historical plan detail in the turn item and only status in its artifact", () => {
+  it("keeps paged historical plan detail in the turn item", () => {
     const detail = "Implement the historical plan exactly.\n".repeat(1_000);
     const item = {
       ...makeRow(0).item,
@@ -993,32 +955,12 @@ describe("threadHistoryPaging", () => {
       sourceItemId: item.id,
       item,
     } as OrchestrationV2ProjectedTurnItem;
-    const base = makeProjection([row]);
-    const projection = {
-      ...base,
-      plans: [
-        {
-          id: "plan-historical-visible",
-          threadId: THREAD,
-          runId: null,
-          nodeId: "node-historical-visible",
-          status: "completed",
-          kind: "proposed_plan",
-          markdown: detail,
-        },
-      ],
-    } as unknown as typeof base;
-
+    const projection = makeProjection([row]);
     const bounded = buildBoundedThreadProjection({ projection, snapshotSequence: 9 });
 
     expect(bounded.projection.visibleTurnItems[0]?.item).toMatchObject({
       type: "proposed_plan",
       markdown: detail,
-    });
-    expect(bounded.projection.plans[0]).toMatchObject({
-      status: "completed",
-      markdown: "",
-      detailInTurnItem: true,
     });
   });
 });

@@ -105,7 +105,6 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "snoozedAt"
     | "activeRunId"
     | "latestRunId"
-    | "hasActionableProposedPlan"
   >;
 
 export type ShellRun = {
@@ -136,7 +135,6 @@ export type ShellThreadState = {
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
-  readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
@@ -475,7 +473,6 @@ export function shellFromState(input: {
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
-    hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
@@ -519,7 +516,6 @@ export function agentAwarenessThreadFromState(state: ShellThreadState): AgentAwa
     snoozedAt: state.thread.snoozedAt ?? null,
     activeRunId: state.activeRunId,
     latestRunId: state.latestRunId,
-    hasActionableProposedPlan: state.hasActionableProposedPlan,
     title: state.thread.title,
     lineage: state.thread.lineage,
     modelSelection: state.thread.modelSelection,
@@ -630,9 +626,6 @@ export function threadShellFromProjection(
       pendingRuntimeRequest,
       latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
       latestUserAuthoredMessageAt,
-      hasActionableProposedPlan: projection.plans.some(
-        (plan) => plan.kind === "proposed_plan" && plan.status === "active",
-      ),
       pendingBackgroundTasks: [...pendingBackgroundTasks],
       providerInstanceHistory: providerInstanceHistoryForShell({
         threadId: projection.thread.id,

@@ -1,5 +1,9 @@
 // @effect-diagnostics globalTimers:off globalDate:off - Mobile UI legacy shelf timers and timestamps run outside an Effect runtime.
-import type { EnvironmentThreadShell, ThreadStructure } from "@exodus/client-runtime/execution";
+import {
+  isThreadWorking,
+  type EnvironmentThreadShell,
+  type ThreadStructure,
+} from "@exodus/client-runtime/execution";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import {
   OrchestrationSearchThreadsInput,
@@ -33,42 +37,7 @@ export * from "./threadShellAtoms";
 
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 
-type WorkingThreadInput = Pick<
-  EnvironmentThreadShell,
-  | "hasActionableProposedPlan"
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "interactionMode"
-  | "latestRun"
-  | "runtime"
->;
-
-export function isThreadWorking(thread: WorkingThreadInput): boolean {
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
-  if (thread.pendingSubagentRequest != null) return false;
-  const status = thread.runtime?.status;
-  if (
-    status !== "preparing" &&
-    status !== "queued" &&
-    status !== "starting" &&
-    status !== "running" &&
-    status !== "waiting" &&
-    status !== "idle"
-  ) {
-    return false;
-  }
-  const run = thread.latestRun;
-  const runSettled =
-    run !== null &&
-    run.status !== "preparing" &&
-    run.status !== "queued" &&
-    run.status !== "starting" &&
-    run.status !== "running" &&
-    run.status !== "waiting" &&
-    thread.runtime?.activeRunId !== run.runId;
-  return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
-}
+type WorkingThreadInput = Parameters<typeof isThreadWorking>[0];
 
 export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): T {
   if (thread.latestRun !== null || thread.runtime !== null) return thread;
@@ -240,7 +209,6 @@ export function createInboxReturnTracker() {
           thread.hasPendingApprovals ||
           thread.hasPendingUserInput ||
           thread.pendingSubagentRequest != null ||
-          (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
           thread.runtime?.lastError != null ||
           thread.latestRun?.status === "failed";
         const moved = previous !== undefined && previous.placement !== placement;

@@ -70,7 +70,6 @@ const FULL_SNAPSHOT_BODY = {
     providerTurns: [],
     runtimeRequests: [],
     messages: [],
-    plans: [],
     turnItems: [],
     checkpointScopes: [],
     checkpoints: [],

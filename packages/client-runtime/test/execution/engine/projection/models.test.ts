@@ -18,25 +18,9 @@ import {
   deriveThreadRuntime,
 } from "../../../../src/execution/engine/runtime/threadExecution.ts";
 import {
-  threadRuntimeIsActive,
+  isThreadWorking,
   type EnvironmentThreadShell,
 } from "../../../../src/execution/engine/projection/models.ts";
-
-function isThreadWorking(shell: EnvironmentThreadShell): boolean {
-  if (shell.hasPendingApprovals || shell.hasPendingUserInput) return false;
-  if (shell.pendingSubagentRequest != null) return false;
-  if (!threadRuntimeIsActive(shell.runtime) && shell.runtime?.status !== "idle") return false;
-  const run = shell.latestRun;
-  const runSettled =
-    run !== null &&
-    run.status !== "preparing" &&
-    run.status !== "queued" &&
-    run.status !== "starting" &&
-    run.status !== "running" &&
-    run.status !== "waiting" &&
-    shell.runtime?.activeRunId !== run.runId;
-  return !(shell.interactionMode === "plan" && shell.hasActionableProposedPlan && runSettled);
-}
 
 function canSnooze(shell: EnvironmentThreadShell): boolean {
   if (shell.hasPendingApprovals) return false;

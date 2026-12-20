@@ -8,7 +8,6 @@ import {
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2PlanArtifact,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -24,7 +23,6 @@ import {
   encodeContextHandoffPayload,
   encodeContextTransferPayload,
   encodePayloadTimestamp,
-  encodePlanPayload,
   encodeThreadPayload,
   encodeThreadUpdatedAt,
   encodeTurnItemPayload,
@@ -207,38 +205,6 @@ export function makeSqliteEventApplier(deps: {
 }) {
   const { sql, getThread, invalidateThread } = deps;
   const { writeExecutionEvent } = makeSqliteRunWriter(sql);
-
-  const upsertPlanRow = Effect.fnUntraced(function* (plan: OrchestrationV2PlanArtifact) {
-    const payloadJson = yield* encodePlanPayload(plan);
-    yield* sql`
-      INSERT INTO orchestration_v2_projection_plans (
-        plan_id,
-        thread_id,
-        run_id,
-        node_id,
-        kind,
-        status,
-        payload_json
-      )
-      VALUES (
-        ${plan.id},
-        ${plan.threadId},
-        ${plan.runId},
-        ${plan.nodeId},
-        ${plan.kind},
-        ${plan.status},
-        ${payloadJson}
-      )
-      ON CONFLICT(plan_id)
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        node_id = excluded.node_id,
-        kind = excluded.kind,
-        status = excluded.status,
-        payload_json = excluded.payload_json
-    `;
-  });
 
   const upsertTurnItemRow = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem) {
     const payloadJson = yield* encodeTurnItemPayload(item);
@@ -499,9 +465,6 @@ export function makeSqliteEventApplier(deps: {
               event.payload,
               isSubagentThread(sql, event.threadId),
             );
-            break;
-          case "plan.updated":
-            yield* upsertPlanRow(event.payload);
             break;
           case "turn-item.updated":
             yield* upsertTurnItemRow(event.payload);

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as MilestoneHub from "../../../../src/execution/engine/milestones/MilestoneHub.ts";
+import * as MilestoneHub from "../../../src/workflow/observation/MilestoneHub.ts";
 
 const settled = (
   id: string,

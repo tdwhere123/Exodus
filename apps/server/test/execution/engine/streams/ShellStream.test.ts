@@ -642,7 +642,6 @@ describe("skipUnchangedThreadShells", () => {
     creationSource: "web",
     activeRunId: null,
     latestVisibleMessage: null,
-    hasActionableProposedPlan: false,
     itemCount: 1,
     visibleItemCount: 1,
     branch: null,

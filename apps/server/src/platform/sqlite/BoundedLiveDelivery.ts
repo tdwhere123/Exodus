@@ -3,6 +3,7 @@ import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
@@ -174,11 +175,25 @@ export const makeBoundedLiveDelivery = Effect.fn("BoundedLiveDelivery.make")(fun
     ).pipe(Stream.scoped);
 
   return {
-    retain: <A extends object>(value: A, payload: object = value) =>
-      swap([], [value], { payload: () => payload }).pipe(Effect.map(([item]) => item!)),
-    retainReplay: <A extends object>(value: A, payload: object = value) =>
-      swap([], [value], { payload: () => payload, reserveReplaySlot: true }).pipe(
-        Effect.map(([item]) => item!),
+    replayPage: <A extends object>(page: ReadonlyArray<A>) =>
+      Stream.paginate(0, (start) =>
+        Effect.suspend(() => {
+          // The next pull acknowledges the previous batch. Reserve only one record
+          // when the live tail fills the budget or a single record exceeds it.
+          let end = start;
+          let bytes = retainedSerializedBytes;
+          while (end < page.length && retained.size + end - start < maxItems) {
+            bytes += serializedSize(page[end]!);
+            if (bytes > maxSerializedBytes) break;
+            end++;
+          }
+          if (end === start) end++;
+          return swap([], page.slice(start, end), { reserveReplaySlot: end === start + 1 }).pipe(
+            Effect.map(
+              (items) => [items, end < page.length ? Option.some(end) : Option.none()] as const,
+            ),
+          );
+        }),
       ),
     replace: <A extends object>(
       previous: ReadonlyArray<RetainedLiveItem<unknown>>,
@@ -232,18 +247,21 @@ export const replayAndBufferProjectedLiveEvents = <
         Effect.catchTags({ LiveStreamBufferError: closeQueue }),
         Effect.forkScoped,
       );
-      yield* Stream.fromEffectRepeat(PubSub.take(subscription)).pipe(
-        Stream.filter(
-          (event) => event.sequence > throughSequence && (input.filter?.(event) ?? true),
-        ),
-        Stream.map(input.project),
+      // Drain what is already available without waiting for a second event. Offering one
+      // item at a time wakes the RPC reader between records of the same commit.
+      const batchLimit = Math.max(1, limits?.maxItems ?? LIVE_STREAM_MAX_ITEMS);
+      yield* Stream.fromEffectRepeat(PubSub.takeBetween(subscription, 1, batchLimit)).pipe(
         Stream.ensuring(Scope.close(subscriptionScope, Exit.void)),
-        Stream.runForEach((value) =>
-          delivery.retain(value).pipe(
-            Effect.flatMap((item) => Queue.offer(queue, item)),
+        Stream.runForEach((batch) => {
+          const values = batch
+            .filter((event) => event.sequence > throughSequence && (input.filter?.(event) ?? true))
+            .map(input.project);
+          if (values.length === 0) return Effect.void;
+          return delivery.replace([], values).pipe(
+            Effect.flatMap((items) => Queue.offerAll(queue, items)),
             Effect.uninterruptible,
-          ),
-        ),
+          );
+        }),
         Effect.raceFirst(delivery.failed),
         Effect.exit,
         Effect.flatMap((exit) =>
@@ -257,8 +275,9 @@ export const replayAndBufferProjectedLiveEvents = <
             throughSequence = Math.max(highWater, input.afterSequence ?? 0);
             return input.replay(highWater).pipe(
               Stream.filter((event) => input.filter?.(event) ?? true),
-              Stream.rechunk(1),
-              Stream.mapEffect((event) => delivery.retainReplay(input.project(event))),
+              Stream.map(input.project),
+              Stream.chunks,
+              Stream.flatMap(delivery.replayPage),
             );
           }),
         ),

@@ -559,12 +559,6 @@ export function makeCanonicalRecordQueries(deps: {
               ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}
             ORDER BY created_at ASC, message_id ASC
           `,
-      fields !== undefined && !fields.includes("plans")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_plans
-            WHERE thread_id = ${threadId} ORDER BY plan_id ASC
-          `,
       fields !== undefined && !fields.includes("checkpointScopes")
         ? Effect.succeed([])
         : sql<PayloadRow>`

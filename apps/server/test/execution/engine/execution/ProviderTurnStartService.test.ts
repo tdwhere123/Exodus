@@ -566,7 +566,6 @@ function makeLocalCommandHarness(input: {
     visibleTurnItems: [],
     runtimeRequests: [],
     subagents: [],
-    plans: [],
     checkpoints: [],
     updatedAt: now,
   };

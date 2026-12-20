@@ -10,7 +10,6 @@ import {
   MessageId,
   NodeId,
   NonNegativeInt,
-  PlanId,
   PositiveInt,
   ProjectId,
   ProviderThreadId,
@@ -397,30 +396,6 @@ export const OrchestrationV2UserInputQuestion = Schema.Struct({
   required: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2UserInputQuestion = typeof OrchestrationV2UserInputQuestion.Type;
-
-const OrchestrationV2PlanArtifactBaseFields = {
-  id: PlanId,
-  threadId: ThreadId,
-  runId: Schema.NullOr(RunId),
-  nodeId: NodeId,
-  status: Schema.Literals(["draft", "active", "completed", "superseded"]),
-  detailInTurnItem: Schema.optional(Schema.Literal(true)),
-} as const;
-
-export const OrchestrationV2PlanArtifact = Schema.Union([
-  Schema.Struct({
-    ...OrchestrationV2PlanArtifactBaseFields,
-    kind: Schema.Literal("proposed_plan"),
-    markdown: Schema.String,
-  }),
-  Schema.Struct({
-    ...OrchestrationV2PlanArtifactBaseFields,
-    kind: Schema.Literal("todo_list"),
-    steps: Schema.Array(OrchestrationV2PlanStep),
-    explanation: Schema.optional(Schema.String),
-  }),
-]);
-export type OrchestrationV2PlanArtifact = typeof OrchestrationV2PlanArtifact.Type;
 
 export const OrchestrationV2CheckpointScope = Schema.Struct({
   id: CheckpointScopeId,

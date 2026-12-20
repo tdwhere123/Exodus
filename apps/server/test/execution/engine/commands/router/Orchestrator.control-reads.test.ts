@@ -9,7 +9,6 @@ import {
   MessageId,
   EventId,
   NodeId,
-  PlanId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -856,9 +855,6 @@ it.effect(
           type, status, ordinal, updated_at, payload_json)
         VALUES ('obsolete-output', ${threadId}, NULL, NULL, NULL, NULL,
           'command_execution', 'completed', 900, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_plans
-        (plan_id, thread_id, run_id, node_id, kind, status, payload_json)
-        VALUES ('obsolete-plan', ${threadId}, NULL, 'old-node', 'proposed', 'completed', '{"obsolete":true}')`;
       yield* sql`INSERT INTO exodus_handoff_evidence
         (context_handoff_id, thread_id, target_run_id, status, updated_at, payload_json)
         VALUES ('obsolete-handoff', ${threadId}, 'old-run', 'ready', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
@@ -978,60 +974,6 @@ it.effect("keeps the store's read failure as the cause when a command projection
       assert.instanceOf(failure, Orchestrator.OrchestratorProjectionError);
       assert.instanceOf(failure.cause, ProjectionStore.ProjectionStoreReadError);
     }
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("implements a proposed plan that the command projection leaves out", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = ThreadId.make("thread:implement-plan");
-    const planId = PlanId.make("plan:implement-plan");
-    const now = yield* DateTime.now;
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      commandId: CommandId.make("create-implement-plan"),
-      threadId,
-      projectId: ProjectId.make("project:implement-plan"),
-      title: "Plan",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "plan",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    });
-    yield* projections.apply({
-      id: EventId.make("plan:implement-plan"),
-      type: "plan.updated",
-      threadId,
-      occurredAt: now,
-      payload: {
-        id: planId,
-        threadId,
-        runId: null,
-        nodeId: NodeId.make("node:implement-plan"),
-        kind: "proposed_plan",
-        status: "active",
-        markdown: "# Plan\n\n1. Do the thing.",
-      },
-    });
-
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make("implement-plan"),
-      threadId,
-      messageId: MessageId.make("implement-plan-input"),
-      text: "Implement the plan.",
-      attachments: [],
-      sourcePlanRef: { threadId, planId },
-      dispatchMode: { type: "defer_start" },
-      createdBy: "user",
-      creationSource: "web",
-    });
-
-    assert.equal((yield* projections.getPlan(threadId, planId))?.status, "completed");
   }).pipe(Effect.provide(layerTest)),
 );
 

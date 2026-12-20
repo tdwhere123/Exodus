@@ -54,7 +54,6 @@ function makeThread(environmentId: EnvironmentId, instanceId: string): Environme
     latestUserMessageAt: null,
     hasPendingApprovals: false,
     hasPendingUserInput: false,
-    hasActionableProposedPlan: false,
   } as unknown as EnvironmentThreadShell;
 }
 

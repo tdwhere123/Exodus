@@ -41,7 +41,6 @@ function makeThread(
     latestUserMessageAt: null,
     hasPendingApprovals: false,
     hasPendingUserInput: false,
-    hasActionableProposedPlan: false,
     ...input,
   });
 }

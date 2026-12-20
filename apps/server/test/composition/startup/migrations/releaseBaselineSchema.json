@@ -697,12 +697,6 @@
   },
   {
     "type": "index",
-    "name": "orchestration_v2_projection_plans_thread_idx",
-    "tbl_name": "orchestration_v2_projection_plans",
-    "sql": "CREATE INDEX orchestration_v2_projection_plans_thread_idx ON orchestration_v2_projection_plans(thread_id)"
-  },
-  {
-    "type": "index",
     "name": "orchestration_v2_projection_provider_session_bindings_thread_idx",
     "tbl_name": "orchestration_v2_projection_provider_session_bindings",
     "sql": "CREATE INDEX orchestration_v2_projection_provider_session_bindings_thread_idx\n    ON orchestration_v2_projection_provider_session_bindings(thread_id)\n  "
@@ -1735,12 +1729,6 @@
   },
   {
     "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_plans_1",
-    "tbl_name": "orchestration_v2_projection_plans",
-    "sql": null
-  },
-  {
-    "type": "index",
     "name": "sqlite_autoindex_orchestration_v2_projection_provider_session_bindings_1",
     "tbl_name": "orchestration_v2_projection_provider_session_bindings",
     "sql": null
@@ -2554,12 +2542,6 @@
     "name": "orchestration_v2_projection_nodes",
     "tbl_name": "orchestration_v2_projection_nodes",
     "sql": "CREATE TABLE orchestration_v2_projection_nodes (\n      node_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      parent_node_id TEXT,\n      root_node_id TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      provider_thread_id TEXT,\n      provider_turn_id TEXT,\n      runtime_request_id TEXT,\n      checkpoint_scope_id TEXT,\n      started_at TEXT,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_plans",
-    "tbl_name": "orchestration_v2_projection_plans",
-    "sql": "CREATE TABLE orchestration_v2_projection_plans (\n      plan_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      payload_json TEXT NOT NULL\n    )"
   },
   {
     "type": "table",

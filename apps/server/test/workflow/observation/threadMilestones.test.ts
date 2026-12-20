@@ -11,21 +11,21 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2DomainEvent, OrchestrationV2Run } from "@exodus/contracts/execution";
-import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
-import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
-import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
-import * as MilestoneHub from "../../../../src/execution/engine/milestones/MilestoneHub.ts";
-import * as OrchestrationMilestones from "../../../../src/execution/engine/milestones/OrchestrationMilestones.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
+import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
+import * as MilestoneHub from "../../../src/workflow/observation/MilestoneHub.ts";
+import { makeThreadMilestonePublisher } from "../../../src/workflow/observation/threadMilestones.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -37,19 +37,15 @@ const adapter = {
   openSession: () => Effect.die("No provider process needed for milestones"),
 } as ProviderRuntimeEntry;
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = OrchestrationMilestones.layer.pipe(
-  Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerDatabase,
-      ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
-      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "milestones" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
-      ),
-    ),
+const layerTest = Layer.mergeAll(
+  MilestoneHub.layer,
+  layerDatabase,
+  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "milestones" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
 
@@ -57,7 +53,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const feeder = yield* OrchestrationMilestones.OrchestrationMilestones;
+    const publish = yield* makeThreadMilestonePublisher(projections.getThread);
     const hub = yield* MilestoneHub.MilestoneHub;
     const parentThreadId = ThreadId.make("thread:milestone-parent");
     yield* orchestrator.dispatch({
@@ -212,7 +208,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
       wake,
       ended("event:step-done", stepRun, "completed"),
     ]) {
-      yield* feeder.handle(event);
+      yield* publish(event);
     }
 
     const { events } = yield* hub.recent({ filter: { includeSubagentChildren: true } });

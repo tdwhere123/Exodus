@@ -9,7 +9,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import * as SessionStore from "../../../access/session/store/SessionStore.ts";
-import * as MilestoneHub from "../../../execution/engine/milestones/MilestoneHub.ts";
+import * as MilestoneHub from "../../../workflow/observation/MilestoneHub.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { eventStreamResponse } from "../../../platform/http/eventStreamResponse.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";

@@ -68,7 +68,6 @@ const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
       latestUserMessageAt: NOW,
       activityRunStartedAt: NOW,
       activityRunStatus: "running",
-      hasActionableProposedPlan: false,
       itemCount: 0,
       visibleItemCount: 0,
       createdAt: NOW,

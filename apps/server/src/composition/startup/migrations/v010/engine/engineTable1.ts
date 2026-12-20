@@ -86,15 +86,6 @@ export const engineTable1Ddl = [
       completed_at TEXT,
       payload_json TEXT NOT NULL
     )`,
-  `CREATE TABLE orchestration_v2_projection_plans (
-      plan_id TEXT PRIMARY KEY,
-      thread_id TEXT NOT NULL,
-      run_id TEXT,
-      node_id TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      status TEXT NOT NULL,
-      payload_json TEXT NOT NULL
-    )`,
   `CREATE TABLE orchestration_v2_projection_turn_items (
       turn_item_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,

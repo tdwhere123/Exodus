@@ -50,7 +50,11 @@ completed usage on its root. A clock correction cannot select an older Run.
 
 SQLite maintains one `exodus_event_progress` row for the projection cursor,
 retention mark and pruning boundary. Replay preserves the retention fields.
-The fresh database manifest is `1_ExodusV010EventProgress`. Older internal
+The unused plan artifact table and completion events have been removed.
+Historical plan items retain their content. Workflow owns the milestone hub.
+Live and catch-up delivery share a bounded buffer. Each pull releases the
+prior batch and a full buffer still allows one catch-up record.
+The fresh database manifest is `1_ExodusV010ExecutionRecords`. Older internal
 databases require a fresh profile.
 
 The live subscription owns viewer priority. Closing the last viewer releases
