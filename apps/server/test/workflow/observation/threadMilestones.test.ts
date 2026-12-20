@@ -19,12 +19,12 @@ import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProvide
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 import * as MilestoneHub from "../../../src/workflow/observation/MilestoneHub.ts";

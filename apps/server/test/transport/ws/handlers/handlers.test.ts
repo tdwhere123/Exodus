@@ -1,4 +1,4 @@
-import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
+import { ThreadTitleWrites } from "../../../../src/execution/commands/title/threadTitle.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
@@ -96,16 +96,16 @@ import {
   RpcInstrumentation,
   rpcInstrumentationLayer,
 } from "../../../../src/host/diagnostics/tracing/RpcInstrumentation.ts";
-import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as CommandOutputHub from "../../../../src/execution/sessions/CommandOutputHub.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ThreadIssueService from "../../../../src/workspace/source-control/issue/ThreadIssueService.ts";
-import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as ThreadLaunchService from "../../../../src/execution/threads/ThreadLaunchService.ts";
+import { EventSinkV2 } from "../../../../src/execution/commit/EventSink.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadSearch from "../../../../src/execution/streams/ThreadSearch.ts";
 import * as PeerClientPairing from "../../../../src/host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";

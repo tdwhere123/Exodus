@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-import { deriveThreadStructureRuntime } from "../../../execution/engine/runtime/threadExecution.ts";
+import { deriveThreadStructureRuntime } from "../../../execution/runtime/threadExecution.ts";
 import {
   applyThreadHistoryPage,
   applyThreadStreamItem,

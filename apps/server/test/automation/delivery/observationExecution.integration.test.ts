@@ -16,7 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";

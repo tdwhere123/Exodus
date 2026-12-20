@@ -13,7 +13,7 @@ import {
 } from "../identity/baseSchemas.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "../../host/connection/environment.ts";
 import { ModelSelection } from "../../execution/provider/modelSelection.ts";
-import type { OrchestrationV2StoredEvent } from "../../execution/engine/orchestrationV2.ts";
+import type { OrchestrationV2StoredEvent } from "../../execution/events/domainEvents.ts";
 import {
   ProjectScript,
   ProjectTrackedFolders,

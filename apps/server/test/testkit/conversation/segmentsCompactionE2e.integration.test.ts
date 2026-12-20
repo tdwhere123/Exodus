@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -50,10 +50,10 @@ import * as Stream from "effect/Stream";
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
 import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as IdleCompactionService from "../../../src/execution/engine/reactions/IdleCompactionService.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as IdleCompactionService from "../../../src/execution/reactions/IdleCompactionService.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { HostResources } from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";

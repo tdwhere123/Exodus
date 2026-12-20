@@ -1,4 +1,4 @@
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -12,9 +12,9 @@ import {
 import * as Effect from "effect/Effect";
 
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "../runtimeLayer.testkit.ts";
 
 it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (it) => {

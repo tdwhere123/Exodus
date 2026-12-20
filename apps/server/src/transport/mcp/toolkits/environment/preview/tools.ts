@@ -29,7 +29,7 @@ import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExp
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../../../../workspace/preview/session/PreviewAutomationBroker.ts";
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,

@@ -28,7 +28,7 @@ import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
 } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../../../host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../../host/connection/peer/PeerLinks.ts";

@@ -9,7 +9,7 @@ import {
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
-} from "../../../execution/engine/orchestrationV2.ts";
+} from "../../../execution/projection/threadProjection.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "../../../workspace/project/project.ts";
 import {
   PullRequestDiffInput,

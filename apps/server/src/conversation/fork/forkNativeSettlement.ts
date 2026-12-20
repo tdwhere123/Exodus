@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
+import type { EventSinkV2 } from "../../execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { reconcileNativeForkStatusInTx } from "./forkStore.ts";
 

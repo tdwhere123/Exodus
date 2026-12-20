@@ -34,10 +34,10 @@ import {
   liveThreadShell,
 } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../../src/execution/commit/EventSink.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as PeerThreadReadPort from "../../../../src/execution/engine/threads/PeerThreadReadPort.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as PeerThreadReadPort from "../../../../src/execution/threads/PeerThreadReadPort.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as LinkThreadHttp from "../../../../src/transport/http/peer/linkThreadHttp.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";

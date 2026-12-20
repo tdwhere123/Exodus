@@ -9,7 +9,7 @@ import {
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
-import { OrchestrationV2RunStatus } from "../../execution/engine/orchestrationV2.ts";
+import { OrchestrationV2RunStatus } from "../../execution/records/primitives.ts";
 import {
   ProviderOptionSelection,
   ProviderOptionSelectionValue,

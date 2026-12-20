@@ -23,8 +23,8 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../../../src/execution/sessions/ProviderSessionManager.ts";
 
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ProviderAuthService from "../../../../src/execution/provider/credentials/ProviderAuthService.ts";

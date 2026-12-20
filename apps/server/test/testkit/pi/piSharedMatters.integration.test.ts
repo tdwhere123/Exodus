@@ -15,9 +15,9 @@ import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPr
 import { MatterToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";

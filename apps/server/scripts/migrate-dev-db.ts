@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
 
-import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../src/execution/projection/ProjectionStore.ts";
 import {
   profileDatabaseIncompatibility,
   RELEASE_APPLICATION_ID,

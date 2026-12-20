@@ -10,7 +10,7 @@ import {
   EnvironmentThemeService,
 } from "../../../../../../src/host/settings/environmentTheme.ts";
 import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../../../../src/execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../../../../src/transport/mcp/access/McpToolAccess.ts";
 import { liveThreadShell } from "../../../access/McpToolAccess.testkit.ts";

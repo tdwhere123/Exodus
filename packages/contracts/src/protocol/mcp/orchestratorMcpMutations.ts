@@ -19,7 +19,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2RunStatus,
-} from "../../execution/engine/orchestrationV2.ts";
+} from "../../execution/records/primitives.ts";
 import { ProviderOptionSelection } from "../../execution/provider/model.ts";
 import { ProviderInstanceId } from "../identity/providerInstance.ts";
 import {

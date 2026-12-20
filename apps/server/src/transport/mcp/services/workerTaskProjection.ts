@@ -23,7 +23,7 @@ import { isWorkerDelegationId } from "../../../execution/binding/workerCausality
 import {
   delegatedTaskRun,
   runOutcome,
-} from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
+} from "../../../execution/policy/messages/RestartBackgroundNote.ts";
 import type { McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import type { WorkerTaskView } from "../../../work/item/workerTaskQuery.ts";
 import { runExecutedModel } from "./threadTimeline.ts";

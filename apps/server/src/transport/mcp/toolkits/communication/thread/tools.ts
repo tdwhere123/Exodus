@@ -28,9 +28,9 @@ import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
-import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadSearch from "../../../../../execution/streams/ThreadSearch.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("exodus_thread_organize", {

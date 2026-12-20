@@ -50,12 +50,12 @@ import {
   RuntimeRequestBotActor,
 } from "../../../src/execution/binding/executionDispatch.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { decodeMessagePayload } from "../../../src/execution/engine/projection/codecs.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as QuestionReactor from "../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { decodeMessagePayload } from "../../../src/execution/projection/codecs.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as QuestionReactor from "../../../src/execution/reactions/DelegatedTaskQuestionReactor.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import { McpInvocationContext } from "../../../src/protocol/command/McpInvocationContext.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {

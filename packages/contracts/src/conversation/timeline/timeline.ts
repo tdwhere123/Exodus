@@ -11,13 +11,10 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import {
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-} from "../../execution/engine/v2/v2RunRecords.ts";
+import { OrchestrationV2Run, OrchestrationV2RuntimeRequest } from "../../execution/records/runs.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { TimelineBotBatchResultCard } from "../../bot/identity/bots.ts";
-import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
+import { OrchestrationV2TurnItem } from "../../execution/records/timeline.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,

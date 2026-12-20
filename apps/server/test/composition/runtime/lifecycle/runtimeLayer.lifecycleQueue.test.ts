@@ -1,5 +1,5 @@
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -26,8 +26,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderRuntimeRecoveryService from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ProviderRuntimeRecoveryService from "../../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import {
   alternateInstanceId,

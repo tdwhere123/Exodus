@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentProject } from "../../../src/execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "../../../src/execution/projection/models.ts";
 import { chooseLoadBalancedEnvironment } from "../../../src/execution/provider/load-balancing.ts";
 import {
   buildProjectGroups,

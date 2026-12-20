@@ -34,9 +34,9 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import { insertConversation } from "../../access/session/Authorization.testkit.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";

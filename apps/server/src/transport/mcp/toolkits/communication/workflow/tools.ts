@@ -6,7 +6,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as Workflows from "../../../../../workflow/run/Workflows.ts";
 import {
   WorkflowRun,

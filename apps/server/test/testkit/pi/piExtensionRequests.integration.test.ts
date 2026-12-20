@@ -30,8 +30,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { TurnItemId, ConversationId } from "@exodus/contracts/protocol/identity";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { ObservationQuery } from "../../../src/observation/awareness/observationQuery.ts";
 import {
   bundledDocuments,

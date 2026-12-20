@@ -14,8 +14,8 @@ import type {
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
-import type { ProviderAdapterV2SteerInput } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
+import type { ProviderAdapterV2SteerInput } from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

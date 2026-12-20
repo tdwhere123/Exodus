@@ -10,7 +10,7 @@ import {
   ThreadId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import {

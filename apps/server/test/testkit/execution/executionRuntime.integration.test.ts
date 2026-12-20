@@ -16,7 +16,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { mainCaller, seedMainBot, threadId } from "../../access/session/Authorization.testkit.ts";

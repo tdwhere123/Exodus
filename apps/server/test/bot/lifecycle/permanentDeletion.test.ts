@@ -47,8 +47,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { readPage as readDomainEventPage } from "../../../src/platform/sqlite/DomainEvents.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";

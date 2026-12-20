@@ -15,7 +15,7 @@ import {
   normalizePastedCloneUrl,
   sortAddProjectProviderSources,
 } from "../../../../src/workspace/project/commands/projectOperations.ts";
-import type { EnvironmentProject } from "../../../../src/execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "../../../../src/execution/projection/models.ts";
 import { isFilesystemBrowseQuery } from "../../../../src/workspace/project/projects.ts";
 
 describe("add project shared logic", () => {

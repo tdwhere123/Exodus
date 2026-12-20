@@ -33,7 +33,7 @@ import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementService,
-} from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+} from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as StartupBarriers from "../../../src/execution/recovery/startupBarriers.ts";
 import { PersistenceSqlError } from "../../../src/platform/sqlite/Errors.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -53,7 +53,7 @@ import {
   settleAttemptInTx,
 } from "../../../src/work/attempt/attemptSettlement.ts";
 import { recordConfirmedOriginObligationInTx } from "../../../src/work/attempt/originConfirmation.ts";
-import { localWorkerResultPending } from "../../../src/execution/engine/commands/delegation/workerCompletionEvidence.ts";
+import { localWorkerResultPending } from "../../../src/execution/commands/delegation/workerCompletionEvidence.ts";
 import { workerPromptMessageId } from "../../../src/work/result/workCompletion.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";

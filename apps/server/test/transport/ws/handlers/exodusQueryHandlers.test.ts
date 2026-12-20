@@ -70,8 +70,8 @@ const decodeObservationCursor = Schema.decodeUnknownSync(ObservationCursor);
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   botId,

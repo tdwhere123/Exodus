@@ -18,8 +18,8 @@ import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
 import {
   inheritedRunFork,
   type ProjectionStoreV2,
-} from "../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+} from "../../../execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type {
   McpInvocationScope,

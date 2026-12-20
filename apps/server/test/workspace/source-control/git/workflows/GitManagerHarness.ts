@@ -35,7 +35,7 @@ import type {
 } from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "../../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
 import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";

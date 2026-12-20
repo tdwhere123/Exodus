@@ -39,12 +39,12 @@ import {
   fetchEnvironmentSessionState,
   sessionDeniesScope,
 } from "../../../src/access/session/session.ts";
-import { fetchEnvironmentShellSnapshot } from "../../../src/execution/engine/shell/shellSnapshotHttp.ts";
-import * as ThreadSnapshotLoader from "../../../src/execution/engine/projection/threadSnapshotHttp.ts";
-import { fetchEnvironmentThreadTranscript } from "../../../src/execution/engine/projection/threadTranscriptHttp.ts";
-import { fetchEnvironmentBoundedThreadSnapshot } from "../../../src/execution/engine/projection/thread/boundedThreadSnapshotHttp.ts";
-import * as BoundedThreadSnapshotHttp from "../../../src/execution/engine/projection/thread/boundedThreadSnapshotHttp.ts";
-import { fetchEnvironmentThreadHistoryPage } from "../../../src/execution/engine/projection/threadHistoryHttp.ts";
+import { fetchEnvironmentShellSnapshot } from "../../../src/execution/shell/shellSnapshotHttp.ts";
+import * as ThreadSnapshotLoader from "../../../src/execution/projection/threadSnapshotHttp.ts";
+import { fetchEnvironmentThreadTranscript } from "../../../src/execution/projection/threadTranscriptHttp.ts";
+import { fetchEnvironmentBoundedThreadSnapshot } from "../../../src/execution/projection/thread/boundedThreadSnapshotHttp.ts";
+import * as BoundedThreadSnapshotHttp from "../../../src/execution/projection/thread/boundedThreadSnapshotHttp.ts";
+import { fetchEnvironmentThreadHistoryPage } from "../../../src/execution/projection/threadHistoryHttp.ts";
 import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
 
 const encodeBoundedSnapshot = Schema.encodeSync(OrchestrationV2ThreadBoundedSnapshot);

@@ -1,7 +1,7 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
 import {
@@ -26,8 +26,8 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
-import { RuntimeRequestActor } from "../../../src/execution/engine/commands/thread/runtimeRequests.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { RuntimeRequestActor } from "../../../src/execution/commands/thread/runtimeRequests.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { checkRoomUsage, createUsageRoom } from "./roomUsage.testkit.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";

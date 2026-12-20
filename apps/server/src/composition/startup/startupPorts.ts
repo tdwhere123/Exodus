@@ -12,7 +12,7 @@ import {
   AssetWorkspace,
 } from "../../content/media/assetWorkspace.ts";
 import { SpeechTextGeneration } from "../../content/media/speech/lexicon/postProcessing.ts";
-import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../execution/projection/ProjectionStore.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";

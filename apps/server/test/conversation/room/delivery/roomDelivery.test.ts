@@ -15,7 +15,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
@@ -29,9 +29,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
-import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import { BindingSend } from "../../../../src/execution/commands/dispatch/bindingSend.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { layerFromAdapters } from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";

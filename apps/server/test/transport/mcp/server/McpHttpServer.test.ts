@@ -5,9 +5,9 @@ import {
   RemoteTaskWrites,
 } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -39,7 +39,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import * as ThreadLaunchService from "../../../../src/execution/threads/ThreadLaunchService.ts";
 import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";

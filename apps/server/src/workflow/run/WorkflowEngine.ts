@@ -30,7 +30,7 @@ import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
 import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { AuthorizedObservationWorkflow } from "../../observation/fact-sink/workflowAdmissionPort.ts";
-import { checkOutput } from "../../execution/engine/policy/messages/runOutput.ts";
+import { checkOutput } from "../../execution/policy/messages/runOutput.ts";
 import {
   END_STEP,
   type EngineWorkflow,

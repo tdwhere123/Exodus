@@ -37,7 +37,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
@@ -88,7 +88,7 @@ import {
   recordScheduledObservationInTx,
   webhookCredentialScopeKey,
 } from "../../../src/automation/delivery/webhookObservation.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);

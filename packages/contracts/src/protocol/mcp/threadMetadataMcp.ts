@@ -8,7 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
 import { ThreadLinkedPullRequest } from "../../workspace/source-control/pull-request/threadPullRequest.ts";
-import { ThreadTitleRegeneration } from "../../execution/engine/threads/threadTitle.ts";
+import { ThreadTitleRegeneration } from "../../execution/threads/threadTitle.ts";
 import { hasOnlyPairedSurrogates } from "./orchestratorMcpCommon.ts";
 
 const ThreadMetadataTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({

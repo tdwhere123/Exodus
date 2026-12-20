@@ -1,7 +1,7 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -39,7 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
@@ -61,7 +61,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeSwitchResult = Schema.decodeUnknownEffect(SegmentSwitchResult);

@@ -48,8 +48,8 @@ import { expect } from "vite-plus/test";
 
 import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
@@ -91,7 +91,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeWorkerStart = Schema.decodeUnknownEffect(StartWorkerResult);

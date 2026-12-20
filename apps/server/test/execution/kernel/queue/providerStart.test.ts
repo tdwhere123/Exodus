@@ -2,7 +2,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, it } from "@effect/vitest";
-import { emptyProjection } from "../../../../src/execution/engine/projection/apply/inMemoryApplier.ts";
+import { emptyProjection } from "../../../../src/execution/projection/apply/inMemoryApplier.ts";
 import {
   CommandId,
   RunId,

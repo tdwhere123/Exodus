@@ -11,14 +11,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import * as ThreadLaunchService from "../../../../src/execution/threads/ThreadLaunchService.ts";
 import {
   makeThreadListPage,
   makeThreadReadQueries,
-} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+} from "../../../../src/execution/threads/management/ThreadQueryService.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";

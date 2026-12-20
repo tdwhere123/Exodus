@@ -35,9 +35,9 @@ import {
   PullRequestSharedObservation,
   makePullRequestSharedObservation,
 } from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../../../../src/execution/reactions/PullRequestSyncReactor.ts";
 import { type PullRequestTestThread } from "../../../../testkit/execution/pullRequestFixtures.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";

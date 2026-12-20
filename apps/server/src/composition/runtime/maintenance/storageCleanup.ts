@@ -30,10 +30,10 @@ import { StorageCleanup, ServerRestart } from "../../../host/diagnostics/mainten
 import * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflowService from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import * as EventSink from "../../../execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
-import * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
-import * as WorktreeBranchSync from "../../../execution/engine/threads/WorktreeBranchSync.ts";
+import * as EventSink from "../../../execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../execution/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../../execution/sessions/ProviderSessionManager.ts";
+import * as WorktreeBranchSync from "../../../execution/threads/WorktreeBranchSync.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import * as Settings from "../../../host/settings/serverSettings.ts";

@@ -22,7 +22,7 @@ import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
+import { decodeTurnItemPayload, encodeIdList } from "../../execution/projection/codecs.ts";
 import { readConversationTimelineEntriesInTx } from "../chapter/chapterStore.ts";
 import {
   buildSearchSnippet,

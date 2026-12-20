@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import {
   grantProject,
   revokeProject,

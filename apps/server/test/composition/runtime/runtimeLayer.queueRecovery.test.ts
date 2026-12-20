@@ -2,7 +2,7 @@ import {
   InternalCommandWrites,
   QueueRecoveryWrites,
 } from "../../../src/execution/kernel/writeAuthority.ts";
-import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadRetentionWrites } from "../../../src/execution/commands/thread/retention/ThreadRetention.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import { assert, it } from "@effect/vitest";
 import {
@@ -20,10 +20,10 @@ import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
 
-import { limitRecoveryCommand } from "../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { limitRecoveryCommand } from "../../../src/execution/reactions/UsageLimitRecoveryWorker.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import * as ProviderRuntimeRecoveryService from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import {
   alternateInstanceId,
   layerQueueResumeDisabledInstanceTest,

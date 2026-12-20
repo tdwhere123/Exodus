@@ -1,7 +1,7 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { ChatAttachmentId } from "@exodus/contracts/content";
 import { CommandId, EventId, MessageId, Revision } from "@exodus/contracts/protocol/identity";
@@ -19,8 +19,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as TestProviderAdapterRegistry from "../provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";

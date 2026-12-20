@@ -37,7 +37,7 @@ import { makeObservationExecution } from "../../../src/automation/delivery/obser
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
 import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";

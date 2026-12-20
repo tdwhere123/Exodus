@@ -15,7 +15,7 @@ import { ExodusRuntimeAdapter } from "../../../conversation/main/ExodusRuntimeAd
 import {
   type ClaimedRichContinuationEffect,
   RichContinuationScopeLost,
-} from "../../../execution/engine/effects/outboxEffectHandlers.ts";
+} from "../../../execution/effects/outboxEffectHandlers.ts";
 import { findViewById } from "../../../content/rich/richContentStore.ts";
 import {
   isRoomMemberActive,

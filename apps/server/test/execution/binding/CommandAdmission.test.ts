@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
-import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { OrchestrationEffectWorkerV2 } from "../../../src/execution/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import {

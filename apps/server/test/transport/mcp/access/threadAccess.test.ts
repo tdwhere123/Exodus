@@ -9,7 +9,7 @@ import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import {

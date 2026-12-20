@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 
 import * as IssueService from "../../../../../workspace/source-control/issue/IssueService.ts";
 import { mapProjectionError } from "../../../../../execution/kernel/commandErrors.ts";
-import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import { authorizeTarget } from "../../../../../access/session/McpAccess.ts";

@@ -13,8 +13,8 @@ import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
 
 import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
-import { delegatedTaskRun } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { delegatedTaskRun } from "../../../execution/policy/messages/RestartBackgroundNote.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
 import type { RemoteDelegation } from "../../../host/connection/peer/RemoteDelegation.ts";
 import {

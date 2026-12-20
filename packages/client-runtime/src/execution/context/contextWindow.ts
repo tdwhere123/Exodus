@@ -15,7 +15,7 @@ import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../../conversation/handoff/handoff.ts";
-import type { ThreadStructure, ThreadStructureTurnItem } from "../engine/projection/models.ts";
+import type { ThreadStructure, ThreadStructureTurnItem } from "../projection/models.ts";
 
 function asFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;

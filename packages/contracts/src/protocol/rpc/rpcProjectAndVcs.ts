@@ -64,7 +64,7 @@ import {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
 } from "../../workspace/source-control/git/git.ts";
-import { OrchestrationDispatchCommandError } from "../../execution/engine/orchestrationDispatch.ts";
+import { OrchestrationDispatchCommandError } from "../../execution/commands/dispatchError.ts";
 import {
   Project,
   ProjectCreateNewInput,

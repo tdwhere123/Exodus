@@ -10,7 +10,7 @@ import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExp
 import * as EnvironmentTheme from "../../../../../host/settings/environmentTheme.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 
 const Appearance = Schema.Literals(["light", "dark", "system"]);
 

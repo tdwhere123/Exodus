@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
 import { SourceAuthorization } from "../../../../../../src/access/disclosure/SourceAuthorization.ts";
-import { ThreadManagementService } from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../../../../src/execution/threads/ThreadManagementService.ts";
 import { McpInvocationContext } from "../../../../../../src/protocol/command/McpInvocationContext.ts";
 import { HandlersLayer } from "../../../../../../src/transport/mcp/access/McpToolAccess.ts";
 import { layer } from "../../../../../../src/transport/mcp/toolkits/environment/remoteHost/handlers.ts";

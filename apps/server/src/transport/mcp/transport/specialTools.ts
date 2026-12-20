@@ -14,7 +14,7 @@ import { AiError, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as DeviceService from "../../../workspace/device/service/DeviceService.ts";
 import * as HtmlRender from "../../../content/artifact/HtmlRender.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import { advertisedJsonSchema } from "../server/advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";

@@ -13,9 +13,9 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { ChapterService } from "../../../src/conversation/chapter/chapterService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { TimelineQuery } from "../../../src/conversation/timeline/timelineQuery.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import {

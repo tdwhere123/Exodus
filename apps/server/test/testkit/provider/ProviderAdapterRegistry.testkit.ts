@@ -5,12 +5,12 @@ import {
   ProviderAdapterRegistryV2,
   ProviderAdapterRegistryLookupError,
   type ProviderRuntimeEntry,
-} from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+} from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import {
   PI_PROVIDER_CAPABILITIES,
   turnScopedSelectionTransition,
 } from "../../../src/execution/provider/piCapabilities.ts";
-import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
 
 export function makeRuntimeEntryFromDriver(driver: AgentRuntimeDriver): ProviderRuntimeEntry {
   const capabilities = PI_PROVIDER_CAPABILITIES;

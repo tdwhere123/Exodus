@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import type { makeBookMcpFixture } from "../access/externalMcp.testkit.ts";
 export const target = {

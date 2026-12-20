@@ -1,12 +1,12 @@
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
+import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
 import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
 import { layerTest, modelSelection, seedProject } from "../runtimeLayer.testkit.ts";
 

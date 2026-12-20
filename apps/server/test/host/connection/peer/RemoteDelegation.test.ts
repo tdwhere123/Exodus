@@ -59,16 +59,16 @@ import {
   liveThreadShell,
 } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
-import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import { makeStopThread } from "../../../../src/execution/engine/threads/management/threadBackgroundTasks.ts";
-import { makeThreadReadQueries } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadLaunch from "../../../../src/execution/threads/ThreadLaunchService.ts";
+import { makeStopThread } from "../../../../src/execution/threads/management/threadBackgroundTasks.ts";
+import { makeThreadReadQueries } from "../../../../src/execution/threads/management/ThreadQueryService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";

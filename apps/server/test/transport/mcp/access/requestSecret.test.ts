@@ -34,7 +34,7 @@ import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { BotHistoryService } from "../../../../src/conversation/history/BotHistoryService.ts";
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";

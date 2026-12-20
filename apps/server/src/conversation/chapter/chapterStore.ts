@@ -33,7 +33,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import {
   readVisibleThreadTurnItemsInTx,
   type VisibleThreadTurnEntry,
-} from "../../execution/engine/projection/timeline/timelineIndex.ts";
+} from "../../execution/projection/timeline/timelineIndex.ts";
 
 const CHAPTER_ANCHOR_COLUMNS = `
   anchor_id,

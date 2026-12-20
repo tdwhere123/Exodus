@@ -1,4 +1,4 @@
-import { EventSinkV2 } from "../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../src/execution/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -29,7 +29,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { ProjectService } from "../../src/workspace/project/store/ProjectService.ts";
-import { runDaemonWithOptions } from "../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../src/execution/effects/EffectWorker.ts";
 import { makePiTestHarness, piTestServices } from "../testkit/pi/piTestHarness.ts";
 import { productionPiLayer } from "../testkit/execution/executionRuntime.testkit.ts";
 import * as Effect from "effect/Effect";
@@ -65,7 +65,7 @@ import {
   seedProject,
   sha256Hex,
 } from "./journeyTestkit.ts";
-import { ProjectionStoreV2 } from "../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../src/execution/projection/ProjectionStore.ts";
 
 const rev1 = Revision.make(1);
 const decodeCreateResult = Schema.decodeUnknownSync(ForkCreateResult);

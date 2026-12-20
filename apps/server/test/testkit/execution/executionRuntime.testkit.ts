@@ -26,7 +26,7 @@ import * as ServerEnvironment from "../../../src/host/connection/endpoints/Serve
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as WorkerTaskQuery from "../../../src/work/item/workerTaskQuery.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";

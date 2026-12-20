@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it, vi } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -18,16 +18,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import {
   idleCompactionNowMs,
   idleCompactionWindow,
   type IdleCompactionClockSample,
-} from "../../../src/execution/engine/policy/IdleCompaction.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as IdleCompactionService from "../../../src/execution/engine/reactions/IdleCompactionService.ts";
-import type { IdleCompactionRecord } from "../../../src/execution/engine/sessions/IdleCompactionMaintenance.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+} from "../../../src/execution/policy/IdleCompaction.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as IdleCompactionService from "../../../src/execution/reactions/IdleCompactionService.ts";
+import type { IdleCompactionRecord } from "../../../src/execution/sessions/IdleCompactionMaintenance.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";

@@ -1,6 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the immutable Pi artifact.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, GrantBotProjectCommand } from "@exodus/contracts/access";
 import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
@@ -21,8 +21,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeStopWriterRun } from "../../../src/composition/drivers/writerTakeoverStop.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";

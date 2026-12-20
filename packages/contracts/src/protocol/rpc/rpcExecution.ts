@@ -5,12 +5,12 @@ import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CommandOutputError,
-  OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2RpcSchemas,
   OrchestrationV2ThreadLaunchError,
-} from "../../execution/engine/orchestrationV2.ts";
+} from "../../execution/commands/executionRpc.ts";
+import { OrchestrationV2DispatchCommandError } from "../../execution/commands/runCommands.ts";
 import { OrchestrationGetTurnDiffError } from "../../workspace/source-control/git/checkpointDiff.ts";
 
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {

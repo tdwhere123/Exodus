@@ -15,8 +15,8 @@ import type {
   OrchestrationV2ProviderThread,
 } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
-import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

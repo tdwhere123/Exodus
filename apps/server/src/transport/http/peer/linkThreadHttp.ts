@@ -21,7 +21,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../../../platform/http/eventStreamResponse.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import * as PeerThreadReadPort from "../../../execution/engine/threads/PeerThreadReadPort.ts";
+import * as PeerThreadReadPort from "../../../execution/threads/PeerThreadReadPort.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../../ws/ws.ts";
 

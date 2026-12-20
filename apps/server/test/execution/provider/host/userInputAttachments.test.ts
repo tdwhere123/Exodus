@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
-import * as Cleanup from "../../../../src/execution/engine/reactions/ResourceCleanupService.ts";
+import * as Cleanup from "../../../../src/execution/reactions/ResourceCleanupService.ts";
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 import * as PreviewManager from "../../../../src/workspace/preview/session/Manager.ts";

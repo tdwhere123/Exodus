@@ -6,8 +6,8 @@ import { authorizeTarget } from "../../../access/session/McpAccess.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
-} from "../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
+} from "../../../execution/projection/ProjectionStore.ts";
+import * as ThreadManagement from "../../../execution/threads/ThreadManagementService.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,

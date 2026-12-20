@@ -20,20 +20,20 @@ import { RoomContextProvider } from "../../conversation/room/context/roomContext
 import { makeRoomDeliveryDispatcher } from "../../conversation/room/delivery/roomDeliveryControl.ts";
 import { SnapshotPersonaVersions } from "../../execution/binding/executionSnapshots.ts";
 import { WorkerSnapshotAccess } from "../../execution/context/turnSession.ts";
-import { makeDeleteProjectThread } from "../../execution/engine/commands/thread/ThreadDeletion.ts";
-import * as EventSink from "../../execution/engine/commit/EventSink.ts";
+import { makeDeleteProjectThread } from "../../execution/commands/thread/ThreadDeletion.ts";
+import * as EventSink from "../../execution/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../execution/kernel/ThreadCommandExecutor.ts";
-import { ContextHandoffPort } from "../../execution/engine/continuity/ContextHandoffPort.ts";
-import { OUTBOX_EFFECT_TIMEOUT } from "../../execution/engine/effects/EffectExecutor.ts";
+import { ContextHandoffPort } from "../../execution/continuity/ContextHandoffPort.ts";
+import { OUTBOX_EFFECT_TIMEOUT } from "../../execution/effects/EffectExecutor.ts";
 import {
   OutboxEffectHandlers,
   RichContinuationPort,
-} from "../../execution/engine/effects/outboxEffectHandlers.ts";
+} from "../../execution/effects/outboxEffectHandlers.ts";
 import {
   TurnStartContextParticipant,
   TurnStartSettlementParticipant,
-} from "../../execution/engine/execution/turn-start/turnStartParticipants.ts";
-import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
+} from "../../execution/runs/turn-start/turnStartParticipants.ts";
+import * as ProjectionStore from "../../execution/projection/ProjectionStore.ts";
 import { makeClearDeletedProjectOverrides } from "../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { readToolExecutionCaller } from "../../source/reader/personaAccess.ts";

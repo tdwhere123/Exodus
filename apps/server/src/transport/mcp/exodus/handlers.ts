@@ -35,7 +35,7 @@ import { ProviderRegistry } from "../../../execution/provider/registry/ProviderR
 import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectStoreV2 } from "../../../workspace/project/store/ProjectStore.ts";
 import { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 
 import { makeCallerContext } from "../access/callerContext.ts";
 import { makeRequestSecret } from "../access/requestSecret.ts";

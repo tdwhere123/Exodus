@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../execution/engine/projection/ProjectionStore.ts";
+import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../execution/projection/ProjectionStore.ts";
 import {
   bufferShellLiveStream,
   canResumeShellFrom,
@@ -29,8 +29,8 @@ import {
   skipUnchangedThreadShells,
   toShellApplicationEvent,
   type ShellApplicationEvent,
-} from "../../../execution/engine/streams/ShellStream.ts";
-import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
+} from "../../../execution/streams/ShellStream.ts";
+import { ProjectionStoreV2 } from "../../../execution/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../../../workspace/project/store/ProjectEnrichmentService.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";

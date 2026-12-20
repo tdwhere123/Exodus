@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ProviderRuntimeRecoveryService } from "../../execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import { ProviderRuntimeRecoveryService } from "../../execution/reactions/ProviderRuntimeRecoveryService.ts";
 import { LifecycleService } from "../../bot/lifecycle/lifecycleService.ts";
 import { RoomRecoveryService } from "../../conversation/room/recovery/roomRecoveryService.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../automation/delivery/observationRecovery.ts";

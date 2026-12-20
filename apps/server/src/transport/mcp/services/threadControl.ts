@@ -11,9 +11,9 @@ import {
 } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 
-import { runOutcome } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
-import type * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
+import { runOutcome } from "../../../execution/policy/messages/RestartBackgroundNote.ts";
+import type * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../../../execution/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import {
   type McpInvocationScope,

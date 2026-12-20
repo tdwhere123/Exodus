@@ -44,11 +44,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ProviderRecovery from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { createProjectGrantRequestInTx } from "../../../src/access/project-grants/projectGrantRequestStore.ts";

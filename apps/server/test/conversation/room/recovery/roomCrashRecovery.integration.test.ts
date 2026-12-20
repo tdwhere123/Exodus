@@ -15,7 +15,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ProviderRuntimeRecoveryService } from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import { ProviderRuntimeRecoveryService } from "../../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import {
   admitRoomMessage,
   readRoomCommandReplay,

@@ -22,7 +22,7 @@ import {
   MainPromoteQueuedItemToSteerCommand,
   MainSendCommand,
 } from "@exodus/contracts/conversation";
-import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -37,9 +37,9 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";

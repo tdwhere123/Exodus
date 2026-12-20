@@ -2,7 +2,7 @@ import {
   DelegatedTaskRequests,
   InternalCommandWrites,
 } from "../../../src/execution/kernel/writeAuthority.ts";
-import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadRetentionWrites } from "../../../src/execution/commands/thread/retention/ThreadRetention.ts";
 import { liveCommittedEvents } from "../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -41,21 +41,21 @@ import * as TestClock from "effect/testing/TestClock";
 import type {
   ProviderAdapterV2RollbackThreadInput,
   ProviderAdapterV2SessionRuntime,
-} from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+} from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
 
-import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
+import * as ProviderEventIngestor from "../../../src/execution/commit/ProviderEventIngestor.ts";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import { DispatchTargetProject } from "../../../src/execution/kernel/commandScope.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
-import { ROLLBACK_FAILED_MESSAGE } from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { ROLLBACK_FAILED_MESSAGE } from "../../../src/execution/checkpoints/CheckpointRollbackService.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import * as ProviderRuntimeRecoveryService from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as DelegatedTaskQuestionReactor from "../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
+import * as DelegatedTaskQuestionReactor from "../../../src/execution/reactions/DelegatedTaskQuestionReactor.ts";
 import { driver, layerTest, modelSelection, seedProject } from "./runtimeLayer.testkit.ts";
 
 it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {

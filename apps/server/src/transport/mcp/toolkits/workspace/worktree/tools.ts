@@ -13,7 +13,7 @@ import {
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";

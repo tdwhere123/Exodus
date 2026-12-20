@@ -11,7 +11,7 @@ import {
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
 import { readManagedSkillFile } from "../../../execution/binding/skillResolution.ts";
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
 import {
   hiddenFromOutsideClients,
   McpInvocationContext,

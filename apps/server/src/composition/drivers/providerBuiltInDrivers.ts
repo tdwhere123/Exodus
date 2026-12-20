@@ -13,8 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 
-import { StrictForkCutProvider } from "../../execution/engine/continuity/StrictForkCutProvider.ts";
-import { ProviderAdapterProtocolError } from "../../execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import { StrictForkCutProvider } from "../../execution/continuity/StrictForkCutProvider.ts";
+import { ProviderAdapterProtocolError } from "../../execution/policy/runtime/providerRuntimeErrors.ts";
 import {
   ProviderDriversRef,
   UsageDriversRef,

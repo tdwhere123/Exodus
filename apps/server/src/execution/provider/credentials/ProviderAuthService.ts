@@ -12,8 +12,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 
-import * as ProviderSessionManager from "../../engine/sessions/ProviderSessionManager.ts";
-import * as ProjectionStore from "../../engine/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
+import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "../registry/ProviderInstanceRegistry.ts";
 import type { ProviderAuthController } from "@exodus/provider-core/server/auth";
 

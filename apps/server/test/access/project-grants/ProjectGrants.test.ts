@@ -20,9 +20,9 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import {
   botId,
   grantProject,

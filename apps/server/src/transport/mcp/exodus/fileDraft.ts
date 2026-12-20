@@ -12,7 +12,7 @@ import {
   FileDraftToolName,
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
 import { readBotById } from "../../../bot/identity/botStore.ts";
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
 import {
   McpInvocationContext,
   hiddenFromOutsideClients,

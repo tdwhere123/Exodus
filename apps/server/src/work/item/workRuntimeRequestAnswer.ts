@@ -7,11 +7,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { isIdenticalResolvedReplay } from "../../execution/engine/commands/thread/runtimeRequests.ts";
+import { isIdenticalResolvedReplay } from "../../execution/commands/thread/runtimeRequests.ts";
 import {
   decodeRuntimeRequestPayload,
   decodeTurnItemPayload,
-} from "../../execution/engine/projection/codecs.ts";
+} from "../../execution/projection/codecs.ts";
 import { nativeDispatchCommandId } from "../../protocol/command/DispatchEffect.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 

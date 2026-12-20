@@ -1,4 +1,4 @@
-import { isProviderSignOutPrompt } from "../../../../../execution/engine/policy/CommandPolicy.ts";
+import { isProviderSignOutPrompt } from "../../../../../execution/policy/CommandPolicy.ts";
 import {
   ThreadId,
   type CommandId,
@@ -38,17 +38,17 @@ import {
   RuntimeRequestBotActor,
 } from "../../../../../execution/binding/executionDispatch.ts";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
-import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
 import {
   isThreadOrganizationWrite,
   type ThreadOrganizationWrite,
-} from "../../../../../execution/engine/commands/thread/threadOrganization.ts";
+} from "../../../../../execution/commands/thread/threadOrganization.ts";
 import {
   isThreadRetentionCommand,
   type ThreadRetentionCommand,
-} from "../../../../../execution/engine/commands/thread/retention/ThreadRetention.ts";
-import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
-import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
+} from "../../../../../execution/commands/thread/retention/ThreadRetention.ts";
+import type * as ThreadManagement from "../../../../../execution/threads/ThreadManagementService.ts";
+import * as ThreadSearch from "../../../../../execution/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/kernel/queue/queueOrder.ts";
 import { ThreadToolkit } from "./tools.ts";
 

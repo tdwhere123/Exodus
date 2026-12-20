@@ -1,0 +1,301 @@
+import * as Schema from "effect/Schema";
+
+import {
+  CommandId,
+  MessageId,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "../../protocol/identity/baseSchemas.ts";
+import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
+import {
+  OrchestrationGetTurnDiffInput,
+  OrchestrationGetTurnDiffResult,
+} from "../../workspace/source-control/git/checkpointDiff.ts";
+import { OrchestrationMessageContext } from "../../content/attachment/composerContext.ts";
+import { ModelSelection } from "../provider/modelSelection.ts";
+import {
+  OrchestrationV2DelegationCommandMembers,
+  OrchestrationV2DelegationInternalCommandMembers,
+} from "../records/delegation.ts";
+import {
+  OrchestrationV2DispatchCommandResult,
+  OrchestrationV2ExecutionCommandMembers,
+  OrchestrationV2ExecutionInternalCommandMembers,
+} from "./runCommands.ts";
+import {
+  OrchestrationV2CreationSource,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+} from "../records/primitives.ts";
+import {
+  OrchestrationV2ArchivedShellSnapshot,
+  OrchestrationV2OlderSettledCursor,
+  OrchestrationV2OlderSettledThreadsPage,
+  OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadFamily,
+  OrchestrationV2ThreadLaunchResult,
+  OrchestrationV2ThreadStreamItem,
+} from "../projection/threadProjection.ts";
+import {
+  OrchestrationV2ThreadCommandMembers,
+  OrchestrationV2ThreadInternalCommandMembers,
+} from "./threadCommands.ts";
+import { OrchestrationV2TurnItem } from "../records/timeline.ts";
+import { ProviderInteractionMode, RuntimeMode } from "../provider/providerPolicy.ts";
+
+export const OrchestrationV2Command = Schema.Union([
+  ...OrchestrationV2ThreadCommandMembers,
+  ...OrchestrationV2ExecutionCommandMembers,
+  ...OrchestrationV2DelegationCommandMembers,
+]);
+export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
+
+// Excluded from dispatchCommand so only the server can send these.
+const OrchestrationV2InternalCommand = Schema.Union([
+  ...OrchestrationV2ThreadInternalCommandMembers,
+  ...OrchestrationV2ExecutionInternalCommandMembers,
+  ...OrchestrationV2DelegationInternalCommandMembers,
+]);
+export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;
+
+export type OrchestrationV2ServerCommand = OrchestrationV2Command | OrchestrationV2InternalCommand;
+
+export const ORCHESTRATION_V2_WS_METHODS = {
+  dispatchCommand: "orchestration.dispatchCommand",
+  getTurnDiff: "orchestration.getTurnDiff",
+  getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
+  getThreadFamily: "orchestration.getThreadFamily",
+  getOlderSettledThreads: "orchestration.getOlderSettledThreads",
+  getTurnItem: "orchestration.getTurnItem",
+  launchThread: "orchestration.launchThread",
+  subscribeShell: "orchestration.subscribeShell",
+  subscribeThread: "orchestration.subscribeThread",
+  subscribeCommandOutput: "orchestration.subscribeCommandOutput",
+} as const;
+
+export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
+  threadId: ThreadId,
+  itemId: TurnItemId,
+});
+export type OrchestrationV2SubscribeCommandOutputInput =
+  typeof OrchestrationV2SubscribeCommandOutputInput.Type;
+
+/** Unpersisted stream for expanded rows: replace resets the bounded tail, append extends it, and running:false ends it.
+ * Feed both through @exodus/shared/terminalOutput appendTerminalOutput to preserve cursor and style escapes. */
+export const OrchestrationV2CommandOutputFrame = Schema.Struct({
+  kind: Schema.Literals(["replace", "append"]),
+  text: Schema.String,
+  /** Earlier output was dropped to keep the tail bounded. */
+  truncated: Schema.Boolean,
+  running: Schema.Boolean,
+});
+export type OrchestrationV2CommandOutputFrame = typeof OrchestrationV2CommandOutputFrame.Type;
+
+export class OrchestrationV2CommandOutputError extends Schema.TaggedError<OrchestrationV2CommandOutputError>()(
+  "OrchestrationV2CommandOutputError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
+  commandId: CommandId,
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+  threadId: Schema.optional(ThreadId),
+  reuseExistingThread: Schema.optional(Schema.Boolean),
+  projectId: ProjectId,
+  title: TrimmedNonEmptyString,
+  generateTitle: Schema.optional(Schema.Boolean),
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  initialMessage: Schema.optional(
+    Schema.Struct({
+      messageId: Schema.optional(MessageId),
+      text: Schema.String,
+      context: Schema.optional(OrchestrationMessageContext),
+      attachments: Schema.Array(ChatAttachment),
+    }),
+  ),
+});
+export type OrchestrationV2ThreadLaunchInput = typeof OrchestrationV2ThreadLaunchInput.Type;
+
+export const OrchestrationV2SubscribeShellInput = Schema.Struct({
+  afterSequence: Schema.optionalKey(NonNegativeInt),
+  /**
+   * With `afterSequence`, a gap the server cannot replay answers `snapshot-required` instead of
+   * a socket snapshot, which clients without transport compression download over gzip HTTP.
+   */
+  httpSnapshotFallback: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The `projectIdentities` of the HTTP snapshot whose cursor is `afterSequence`, when the client
+   * changed nothing since. A resume that still has the same identities does not resend them.
+   */
+  knownProjectIdentities: Schema.optionalKey(Schema.String),
+  requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Snapshots leave out idle subagent children; read them with `getThreadFamily`. Send only to
+   * servers that advertise `shellThreadFamilies`.
+   */
+  omitIdleSubagents: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Snapshots leave out older settled threads and count them in `olderSettled`; read them with
+   * `getOlderSettledThreads`. Send only to servers that advertise `shellOlderSettled`.
+   */
+  omitOlderSettled: Schema.optionalKey(Schema.Boolean),
+});
+export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
+
+export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type OrchestrationV2GetThreadFamilyInput = typeof OrchestrationV2GetThreadFamilyInput.Type;
+
+export const OrchestrationV2GetOlderSettledThreadsInput = Schema.Struct({
+  before: OrchestrationV2OlderSettledCursor,
+  /** Every project when absent. */
+  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+  /** 0 reads only the counts. */
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 })),
+});
+export type OrchestrationV2GetOlderSettledThreadsInput =
+  typeof OrchestrationV2GetOlderSettledThreadsInput.Type;
+
+export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  afterSequence: Schema.optionalKey(NonNegativeInt),
+});
+export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
+
+export class OrchestrationV2GetThreadProjectionError extends Schema.TaggedError<OrchestrationV2GetThreadProjectionError>()(
+  "OrchestrationV2GetThreadProjectionError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export class OrchestrationV2GetShellSnapshotError extends Schema.TaggedError<OrchestrationV2GetShellSnapshotError>()(
+  "OrchestrationV2GetShellSnapshotError",
+  {
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<OrchestrationV2ThreadLaunchError>()(
+  "OrchestrationV2ThreadLaunchError",
+  {
+    commandId: CommandId,
+    projectId: ProjectId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export const OrchestrationV2GetTurnItemInput = Schema.Struct({
+  threadId: ThreadId,
+  itemId: TurnItemId,
+  revision: Schema.optional(Schema.String),
+});
+export type OrchestrationV2GetTurnItemInput = typeof OrchestrationV2GetTurnItemInput.Type;
+
+export const OrchestrationV2GetTurnItemResult = Schema.Struct({
+  item: Schema.NullOr(OrchestrationV2TurnItem),
+});
+export type OrchestrationV2GetTurnItemResult = typeof OrchestrationV2GetTurnItemResult.Type;
+
+export const OrchestrationV2RpcSchemas = {
+  dispatchCommand: {
+    input: OrchestrationV2Command,
+    output: OrchestrationV2DispatchCommandResult,
+  },
+  getTurnDiff: {
+    input: OrchestrationGetTurnDiffInput,
+    output: OrchestrationGetTurnDiffResult,
+  },
+  getArchivedShellSnapshot: {
+    input: Schema.Struct({}),
+    output: OrchestrationV2ArchivedShellSnapshot,
+  },
+  getThreadFamily: {
+    input: OrchestrationV2GetThreadFamilyInput,
+    output: OrchestrationV2ThreadFamily,
+  },
+  getOlderSettledThreads: {
+    input: OrchestrationV2GetOlderSettledThreadsInput,
+    output: OrchestrationV2OlderSettledThreadsPage,
+  },
+  getTurnItem: {
+    input: OrchestrationV2GetTurnItemInput,
+    output: OrchestrationV2GetTurnItemResult,
+  },
+  launchThread: {
+    input: OrchestrationV2ThreadLaunchInput,
+    output: OrchestrationV2ThreadLaunchResult,
+  },
+  subscribeShell: {
+    input: OrchestrationV2SubscribeShellInput,
+    output: OrchestrationV2ShellStreamItem,
+  },
+  subscribeThread: {
+    input: OrchestrationV2SubscribeThreadInput,
+    output: OrchestrationV2ThreadStreamItem,
+  },
+  subscribeCommandOutput: {
+    input: OrchestrationV2SubscribeCommandOutputInput,
+    output: OrchestrationV2CommandOutputFrame,
+  },
+} as const;
+
+export const ProviderReplayEntry = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("expect_outbound"),
+    label: Schema.optional(TrimmedNonEmptyString),
+    frame: Schema.Unknown,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("emit_inbound"),
+    label: Schema.optional(TrimmedNonEmptyString),
+    frame: Schema.Unknown,
+    afterMs: Schema.optional(NonNegativeInt),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("runtime_exit"),
+    status: Schema.Literals(["success", "error", "cancelled"]),
+    error: Schema.optional(Schema.Unknown),
+  }),
+]);
+export type ProviderReplayEntry = typeof ProviderReplayEntry.Type;
+
+export const ProviderReplayTranscript = Schema.Struct({
+  provider: TrimmedNonEmptyString,
+  protocol: TrimmedNonEmptyString,
+  version: TrimmedNonEmptyString,
+  scenario: TrimmedNonEmptyString,
+  metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  entries: Schema.Array(ProviderReplayEntry),
+});
+export type ProviderReplayTranscript = typeof ProviderReplayTranscript.Type;
+
+export const ProviderReplayTranscriptHeader = Schema.Struct({
+  type: Schema.Literal("transcript_start"),
+  provider: TrimmedNonEmptyString,
+  protocol: TrimmedNonEmptyString,
+  version: TrimmedNonEmptyString,
+  scenario: TrimmedNonEmptyString,
+  metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+});
+export type ProviderReplayTranscriptHeader = typeof ProviderReplayTranscriptHeader.Type;
+
+export const ProviderReplayNdjsonRecord = Schema.Union([
+  ProviderReplayTranscriptHeader,
+  ProviderReplayEntry,
+]);
+export type ProviderReplayNdjsonRecord = typeof ProviderReplayNdjsonRecord.Type;

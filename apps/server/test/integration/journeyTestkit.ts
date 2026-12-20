@@ -52,7 +52,7 @@ import type { OrchestratorV2DispatchResult } from "../../src/execution/kernel/wr
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";
-import * as EventSink from "../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../src/execution/commit/EventSink.ts";
 import * as CommandReceiptStore from "../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../src/execution/outbox/EffectOutbox.ts";
 import * as TurnItemPositionStore from "../../src/execution/kernel/TurnItemPositionStore.ts";
@@ -60,9 +60,9 @@ import * as ProjectStore from "../../src/workspace/project/store/ProjectStore.ts
 import * as TaskFolderStore from "../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../../src/workspace/files/fs/WorkspaceFolders.ts";
 import * as RuntimePolicy from "../../src/execution/binding/executionStart.ts";
-import * as ProjectionStore from "../../src/execution/engine/projection/ProjectionStore.ts";
-import { ProviderRuntimeRecoveryService } from "../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import { ThreadManagementService } from "../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectionStore from "../../src/execution/projection/ProjectionStore.ts";
+import { ProviderRuntimeRecoveryService } from "../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import { ThreadManagementService } from "../../src/execution/threads/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../src/platform/sqlite/Sqlite.ts";
 import { ManagedProjectFolders } from "../../src/workspace/project/store/ManagedProjectFolders.ts";

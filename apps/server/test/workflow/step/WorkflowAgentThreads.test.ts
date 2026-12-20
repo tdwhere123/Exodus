@@ -35,7 +35,7 @@ import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
-import { makeBindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import { makeBindingSend } from "../../../src/execution/commands/dispatch/bindingSend.ts";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
@@ -49,9 +49,9 @@ import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStor
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
 import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
-import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import { ThreadLaunchService } from "../../../src/execution/threads/ThreadLaunchService.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
-import { WorkflowThreadPort } from "../../../src/execution/engine/threads/WorkflowThreadPort.ts";
+import { WorkflowThreadPort } from "../../../src/execution/threads/WorkflowThreadPort.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";

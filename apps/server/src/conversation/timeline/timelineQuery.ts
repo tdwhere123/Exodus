@@ -31,8 +31,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { readTimelineBotBatchCards } from "../../bot/identity/botBatchRead.ts";
-import { projectTurnItemForWire } from "../../execution/engine/history/WireProjection.ts";
-import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
+import { projectTurnItemForWire } from "../../execution/history/WireProjection.ts";
+import { decodeTurnItemPayload, encodeIdList } from "../../execution/projection/codecs.ts";
 import {
   readChapterAnchorByIdInTx,
   readConversationAnchorsInTx,

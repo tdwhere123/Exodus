@@ -27,8 +27,8 @@ const [Effect, Layer, Stream, Platform, Sqlite, Events, Projection, EventSink, W
     mod("@effect/platform-node/NodeServices"),
     src("platform/sqlite/Sqlite.ts"),
     src("platform/sqlite/OrchestrationEventStore.ts"),
-    src("execution/engine/projection/ProjectionStore.ts"),
-    src("execution/engine/commit/EventSink.ts"),
+    src("execution/projection/ProjectionStore.ts"),
+    src("execution/commit/EventSink.ts"),
     src("transport/ws/streams/threadStreams.ts"),
   ]);
 await src("composition/startup/migrations/Migrations.ts");
@@ -75,7 +75,7 @@ const source = Object.fromEntries(
   [
     "pins.json",
     "apps/server/src/transport/ws/streams/threadStreams.ts",
-    "apps/server/src/execution/engine/projection/ProjectionStore.ts",
+    "apps/server/src/execution/projection/ProjectionStore.ts",
     "packages/client-runtime/src/execution/threadStream.ts",
   ].map((f) => [
     f,

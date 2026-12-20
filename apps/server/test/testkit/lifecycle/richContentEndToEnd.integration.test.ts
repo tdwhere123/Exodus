@@ -34,7 +34,7 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
-import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
 import type { SourceResourceMetadata } from "@exodus/contracts/source";
@@ -89,17 +89,17 @@ import {
   HtmlRenderToolkit,
   RICH_CONTENT_CHANNEL_SELECTION,
 } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
-import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import {
   ProjectionStoreV2,
   layer as layerProjections,
-} from "../../../src/execution/engine/projection/ProjectionStore.ts";
+} from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import { ProviderAdapterRegistryV2 } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import { ThreadIssueService } from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
-import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadLaunchService } from "../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";

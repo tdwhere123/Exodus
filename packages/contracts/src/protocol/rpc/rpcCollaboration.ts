@@ -29,10 +29,8 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "../../workspace/source-control/issue/issue.ts";
-import {
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2ThreadHistoryPage,
-} from "../../execution/engine/orchestrationV2.ts";
+import { OrchestrationV2RpcSchemas } from "../../execution/commands/executionRpc.ts";
+import { OrchestrationV2ThreadHistoryPage } from "../../execution/projection/threadProjection.ts";
 import {
   PeerLink,
   PeerLinkClientPairingInput,

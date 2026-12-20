@@ -7,7 +7,7 @@ import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
 } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
 // Some models return text written before a tool call only as a short summary; tool input arrives intact.

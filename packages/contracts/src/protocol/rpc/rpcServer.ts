@@ -13,7 +13,7 @@ import {
   GoogleSignInResult,
   GoogleSignOutResult,
 } from "../../host/connection/googleProfile.ts";
-import { ClientActivityReportInput } from "../../execution/engine/background.ts";
+import { ClientActivityReportInput } from "../../execution/records/background.ts";
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { KeybindingsConfigError } from "../../content/attachment/keybindings.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "../identity/providerInstance.ts";

@@ -37,7 +37,7 @@ import { drainAutomationFeed } from "../../../../src/automation/delivery/automat
 import { makeObservationExecution } from "../../../../src/automation/delivery/observationExecution.ts";
 import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
 import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
@@ -56,7 +56,7 @@ import { operatorPrincipal } from "../../../access/session/Authorization.testkit
 import { grantObservationWorker } from "../../../automation/delivery/observationWorker.testkit.ts";
 import { productionPiLayer } from "../../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 
 const model = "local-contract/baseline";
 

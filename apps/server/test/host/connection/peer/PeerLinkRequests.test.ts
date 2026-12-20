@@ -3,7 +3,7 @@ import {
   InternalCommandWrites,
 } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { mcpClientScopes } from "@exodus/contracts/access";
-import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadRetentionWrites } from "../../../../src/execution/commands/thread/retention/ThreadRetention.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -46,13 +46,13 @@ import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServ
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";
 
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -60,7 +60,7 @@ import * as ProviderRegistry from "../../../../src/execution/provider/registry/P
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import * as ThreadLaunch from "../../../../src/execution/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";

@@ -36,11 +36,11 @@ import { layerTaskFoldersWithGit } from "../../../workspace/files/fs/TaskFolders
 import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflowService from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as Settings from "../../../../src/host/settings/serverSettings.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 
 import { ServerActivation } from "../../../../src/platform/lifecycle/serverActivation.ts";

@@ -12,8 +12,8 @@ import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthor
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeWorkLocationCommands } from "../../../src/conversation/location/workLocationCommands.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";

@@ -6,7 +6,7 @@ import {
   EventSinkV2,
   liveDomainEvents,
   type EventSinkV2Error,
-} from "../../../src/execution/engine/commit/EventSink.ts";
+} from "../../../src/execution/commit/EventSink.ts";
 
 /** Supply an already-committed tail to reactor tests; SQLite contracts are covered by EventSink tests. */
 export const layerLiveDomainEventFixture = (

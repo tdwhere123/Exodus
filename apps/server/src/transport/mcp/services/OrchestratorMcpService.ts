@@ -21,8 +21,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import {
   advertisedModel,
   withWorkspaceModels,

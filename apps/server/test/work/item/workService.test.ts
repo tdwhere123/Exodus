@@ -65,7 +65,7 @@ import {
 import { OrchestratorDispatchError } from "../../../src/execution/kernel/commandErrors.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
-import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/threads/ThreadManagementService.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";

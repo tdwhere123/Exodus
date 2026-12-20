@@ -1,4 +1,4 @@
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 import { cancelWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";

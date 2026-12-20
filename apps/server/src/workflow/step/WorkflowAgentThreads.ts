@@ -26,7 +26,7 @@ import { WorkService } from "../../work/item/workService.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
-import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThreadPort.ts";
+import * as WorkflowThreadPort from "../../execution/threads/WorkflowThreadPort.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
 import { isProjectPath } from "../definition/options.ts";

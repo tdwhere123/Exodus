@@ -25,23 +25,23 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
   THREAD_HISTORY_PAGE_POLICY,
   OLDER_THREAD_USER_TURN_LIMIT,
-} from "../../../execution/engine/history/threadHistoryPaging.ts";
+} from "../../../execution/history/threadHistoryPaging.ts";
 import {
   ProjectionStoreV2,
   ProjectionStoreThreadNotFoundError,
-} from "../../../execution/engine/projection/ProjectionStore.ts";
+} from "../../../execution/projection/ProjectionStore.ts";
 import {
   makeThreadTranscriptQuery,
   ThreadTranscriptTooLargeError,
-} from "../../../execution/engine/threads/ThreadHistory.ts";
+} from "../../../execution/threads/ThreadHistory.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import {
   loadShellUnlessResumable,
   loadSubscriberShellSnapshot,
   projectIdentitiesDigest,
-} from "../../../execution/engine/streams/ShellStream.ts";
-import { boundedSnapshotResponseFields } from "../../../execution/engine/streams/ThreadStream.ts";
-import { projectThreadProjectionForWire } from "../../../execution/engine/history/WireProjection.ts";
+} from "../../../execution/streams/ShellStream.ts";
+import { boundedSnapshotResponseFields } from "../../../execution/streams/ThreadStream.ts";
+import { projectThreadProjectionForWire } from "../../../execution/history/WireProjection.ts";
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 

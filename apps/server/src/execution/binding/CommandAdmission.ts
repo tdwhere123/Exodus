@@ -21,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as EffectOutbox from "../outbox/EffectOutbox.ts";
-import type { EventSinkV2Shape } from "../engine/commit/EventSink.ts";
+import type { EventSinkV2Shape } from "../commit/EventSink.ts";
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   fingerprintRequest,

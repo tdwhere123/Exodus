@@ -15,7 +15,7 @@ import * as ServerSecretStore from "../../../../../access/secrets/ServerSecretSt
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";
 import * as DocumentText from "../../../../../content/attachment/DocumentText.ts";
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
 const shared = {

@@ -6,8 +6,8 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 
 import * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
-import { threadHasQueuedTurnStart } from "../../../execution/engine/reactions/ThreadSettlementService.ts";
-import { MAX_OVERDUE_ARM_MS } from "../../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
+import { threadHasQueuedTurnStart } from "../../../execution/reactions/ThreadSettlementService.ts";
+import { MAX_OVERDUE_ARM_MS } from "../../../execution/reactions/UsageLimitRecoveryWorker.ts";
 
 export const DAY_MS = 86_400_000;
 /** Give settle scripts time to open terminals that protect the worktree. */

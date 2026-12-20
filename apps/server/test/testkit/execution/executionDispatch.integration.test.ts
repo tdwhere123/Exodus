@@ -1,7 +1,7 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics nodeBuiltinImport:off - suite registration verifies the artifact path synchronously.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -32,13 +32,13 @@ import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as TestProviderAdapterRegistry from "../provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../src/protocol/command/McpInvocationContext.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import {
   grantProject,
   mainCaller,

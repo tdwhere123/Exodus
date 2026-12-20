@@ -24,7 +24,7 @@ import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as NativeAppIconResolver from "../../../../src/content/media/NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "../../../../src/content/media/WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { RESTRICTED_ASSET_CSP } from "../../../../src/transport/http/routes/assetResponseHeaders.ts";
 import * as ServerHttp from "../../../../src/transport/http/routes/http.ts";

@@ -35,7 +35,7 @@ import {
   associateExecutionRun,
   readExecutionSnapshot,
 } from "../../src/execution/binding/executionSnapshots.ts";
-import { ThreadManagementService } from "../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../src/execution/threads/ThreadManagementService.ts";
 import { ServerConfig } from "../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../src/transport/mcp/server/McpHttpServer.ts";
 import * as WorkspaceFileSystem from "../../src/workspace/files/fs/WorkspaceFileSystem.ts";

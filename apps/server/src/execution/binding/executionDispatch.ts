@@ -42,12 +42,12 @@ export const workerOverrideMessageId = (commandId: CommandId) =>
 export type RuntimeRequestResponseActor = "user" | "agent" | "system";
 
 export const RuntimeRequestActor = Context.Reference<RuntimeRequestResponseActor>(
-  "@exodus/server/execution/engine/commands/thread/runtimeRequests/RuntimeRequestActor",
+  "@exodus/server/execution/commands/thread/runtimeRequests/RuntimeRequestActor",
   { defaultValue: () => "user" },
 );
 
 export const RuntimeRequestBotActor = Context.Reference<ExecutionCallerContext | undefined>(
-  "@exodus/server/execution/engine/commands/thread/runtimeRequests/RuntimeRequestBotActor",
+  "@exodus/server/execution/commands/thread/runtimeRequests/RuntimeRequestBotActor",
   { defaultValue: () => undefined },
 );
 

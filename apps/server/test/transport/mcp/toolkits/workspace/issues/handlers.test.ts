@@ -1,4 +1,4 @@
-import { ProjectionStoreV2 } from "../../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../../../src/execution/projection/ProjectionStore.ts";
 import {
   EnvironmentId,
   ProjectId,

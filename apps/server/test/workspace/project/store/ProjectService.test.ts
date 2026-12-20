@@ -30,9 +30,9 @@ import {
   orchestrationCommandDuration,
   orchestrationCommandsTotal,
 } from "../../../../src/platform/observability/Metrics.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import { workbenchFolder } from "../../../../src/workspace/project/workbenchFolder.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as RuntimeLayer from "../../../../src/composition/runtime/runtimeLayer.ts";

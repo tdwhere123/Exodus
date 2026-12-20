@@ -6,18 +6,18 @@ import type { WorkspaceThreadSnapshot } from "../../../src/workspace/project/sto
 import {
   ThreadRetentionWrites,
   isThreadRetentionCommand,
-} from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
-import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
+} from "../../../src/execution/commands/thread/retention/ThreadRetention.ts";
+import { ThreadTitleWrites } from "../../../src/execution/commands/title/threadTitle.ts";
 import {
   mapProjectionError,
   shellProjectionError,
 } from "../../../src/execution/kernel/commandErrors.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import {
   ThreadOrganizationWrites,
   isThreadOrganizationWrite,
-} from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+} from "../../../src/execution/commands/thread/threadOrganization.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -45,7 +45,7 @@ import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import {
   ThreadLinkWrites,
   isThreadLinkMutation,
-} from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+} from "../../../src/execution/commands/thread/threadLinks.ts";
 import type { RecordedCommandOutput } from "./CommandOutputRecorder.ts";
 import type { ProviderReplayGate } from "@exodus/provider-testing/replayGate";
 

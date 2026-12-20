@@ -46,18 +46,18 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { ProviderRuntimeRecoveryService } from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { ProviderRuntimeRecoveryService } from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import {
   ExecutionOutbox,
   layer as effectOutboxLayer,
 } from "../../../src/execution/outbox/EffectOutbox.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import { RuntimeRequestActor } from "../../../src/execution/engine/commands/thread/runtimeRequests.ts";
+import { RuntimeRequestActor } from "../../../src/execution/commands/thread/runtimeRequests.ts";
 import {
   OrchestrationEffectWorkerV2,
   runDaemonWithOptions,
-} from "../../../src/execution/engine/effects/EffectWorker.ts";
+} from "../../../src/execution/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
@@ -91,7 +91,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 

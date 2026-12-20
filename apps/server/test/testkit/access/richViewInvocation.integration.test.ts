@@ -13,7 +13,7 @@ import { layerRichContentSources } from "../../../src/composition/runtime/runtim
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import {
   grantProject,

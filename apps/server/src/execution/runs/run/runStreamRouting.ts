@@ -1,0 +1,270 @@
+import type { TurnItemId, ProviderTurnId } from "@exodus/contracts/protocol/identity";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
+import type { RuntimeRunEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { DeliveredRuntimeEvent } from "../../policy/messages/assistantStreaming.ts";
+import { runtimeContentIdentity } from "../../provider/runtimeIdentity.ts";
+import { routeProviderEvent } from "../providerEventRouting.ts";
+import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
+import type { initializeRunStream } from "./runStreamLifecycle.ts";
+import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
+
+export const makeRunStreamRouting = Effect.fnUntraced(function* ({
+  scope,
+  providerEventIngestor,
+  idAllocator,
+  previewAgentActivity,
+  turnItemPositions,
+  threadCommands,
+  terminalEvent,
+  latestTurnItemOrdinal,
+  latestProviderThread,
+  latestRootProviderTurn,
+  routeIdentity,
+  eventRouting,
+  rootRunFinalized,
+  assistantStreaming,
+  finalizeRootRun,
+  trackBackgroundToolLifecycle,
+  streamState,
+  input,
+}: Pick<
+  Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>,
+  | "scope"
+  | "providerEventIngestor"
+  | "idAllocator"
+  | "previewAgentActivity"
+  | "turnItemPositions"
+  | "threadCommands"
+> &
+  Pick<
+    Effect.Success<ReturnType<typeof initializeRunStream>>,
+    | "terminalEvent"
+    | "latestTurnItemOrdinal"
+    | "latestProviderThread"
+    | "latestRootProviderTurn"
+    | "routeIdentity"
+    | "eventRouting"
+    | "rootRunFinalized"
+    | "assistantStreaming"
+    | "finalizeRootRun"
+    | "trackBackgroundToolLifecycle"
+    | "streamState"
+  > & { readonly input: RunExecutionServiceV2StartRootRunInput }) {
+  // Held text writes nothing, so its item would take a position only
+  // when finally written, behind every item that began after it.
+  const reservedHeldTurnItemIds = new Set<TurnItemId>();
+  // Ends once the root turn settles. Background commands such
+  // as a dev server keep this consumer alive afterwards and must not pin preview focus.
+  const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
+  // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
+  const routeEvent = Effect.fnUntraced(function* (event: RuntimeRunEvent) {
+    const previous = yield* Ref.get(eventRouting);
+    const [accepted, routing] = routeProviderEvent(event, routeIdentity, previous);
+    if (routing !== previous) yield* Ref.set(eventRouting, routing);
+    return { event, accepted };
+  });
+  // Per-event ingestion avoids adding a span for every provider snapshot.
+  const ingestDelivered = Effect.fnUntraced(function* (event: DeliveredRuntimeEvent) {
+    const isRootProviderThreadUpdate =
+      event.type === "turn.settled" &&
+      event.origin === "native" &&
+      event.providerThread.id === input.providerThread.id;
+    const storedEvents = yield* providerEventIngestor.ingestNormalized({
+      providerSessionId: input.providerSessionId,
+      providerInstanceId: input.run.providerInstanceId,
+      threadId: input.run.threadId,
+      runId: input.run.id,
+      nodeId: input.rootNode.id,
+      event,
+      ...(isRootProviderThreadUpdate ||
+      ((event.type === "interaction.requested" || event.type === "turn.admitted") &&
+        event.threadId === input.run.threadId)
+        ? {
+            writeIfRunCurrent: {
+              runId: input.run.id,
+              activeAttemptId: input.attempt.id,
+              expectedStatus: "running" as const,
+            },
+          }
+        : {}),
+    });
+    for (const { event: committed } of storedEvents) {
+      if (
+        committed.type === "provider-turn.updated" &&
+        committed.payload.runAttemptId === input.attempt.id &&
+        committed.payload.providerThreadId === input.providerThread.id
+      ) {
+        yield* Ref.set(latestRootProviderTurn, committed.payload);
+      }
+      if (
+        committed.type === "provider-thread.updated" &&
+        committed.payload.id === input.providerThread.id
+      ) {
+        yield* Ref.set(latestProviderThread, committed.payload);
+      }
+      if (committed.type === "turn-item.updated")
+        yield* trackBackgroundToolLifecycle(committed.payload);
+    }
+    return storedEvents.length;
+  });
+  // The timer wakes the consumer so flushes remain ordered with runtime events.
+  const idleFlushTicks = yield* Queue.dropping<{
+    readonly type: "idle_flush";
+    readonly at: number;
+  }>(1);
+  let idleFlushWake: { readonly at: number; readonly fiber: Fiber.Fiber<void> } | undefined;
+  const scheduleIdleFlush = Effect.suspend(() => {
+    const at = assistantStreaming.nextIdleFlushAt();
+    if (
+      streamState.idleFlushClosed ||
+      at === null ||
+      (idleFlushWake !== undefined && idleFlushWake.at <= at)
+    )
+      return Effect.void;
+    const previous = idleFlushWake?.fiber;
+    return Effect.gen(function* () {
+      if (previous !== undefined) yield* Fiber.interrupt(previous);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const fiber = yield* Effect.sleep(Duration.millis(Math.max(0, at - now))).pipe(
+        Effect.andThen(Queue.offer(idleFlushTicks, { type: "idle_flush", at })),
+        Effect.asVoid,
+        Effect.forkDetach,
+      );
+      idleFlushWake = { at, fiber };
+    });
+  });
+  const closeIdleFlush = Effect.suspend(() => {
+    streamState.idleFlushClosed = true;
+    const wake = idleFlushWake;
+    idleFlushWake = undefined;
+    return wake === undefined ? Effect.void : Fiber.interrupt(wake.fiber);
+  });
+  // Per-tick ingestion avoids adding a span for every idle wake.
+  const flushIdleAssistantText = Effect.fnUntraced(function* (wokeAt: number) {
+    // A tick means its timer slept until `wokeAt`, but the wall clock can still read up
+    // to a millisecond earlier; trusting it would keep the finished wake and never re-arm.
+    const now = Math.max(DateTime.toEpochMillis(yield* DateTime.now), wokeAt);
+    // A wake due by now has fired; a later deadline needs a new one.
+    if (idleFlushWake !== undefined && idleFlushWake.at <= now) idleFlushWake = undefined;
+    if (streamState.idleFlushClosed) return;
+    if (yield* Ref.get(rootRunFinalized)) return;
+    for (const event of assistantStreaming.takeIdleFlushes(now)) {
+      if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0]) continue;
+      // A failed write fails ingestion like any provider write.
+      yield* ingestDelivered(event);
+    }
+    yield* scheduleIdleFlush;
+  });
+  const ingestEvent = Effect.fnUntraced(function* ({
+    event,
+    accepted,
+  }: {
+    event: RuntimeRunEvent;
+    accepted: boolean;
+  }) {
+    if (!accepted) return;
+    // Recovery still needs the dropped prompt if committing the settlement fails.
+    if (event.type === "turn.settled" && event.promptDropped === true)
+      streamState.promptDropped = true;
+    let storedEventCount = 0;
+    const deliveredEvent = assistantStreaming.filter(
+      event,
+      DateTime.toEpochMillis(yield* DateTime.now),
+    );
+    const startedRootTurnId =
+      event.type === "turn.admitted" && !streamState.rootTurnOwnershipChecked
+        ? event.providerTurnId
+        : undefined;
+    const shouldStartProviderTurn = input.shouldStartProviderTurn;
+    if (deliveredEvent && startedRootTurnId !== undefined && shouldStartProviderTurn) {
+      const [stored, ownership] = yield* threadCommands.withLock(
+        input.run.threadId,
+        Effect.gen(function* () {
+          const count = yield* ingestDelivered(deliveredEvent);
+          return [count, yield* Effect.result(shouldStartProviderTurn())] as const;
+        }),
+      );
+      storedEventCount = stored;
+      // Retry only the ownership read. Release the command lock between attempts so Stop can proceed.
+      const owned =
+        ownership._tag === "Success"
+          ? ownership.success
+          : yield* threadCommands
+              .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
+              .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
+      streamState.rootTurnOwnershipChecked = true;
+      if (!owned || storedEventCount === 0)
+        yield* interruptLateTurn(
+          input,
+          startedRootTurnId,
+          yield* Ref.get(latestProviderThread),
+        ).pipe(Effect.forkIn(scope));
+    } else if (deliveredEvent) {
+      storedEventCount = yield* ingestDelivered(deliveredEvent);
+    } else {
+      const held = heldContentPosition(event, idAllocator);
+      if (held && !reservedHeldTurnItemIds.has(held.turnItemId)) {
+        yield* turnItemPositions.allocate(held);
+        reservedHeldTurnItemIds.add(held.turnItemId);
+      }
+    }
+    const ordered = "ordinal" in event ? event : null;
+    if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {
+      yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
+    }
+    // A rejected native snapshot cannot authorize control or Run finalization.
+    // Host settlements have no snapshot; their final write checks the active attempt.
+    if (event.type === "turn.settled" && (event.origin === "host" || storedEventCount > 0)) {
+      yield* Ref.set(terminalEvent, event);
+      yield* finalizeRootRun(event);
+      yield* endPreviewActivity;
+    }
+    yield* scheduleIdleFlush;
+  });
+  return {
+    endPreviewActivity,
+    routeEvent,
+    idleFlushTicks,
+    closeIdleFlush,
+    flushIdleAssistantText,
+    ingestEvent,
+  };
+});
+
+function heldContentPosition(
+  event: RuntimeRunEvent,
+  idAllocator: Parameters<typeof runtimeContentIdentity>[0],
+) {
+  if (event.type === "content.delta") {
+    return {
+      threadId: event.threadId,
+      runId: event.runId,
+      turnItemId: runtimeContentIdentity(idAllocator, event).itemId,
+    };
+  }
+  return null;
+}
+
+function interruptLateTurn(
+  input: RunExecutionServiceV2StartRootRunInput,
+  providerTurnId: ProviderTurnId,
+  providerThread: RunExecutionServiceV2StartRootRunInput["providerThread"],
+) {
+  return input.session.interruptTurn({ providerThread, providerTurnId }).pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) =>
+        Effect.logWarning("Failed to interrupt a provider turn that started after Stop", {
+          runId: input.run.id,
+          cause,
+        }),
+    ),
+  );
+}

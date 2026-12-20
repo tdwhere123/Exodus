@@ -17,7 +17,7 @@ import {
   RoomClearMemberQueueCommand,
   RoomResumeMemberQueueCommand,
 } from "@exodus/contracts/conversation";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,7 +40,7 @@ import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarne
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import * as Fixture from "../../../access/session/Authorization.testkit.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "fixture/model" };

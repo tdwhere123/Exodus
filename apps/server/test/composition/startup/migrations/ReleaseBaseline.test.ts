@@ -14,7 +14,7 @@ import {
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
-import { makeShellRowQueries } from "../../../../src/execution/engine/projection/shell/shellRowQueries.ts";
+import { makeShellRowQueries } from "../../../../src/execution/projection/shell/shellRowQueries.ts";
 import {
   profileDatabaseIncompatibility,
   inspectDatabaseFormat,

@@ -10,7 +10,7 @@ on:
       - "apps/server/src/bot/persona/storage/**"
       - "apps/server/src/composition/runtime/runtimeLayer.ts"
       - "apps/server/src/composition/runtime/builtInApps/**"
-      - "apps/server/src/execution/engine/execution/**"
+      - "apps/server/src/execution/runs/**"
       - "apps/server/src/work/attempt/workReconciler*.ts"
       - "apps/server/test/testkit/model/localModelEndpoint.ts"
       - "apps/server/test/testkit/pi/**"

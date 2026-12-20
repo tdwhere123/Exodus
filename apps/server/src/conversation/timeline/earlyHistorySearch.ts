@@ -24,7 +24,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
+import { decodeTurnItemPayload, encodeIdList } from "../../execution/projection/codecs.ts";
 import type { ConversationTimelineEntry } from "../chapter/chapterStore.ts";
 import type { TimelineWindowCursorPayload } from "./timelineCursor.ts";
 

@@ -14,7 +14,7 @@ import * as DocumentText from "../../../../../content/attachment/DocumentText.ts
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";
 import * as ProviderRegistry from "../../../../../execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../../../host/settings/serverSettings.ts";
-import * as ThreadLaunchService from "../../../../../execution/engine/threads/ThreadLaunchService.ts";
+import * as ThreadLaunchService from "../../../../../execution/threads/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -22,7 +22,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../../../workspace/project/clone/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../../../workspace/source-control/forge/SourceControlRepositoryService.ts";
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as GitVcsDriver from "../../../../../workspace/source-control/git/driver/GitVcsDriver.ts";

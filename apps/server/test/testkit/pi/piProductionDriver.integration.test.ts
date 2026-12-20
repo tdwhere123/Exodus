@@ -41,9 +41,9 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { makeManagedSkillFiles } from "../../../src/execution/binding/skillResolution.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import { BUILT_IN_DRIVERS } from "../../../src/composition/drivers/providerBuiltInDrivers.ts";
 import {
   grantProject,

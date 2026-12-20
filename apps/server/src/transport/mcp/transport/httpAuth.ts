@@ -30,7 +30,7 @@ import { parseBearerToken } from "../../../access/session/EnvironmentAuth.ts";
 import * as SessionStore from "../../../access/session/store/SessionStore.ts";
 import * as ExecutionPermitHttp from "../../http/auth/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
-import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../execution/projection/ProjectionStore.ts";
 import * as PullRequestService from "../../../workspace/source-control/pull-request/core/PullRequestService.ts";
 import { requestUrl } from "../../../platform/http/requestUrl.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";

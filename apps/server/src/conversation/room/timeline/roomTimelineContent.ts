@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { canReadThreadAsset } from "../../../content/attachment/threadAssetAuthorization.ts";
-import { readVisibleThreadTurnItemsInTx } from "../../../execution/engine/projection/timeline/timelineIndex.ts";
+import { readVisibleThreadTurnItemsInTx } from "../../../execution/projection/timeline/timelineIndex.ts";
 import {
   buildCrossBindingTimelineEntries,
   readBindingMetaInTx,

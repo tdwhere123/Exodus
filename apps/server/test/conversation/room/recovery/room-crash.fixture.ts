@@ -3,7 +3,7 @@ import { EventId, type DeliveryId, type RoomId } from "@exodus/contracts/protoco
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../../src/execution/commit/EventSink.ts";
 import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
 import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import {
@@ -20,7 +20,7 @@ import {
   runRoomEffect,
   seedRoom,
 } from "./roomRecovery.testkit.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 
 const [directory, phase] = process.argv.slice(2);
 if (!directory || !crashWindows.some((window) => window === phase) || !process.send) {

@@ -7,7 +7,7 @@ import * as AssetSigner from "../../../../../content/media/AssetSigner.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as Upload from "../../../../../content/media/AttachmentUpload.ts";
 import * as Claims from "../../../../../content/attachment/AttachmentClaims.ts";
-import * as ThreadMessageIntake from "../../../../../execution/engine/threads/ThreadMessageIntake.ts";
+import * as ThreadMessageIntake from "../../../../../execution/threads/ThreadMessageIntake.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import {
   isThreadManagementError,

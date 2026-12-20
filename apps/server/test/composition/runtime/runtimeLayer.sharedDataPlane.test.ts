@@ -1,5 +1,5 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "./runtimeLayer.testkit.ts";
 

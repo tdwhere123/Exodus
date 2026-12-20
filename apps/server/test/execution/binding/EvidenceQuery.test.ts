@@ -1,5 +1,5 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
-import { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import { ThreadOrganizationWrites } from "../../../src/execution/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -21,14 +21,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ExecutionOutbox } from "../../../src/execution/outbox/EffectOutbox.ts";
-import { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { BindingSend } from "../../../src/execution/commands/dispatch/bindingSend.ts";
+import { OrchestrationEffectWorkerV2 } from "../../../src/execution/effects/EffectWorker.ts";
 import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { admitFixture, botId, envelope, instanceId, threadId } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
 import { makeEvidenceQuery } from "../../../src/protocol/command/EvidenceQuery.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 const testLayer = Layer.unwrap(
   Effect.gen(function* () {

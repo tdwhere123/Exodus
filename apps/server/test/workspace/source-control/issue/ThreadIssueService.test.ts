@@ -1,5 +1,5 @@
-import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreReadError } from "../../../../src/execution/projection/errors.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
@@ -8,8 +8,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ThreadIssueService from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
+import * as ThreadIssueService from "../../../../src/execution/threads/ThreadIssueService.ts";
 
 const THREAD_ID = ThreadId.make("thread-1");
 

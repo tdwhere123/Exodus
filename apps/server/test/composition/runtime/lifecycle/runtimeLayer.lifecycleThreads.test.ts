@@ -3,9 +3,9 @@ import {
   InternalCommandWrites,
 } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
-import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import { ThreadRetentionWrites } from "../../../../src/execution/commands/thread/retention/ThreadRetention.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -30,14 +30,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
-import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
+import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderRuntimeRecoveryService from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as ProviderRuntimeRecoveryService from "../../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
-import { shellStreamItemFromThreadShell } from "../../../../src/execution/engine/streams/ShellStream.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { shellStreamItemFromThreadShell } from "../../../../src/execution/streams/ShellStream.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import {
   driver,
   layerTest,

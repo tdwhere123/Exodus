@@ -13,7 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import type { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as Metrics from "../../../platform/observability/Metrics.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";

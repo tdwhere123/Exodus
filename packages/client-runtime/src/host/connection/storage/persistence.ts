@@ -11,9 +11,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { ConnectionRegistration } from "../model/catalog.ts";
-import type { DeferredShellSnapshot } from "../../../execution/engine/shell/shellPullRequests.ts";
+import type { DeferredShellSnapshot } from "../../../execution/shell/shellPullRequests.ts";
 import type { ConnectionTarget, PersistedConnectionTarget } from "../model/model.ts";
-import type { ShellCacheOrigin } from "../../../execution/engine/shell/cache/orchestrationCache.ts";
+import type { ShellCacheOrigin } from "../../../execution/shell/cache/orchestrationCache.ts";
 
 export type { ShellCacheOrigin };
 

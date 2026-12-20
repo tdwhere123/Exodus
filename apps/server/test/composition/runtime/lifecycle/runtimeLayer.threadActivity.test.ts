@@ -1,6 +1,6 @@
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
-import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "../runtimeLayer.testkit.ts";
 
 it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {

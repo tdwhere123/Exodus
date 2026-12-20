@@ -7,7 +7,7 @@ import {
 } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { createBackup, restoreBackup } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { layerDatabaseOwnershipLock } from "../../../src/host/connection/service/serverOwnership.ts";
-import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
+import { ThreadTitleWrites } from "../../../src/execution/commands/title/threadTitle.ts";
 import {
   ProjectCommandPersistence,
   WorkspaceThreadCommands,
@@ -107,7 +107,7 @@ import * as ServerBrowser from "../../../src/workspace/preview/browser/ServerBro
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatcher.ts";
-import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
+import * as CommandOutputHub from "../../../src/execution/sessions/CommandOutputHub.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as DraftProposalStore from "../../../src/workspace/files/leases/draftProposalStore.ts";
 import * as ResourceWriterLease from "../../../src/workspace/files/leases/resourceWriterLease.ts";
@@ -120,7 +120,7 @@ import * as GitWorkflowService from "../../../src/workspace/source-control/git/w
 import * as HostResources from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ModelManifest from "../../../src/execution/provider/catalog/ModelManifest.ts";
-import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import * as OtlpEndpointCheck from "../../../src/host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "../../../src/access/session/store/PairingGrantStore.ts";
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
@@ -141,14 +141,14 @@ import * as ProviderAuthService from "../../../src/execution/provider/credential
 import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as ProviderRegistry from "../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as PullRequestMutationCoordinator from "../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestReviewGuideService from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import * as IssueService from "../../../src/workspace/source-control/issue/IssueService.ts";
 import * as ThreadIssueService from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "../../../src/workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+import * as PullRequestSyncReactor from "../../../src/execution/reactions/PullRequestSyncReactor.ts";
 import * as RemoteOpenTargets from "../../../src/host/connection/endpoints/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "../../../src/host/perception/telemetry/ResourceTelemetry.ts";
@@ -170,8 +170,8 @@ import * as SourceControlSignIn from "../../../src/workspace/source-control/forg
 import * as StorageCleanup from "../../../src/composition/runtime/maintenance/storageCleanup.ts";
 import * as DatabaseStorage from "../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
-import * as ThreadLaunchService from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as ThreadLaunchService from "../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import * as UsageService from "../../../src/execution/usage/UsageService.ts";
 import * as VcsProvisioningService from "../../../src/workspace/source-control/git/worktrees/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
@@ -193,12 +193,12 @@ import { USAGE_LIMITS_COMMAND } from "@exodus/shared/usageLimits";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { projectIdentitiesDigest } from "../../../src/execution/engine/streams/ShellStream.ts";
+import { projectIdentitiesDigest } from "../../../src/execution/streams/ShellStream.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import * as LifecycleService from "../../../src/bot/lifecycle/lifecycleService.ts";

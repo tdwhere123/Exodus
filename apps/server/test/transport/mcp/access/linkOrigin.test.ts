@@ -23,14 +23,14 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { makeSubagentChildThread } from "@exodus/provider-core/server/subagentProjection";
-import * as ThreadForkService from "../../../../src/execution/engine/continuity/ThreadForkService.ts";
-import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadForkService from "../../../../src/execution/continuity/ThreadForkService.ts";
+import * as ThreadLaunch from "../../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -46,7 +46,7 @@ import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driv
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
-import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as ThreadSearch from "../../../../src/execution/streams/ThreadSearch.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 

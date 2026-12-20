@@ -12,7 +12,7 @@ import {
 } from "@exodus/shared/model";
 
 import { isReasoningSelect } from "../../execution/provider/modelTraits.ts";
-import type { ThreadStructure } from "../../execution/engine/projection/models.ts";
+import type { ThreadStructure } from "../../execution/projection/models.ts";
 import { REASONING_EFFORT_OPTION_IDS } from "../../execution/provider/modelTraits.ts";
 
 export type HandoffTimelineRun = Pick<

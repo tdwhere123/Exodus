@@ -45,7 +45,7 @@ import { writeManagedAttachmentBytes } from "../../../content/attachment/managed
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { parseBase64DataUrl } from "../../../content/attachment/imageMime.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../../platform/process/externalLauncher.ts";
 import * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../../../workspace/project/clone/ProjectCloneTracker.ts";

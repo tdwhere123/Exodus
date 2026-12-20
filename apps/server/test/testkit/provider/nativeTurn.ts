@@ -1,7 +1,7 @@
 import { PositiveInt, ProviderTurnId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
-import type { RuntimeSessionEvent } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type { ProviderAdapterV2TurnInput } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { RuntimeSessionEvent } from "../../../src/execution/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderAdapterV2TurnInput } from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
 
 export function nativeTurn(input: ProviderAdapterV2TurnInput, startedAt: DateTime.Utc) {
   const { providerThread, threadId, runId, rootNodeId, attemptId } = input;

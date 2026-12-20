@@ -8,7 +8,7 @@ import {
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
-import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as PreviewManager from "../../../../../workspace/preview/session/Manager.ts";
 import * as PreviewAutomationBroker from "../../../../../workspace/preview/session/PreviewAutomationBroker.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";

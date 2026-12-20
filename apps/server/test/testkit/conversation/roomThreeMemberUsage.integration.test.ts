@@ -8,7 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
   makePiTestHarness,

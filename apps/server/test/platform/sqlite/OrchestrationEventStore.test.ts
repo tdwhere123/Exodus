@@ -25,7 +25,7 @@ import {
   LiveStreamBufferError,
 } from "../../../src/platform/sqlite/Errors.ts";
 import { PersistenceDecodeError } from "../../../src/platform/sqlite/Errors.ts";
-import { toShellApplicationEvent } from "../../../src/execution/engine/streams/ShellStream.ts";
+import { toShellApplicationEvent } from "../../../src/execution/streams/ShellStream.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 const isPersistenceDecodeError = Schema.is(PersistenceDecodeError);

@@ -42,14 +42,14 @@ import * as Stream from "effect/Stream";
 
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { ExodusTurnPrepareError } from "../../../src/execution/context/turnContext.ts";
-import { CommandPolicyCapabilityUnsupportedError } from "../../../src/execution/engine/policy/CommandPolicy.ts";
+import { CommandPolicyCapabilityUnsupportedError } from "../../../src/execution/policy/CommandPolicy.ts";
 
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as TestProviderAdapterRegistry from "./ProviderAdapterRegistry.testkit.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { GROK_MODEL_SELECTION, PI_MODEL_SELECTION } from "./replays/shared.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
@@ -57,11 +57,11 @@ import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import {
   ProviderAdapterProtocolError,
   ProviderAdapterTurnStartError,
-} from "../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { RuntimeSessionEvent } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
-import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+} from "../../../src/execution/policy/runtime/providerRuntimeErrors.ts";
+import type { RuntimeSessionEvent } from "../../../src/execution/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 const threadId = ThreadId.make("thread:provider-switch");
 const projectId = ProjectId.make("project:provider-switch");

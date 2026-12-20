@@ -1,0 +1,338 @@
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+  latestUnheldRun,
+  threadErrorSummary,
+  usageLimitRunPresentedAsLatest,
+} from "@exodus/shared/orchestrationV2ThreadError";
+import {
+  latestProviderTurnForAttempt,
+  PROVIDER_DISPLAY_NAMES,
+  orchestrationV2RunWorkStartedAt,
+  type ModelSelection,
+  type OrchestrationV2ProviderSession,
+  type ProviderOptionDescriptor,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import type { RunId } from "@exodus/contracts/protocol/identity";
+import {
+  backgroundWorkHoldsCompletion,
+  derivePendingBackgroundWork,
+} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import {
+  DEFAULT_VARIANT_CHOICE_ID,
+  getModelSelectionStringOptionValue,
+  getProviderOptionCurrentLabel,
+  getProviderOptionStatedValue,
+  resolveSelectableModel,
+  withLegacyUltracodeEffort,
+} from "@exodus/shared/model";
+import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
+import { REASONING_EFFORT_OPTION_IDS } from "../provider/modelTraits.ts";
+import * as DateTime from "effect/DateTime";
+
+import {
+  type ThreadRunSummary,
+  type ThreadRuntimeSummary,
+  type ThreadStructure,
+  type ThreadStructureRuntime,
+} from "../projection/models.ts";
+import { msg } from "gt-i18n";
+import { markedTextEnglish } from "../../host/diagnostics/translatable.ts";
+
+const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
+export const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
+// Preparing runs show their workspace setup instead.
+const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
+
+const EMPTY_EXTENSION_STATUSES: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]> =
+  [];
+
+/** Only the selected provider's current session can supply transient extension status. */
+export function deriveProviderExtensionStatuses(
+  projection:
+    | (Pick<ThreadStructure, "thread"> & {
+        readonly providerThreads: ReadonlyArray<
+          Pick<
+            ThreadStructure["providerThreads"][number],
+            "id" | "providerSessionId" | "providerInstanceId"
+          >
+        >;
+        readonly providerSessions: ReadonlyArray<
+          Pick<
+            OrchestrationV2ProviderSession,
+            "id" | "providerInstanceId" | "status" | "extensionStatuses"
+          >
+        >;
+      })
+    | null,
+) {
+  if (projection === null) return EMPTY_EXTENSION_STATUSES;
+  const instanceId = projection.thread.modelSelection.instanceId;
+  const activeThread = projection.providerThreads.find(
+    (thread) => thread.id === projection.thread.activeProviderThreadId,
+  );
+  if (activeThread !== undefined && activeThread.providerInstanceId !== instanceId)
+    return EMPTY_EXTENSION_STATUSES;
+  const session = projection.providerSessions.findLast(
+    (session) =>
+      session.providerInstanceId === instanceId &&
+      (activeThread === undefined || session.id === activeThread.providerSessionId),
+  );
+  return session === undefined || session.status === "stopped"
+    ? EMPTY_EXTENSION_STATUSES
+    : (session.extensionStatuses ?? EMPTY_EXTENSION_STATUSES);
+}
+
+function latestMatchingRun(
+  projection: ThreadStructure,
+  predicate: (run: OrchestrationV2ThreadProjection["runs"][number]) => boolean,
+): OrchestrationV2ThreadProjection["runs"][number] | null {
+  return projection.runs.reduce<OrchestrationV2ThreadProjection["runs"][number] | null>(
+    (latest, candidate) =>
+      predicate(candidate) && (latest === null || candidate.ordinal > latest.ordinal)
+        ? candidate
+        : latest,
+    null,
+  );
+}
+
+function providerStarting(
+  projection: ThreadStructure,
+  run: OrchestrationV2ThreadProjection["runs"][number],
+): Pick<ThreadRunSummary, "providerStartingLabel" | "providerStartingLabelMsg"> {
+  const driver = projection.providerSessions.findLast(
+    (session) => session.providerInstanceId === run.providerInstanceId,
+  )?.driver;
+  const name = driver === undefined ? undefined : PROVIDER_DISPLAY_NAMES[driver];
+  const label =
+    name === undefined
+      ? msg("Starting", { $context: "a provider is launching" })
+      : msg("Starting {provider}", { provider: name });
+  return { providerStartingLabel: markedTextEnglish([label]), providerStartingLabelMsg: label };
+}
+
+function summarizeThreadRun(
+  projection: ThreadStructure,
+  run: OrchestrationV2ThreadProjection["runs"][number],
+): ThreadRunSummary {
+  const turnStatus = ACTIVITY_RUN_STATUSES.has(run.status)
+    ? latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId)?.status
+    : undefined;
+  return {
+    runId: run.id,
+    status: run.status,
+    requestedAt: DateTime.formatIso(run.requestedAt),
+    startedAt: run.startedAt === null ? null : DateTime.formatIso(run.startedAt),
+    completedAt: run.completedAt === null ? null : DateTime.formatIso(run.completedAt),
+    assistantMessageId:
+      projection.messages.findLast(
+        (message) => message.runId === run.id && message.role === "assistant",
+      )?.id ?? null,
+    // A run counts as running before its provider opens; until a turn appears,
+    // the provider can still be launching for minutes.
+    ...(turnStatus === undefined
+      ? PROVIDER_STARTING_RUN_STATUSES.has(run.status)
+        ? providerStarting(projection, run)
+        : {}
+      : turnStatus === "pending" || turnStatus === "running"
+        ? {}
+        : { turnEnded: true }),
+  };
+}
+
+function selectLatestRun(projection: ThreadStructure) {
+  const providerSession = projection.providerSessions.findLast(
+    (session) => session.providerInstanceId === projection.thread.providerInstanceId,
+  );
+  const usageLimitedRun = usageLimitRunPresentedAsLatest(
+    projection.runs,
+    projection.turnItems,
+    providerSession?.lastError ?? null,
+  );
+  return {
+    providerSession,
+    usageLimited: usageLimitedRun !== null,
+    latestRun: usageLimitedRun ?? latestUnheldRun(projection.runs),
+  };
+}
+
+export function presentedLatestRun(
+  projection: ThreadStructure,
+): OrchestrationV2ThreadProjection["runs"][number] | null {
+  return selectLatestRun(projection).latestRun;
+}
+
+export function deriveLatestThreadRun(projection: ThreadStructure): ThreadRunSummary | null {
+  const run = presentedLatestRun(projection);
+  return run === null ? null : summarizeThreadRun(projection, run);
+}
+
+export function deriveThreadActivityRun(projection: ThreadStructure): ThreadRunSummary | null {
+  const run =
+    latestMatchingRun(projection, (candidate) => ACTIVITY_RUN_STATUSES.has(candidate.status)) ??
+    presentedLatestRun(projection);
+  return run === null ? null : summarizeThreadRun(projection, run);
+}
+
+export function deriveReportedModelSelection(projection: ThreadStructure): ModelSelection | null {
+  const providerThread = projection.providerThreads.find(
+    (candidate) =>
+      candidate.id === projection.thread.activeProviderThreadId &&
+      candidate.providerInstanceId === projection.thread.modelSelection.instanceId,
+  );
+  return providerThread?.nativeMetadata?.modelSelection ?? null;
+}
+
+export function formatModelSelectionEffort(
+  selection: ModelSelection,
+  models: ReadonlyArray<ServerProviderModel> = [],
+  reportedSelection?: ModelSelection | null,
+): string | null {
+  const caps = models.find((model) => model.slug === selection.model)?.capabilities;
+  if (!caps) return null;
+  const options = withLegacyUltracodeEffort(caps.optionDescriptors, selection.options);
+  const current = options ? { ...selection, options } : selection;
+  const selectDescriptors = (caps.optionDescriptors ?? []).filter(
+    (candidate) => candidate.type === "select",
+  );
+  const reasoningDescriptors = [
+    ...selectDescriptors.filter((candidate) => candidate.role === "reasoning"),
+    ...REASONING_EFFORT_OPTION_IDS.flatMap((id) => {
+      const descriptor = selectDescriptors.find(
+        (candidate) => candidate.id === id && candidate.role !== "reasoning",
+      );
+      return descriptor ? [descriptor] : [];
+    }),
+  ];
+  for (const descriptor of reasoningDescriptors) {
+    const value = getProviderOptionStatedValue(descriptor.id, current, reportedSelection);
+    if (value === undefined && descriptor.id !== "variant") continue;
+    if (typeof value === "boolean") continue;
+    // Bypass picker normalization so an obsolete choice cannot become a catalog default.
+    const label = getProviderOptionCurrentLabel(
+      { ...descriptor, currentValue: value },
+      current,
+      reportedSelection,
+    );
+    if (label) return label;
+  }
+  return null;
+}
+
+/** A reported model the picker catalog does not know, such as `claude-opus-5[1m]`, keeps its raw effort. */
+export function formatSubagentEffort(input: {
+  readonly modelSlug: string | null;
+  readonly modelSelection: ModelSelection | undefined;
+  readonly provider: Pick<ServerProvider, "driver" | "models"> | undefined;
+}): string | null {
+  const { modelSlug, modelSelection: selection, provider } = input;
+  if (!provider || !selection || !modelSlug) return null;
+  const selectionSlug =
+    resolveSelectableModel(provider.driver, selection.model, provider.models) ??
+    selection.model.trim();
+  if (selectionSlug !== modelSlug) return null;
+  if (provider.models.some((model) => model.slug === modelSlug)) {
+    return formatModelSelectionEffort({ ...selection, model: modelSlug }, provider.models);
+  }
+  return readSelectedEffortValue(selection);
+}
+
+/** The raw saved effort, preferring the option the model marks as its reasoning control. */
+export function readSelectedEffortValue(
+  selection: ModelSelection | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
+): string | null {
+  const ids = [
+    ...descriptors.flatMap((descriptor) =>
+      descriptor.type === "select" && descriptor.role === "reasoning" ? [descriptor.id] : [],
+    ),
+    ...REASONING_EFFORT_OPTION_IDS,
+  ];
+  return (
+    ids
+      .map((id) => getModelSelectionStringOptionValue(selection, id))
+      .find((value) => value && value !== DEFAULT_VARIANT_CHOICE_ID) ?? null
+  );
+}
+
+export function deriveResumableRunId(
+  projection: Pick<ThreadStructure, "runs" | "turnItems" | "attempts" | "providerTurns"> &
+    Partial<Pick<ThreadStructure, "thread">>,
+  runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
+): RunId | null {
+  const run = latestExecutedRun(projection.runs);
+  const resumable =
+    run?.status === "interrupted" ||
+    (run?.status === "failed" &&
+      runtime?.lastErrorClass === "usage_limit" &&
+      latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
+  if (!resumable || projection.thread?.queuePause?.hold != null) return null;
+  // Only an undelivered original message can be resent to Pi.
+  return unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection)
+    ? run.id
+    : null;
+}
+
+/**
+ * Whether Resume can start: the run's continuation, else the held queue. The server refuses that
+ * continuation while any request is pending, so the queue must not be released in its place.
+ */
+export function canResumeThread(
+  projection: Pick<ThreadStructure, "runtimeRequests">,
+  resumableRunId: RunId | null,
+  queueHeld: boolean,
+): boolean {
+  if (resumableRunId === null) return queueHeld;
+  return !projection.runtimeRequests.some((request) => request.status === "pending");
+}
+
+export function deriveThreadRuntime(
+  projection: ThreadStructure & Pick<OrchestrationV2ThreadProjection, "updatedAt">,
+): ThreadRuntimeSummary | null {
+  const runtime = deriveThreadStructureRuntime(projection);
+  return runtime === null
+    ? null
+    : { ...runtime, updatedAt: DateTime.formatIso(projection.updatedAt) };
+}
+
+/** The runtime summary a thread's structure determines: all of it but `updatedAt`. */
+export function deriveThreadStructureRuntime(
+  projection: ThreadStructure,
+): ThreadStructureRuntime | null {
+  const { latestRun, providerSession, usageLimited } = selectLatestRun(projection);
+  const backgroundWorkHoldsRun = backgroundWorkHoldsCompletion(
+    derivePendingBackgroundWork({
+      latestRun,
+      providerThreads: projection.providerThreads,
+      turnItems: projection.turnItems,
+      activeProviderThreadId: projection.thread.activeProviderThreadId,
+      runs: projection.runs,
+      pullRequests: projection.thread.pullRequests,
+    }),
+  );
+  // A pull request watch can hold a thread that never ran.
+  if (latestRun === null && !backgroundWorkHoldsRun) return null;
+  const liveActivityRun = latestMatchingRun(projection, (run) =>
+    ACTIVITY_RUN_STATUSES.has(run.status),
+  );
+  const activeRunId =
+    latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
+  const failure = latestRootProviderFailure(latestRun, projection.turnItems);
+  return {
+    status: usageLimited
+      ? "failed"
+      : backgroundWorkHoldsRun && latestRun?.status !== "failed"
+        ? "idle"
+        : (liveActivityRun?.status ?? latestRun?.status ?? "idle"),
+    activeRunId,
+    activityStartedAt:
+      liveActivityRun === null
+        ? null
+        : DateTime.formatIso(orchestrationV2RunWorkStartedAt(liveActivityRun)),
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerName: providerSession?.driver ?? null,
+    ...threadErrorSummary(failure, providerSession?.lastError ?? null),
+  };
+}

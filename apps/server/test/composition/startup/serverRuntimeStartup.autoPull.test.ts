@@ -20,12 +20,12 @@ import { SERVICE_LAUNCHER_PROTOCOL } from "../../../src/host/connection/service/
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as Keybindings from "../../../src/host/settings/keybindings.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderRuntimeRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import * as ThreadLaunch from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProviderRuntimeRecovery from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
+import * as ThreadLaunch from "../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../../src/platform/process/externalLauncher.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import * as RelayTransportPort from "../../../src/host/connection/relay/RelayTransportPort.ts";

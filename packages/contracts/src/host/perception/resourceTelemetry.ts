@@ -5,7 +5,7 @@ import {
   PositiveInt,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { HostPowerSnapshot } from "../../execution/engine/background.ts";
+import { HostPowerSnapshot } from "../../execution/records/background.ts";
 import {
   DesktopUpdateChannelSchema,
   DesktopUpdateStateSchema,

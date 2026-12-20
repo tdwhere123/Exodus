@@ -28,20 +28,20 @@ import {
   verifyHumanOperatePrincipal,
   verifyHumanReadPrincipal,
 } from "../../../access/session/HumanPrincipal.ts";
-import * as CommandOutputHub from "../../../execution/engine/sessions/CommandOutputHub.ts";
+import * as CommandOutputHub from "../../../execution/sessions/CommandOutputHub.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import {
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
-} from "../../../execution/engine/streams/ShellStream.ts";
-import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
-import { makeTurnItemQuery } from "../../../execution/engine/threads/ThreadHistory.ts";
-import type { ThreadTitleWrites } from "../../../execution/engine/commands/title/threadTitle.ts";
-import type { ThreadLinkWrites } from "../../../execution/engine/commands/thread/threadLinks.ts";
-import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
-import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
+} from "../../../execution/streams/ShellStream.ts";
+import * as ThreadLaunchService from "../../../execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../execution/projection/ProjectionStore.ts";
+import { makeTurnItemQuery } from "../../../execution/threads/ThreadHistory.ts";
+import type { ThreadTitleWrites } from "../../../execution/commands/title/threadTitle.ts";
+import type { ThreadLinkWrites } from "../../../execution/commands/thread/threadLinks.ts";
+import * as ThreadMessageIntake from "../../../execution/threads/ThreadMessageIntake.ts";
+import { userFacingDispatchErrorMessage } from "../../../execution/policy/messages/UserFacingErrors.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as DocumentText from "../../../content/attachment/DocumentText.ts";
 import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";

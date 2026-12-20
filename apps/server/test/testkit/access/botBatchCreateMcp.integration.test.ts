@@ -1,7 +1,7 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned executable at suite registration.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -44,7 +44,7 @@ import {
 } from "../../../src/protocol/command/McpInvocationContext.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { HandlersLayer } from "../../../src/transport/mcp/access/McpToolAccess.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { traceSqlRouting } from "../sqlite/SqliteRouting.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import {
@@ -71,7 +71,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 

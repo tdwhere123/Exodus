@@ -24,14 +24,14 @@ import {
 import {
   LastThreadTitleRegeneration,
   ThreadTitleRegeneration,
-} from "../../execution/engine/threads/threadTitle.ts";
+} from "../../execution/threads/threadTitle.ts";
 import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
-  OrchestrationV2TurnItemStatus,
-} from "../../execution/engine/orchestrationV2.ts";
+} from "../../execution/records/primitives.ts";
+import { OrchestrationV2TurnItemStatus } from "../../execution/records/timeline.ts";
 import {
   ProviderOptionSelection,
   ProviderOptionSelectionValue,

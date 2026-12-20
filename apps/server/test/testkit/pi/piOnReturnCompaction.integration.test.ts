@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -15,9 +15,9 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { idleCompactionWindow } from "../../../src/execution/engine/policy/IdleCompaction.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import { idleCompactionWindow } from "../../../src/execution/policy/IdleCompaction.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";

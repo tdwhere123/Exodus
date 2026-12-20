@@ -13,19 +13,19 @@ import {
   isThreadReplayRawPayloadSafe,
   threadReplayEncodedBytes,
   THREAD_RESUME_MAX_REPLAY_EVENTS,
-} from "../../../execution/engine/streams/ThreadStream.ts";
+} from "../../../execution/streams/ThreadStream.ts";
 import {
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-} from "../../../execution/engine/history/threadHistoryPaging.ts";
-import { EventSinkV2 } from "../../../execution/engine/commit/EventSink.ts";
+} from "../../../execution/history/threadHistoryPaging.ts";
+import { EventSinkV2 } from "../../../execution/commit/EventSink.ts";
 import { OrchestratorDomainEventStreamError } from "../../../execution/kernel/commandErrors.ts";
-import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../execution/projection/ProjectionStore.ts";
 import {
   makeLiveBodyDeduper,
   projectDomainEventForWire,
   threadStreamEventItem,
-} from "../../../execution/engine/history/WireProjection.ts";
+} from "../../../execution/history/WireProjection.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 

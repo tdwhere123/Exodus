@@ -65,7 +65,7 @@ import {
   RoomInvitationResult,
   RoomInvitationRoster,
 } from "../../../conversation/room/admission/roomInvitation.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";

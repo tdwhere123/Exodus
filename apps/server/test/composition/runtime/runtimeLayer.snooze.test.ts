@@ -14,8 +14,8 @@ import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import {
   layerSharedApplicationDataPlaneTest,
   layerTest,

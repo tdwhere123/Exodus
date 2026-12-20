@@ -8,7 +8,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 
 export interface ProjectionReplayVerification {
   readonly valid: boolean;

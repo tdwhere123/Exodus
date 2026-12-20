@@ -1,7 +1,7 @@
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
-} from "../../../execution/engine/projection/ProjectionStore.ts";
+} from "../../../execution/projection/ProjectionStore.ts";
 import {
   CommandId,
   ThreadId,
@@ -23,7 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { OrchestratorV2Error } from "../../../execution/kernel/commandErrors.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../execution/threads/ThreadManagementService.ts";
 import {
   resolveInteractionMode,
   resolveRuntimeMode,

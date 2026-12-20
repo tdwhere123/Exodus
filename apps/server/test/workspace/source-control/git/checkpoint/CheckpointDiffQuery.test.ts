@@ -24,7 +24,7 @@ import {
 import {
   type ProjectionStoreV2Error,
   ProjectionStoreThreadNotFoundError,
-} from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+} from "../../../../../src/execution/projection/ProjectionStore.ts";
 import * as VcsDriverRegistry from "../../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as CheckpointDiffQuery from "../../../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";

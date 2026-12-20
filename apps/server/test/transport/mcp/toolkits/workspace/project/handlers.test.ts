@@ -33,8 +33,8 @@ import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DocumentText from "../../../../../../src/content/attachment/DocumentText.ts";
-import * as ThreadLaunch from "../../../../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadLaunch from "../../../../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ServerConfig from "../../../../../../src/platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../../../../../src/host/settings/serverSettings.ts";
 import * as Project from "../../../../../../src/workspace/project/store/ProjectService.ts";

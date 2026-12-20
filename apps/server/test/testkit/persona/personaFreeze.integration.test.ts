@@ -23,9 +23,9 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";

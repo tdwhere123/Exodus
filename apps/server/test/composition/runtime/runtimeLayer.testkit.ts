@@ -17,7 +17,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 
-import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
+import * as ProviderEventIngestor from "../../../src/execution/commit/ProviderEventIngestor.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import * as CheckpointStore from "../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
@@ -37,7 +37,7 @@ import * as VcsProcess from "../../../src/workspace/source-control/git/driver/Vc
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
@@ -46,7 +46,7 @@ import * as DeviceHost from "../../../src/workspace/device/hosts/DeviceHost.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
-import * as ResourceCleanupService from "../../../src/execution/engine/reactions/ResourceCleanupService.ts";
+import * as ResourceCleanupService from "../../../src/execution/reactions/ResourceCleanupService.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 
 const layerPlatformTest = Layer.mergeAll(

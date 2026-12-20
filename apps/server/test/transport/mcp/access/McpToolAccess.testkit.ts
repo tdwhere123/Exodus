@@ -19,9 +19,9 @@ import * as Stream from "effect/Stream";
 import {
   makeThreadListPage,
   makeThreadReadQueries,
-} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import { withDelegatedTaskWakePolicy } from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+} from "../../../../src/execution/threads/management/ThreadQueryService.ts";
+import { withDelegatedTaskWakePolicy } from "../../../../src/execution/threads/management/threadDelegation.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 const TEST_PROJECT_ID = ProjectId.make("project:mcp-test");
@@ -108,7 +108,7 @@ export const idleThreadProjection = (
   };
 };
 
-import type { EventSinkV2Shape } from "../../../../src/execution/engine/commit/EventSink.ts";
+import type { EventSinkV2Shape } from "../../../../src/execution/commit/EventSink.ts";
 
 type ThreadOwner = ThreadManagement.ThreadManagementService["Service"];
 type ThreadRecordArgs = Parameters<ThreadOwner["getThreadRecords"]>;

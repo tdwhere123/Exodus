@@ -43,13 +43,13 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectEnrichmentService } from "../../../../src/workspace/project/store/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "../../../../src/transport/http/routes/orchestrationHttp.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import {
   makeThreadTranscriptQuery,
   ThreadTranscriptTooLargeError,
-} from "../../../../src/execution/engine/threads/ThreadHistory.ts";
+} from "../../../../src/execution/threads/ThreadHistory.ts";
 
 class TranscriptTestApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,

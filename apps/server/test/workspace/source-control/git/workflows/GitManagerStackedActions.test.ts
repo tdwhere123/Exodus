@@ -23,7 +23,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
 
 import {

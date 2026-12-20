@@ -36,14 +36,14 @@ import { readManagedSkillPackages } from "../../../src/host/settings/managedSkil
 import { makeManagedSkillFiles } from "../../../src/execution/binding/skillResolution.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { listExecutionAdoptions } from "../../../src/execution/binding/executionAdoption.ts";
-import { ProviderSessionManagerV2 } from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import { ProviderSessionManagerV2 } from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { ManagedSkillFileToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 

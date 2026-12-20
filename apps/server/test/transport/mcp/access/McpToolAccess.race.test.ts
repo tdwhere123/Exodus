@@ -20,16 +20,16 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import { DispatchModeLimit } from "../../../../src/execution/kernel/commandScope.ts";
 
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {

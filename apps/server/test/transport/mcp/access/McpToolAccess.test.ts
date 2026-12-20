@@ -16,7 +16,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import { OrchestratorProjectionError } from "../../../../src/execution/kernel/commandErrors.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";

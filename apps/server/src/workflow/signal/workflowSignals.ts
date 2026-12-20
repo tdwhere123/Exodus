@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 
-import { checkOutput, rejectionText } from "../../execution/engine/policy/messages/runOutput.ts";
+import { checkOutput, rejectionText } from "../../execution/policy/messages/runOutput.ts";
 import type { Woke } from "../definition/workflow.ts";
 import * as WorkflowStore from "../run/WorkflowStore.ts";
 import { WorkflowInputError, type Workflows } from "../run/Workflows.ts";

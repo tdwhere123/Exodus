@@ -27,7 +27,7 @@ import {
 import * as EnvironmentRegistry from "../../../../src/host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../../src/host/connection/supervisor/supervisor.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
-import type { EnvironmentProject } from "../../../../src/execution/engine/projection/models.ts";
+import type { EnvironmentProject } from "../../../../src/execution/projection/models.ts";
 import { createProjectEnvironmentAtoms } from "../../../../src/workspace/project/commands/projectCommands.ts";
 
 const decodeReadFileInput = Schema.decodeUnknownSync(ProjectReadFileInput);

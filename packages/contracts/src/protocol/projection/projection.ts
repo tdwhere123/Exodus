@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { OrchestrationV2RunJson } from "../../execution/engine/v2/v2Events.ts";
+import { OrchestrationV2RunJson } from "../../execution/events/domainEvents.ts";
 
 import {
   EventId,

@@ -28,7 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { layerSecretRequestThreadPort } from "../../../src/composition/runtime/accessHostPorts.ts";
-import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
 
 const threadId = ThreadId.make("thread-orchestrator");

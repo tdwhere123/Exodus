@@ -18,8 +18,8 @@ import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2Pen
 import { threadPullRequestUpdatedAtMs } from "@exodus/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
 
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { isSnoozed } from "../../../execution/engine/reactions/ThreadSettlementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
+import { isSnoozed } from "../../../execution/reactions/ThreadSettlementService.ts";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,

@@ -2,7 +2,7 @@ import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthor
 import { DelegationRecovery } from "../../../src/execution/recovery/DelegationRecovery.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the pinned Pi fixture before registering tests.
 import * as NodeFS from "node:fs";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import {
@@ -37,7 +37,7 @@ import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudSer
 import { reconcileFinishedRoomReplies } from "../../../src/conversation/room/runtime/roomEventObserver.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
@@ -55,7 +55,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../../testkit/pi/piTestHarness.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 

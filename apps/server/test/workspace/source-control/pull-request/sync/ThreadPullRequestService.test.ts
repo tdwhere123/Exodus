@@ -34,11 +34,11 @@ import * as ProjectStore from "../../../../../src/workspace/project/store/Projec
 import * as RepositoryIdentityResolver from "../../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
-import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ThreadPullRequestService from "../../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
+import * as ThreadPullRequestService from "../../../../../src/execution/threads/ThreadPullRequestService.ts";
 
 const mockDiscovery = ({
   streamDomainEvents,

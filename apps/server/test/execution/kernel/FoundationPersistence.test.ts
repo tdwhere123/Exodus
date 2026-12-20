@@ -62,15 +62,15 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderRuntimeRecovery from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProviderRuntimeRecovery from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
 
 const workerStatements = vi.hoisted(

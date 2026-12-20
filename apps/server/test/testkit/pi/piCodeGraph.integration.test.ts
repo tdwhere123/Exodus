@@ -32,8 +32,8 @@ import {
   nextMainGenerationInTx,
   switchMainPointerInTx,
 } from "../../../src/conversation/main/mainStore.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { grantProject, operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";

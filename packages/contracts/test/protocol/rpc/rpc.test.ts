@@ -40,7 +40,7 @@ import {
   ConfirmAutomationProposalPayload,
   RejectAutomationProposalPayload,
 } from "../../../src/automation/rule/commands.ts";
-import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/engine/orchestrationV2.ts";
+import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/commands/executionRpc.ts";
 import { WORKSPACE_COLLAB_METHODS } from "../../../src/workspace/files/collaboration.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
 

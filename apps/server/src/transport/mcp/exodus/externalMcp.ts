@@ -10,7 +10,7 @@ import {
   ExternalMcpToolsName,
   ExternalMcpCallName,
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
-import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
 import {
   McpInvocationContext,
   hiddenFromOutsideClients,

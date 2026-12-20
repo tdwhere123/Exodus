@@ -1,7 +1,7 @@
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { associateExecutionRun } from "../../execution/binding/executionSnapshots.ts";
 import { invalidatePromotedScratchBindings } from "../../access/project-grants/scratchBindingPromotion.ts";
-import { EventSinkTransactionParticipants } from "../../execution/engine/commit/EventSinkParticipants.ts";
+import { EventSinkTransactionParticipants } from "../../execution/commit/EventSinkParticipants.ts";
 import { describeManagedAttachment } from "../../content/attachment/attachmentSources.ts";
 import {
   attachmentRetentionPlans,

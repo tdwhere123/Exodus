@@ -13,7 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
 import { ProjectGrantRequest } from "../../access/project-grants/projectGrantRequest.ts";
-import { RuntimeRequestAnswerActor } from "../../execution/engine/v2/v2RunRecords.ts";
+import { RuntimeRequestAnswerActor } from "../../execution/records/runs.ts";
 import {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,

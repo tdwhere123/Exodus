@@ -7,11 +7,11 @@ import type {
 import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import * as Stream from "effect/Stream";
 
-import { applyOrchestrationV2ProjectionEvent } from "./engine/projection/orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from "./projection/threadReducer.ts";
 import {
   deferredWorkCursor,
   mergeThreadHistoryPage,
-} from "./engine/projection/thread/threadHistoryMerge.ts";
+} from "./projection/thread/threadHistoryMerge.ts";
 
 /**
  * A thread built from its stream alone, for a view with no environment connection of its own to

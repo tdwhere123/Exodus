@@ -32,12 +32,12 @@ import {
   type ExodusDispatchEffect,
 } from "../../../src/protocol/command/DispatchEffect.ts";
 import { DispatchExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { makeBindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import { makeBindingSend } from "../../../src/execution/commands/dispatch/bindingSend.ts";
 import { workerContinuationSnapshotPrefix } from "../../../src/execution/binding/continuation/workerRunLineage.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementService,
-} from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+} from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as StartupBarriers from "../../../src/execution/recovery/startupBarriers.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {

@@ -25,7 +25,7 @@ import { ServerActivation } from "../../../src/platform/lifecycle/serverActivati
 import { nativeCommandReferences } from "../../../src/protocol/command/DispatchEffect.ts";
 import { unknownNativeEffectReason } from "../../../src/execution/recovery/nativeEffectRecovery.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import {
   ExecutionOutbox,

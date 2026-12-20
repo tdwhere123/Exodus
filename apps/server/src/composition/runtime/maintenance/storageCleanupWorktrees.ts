@@ -29,8 +29,8 @@ import {
 } from "../../../workspace/files/leases/worktreesDirectory.ts";
 import * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import type * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import type * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
-import type * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
+import type * as ProjectionStore from "../../../execution/projection/ProjectionStore.ts";
+import type * as ProviderSessionManager from "../../../execution/sessions/ProviderSessionManager.ts";
 import type * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
 import type * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import { removeLinkedWorktree } from "../../../workspace/source-control/git/worktrees/worktreeRemoval.ts";

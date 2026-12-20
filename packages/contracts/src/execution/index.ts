@@ -31,9 +31,9 @@ export {
   HostPowerSnapshot,
   HostPowerSource,
   HostPowerThermalState,
-} from "./engine/background.ts";
+} from "./records/background.ts";
 
-export { OrchestrationDispatchCommandError } from "./engine/orchestrationDispatch.ts";
+export { OrchestrationDispatchCommandError } from "./commands/dispatchError.ts";
 
 export {
   OrchestrationSearchThreadsInput,
@@ -41,9 +41,9 @@ export {
   OrchestrationThreadSearchMatch,
   OrchestrationThreadSearchSource,
   THREAD_SEARCH_QUERY_MAX_LENGTH,
-} from "./engine/threads/threadSearch.ts";
+} from "./threads/threadSearch.ts";
 
-export { ThreadTitleRegenerationOutcome } from "./engine/threads/threadTitle.ts";
+export { ThreadTitleRegenerationOutcome } from "./threads/threadTitle.ts";
 
 export {
   ORCHESTRATION_V2_WS_METHODS,
@@ -66,12 +66,12 @@ export {
   ProviderReplayNdjsonRecord,
   ProviderReplayTranscript,
   ProviderReplayTranscriptHeader,
-} from "./engine/orchestrationV2.ts";
+} from "./commands/executionRpc.ts";
 
 export type {
   OrchestrationV2InternalCommand,
   OrchestrationV2ServerCommand,
-} from "./engine/orchestrationV2.ts";
+} from "./commands/executionRpc.ts";
 
 export {
   OrchestrationV2DelegatedCompletionCohort,
@@ -84,7 +84,7 @@ export {
   OrchestrationV2RestartCancelledBackgroundWork,
   OrchestrationV2RunBackgroundWorkCancelled,
   OrchestrationV2Subagent,
-} from "./engine/v2/v2Delegation.ts";
+} from "./records/delegation.ts";
 
 export {
   OrchestrationV2AppThreadJson,
@@ -108,7 +108,7 @@ export {
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadVisitJson,
   isKnownOrchestrationV2EventType,
-} from "./engine/v2/v2Events.ts";
+} from "./events/domainEvents.ts";
 
 export {
   CommandReceiptProofTarget,
@@ -118,7 +118,7 @@ export {
   EffectOutboxOutcomeCode,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2DispatchCommandResult,
-} from "./engine/v2/v2ExecutionCommands.ts";
+} from "./commands/runCommands.ts";
 
 export {
   DedupedBodyMarker,
@@ -160,7 +160,7 @@ export {
   PullRequestWakeSection,
   isListedThreadLineage,
   linkOriginIsFenced,
-} from "./engine/v2/v2Primitives.ts";
+} from "./records/primitives.ts";
 
 export {
   OrchestrationV2ArchivedShellSnapshot,
@@ -191,7 +191,7 @@ export {
   OrchestrationV2ThreadTranscript,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
-} from "./engine/v2/v2Projection.ts";
+} from "./projection/threadProjection.ts";
 
 export {
   OrchestrationV2ContextHandoff,
@@ -220,7 +220,7 @@ export {
   isQueuedProviderThreadPlaceholder,
   latestProviderTurnForAttempt,
   orchestrationV2RunWorkStartedAt,
-} from "./engine/v2/v2RunRecords.ts";
+} from "./records/runs.ts";
 
 export {
   IDLE_COMPACTION_TEXT,
@@ -248,9 +248,9 @@ export {
   queuedMessageForSteer,
   repositoryRewindCheckpoint,
   withMessageSenderNote,
-} from "./engine/v2/v2ThreadRecords.ts";
+} from "./records/threads.ts";
 
-export type { OrchestrationV2GoalCommand } from "./engine/v2/v2ThreadRecords.ts";
+export type { OrchestrationV2GoalCommand } from "./records/threads.ts";
 
 export {
   OrchestrationV2FileChangeDetail,
@@ -265,7 +265,7 @@ export {
   OrchestrationV2TurnItemJson,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2WebSearchResult,
-} from "./engine/v2/v2TurnItems.ts";
+} from "./records/timeline.ts";
 
 export {
   BooleanProviderOptionDescriptor,

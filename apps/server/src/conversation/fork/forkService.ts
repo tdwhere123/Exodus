@@ -49,7 +49,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
-import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../execution/commit/EventSink.ts";
 import * as NativeReceipts from "../../execution/kernel/CommandReceiptStore.ts";
 import * as TurnItemPositions from "../../execution/kernel/TurnItemPositionStore.ts";
 import { ExecutionPolicy } from "../../execution/binding/executionStart.ts";

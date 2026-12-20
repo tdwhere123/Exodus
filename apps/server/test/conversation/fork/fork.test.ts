@@ -42,11 +42,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";

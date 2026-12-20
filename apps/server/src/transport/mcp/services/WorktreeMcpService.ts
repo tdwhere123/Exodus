@@ -22,7 +22,7 @@ import * as Option from "effect/Option";
 import type * as PlatformError from "effect/PlatformError";
 
 import * as GitWorkflowService from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";

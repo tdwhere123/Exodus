@@ -22,7 +22,7 @@ import {
   coalesceThreadLiveStream,
 } from "../../../../src/transport/ws/streams/threadUpdates.ts";
 
-import { applyOrchestrationV2ProjectionEvent } from "../../../../../../packages/client-runtime/src/execution/engine/projection/orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from "../../../../../../packages/client-runtime/src/execution/projection/threadReducer.ts";
 
 type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>;
 const threadId = ThreadId.make("thread-coalescer-test");

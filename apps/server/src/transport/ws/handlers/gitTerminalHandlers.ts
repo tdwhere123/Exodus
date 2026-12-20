@@ -11,7 +11,7 @@ import { refreshPushedPullRequests } from "../../../workspace/source-control/git
 import { assertCheckoutIdle } from "../../../workspace/source-control/git/admission/sharedCheckoutGuard.ts";
 import { WorkspaceThreadCommands } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "../../../workspace/project/worktrees/WorktreeSetupTracker.ts";

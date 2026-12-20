@@ -18,7 +18,7 @@ import {
   ForkResumeQueueCommand,
   ForkStopRunCommand,
 } from "@exodus/contracts/conversation";
-import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -31,7 +31,7 @@ import {
 } from "../../../src/conversation/fork/forkStore.ts";
 import * as NativeReceipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import { layerFromAdapters } from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { layerWithRegistry } from "../../testkit/provider/ProviderReplayHarness.ts";

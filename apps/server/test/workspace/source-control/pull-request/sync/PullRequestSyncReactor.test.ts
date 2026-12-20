@@ -61,9 +61,9 @@ import {
 } from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as ServerActivation from "../../../../../src/platform/lifecycle/serverActivation.ts";
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../../../../src/execution/reactions/PullRequestSyncReactor.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,

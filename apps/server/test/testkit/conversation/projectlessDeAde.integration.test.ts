@@ -1,5 +1,5 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and workspace search index.
@@ -49,14 +49,14 @@ import * as GitWorkflowService from "../../../src/workspace/source-control/git/w
 import * as ServerActivation from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import * as CheckpointCapture from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
+import * as CheckpointCapture from "../../../src/execution/checkpoints/CheckpointCaptureService.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import * as RunFinalizationService from "../../../src/execution/runs/RunFinalizationService.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { NON_REPOSITORY_LOCAL_STATUS } from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../../src/execution/reactions/PullRequestSyncReactor.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import { layerWorkspaceThreadRecords } from "../../../src/composition/runtime/runtimePorts.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";

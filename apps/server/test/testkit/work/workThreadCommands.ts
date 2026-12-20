@@ -5,7 +5,7 @@ import {
   makeWorkOriginNoticeWrites,
   WorkOriginNoticeWrites,
 } from "../../../src/execution/kernel/BindingExecution.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 
 // Existing Work scenarios describe notices as message commands. Route their fixtures through
 // the new service, and fail if production still sends a notice through thread management.

@@ -25,9 +25,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EventRetention from "../../../src/platform/sqlite/EventRetention.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 
 const database = SqlitePersistence.layerMemory;

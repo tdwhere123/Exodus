@@ -26,10 +26,10 @@ import * as McpInvocationContext from "../../../../../../src/protocol/command/Mc
 import * as McpToolAccessTestkit from "../../../access/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../../../../../src/host/settings/serverSettings.ts";
 import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import { ProjectionStoreV2 } from "../../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagement from "../../../../../../src/execution/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../../../src/platform/sqlite/Sqlite.ts";
-import * as ThreadSearch from "../../../../../../src/execution/engine/streams/ThreadSearch.ts";
+import * as ThreadSearch from "../../../../../../src/execution/streams/ThreadSearch.ts";
 
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 const parentThreadId = ThreadId.make("thread_mcp_worker_parent");

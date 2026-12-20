@@ -18,7 +18,7 @@ import {
   seedWorker,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
-import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/engine/threads/management/threadManagementTypes.ts";
+import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/threads/management/threadManagementTypes.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";

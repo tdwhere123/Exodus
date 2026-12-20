@@ -10,9 +10,9 @@ import {
   BindingExecution,
   WorkOriginNoticeWrites,
 } from "../../../src/execution/kernel/BindingExecution.ts";
-import type { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
-import type { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
-import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import type { ThreadRetentionWrites } from "../../../src/execution/commands/thread/retention/ThreadRetention.ts";
+import type { ThreadTitleWrites } from "../../../src/execution/commands/title/threadTitle.ts";
+import type { ThreadOrganizationWrites } from "../../../src/execution/commands/thread/threadOrganization.ts";
 import { RoomContextProvider } from "../../../src/conversation/room/context/roomContextProvider.ts";
 import {
   layerContextHandoffPort,
@@ -41,7 +41,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
-import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ProviderMcpCredentialsTestkit from "./ProviderMcpCredentials.testkit.ts";
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
@@ -56,49 +56,49 @@ import {
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
-import * as CheckpointCaptureService from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointRollbackService from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
-import * as CommandPolicy from "../../../src/execution/engine/policy/CommandPolicy.ts";
+import * as CheckpointCaptureService from "../../../src/execution/checkpoints/CheckpointCaptureService.ts";
+import * as CheckpointRollbackService from "../../../src/execution/checkpoints/CheckpointRollbackService.ts";
+import * as CommandPolicy from "../../../src/execution/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as ContextHandoffService from "../../../src/execution/engine/continuity/ContextHandoffService.ts";
+import * as ContextHandoffService from "../../../src/execution/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
-import { EventSinkTransactionParticipants } from "../../../src/execution/engine/commit/EventSinkParticipants.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import * as EventSink from "../../../src/execution/commit/EventSink.ts";
+import { EventSinkTransactionParticipants } from "../../../src/execution/commit/EventSinkParticipants.ts";
 import { associateExecutionRun } from "../../../src/execution/binding/executionSnapshots.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import type { BindingSend } from "../../../src/execution/commands/dispatch/bindingSend.ts";
+import * as Orchestrator from "../../../src/execution/commands/router/commandLayer.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
-import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { type ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import { mapProjectionError } from "../../../src/execution/kernel/commandErrors.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAuthService from "../../../src/execution/provider/credentials/ProviderAuthService.ts";
-import * as ProviderContinuationService from "../../../src/execution/engine/reactions/ProviderContinuationService.ts";
-import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
+import * as ProviderContinuationService from "../../../src/execution/reactions/ProviderContinuationService.ts";
+import * as ProviderEventIngestor from "../../../src/execution/commit/ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../../src/execution/provider/installation/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
-import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
+import * as ProviderRuntimeRecoveryService from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as CommandOutputRecorder from "../execution/CommandOutputRecorder.ts";
-import * as ProviderSwitchService from "../../../src/execution/engine/sessions/ProviderSwitchService.ts";
-import * as ProviderTurnControlService from "../../../src/execution/engine/execution/ProviderTurnControlService.ts";
-import * as ProviderTurnStartService from "../../../src/execution/engine/execution/ProviderTurnStartService.ts";
+import * as ProviderSwitchService from "../../../src/execution/sessions/ProviderSwitchService.ts";
+import * as ProviderTurnControlService from "../../../src/execution/runs/ProviderTurnControlService.ts";
+import * as ProviderTurnStartService from "../../../src/execution/runs/ProviderTurnStartService.ts";
 import * as ProviderTurnStartServiceTestkit from "../execution/ProviderTurnStartService.testkit.ts";
 import * as PreviewAgentActivity from "../../../src/workspace/preview/session/PreviewAgentActivity.ts";
-import * as RunExecutionService from "../../../src/execution/engine/execution/RunExecutionService.ts";
-import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
-import * as ThreadTitleRegenerationService from "../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
+import * as RunExecutionService from "../../../src/execution/runs/RunExecutionService.ts";
+import * as RunFinalizationService from "../../../src/execution/runs/RunFinalizationService.ts";
+import * as ThreadTitleRegenerationService from "../../../src/execution/reactions/ThreadTitleRegenerationService.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../../src/workspace/files/fs/TaskFolderStore.ts";
 import * as TurnItemPositionStore from "../../../src/execution/kernel/TurnItemPositionStore.ts";
-import * as RuntimeRequestService from "../../../src/execution/engine/execution/RuntimeRequestService.ts";
+import * as RuntimeRequestService from "../../../src/execution/runs/RuntimeRequestService.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as ThreadForkService from "../../../src/execution/engine/continuity/ThreadForkService.ts";
+import * as ThreadForkService from "../../../src/execution/continuity/ThreadForkService.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStepError,

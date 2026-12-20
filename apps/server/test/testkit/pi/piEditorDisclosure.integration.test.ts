@@ -44,10 +44,10 @@ import {
   nextMainGenerationInTx,
   switchMainPointerInTx,
 } from "../../../src/conversation/main/mainStore.ts";
-import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
-import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import { ProviderRuntimeRecoveryService } from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import { ProviderRuntimeRecoveryService } from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { readContentRevision } from "../../../src/workspace/files/fs/fileContentRevision.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";

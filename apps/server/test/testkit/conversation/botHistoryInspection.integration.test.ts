@@ -43,7 +43,7 @@ import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAcc
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
 import {
   layerMcpObservationRuleAuthorizer,
   layerSourceAccessLookupPort,
@@ -58,7 +58,7 @@ import {
   bindExodusTurnSession,
   getExodusTurnServices,
 } from "../../../src/execution/context/turnSession.ts";
-import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";

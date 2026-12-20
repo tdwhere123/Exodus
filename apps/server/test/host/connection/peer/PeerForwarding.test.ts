@@ -1,4 +1,4 @@
-import type { ThreadRetentionCommand } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import type { ThreadRetentionCommand } from "../../../../src/execution/commands/thread/retention/ThreadRetention.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -30,19 +30,19 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import {
   ProjectionStoreV2,
   type ProjectionTimelinePageOptions,
-} from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+} from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadLaunch from "../../../../src/execution/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import {
   makeThreadListPage,
   makeThreadReadQueries,
-} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import { makeStopThread } from "../../../../src/execution/engine/threads/management/threadBackgroundTasks.ts";
-import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
+} from "../../../../src/execution/threads/management/ThreadQueryService.ts";
+import { makeStopThread } from "../../../../src/execution/threads/management/threadBackgroundTasks.ts";
+import * as ThreadSearch from "../../../../src/execution/streams/ThreadSearch.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";

@@ -25,7 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import { fromRunner, decodeJsonReply } from "@exodus/provider-core/server/textGenerationOperations";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
 import {

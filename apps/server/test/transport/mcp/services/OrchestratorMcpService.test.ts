@@ -45,8 +45,8 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
-import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
+import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -54,11 +54,11 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
 } from "../../../../src/execution/kernel/commandErrors.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
-import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
-import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { makeThreadListPage } from "../../../../src/execution/threads/management/ThreadQueryService.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
@@ -71,8 +71,8 @@ import {
 } from "../access/McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "../../../../src/protocol/command/delegatedTaskModes.ts";
-import type { RuntimeSessionEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import type { RuntimeSessionEvent } from "../../../../src/execution/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 
 const layerOrchestratorService = OrchestratorMcpService.layer;
 

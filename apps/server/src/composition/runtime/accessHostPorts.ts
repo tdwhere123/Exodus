@@ -14,14 +14,14 @@ import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts"
 import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { EventSinkV2, liveDomainEvents } from "../../execution/engine/commit/EventSink.ts";
+import { EventSinkV2, liveDomainEvents } from "../../execution/commit/EventSink.ts";
 import { RemoteTaskWrites } from "../../execution/kernel/writeAuthority.ts";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
 } from "../../execution/kernel/commandErrors.ts";
-import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectionStore from "../../execution/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../execution/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as PeerRuntimePorts from "../../host/connection/peer/peerRuntimePorts.ts";
 import { isPrivateObservationSourceLive } from "../../observation/subscription/externalCollectionAuthority.ts";
