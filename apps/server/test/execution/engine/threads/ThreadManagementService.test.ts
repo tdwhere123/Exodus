@@ -35,6 +35,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
+import { restartContinuationEffectId } from "../../../../src/execution/outbox/effectRequests.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -109,6 +111,7 @@ const layerStorageTest = EventSink.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.merge(
     Layer.mergeAll(
+      Layer.mock(EffectOutbox.ExecutionOutbox)({ isUnsettled: () => Effect.succeed(false) }),
       Layer.succeed(ThreadOrganizationWrites, () => Effect.die("Unexpected organization write")),
       Layer.succeed(ThreadRetentionWrites, () => Effect.die("Unexpected retention write")),
     ),
@@ -466,10 +469,14 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: (run) => Effect.succeed(pending && run.id === runId),
-              awaitRestartContinuation: () => Effect.never,
-            }),
+            Layer.merge(
+              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mock(EffectOutbox.ExecutionOutbox)({
+                isUnsettled: (id) =>
+                  Effect.succeed(pending && id === restartContinuationEffectId(runId)),
+                awaitSettled: () => Effect.never,
+              }),
+            ),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.sync(() => {
@@ -646,7 +653,6 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
         Layer.merge(
           Layer.merge(
             Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: () => Effect.succeed(false),
               delegatedTaskResultPending: () => Effect.succeed(false),
             }),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -738,7 +744,6 @@ it.effect(
           Layer.merge(
             Layer.merge(
               Layer.mock(Orchestrator.OrchestratorV2)({
-                restartContinuationPending: () => Effect.succeed(false),
                 dispatch: (command) =>
                   Effect.sync(() => {
                     submitted.push(command);
@@ -847,7 +852,6 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
         Layer.merge(
           Layer.merge(
             Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: () => Effect.succeed(false),
               delegatedTaskResultPending: () => Effect.succeed(false),
             }),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -905,9 +909,7 @@ it.effect("waitForThread waits for output only from a run that was asked for one
       Layer.provide(
         Layer.merge(
           Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: () => Effect.succeed(false),
-            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({}),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadRecords: () =>
                 Effect.succeed({
@@ -946,61 +948,6 @@ it.effect("waitForThread waits for output only from a run that was asked for one
       timedOut: false,
       run: { id: plainRunId, status: "completed" },
     });
-  }),
-);
-
-it.effect("waitForThread returns the cut run once its continuation is declined", () =>
-  Effect.gen(function* () {
-    const projectId = ProjectId.make("project:thread-management:wait-declined");
-    const threadId = ThreadId.make("thread:thread-management:wait-declined");
-    const runId = RunId.make("run:thread-management:wait-declined");
-    const subscribed = yield* Deferred.make<void>();
-    const declined = yield* Deferred.make<void>();
-    let pending = true;
-    const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-      Layer.provide(
-        Layer.merge(
-          Layer.merge(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: () => Effect.succeed(pending),
-              awaitRestartContinuation: () => Deferred.await(declined),
-            }),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getThreadRecords: () =>
-                Effect.succeed({
-                  thread: { id: threadId, projectId, deletedAt: null },
-                  runs: [{ id: runId, status: "cancelled" }],
-                } as unknown as OrchestrationV2ThreadProjection),
-            }),
-          ),
-          Layer.mock(EventSink.EventSinkV2)({
-            latestSequence: () => Effect.succeed(0),
-            stream: (input) =>
-              input?.eventType === "run.updated"
-                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                    Stream.drain,
-                    Stream.concat(Stream.never),
-                  )
-                : Stream.never,
-          }),
-        ),
-      ),
-      Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerStorageTest),
-    );
-    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
-      Effect.provide(layerTest),
-    );
-    const fiber = yield* service
-      .waitForThread({ projectId, threadId, runId, timeoutMs: 60 * 60 * 1_000 })
-      .pipe(Effect.forkChild);
-    yield* Deferred.await(subscribed);
-    pending = false;
-    yield* Deferred.succeed(declined, undefined);
-    const result = yield* Fiber.join(fiber);
-
-    expect(result).toMatchObject({ timedOut: false, run: { id: runId, status: "cancelled" } });
   }),
 );
 
@@ -1167,7 +1114,6 @@ it.effect.each([
         Layer.merge(
           Layer.merge(
             Layer.mock(Orchestrator.OrchestratorV2)({
-              restartContinuationPending: () => Effect.succeed(false),
               dispatch: (command) =>
                 Effect.gen(function* () {
                   if (followUp !== "none" && !raced) {

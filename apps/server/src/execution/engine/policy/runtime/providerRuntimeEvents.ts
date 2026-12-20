@@ -13,7 +13,6 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderFailure,
@@ -21,7 +20,6 @@ import {
   OrchestrationV2ProviderRef,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
-  OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   TurnTokenUsage,
 } from "@exodus/contracts/execution";
@@ -49,8 +47,6 @@ const SettledFailure = {
   failure: OrchestrationV2ProviderFailure,
   retry: Schema.optional(OrchestrationV2ProviderRetry),
   retryStartedAt: Schema.optional(Schema.DateTimeUtc),
-  /** Live child turns report their own settlements after root failure. */
-  childTurnsContinue: Schema.optional(Schema.Literal(true)),
 };
 // Host failures and handoffs cannot invent a native history snapshot.
 const NativeSettlement = {
@@ -269,12 +265,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    type: Schema.Literal("app_thread.created"),
-    driver: ProviderDriverKind,
-    appThread: OrchestrationV2AppThread,
-    createOnly: Schema.optional(Schema.Boolean),
-  }),
-  Schema.Struct({
     type: Schema.Literal("provider_session.updated"),
     driver: ProviderDriverKind,
     providerSession: OrchestrationV2ProviderSession,
@@ -283,11 +273,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     type: Schema.Literal("node.updated"),
     driver: ProviderDriverKind,
     node: OrchestrationV2ExecutionNode,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("subagent.updated"),
-    driver: ProviderDriverKind,
-    subagent: OrchestrationV2Subagent,
   }),
   Schema.Struct({
     type: Schema.Literal("message.updated"),
@@ -312,3 +297,9 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
 ]);
 export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;
+
+// Only these tools are interrupted when their provider process exits.
+export const processBoundToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
+  "command_execution",
+  "dynamic_tool",
+];

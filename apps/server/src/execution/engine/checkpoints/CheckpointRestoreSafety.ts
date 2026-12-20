@@ -1,9 +1,7 @@
 import {
   isLiveSubagentShell,
-  isProviderNativeSubagentThread,
   type OrchestrationV2AppThread,
   type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import type { TaskFolder } from "@exodus/contracts/workspace";
@@ -65,25 +63,19 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
         const shell = yield* projections.getShellSnapshot();
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
-        const subagentAncestors = (candidate: OrchestrationV2ThreadShell) => {
-          const ancestors: OrchestrationV2AppThread["id"][] = [];
+        const isDescendantTask = (candidate: OrchestrationV2ThreadShell) => {
           const seen = new Set<string>();
           let current: OrchestrationV2ThreadShell | undefined = candidate;
           while (current !== undefined && !seen.has(current.id)) {
             seen.add(current.id);
-            if (current.lineage.relationshipToParent !== "subagent") return undefined;
+            if (current.lineage.relationshipToParent !== "subagent") return false;
             const parentId: OrchestrationV2AppThread["id"] | null = current.lineage.parentThreadId;
-            if (parentId === null) return undefined;
-            ancestors.push(parentId);
-            if (parentId === thread.id) return ancestors;
+            if (parentId === null) return false;
+            if (parentId === thread.id) return true;
             current = threadsById.get(parentId);
           }
-          return undefined;
+          return false;
         };
-        const ancestorProviders = new Map<
-          OrchestrationV2AppThread["id"],
-          ReadonlyArray<OrchestrationV2ProviderThread>
-        >();
         const checkedPaths = new Set<string>();
         for (const otherThread of threads) {
           if (otherThread.id === thread.id || otherThread.deletedAt !== null) continue;
@@ -103,16 +95,12 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             if (turnItems.length === 0) continue;
           }
           const other = yield* projections.getCheckpointContext(otherThread.id);
-          const nativeSubagent = isProviderNativeSubagentThread(otherThread);
-          const ancestors = subagentAncestors(otherThread);
-          // Native children can be runless; their completion lives on the parent's task record.
           if (
             otherThread.worktreePath === worktreePath &&
-            (otherThread.status === "completed" ||
-              (nativeSubagent && otherThread.status === "idle" && other.runs.length === 0)) &&
+            otherThread.status === "completed" &&
             otherThread.activeRunId === null &&
             !isLiveSubagentShell(otherThread) &&
-            ancestors !== undefined &&
+            isDescendantTask(otherThread) &&
             !other.runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
             otherThread.lineage.parentThreadId !== null &&
             otherThread.forkedFrom?.type === "node"
@@ -127,53 +115,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
               (candidate) =>
                 candidate.id === taskNodeId && candidate.childThreadId === otherThread.id,
             );
-            if (
-              task?.status === "completed" &&
-              task.origin === (nativeSubagent ? "provider_native" : "app_owned")
-            ) {
-              if (!nativeSubagent) continue;
-              // Runless shells omit background work; inspect the raw records before restoring files.
-              const { providerThreads, turnItems } = yield* projections.getThreadRecords(
-                otherThread.id,
-                ["providerThreads", "turnItems"],
-                {
-                  turnItemTypes: ["command_execution", "file_change", "dynamic_tool", "subagent"],
-                  turnItemStatuses: ["pending", "running", "waiting"],
-                },
-              );
-              if (
-                turnItems.length === 0 &&
-                !providerThreads.some(
-                  (providerThread) =>
-                    providerThread.status === "active" ||
-                    (providerThread.pendingBackgroundTasks?.length ?? 0) > 0,
-                )
-              ) {
-                // Claude can keep a child's unattributed background commands on an ancestor session.
-                let pendingAncestorWork = false;
-                for (const ancestorId of ancestors) {
-                  let providers = ancestorProviders.get(ancestorId);
-                  if (providers === undefined) {
-                    const records = yield* projections.getThreadRecords(ancestorId, [
-                      "providerThreads",
-                    ]);
-                    providers = records.providerThreads;
-                    ancestorProviders.set(ancestorId, providers);
-                  }
-                  if (
-                    providers.some(
-                      (provider) =>
-                        provider.providerInstanceId === task.providerInstanceId &&
-                        (provider.pendingBackgroundTasks?.length ?? 0) > 0,
-                    )
-                  ) {
-                    pendingAncestorWork = true;
-                    break;
-                  }
-                }
-                if (!pendingAncestorWork) continue;
-              }
-            }
+            if (task?.status === "completed" && task.origin === "app_owned") continue;
           }
           const providerContext = yield* projections.getThreadProviderContext(otherThread.id);
           const paths = [

@@ -32,7 +32,6 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import { ServerSettingsError } from "@exodus/contracts/host";
@@ -46,7 +45,6 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -263,301 +261,6 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
   }),
 );
 
-it("routes only enrolled workflow members after the root turn ends", () => {
-  const threadId = ThreadId.make("thread:late-child");
-  const rootProviderTurnId = ProviderTurnId.make("provider-turn:late-child");
-  const identity: RunExecutionService.ProviderEventRouteIdentity = {
-    threadId,
-    runId: RunId.make("run:late-child"),
-    attemptId: RunAttemptId.make("attempt:late-child"),
-    providerThreadId: ProviderThreadId.make("provider-thread:late-child"),
-  };
-  const childCreated = (
-    childThreadId: ThreadId,
-    parentThreadId = threadId,
-  ): ProviderAdapterV2Event =>
-    ({
-      type: "app_thread.created",
-      driver,
-      appThread: {
-        id: childThreadId,
-        lineage: {
-          parentThreadId,
-          relationshipToParent: "subagent",
-          rootThreadId: threadId,
-        },
-      },
-    }) as ProviderAdapterV2Event;
-  const earlyChild = ThreadId.make("thread:late-child:early");
-  const lateChild = ThreadId.make("thread:late-child:late");
-
-  const initial = RunExecutionService.makeProviderEventRoutingState({
-    identity,
-    providerTurnId: rootProviderTurnId,
-  });
-  const [earlyAccepted, live] = RunExecutionService.routeProviderEvent(
-    childCreated(earlyChild),
-    identity,
-    initial,
-  );
-  assert.isTrue(earlyAccepted);
-  const existingDescendant = ThreadId.make("thread:late-child:existing-descendant");
-  const [descendantAccepted, withDescendant] = RunExecutionService.routeProviderEvent(
-    childCreated(existingDescendant, earlyChild),
-    identity,
-    live,
-  );
-  assert.isTrue(descendantAccepted);
-  const [terminalAccepted, ended] = RunExecutionService.routeProviderEvent(
-    {
-      type: "turn.settled",
-      origin: "host" as const,
-      driver,
-      providerThreadId: identity.providerThreadId,
-      providerTurnId: rootProviderTurnId,
-      runOrdinal: 1,
-      outcome: "completed",
-      failure: null,
-      threadDisposition: "reusable",
-    },
-    identity,
-    withDescendant,
-  );
-  assert.isTrue(terminalAccepted);
-  assert.isTrue(ended.ownedThreadIds.has(earlyChild));
-  const [lateAccepted, afterLate] = RunExecutionService.routeProviderEvent(
-    childCreated(lateChild),
-    identity,
-    ended,
-  );
-  assert.isFalse(lateAccepted);
-  assert.isFalse(afterLate.ownedThreadIds.has(lateChild));
-
-  const memberId = ThreadId.make("thread:late-child:workflow-member");
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childCreated(memberId, earlyChild), identity, ended)[0],
-  );
-  const coordinator: OrchestrationV2Subagent = {
-    id: NodeId.make("node:late-child:workflow"),
-    threadId,
-    runId: identity.runId,
-    parentNodeId: NodeId.make("node:late-child"),
-    origin: "provider_native",
-    createdBy: "agent",
-    driver,
-    providerInstanceId: ProviderInstanceId.make("codex"),
-    providerThreadId: null,
-    childThreadId: earlyChild,
-    nativeTaskRef: null,
-    prompt: "Review the code",
-    title: "Review",
-    model: null,
-    status: "running",
-    result: null,
-    startedAt: null,
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe(0),
-    workflow: {
-      phases: [],
-      agents: [{ index: 0, label: "Reviewer", state: "running", childThreadId: memberId }],
-    },
-  };
-  const [foreignAccepted, afterForeign] = RunExecutionService.routeProviderEvent(
-    {
-      type: "subagent.updated",
-      driver,
-      subagent: {
-        ...coordinator,
-        threadId: earlyChild,
-        childThreadId: existingDescendant,
-        runId: RunId.make("run:late-child:new"),
-      },
-    },
-    identity,
-    ended,
-  );
-  assert.isTrue(foreignAccepted);
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(
-      childCreated(memberId, existingDescendant),
-      identity,
-      afterForeign,
-    )[0],
-  );
-  const [workflowAccepted, afterWorkflow] = RunExecutionService.routeProviderEvent(
-    { type: "subagent.updated", driver, subagent: coordinator },
-    identity,
-    ended,
-  );
-  assert.isTrue(workflowAccepted);
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childCreated(memberId), identity, afterWorkflow)[0],
-  );
-  const [memberAccepted, afterMember] = RunExecutionService.routeProviderEvent(
-    childCreated(memberId, earlyChild),
-    identity,
-    afterWorkflow,
-  );
-  assert.isTrue(memberAccepted);
-  assert.isTrue(afterMember.ownedThreadIds.has(memberId));
-  const [unrelatedAccepted] = RunExecutionService.routeProviderEvent(
-    childCreated(ThreadId.make("thread:late-child:unrelated-member"), lateChild),
-    identity,
-    ended,
-  );
-  assert.isFalse(unrelatedAccepted);
-  const [unrelatedDescendantAccepted, afterUnrelatedDescendant] =
-    RunExecutionService.routeProviderEvent(
-      childCreated(ThreadId.make("thread:late-child:unrelated-descendant"), earlyChild),
-      identity,
-      afterWorkflow,
-    );
-  assert.isFalse(unrelatedDescendantAccepted);
-  assert.isFalse(
-    afterUnrelatedDescendant.ownedThreadIds.has(
-      ThreadId.make("thread:late-child:unrelated-descendant"),
-    ),
-  );
-});
-
-it("moves a child thread to the run that shows its subagent now", () => {
-  const threadId = ThreadId.make("thread:handoff");
-  const rootProviderTurnId = ProviderTurnId.make("provider-turn:handoff");
-  const identity: RunExecutionService.ProviderEventRouteIdentity = {
-    threadId,
-    runId: RunId.make("run:handoff:1"),
-    attemptId: RunAttemptId.make("attempt:handoff:1"),
-    providerThreadId: ProviderThreadId.make("provider-thread:handoff"),
-  };
-  const resumedChild = ThreadId.make("thread:handoff:resumed");
-  const siblingChild = ThreadId.make("thread:handoff:sibling");
-  const providerThreadOf = (childThreadId: ThreadId) =>
-    ProviderThreadId.make(`provider-thread:${childThreadId}`);
-  const subagent = (childThreadId: ThreadId, runId: RunId): OrchestrationV2Subagent => ({
-    id: NodeId.make(`node:${childThreadId}`),
-    threadId,
-    runId,
-    parentNodeId: NodeId.make("node:handoff"),
-    origin: "provider_native",
-    createdBy: "agent",
-    driver,
-    providerInstanceId: ProviderInstanceId.make("codex"),
-    providerThreadId: providerThreadOf(childThreadId),
-    childThreadId,
-    nativeTaskRef: null,
-    prompt: "Work",
-    title: "Work",
-    model: null,
-    status: "running",
-    result: null,
-    startedAt: null,
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe(0),
-  });
-  const childMessage = (childThreadId: ThreadId) =>
-    ({
-      type: "message.updated",
-      driver,
-      message: {
-        id: MessageId.make(`message:${childThreadId}`),
-        threadId: childThreadId,
-        runId: null,
-      },
-    }) as ProviderAdapterV2Event;
-  const childTurn = (childThreadId: ThreadId, ordinal: number) =>
-    ({
-      type: "node.updated",
-      driver,
-      node: {
-        id: NodeId.make(`node:${childThreadId}:${ordinal}`),
-        threadId: childThreadId,
-        runId: null,
-        providerThreadId: providerThreadOf(childThreadId),
-        providerTurnId: ProviderTurnId.make(`provider-turn:${childThreadId}:${ordinal}`),
-        kind: "root_turn",
-        status: "running",
-      },
-    }) as ProviderAdapterV2Event;
-  const ended = RunExecutionService.routeProviderEvent(
-    {
-      type: "turn.settled",
-      origin: "host" as const,
-      driver,
-      providerThreadId: identity.providerThreadId,
-      providerTurnId: rootProviderTurnId,
-      runOrdinal: 1,
-      outcome: "completed",
-      failure: null,
-      threadDisposition: "reusable",
-    },
-    identity,
-    RunExecutionService.makeProviderEventRoutingState({
-      identity,
-      providerTurnId: rootProviderTurnId,
-      relatedThreadIds: [resumedChild, siblingChild],
-    }),
-  )[1];
-  const [firstTurnAccepted, withChildTurn] = RunExecutionService.routeProviderEvent(
-    childTurn(resumedChild, 1),
-    identity,
-    ended,
-  );
-  assert.isTrue(firstTurnAccepted);
-  const [movedAccepted, afterMove] = RunExecutionService.routeProviderEvent(
-    {
-      type: "subagent.updated",
-      driver,
-      subagent: subagent(resumedChild, RunId.make("run:handoff:2")),
-    },
-    identity,
-    withChildTurn,
-  );
-  assert.isFalse(movedAccepted);
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childMessage(resumedChild), identity, afterMove)[0],
-  );
-  assert.isTrue(
-    RunExecutionService.routeProviderEvent(childMessage(siblingChild), identity, afterMove)[0],
-  );
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childTurn(resumedChild, 1), identity, afterMove)[0],
-  );
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childTurn(resumedChild, 2), identity, afterMove)[0],
-  );
-  assert.isTrue(
-    RunExecutionService.routeProviderEvent(childTurn(siblingChild, 1), identity, afterMove)[0],
-  );
-  assert.isTrue(
-    RunExecutionService.routeProviderEvent(
-      { type: "subagent.updated", driver, subagent: subagent(siblingChild, identity.runId) },
-      identity,
-      afterMove,
-    )[0],
-  );
-  const resuming: RunExecutionService.ProviderEventRouteIdentity = {
-    ...identity,
-    runId: RunId.make("run:handoff:2"),
-    attemptId: RunAttemptId.make("attempt:handoff:2"),
-  };
-  const resumingState = RunExecutionService.makeProviderEventRoutingState({
-    identity: resuming,
-    providerTurnId: ProviderTurnId.make("provider-turn:handoff:2"),
-  });
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(childMessage(resumedChild), resuming, resumingState)[0],
-  );
-  const [moveAccepted, afterTake] = RunExecutionService.routeProviderEvent(
-    { type: "subagent.updated", driver, subagent: subagent(resumedChild, resuming.runId) },
-    resuming,
-    resumingState,
-  );
-  assert.isTrue(moveAccepted);
-  assert.isTrue(
-    RunExecutionService.routeProviderEvent(childMessage(resumedChild), resuming, afterTake)[0],
-  );
-});
-
 it("does not route a superseded attempt through a reused provider thread", () => {
   const threadId = ThreadId.make("thread:shared-runtime:restart");
   const providerThreadId = ProviderThreadId.make("provider-thread:shared-runtime:restart");
@@ -619,7 +322,7 @@ it("routes only exact same-thread background items inherited from settled runs",
       runId: priorRunId,
       providerTurnId: null,
       ordinal: 1,
-      type: "subagent",
+      type: "command_execution",
       status: "running",
     },
   } as Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }>;
@@ -656,6 +359,11 @@ it("routes only exact same-thread background items inherited from settled runs",
     initial,
   );
   assert.isTrue(runningAccepted);
+  const delegated = {
+    ...inheritedRunning,
+    turnItem: { ...inheritedRunning.turnItem, runId: currentRunId, type: "subagent" },
+  } as ProviderAdapterV2Event;
+  assert.isFalse(RunExecutionService.routeProviderEvent(delegated, identity, afterRunning)[0]);
   assert.isFalse(
     RunExecutionService.routeProviderEvent(unrelatedRunItem, identity, afterRunning)[0],
   );
@@ -768,7 +476,7 @@ it("selects only live background items from non-completed settled prior runs", (
     id: TurnItemId,
     runId: RunId,
     status: OrchestrationV2TurnItem["status"],
-    type: OrchestrationV2TurnItem["type"] = "subagent",
+    type: OrchestrationV2TurnItem["type"] = "dynamic_tool",
     itemThreadId = threadId,
     providerThreadId = currentProviderThreadId,
   ) =>
@@ -801,6 +509,7 @@ it("selects only live background items from non-completed settled prior runs", (
     ],
     turnItems: [
       makeItem(inheritedItemId, interruptedRunId, "running"),
+      makeItem(TurnItemId.make("turn-item:app-owned"), interruptedRunId, "running", "subagent"),
       makeItem(failedItemId, failedRunId, "running"),
       makeItem(cancelledItemId, cancelledRunId, "running"),
       makeItem(
@@ -828,14 +537,14 @@ it("selects only live background items from non-completed settled prior runs", (
         TurnItemId.make("turn-item:inherited-background-selection:other-thread"),
         interruptedRunId,
         "running",
-        "subagent",
+        "dynamic_tool",
         otherThreadId,
       ),
       makeItem(
         TurnItemId.make("turn-item:inherited-background-selection:foreign-provider"),
         interruptedRunId,
         "running",
-        "subagent",
+        "dynamic_tool",
         threadId,
         foreignProviderThreadId,
       ),
@@ -847,54 +556,6 @@ it("selects only live background items from non-completed settled prior runs", (
     { id: failedItemId, runId: failedRunId },
     { id: cancelledItemId, runId: cancelledRunId },
   ]);
-});
-
-it("does not carry interrupted or still-running child ownership into later attempts", () => {
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("interrupted"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("failed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("cancelled"));
-  assert.isTrue(RunExecutionService.canRouteRelatedSubagent("completed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("running"));
-
-  const threadId = ThreadId.make("thread:related-child:next-attempt");
-  const childThreadId = ThreadId.make("thread:related-child:interrupted");
-  const identity: RunExecutionService.ProviderEventRouteIdentity = {
-    threadId,
-    runId: RunId.make("run:related-child:next-attempt"),
-    attemptId: RunAttemptId.make("attempt:related-child:next-attempt"),
-    providerThreadId: ProviderThreadId.make("provider-thread:related-child:next-attempt"),
-  };
-  const state = RunExecutionService.makeProviderEventRoutingState({
-    identity,
-    providerTurnId: null,
-    relatedThreadIds: RunExecutionService.canRouteRelatedSubagent("interrupted")
-      ? [childThreadId]
-      : [],
-  });
-  const childNodeId = NodeId.make("node:related-child:interrupted");
-  const lateChildNode = {
-    type: "node.updated",
-    driver,
-    node: {
-      id: childNodeId,
-      threadId: childThreadId,
-      runId: null,
-      parentNodeId: null,
-      rootNodeId: childNodeId,
-      kind: "root_turn",
-      status: "completed",
-      countsForRun: false,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      runtimeRequestId: null,
-      checkpointScopeId: null,
-      startedAt: null,
-      completedAt: null,
-    },
-  } satisfies ProviderAdapterV2Event;
-
-  assert.isFalse(RunExecutionService.routeProviderEvent(lateChildNode, identity, state)[0]);
 });
 
 it.effect("rechecks run ownership immediately before calling the provider", () =>
@@ -1545,539 +1206,17 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
     }),
 );
 
-it.effect("ingests new member threads of an owned child after the root turn terminalizes", () =>
-  Effect.gen(function* () {
-    const threadId = ThreadId.make("thread:run-execution-late-child");
-    const childThreadId = ThreadId.make("thread:run-execution-late-child:child");
-    const memberThreadId = ThreadId.make("thread:run-execution-late-child:member");
-    const runId = RunId.make("run:run-execution-late-child");
-    const attemptId = RunAttemptId.make("attempt:run-execution-late-child");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const providerSessionId = ProviderSessionId.make("session:run-execution-late-child");
-    const providerThreadId = ProviderThreadId.make("provider-thread:run-execution-late-child");
-    const childProviderThreadId = ProviderThreadId.make(
-      "provider-thread:run-execution-late-child:child",
-    );
-    const rootProviderTurnId = ProviderTurnId.make("provider-turn:run-execution-late-child");
-    const childProviderTurnId = ProviderTurnId.make("provider-turn:run-execution-late-child:child");
-    const rootNodeId = NodeId.make("node:run-execution-late-child");
-    const childNodeId = NodeId.make("node:run-execution-late-child:child");
-    const subagentNodeId = NodeId.make("node:run-execution-late-child:subagent");
-    const childMessageIngested = yield* Deferred.make<void>();
-    const order = yield* Ref.make<ReadonlyArray<string>>([]);
-    const layerTest = RunExecutionService.layer.pipe(
-      Layer.provide(ProviderMcpCredentialsTestkit.layer),
-      Layer.provide(
-        Layer.mergeAll(
-          PreviewAgentActivity.layer,
-          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
-            captureBaseline: () => Effect.void,
-          }),
-          layerTurnItemPositionsTest,
-          mockEventSink({
-            write: () => Effect.succeed([]),
-            writeIfRunCurrent: (input) =>
-              Effect.gen(function* () {
-                if (
-                  input.events.some(
-                    (event) => event.type === "run.updated" && event.runId === runId,
-                  )
-                ) {
-                  yield* Ref.update(order, (current) => [...current, "root-finalized"]);
-                }
-                return { committed: true, storedEvents: [] };
-              }),
-          }),
-          IdAllocator.layer,
-          ThreadCommandExecutor.layer,
-          Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-            ingestNormalized: (input) =>
-              Effect.gen(function* () {
-                if (
-                  input.event.type === "app_thread.created" &&
-                  input.event.appThread.id === memberThreadId
-                ) {
-                  yield* Ref.update(order, (current) => [...current, "member-thread"]);
-                }
-                if (
-                  input.event.type === "message.updated" &&
-                  input.event.message.threadId === memberThreadId
-                ) {
-                  yield* Ref.update(order, (current) => [...current, "child-message"]);
-                  yield* Deferred.succeed(childMessageIngested, undefined).pipe(Effect.ignore);
-                }
-                return [];
-              }),
-          }),
-          ServerSettings.layerTest(),
-        ),
-      ),
-    );
-    const events: ReadonlyArray<ProviderAdapterV2Event> = [
-      {
-        type: "app_thread.created",
-        driver,
-        appThread: {
-          id: childThreadId,
-          lineage: {
-            parentThreadId: threadId,
-            relationshipToParent: "subagent",
-            rootThreadId: threadId,
-          },
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "subagent.updated",
-        driver,
-        subagent: {
-          ...makeRunOwnedSubagentFixture({
-            ids: backgroundScenarioIds("run-execution-late-child"),
-            providerInstanceId,
-            childThreadId,
-            driver,
-            status: "running",
-          }),
-          workflow: {
-            phases: [],
-            agents: [
-              { index: 0, label: "Reviewer", state: "running", childThreadId: memberThreadId },
-            ],
-          },
-        },
-      },
-      {
-        type: "node.updated",
-        driver,
-        node: {
-          id: childNodeId,
-          threadId: childThreadId,
-          runId: null,
-          kind: "root_turn",
-          providerTurnId: childProviderTurnId,
-          providerThreadId: childProviderThreadId,
-          status: "running",
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "turn.settled",
-        origin: "host" as const,
-        driver,
-        providerThreadId,
-        providerTurnId: rootProviderTurnId,
-        runOrdinal: 1,
-        outcome: "completed",
-        failure: null,
-        threadDisposition: "reusable",
-      },
-      {
-        type: "app_thread.created",
-        driver,
-        appThread: {
-          id: memberThreadId,
-          lineage: {
-            parentThreadId: childThreadId,
-            relationshipToParent: "subagent",
-            rootThreadId: threadId,
-          },
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "message.updated",
-        driver,
-        message: {
-          id: MessageId.make("message:run-execution-late-child:child"),
-          threadId: memberThreadId,
-          runId: null,
-          nodeId: childNodeId,
-          role: "assistant",
-          text: "Hello.",
-          streaming: false,
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "node.updated",
-        driver,
-        node: {
-          id: childNodeId,
-          threadId: childThreadId,
-          runId: null,
-          kind: "root_turn",
-          providerTurnId: childProviderTurnId,
-          providerThreadId: childProviderThreadId,
-          status: "completed",
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "subagent.updated",
-        driver,
-        subagent: {
-          id: subagentNodeId,
-          threadId,
-          runId,
-          status: "completed",
-        },
-      } as ProviderAdapterV2Event,
-    ];
-
-    yield* Effect.gen(function* () {
-      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* startFixtureRun(runExecution, {
-        commandId: CommandId.make("command:run-execution-late-child"),
-        appThread: rootAppThread(threadId),
-        providerSessionId,
-        session: {
-          events: Stream.fromIterable(events),
-          startTurn: () => Effect.void,
-        } as unknown as ProviderAdapterV2SessionRuntime,
-        run: {
-          id: runId,
-          threadId,
-          ordinal: 1,
-          providerInstanceId,
-        } as OrchestrationV2Run,
-        rootNode: { id: rootNodeId } as OrchestrationV2ExecutionNode,
-        checkpointScope: {
-          id: CheckpointScopeId.make("checkpoint-scope:run-execution-late-child"),
-        } as OrchestrationV2CheckpointScope,
-        providerThread: {
-          id: providerThreadId,
-          driver,
-        } as OrchestrationV2ProviderThread,
-        attempt: {
-          id: attemptId,
-          providerTurnId: rootProviderTurnId,
-          reason: "initial",
-        } as OrchestrationV2RunAttempt,
-        providerTurnOrdinal: 1,
-        message: {
-          messageId: MessageId.make("message:run-execution-late-child:user"),
-          text: "Spawn a child and finish.",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: process.cwd(),
-          approvalPolicy: "never",
-          sandboxPolicy: {
-            type: "readOnly",
-            access: { type: "fullAccess" },
-            networkAccess: false,
-          },
-        },
-      });
-    }).pipe(Effect.provide(layerTest));
-
-    const observed = yield* Deferred.await(childMessageIngested).pipe(
-      Effect.timeoutOption("2 seconds"),
-    );
-    assert.isTrue(Option.isSome(observed), "child message was not ingested after root terminal");
-    assert.deepEqual(yield* Ref.get(order), ["root-finalized", "member-thread", "child-message"]);
-  }),
-);
-
-it.effect("ends a nested native subagent and its thread when the root run is interrupted", () =>
-  Effect.gen(function* () {
-    const key = "run-execution-nested-native";
-    const threadId = ThreadId.make(`thread:${key}`);
-    const childThreadId = ThreadId.make(`thread:${key}:child`);
-    const grandchildThreadId = ThreadId.make(`thread:${key}:grandchild`);
-    const runId = RunId.make(`run:${key}`);
-    const attemptId = RunAttemptId.make(`attempt:${key}`);
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const providerThreadId = ProviderThreadId.make(`provider-thread:${key}`);
-    const rootProviderTurnId = ProviderTurnId.make(`provider-turn:${key}`);
-    const nestedId = NodeId.make(`node:${key}:nested`);
-    const grandchildRootId = NodeId.make(`node:${key}:grandchild-root`);
-    const finalized = yield* Deferred.make<ReadonlyArray<OrchestrationV2DomainEvent>>();
-    const layerTest = RunExecutionService.layer.pipe(
-      Layer.provide(ProviderMcpCredentialsTestkit.layer),
-      Layer.provide(
-        Layer.mergeAll(
-          PreviewAgentActivity.layer,
-          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
-            captureBaseline: () => Effect.void,
-          }),
-          layerTurnItemPositionsTest,
-          mockEventSink({
-            write: () => Effect.succeed([]),
-            writeIfRunCurrent: (input) =>
-              Effect.as(
-                input.events.some((event) => event.type === "run.updated")
-                  ? Deferred.succeed(finalized, input.events)
-                  : Effect.void,
-                { committed: true, storedEvents: [] },
-              ),
-          }),
-          IdAllocator.layer,
-          ThreadCommandExecutor.layer,
-          Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-            ingestNormalized: () => Effect.succeed([]),
-          }),
-          ServerSettings.layerTest(),
-        ),
-      ),
-    );
-    const subagentThread = (id: ThreadId, parentThreadId: ThreadId) =>
-      ({
-        type: "app_thread.created",
-        driver,
-        appThread: {
-          id,
-          lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: threadId },
-        },
-      }) as ProviderAdapterV2Event;
-    const events: ReadonlyArray<ProviderAdapterV2Event> = [
-      subagentThread(childThreadId, threadId),
-      subagentThread(grandchildThreadId, childThreadId),
-      {
-        type: "subagent.updated",
-        driver,
-        subagent: {
-          id: nestedId,
-          threadId: childThreadId,
-          runId: null,
-          origin: "provider_native",
-          childThreadId: grandchildThreadId,
-          status: "running",
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "node.updated",
-        driver,
-        node: {
-          id: grandchildRootId,
-          threadId: grandchildThreadId,
-          runId: null,
-          kind: "root_turn",
-          status: "running",
-        },
-      } as ProviderAdapterV2Event,
-      {
-        type: "turn.settled",
-        origin: "host" as const,
-        driver,
-        providerThreadId,
-        providerTurnId: rootProviderTurnId,
-        runOrdinal: 1,
-        outcome: "interrupted",
-        failure: null,
-        threadDisposition: "reusable",
-      },
-    ];
-
-    yield* Effect.gen(function* () {
-      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* startFixtureRun(runExecution, {
-        commandId: CommandId.make(`command:${key}`),
-        appThread: rootAppThread(threadId),
-        providerSessionId: ProviderSessionId.make(`session:${key}`),
-        session: {
-          events: Stream.fromIterable(events),
-          startTurn: () => Effect.void,
-        } as unknown as ProviderAdapterV2SessionRuntime,
-        run: { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run,
-        rootNode: { id: NodeId.make(`node:${key}`) } as OrchestrationV2ExecutionNode,
-        checkpointScope: {
-          id: CheckpointScopeId.make(`checkpoint-scope:${key}`),
-        } as OrchestrationV2CheckpointScope,
-        providerThread: { id: providerThreadId, driver } as OrchestrationV2ProviderThread,
-        attempt: { id: attemptId, providerTurnId: rootProviderTurnId } as OrchestrationV2RunAttempt,
-        providerTurnOrdinal: 1,
-        message: {
-          messageId: MessageId.make(`message:${key}:user`),
-          text: "Spawn a nested subagent.",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: process.cwd(),
-          approvalPolicy: "never",
-          sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
-        },
-      });
-    }).pipe(Effect.provide(layerTest));
-
-    const ended = (yield* Deferred.await(finalized)).flatMap((event) =>
-      event.type === "subagent.updated" || event.type === "node.updated"
-        ? [[event.type, event.payload.id, event.payload.status]]
-        : [],
-    );
-    assert.deepInclude(ended, ["subagent.updated", nestedId, "interrupted"]);
-    assert.deepInclude(ended, ["node.updated", grandchildRootId, "interrupted"]);
-  }),
-);
-
-it.effect("drains queued child output until its native background tool settles", () =>
-  Effect.gen(function* () {
-    const childEvents: string[] = [];
-    yield* runBackgroundItemScenario(
-      "queued-child-output",
-      (ids) => {
-        const message = (text: string) =>
-          ({
-            type: "message.updated",
-            driver,
-            message: { threadId: ids.childThreadId, runId: null, text },
-          }) as ProviderAdapterV2Event;
-        return [
-          childThreadCreatedEvent(ids),
-          subagentEvent(ids, "running"),
-          childBackgroundTurnItemEvent(ids, "running", 1),
-          rootTerminalEvent(ids, "completed"),
-          subagentEvent(ids, "completed"),
-          message("GRANDCHILD_OK"),
-          childBackgroundTurnItemEvent(ids, "completed", 2),
-          message("after-drain"),
-        ];
-      },
-      {
-        keepEventStreamOpen: true,
-        hasPendingBackgroundWorkForThread: () => Effect.succeed(false),
-        onIngest: (event) =>
-          Effect.sync(() => {
-            if (event.type === "turn_item.updated") childEvents.push(event.turnItem.status);
-            if (event.type === "message.updated") childEvents.push(event.message.text);
-          }),
-      },
-    );
-    assert.deepEqual(childEvents, ["running", "GRANDCHILD_OK", "completed"]);
-  }),
-);
-
-it.effect("keeps ingesting a child thread's late background item completion", () =>
-  Effect.gen(function* () {
-    const observed = yield* runBackgroundItemScenario("bg-child-item", (ids) => [
-      childThreadCreatedEvent(ids),
-      subagentEvent(ids, "running"),
-      childBackgroundTurnItemEvent(ids, "running", 1),
-      rootTerminalEvent(ids, "completed"),
-      subagentEvent(ids, "completed"),
-      childBackgroundTurnItemEvent(ids, "completed", 2),
-    ]);
-    assert.deepEqual(observed, [
-      "subagent:running",
-      "turn_item:running",
-      "root-finalized",
-      "subagent:completed",
-      "turn_item:completed",
-    ]);
-  }),
-);
-
-it.effect.each([null, "run:nested-sdk"] as const)(
-  "releases a settled run when its live child transfers to another run (%s)",
-  (nestedRunId) =>
-    Effect.gen(function* () {
-      const consumed = yield* Deferred.make<void>();
-      const result = yield* Effect.raceFirst(
-        runBackgroundItemScenario(
-          "child-transfer-release",
-          (ids) => {
-            const running = subagentEvent(ids, "running");
-            if (running.type !== "subagent.updated") throw new Error("Missing subagent");
-            const linked = {
-              ...running,
-              subagent: {
-                ...running.subagent,
-                origin: "provider_native" as const,
-                childThreadId: ids.childThreadId,
-                providerThreadId: null,
-              },
-            };
-            return [
-              childThreadCreatedEvent(ids),
-              linked,
-              {
-                ...linked,
-                subagent: {
-                  ...linked.subagent,
-                  id: NodeId.make("node:child-transfer-release:nested"),
-                  threadId: ids.childThreadId,
-                  runId: nestedRunId === null ? null : RunId.make(nestedRunId),
-                  childThreadId: null,
-                },
-              },
-              childBackgroundTurnItemEvent(ids, "running", 1),
-              rootTerminalEvent(ids, "completed"),
-              { ...linked, subagent: { ...linked.subagent, runId: RunId.make("run:replacement") } },
-            ];
-          },
-          {
-            keepEventStreamOpen: true,
-            onEventsConsumed: Deferred.succeed(consumed, undefined).pipe(Effect.asVoid),
-          },
-        ).pipe(Effect.asSome),
-        Deferred.await(consumed).pipe(Effect.as(Option.none())),
-      );
-      assert.isTrue(
-        Option.isSome(result),
-        "the transferred child must release its prior subscription",
-      );
-      if (Option.isSome(result))
-        assert.deepEqual(result.value, [
-          "subagent:running",
-          "subagent:running",
-          "turn_item:running",
-          "root-finalized",
-        ]);
-    }),
-);
-
-// The handover event is not this run's, yet it is what settles the run's agent turns.
-it.effect(
-  "ends preview activity when a transferred child settles a run kept open by background work",
-  () =>
-    Effect.gen(function* () {
-      const active = yield* Deferred.make<boolean>();
-      yield* runBackgroundItemScenario(
-        "child-transfer-preview",
-        (ids) => {
-          const running = subagentEvent(ids, "running");
-          if (running.type !== "subagent.updated") throw new Error("Missing subagent");
-          const linked = {
-            ...running,
-            subagent: {
-              ...running.subagent,
-              origin: "provider_native" as const,
-              childThreadId: ids.childThreadId,
-              providerThreadId: null,
-            },
-          };
-          return [
-            childThreadCreatedEvent(ids),
-            linked,
-            backgroundTurnItemEvent(ids, "command_execution", "running", 1),
-            rootTerminalEvent(ids, "completed"),
-            { ...linked, subagent: { ...linked.subagent, runId: RunId.make("run:replacement") } },
-          ];
-        },
-        {
-          keepEventStreamOpen: true,
-          afterEvents: (activity) =>
-            activity
-              .active(backgroundScenarioIds("child-transfer-preview").threadId)
-              .pipe(Effect.flatMap((value) => Deferred.succeed(active, value))),
-        },
-      ).pipe(Effect.forkScoped);
-      assert.isFalse(yield* Deferred.await(active));
-    }),
-);
-
 it.effect("keeps ingesting a failed root's background item when its work continues", () =>
   Effect.gen(function* () {
-    const observed = yield* runBackgroundItemScenario("bg-failed-continues", (ids) => [
-      backgroundTurnItemEvent(ids, "command_execution", "running", 1),
-      { ...rootTerminalEvent(ids, "failed"), childTurnsContinue: true },
-      backgroundTurnItemEvent(ids, "command_execution", "completed", 2),
-    ]);
+    const observed = yield* runBackgroundItemScenario(
+      "bg-failed-continues",
+      (ids) => [
+        backgroundTurnItemEvent(ids, "command_execution", "running", 1),
+        rootTerminalEvent(ids, "failed"),
+        backgroundTurnItemEvent(ids, "command_execution", "completed", 2),
+      ],
+      { hasPendingBackgroundWorkForThread: () => Effect.succeed(true) },
+    );
     assert.deepEqual(observed, ["turn_item:running", "root-finalized", "turn_item:completed"]);
   }),
 );
@@ -2103,7 +1242,7 @@ it.effect("seeds inherited background items before their next update", () =>
       key,
       (ids) => [
         rootTerminalEvent(ids, "completed"),
-        backgroundTurnItemEventForRun(ids, priorRunId, "subagent", "completed", 1),
+        backgroundTurnItemEventForRun(ids, priorRunId, "command_execution", "completed", 1),
       ],
       {
         loadInheritedBackgroundTurnItems: () =>
@@ -2142,7 +1281,7 @@ it.effect("refreshes inherited background items after event subscription", () =>
                 threadId: ids.threadId,
                 runId: priorRunId,
                 providerThreadId: ids.providerThreadId,
-                type: "subagent",
+                type: "command_execution",
                 status,
               } as OrchestrationV2TurnItem,
             ],
@@ -2165,591 +1304,39 @@ it.effect("refreshes inherited background items after event subscription", () =>
   }),
 );
 
-it.effect(
-  "cascade-terminalizes run-owned subagent rows on interrupt before root finalization",
-  () =>
-    Effect.gen(function* () {
-      const ids = backgroundScenarioIds("subagent-interrupt-cascade");
-      const childThreadId = ids.childThreadId;
-      const unrelatedChildThreadId = ThreadId.make(
-        "thread:subagent-interrupt-cascade:unrelated-child",
-      );
-      const providerInstanceId = ProviderInstanceId.make("codex");
-      const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-      const ingested = yield* Ref.make<ReadonlyArray<ProviderAdapterV2Event>>([]);
-      const ingestionDone = yield* Deferred.make<void>();
-      const layerTest = RunExecutionService.layer.pipe(
-        Layer.provide(ProviderMcpCredentialsTestkit.layer),
-        Layer.provide(
-          Layer.mergeAll(
-            PreviewAgentActivity.layer,
-            Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
-              captureBaseline: () => Effect.void,
-            }),
-            layerTurnItemPositionsTest,
-            mockEventSink({
-              write: () => Effect.succeed([]),
-              writeIfRunCurrent: (input) =>
-                Effect.gen(function* () {
-                  yield* Ref.update(written, (current) => [...current, ...input.events]);
-                  return { committed: true, storedEvents: [] };
-                }),
-            }),
-            IdAllocator.layer,
-            ThreadCommandExecutor.layer,
-            Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-              ingestNormalized: (input) =>
-                Ref.update(ingested, (current) => [...current, input.event]).pipe(Effect.as([])),
-            }),
-            ServerSettings.layerTest(),
-          ),
-        ),
-      );
-
-      const runningSubagent = makeRunOwnedSubagentFixture({
-        ids,
-        providerInstanceId,
-        childThreadId,
-        driver,
-        status: "running",
-      });
-      const runningTurnItem = makeRunOwnedSubagentTurnItemFixture({
-        ids,
-        providerInstanceId,
-        childThreadId,
-        driver,
-        status: "running",
-      });
-      const runningNode = makeRunOwnedSubagentNodeFixture({
-        ids,
-        status: "running",
-      });
-      const runningChildNode = makeRunOwnedSubagentChildNodeFixture({
-        ids,
-        status: "running",
-      });
-      const memberThreadId = ThreadId.make("thread:subagent-interrupt-cascade:member");
-      const runningMember = {
-        ...runningSubagent,
-        id: NodeId.make("node:subagent-interrupt-cascade:member"),
-        threadId: childThreadId,
-        runId: null,
-        parentNodeId: runningChildNode.id,
-        childThreadId: memberThreadId,
-      };
-      const foreignSubagent = {
-        ...runningMember,
-        id: NodeId.make("node:subagent-interrupt-cascade:foreign-subagent"),
-        runId: RunId.make("run:subagent-interrupt-cascade:foreign"),
-        childThreadId: unrelatedChildThreadId,
-      };
-      const runningMemberRoot = {
-        ...runningChildNode,
-        id: NodeId.make("node:subagent-interrupt-cascade:member-root"),
-        threadId: memberThreadId,
-        rootNodeId: NodeId.make("node:subagent-interrupt-cascade:member-root"),
-      };
-      const foreignChildNode = {
-        ...runningChildNode,
-        id: NodeId.make("node:subagent-interrupt-cascade:foreign-child"),
-        runId: foreignSubagent.runId,
-      };
-      const runningChildTurnItem = makeLinkedChildTurnItemFixture({
-        ids,
-        driver,
-        type: "command_execution",
-      });
-      const foreignChildTurnItem = {
-        ...runningChildTurnItem,
-        id: TurnItemId.make("turn-item:subagent-interrupt-cascade:foreign-child"),
-        runId: foreignSubagent.runId,
-      };
-      const suppressedChildAssistantTurnItem = makeLinkedChildTurnItemFixture({
-        ids: {
-          ...ids,
-          childItemId: TurnItemId.make("turn-item:subagent-interrupt-cascade:suppressed-assistant"),
-        },
-        driver,
-        type: "assistant_message",
-      });
-      const unrelatedChildNode = {
-        ...runningChildNode,
-        id: NodeId.make("node:subagent-interrupt-cascade:unrelated-child"),
-        threadId: unrelatedChildThreadId,
-        runId: ids.runId,
-        rootNodeId: NodeId.make("node:subagent-interrupt-cascade:unrelated-child"),
-      };
-      const unrelatedChildTurnItem = {
-        ...runningChildTurnItem,
-        id: TurnItemId.make("turn-item:subagent-interrupt-cascade:unrelated-child"),
-        threadId: unrelatedChildThreadId,
-        nodeId: unrelatedChildNode.id,
-      };
-
-      yield* Effect.gen(function* () {
-        const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-        yield* startFixtureRun(runExecution, {
-          commandId: CommandId.make("command:subagent-interrupt-cascade"),
-          appThread: rootAppThread(ids.threadId),
-          providerSessionId: ProviderSessionId.make("session:subagent-interrupt-cascade"),
-          session: {
-            events: Stream.empty,
-            subscribeEvents: Effect.succeed({
-              events: Stream.fromIterable([
-                childThreadCreatedEvent(ids),
-                {
-                  type: "subagent.updated",
-                  driver,
-                  subagent: runningSubagent,
-                },
-                {
-                  type: "node.updated",
-                  driver,
-                  node: runningNode,
-                },
-                {
-                  type: "node.updated",
-                  driver,
-                  node: runningChildNode,
-                },
-                {
-                  type: "node.updated",
-                  driver,
-                  node: unrelatedChildNode,
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: runningTurnItem,
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: runningChildTurnItem,
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: suppressedChildAssistantTurnItem,
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: unrelatedChildTurnItem,
-                },
-                { type: "subagent.updated", driver, subagent: runningMember },
-                { type: "subagent.updated", driver, subagent: foreignSubagent },
-                { type: "node.updated", driver, node: runningMemberRoot },
-                { type: "node.updated", driver, node: foreignChildNode },
-                { type: "turn_item.updated", driver, turnItem: foreignChildTurnItem },
-                rootTerminalEvent(ids, "interrupted"),
-                {
-                  type: "subagent.updated",
-                  driver,
-                  subagent: {
-                    ...runningSubagent,
-                    status: "completed" as const,
-                    result: "should-not-apply",
-                    completedAt: runningSubagent.updatedAt,
-                  },
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: {
-                    ...runningTurnItem,
-                    status: "completed" as const,
-                    result: "should-not-apply",
-                    completedAt: runningTurnItem.updatedAt,
-                    updatedAt: runningTurnItem.updatedAt,
-                  },
-                },
-                {
-                  type: "turn_item.updated",
-                  driver,
-                  turnItem: {
-                    ...runningChildTurnItem,
-                    status: "completed" as const,
-                    completedAt: runningChildTurnItem.updatedAt,
-                    updatedAt: runningChildTurnItem.updatedAt,
-                  },
-                },
-                {
-                  type: "node.updated",
-                  driver,
-                  node: {
-                    ...runningChildNode,
-                    status: "completed" as const,
-                    completedAt: runningChildNode.startedAt,
-                  },
-                },
-              ] satisfies ReadonlyArray<ProviderAdapterV2Event>),
-              close: Deferred.succeed(ingestionDone, undefined),
-            }),
-            startTurn: () => Effect.void,
-          } as unknown as ProviderAdapterV2SessionRuntime,
-          run: {
-            id: ids.runId,
-            threadId: ids.threadId,
-            ordinal: 1,
-            providerInstanceId,
-          } as OrchestrationV2Run,
-          rootNode: { id: ids.rootNodeId } as OrchestrationV2ExecutionNode,
-          checkpointScope: {
-            id: CheckpointScopeId.make("checkpoint-scope:subagent-interrupt-cascade"),
-          } as OrchestrationV2CheckpointScope,
-          providerThread: {
-            id: ids.providerThreadId,
-            driver,
-          } as OrchestrationV2ProviderThread,
-          attempt: {
-            id: ids.attemptId,
-            providerTurnId: ids.rootProviderTurnId,
-          } as OrchestrationV2RunAttempt,
-          relatedThreadIds: [unrelatedChildThreadId, memberThreadId],
-          providerTurnOrdinal: 1,
-          message: {
-            messageId: MessageId.make("message:subagent-interrupt-cascade:user"),
-            text: "Spawn a subagent then stop.",
-            attachments: [],
-            createdBy: "user",
-            creationSource: "web",
-          },
-          modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-          runtimePolicy: {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd: process.cwd(),
-            approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: { type: "fullAccess" },
-              networkAccess: false,
-            },
-          },
-        });
-      }).pipe(Effect.provide(layerTest));
-
-      const closed = yield* Deferred.await(ingestionDone).pipe(Effect.timeoutOption("2 seconds"));
-      assert.isTrue(Option.isSome(closed), "event ingestion fiber did not finish");
-
-      const events = yield* Ref.get(written);
-      const subagentEvents = events.flatMap((event) =>
-        event.type === "subagent.updated" ? [event] : [],
-      );
-      const turnItemEvents = events.flatMap((event) => {
-        if (event.type !== "turn-item.updated" || event.payload.type !== "subagent") {
-          return [];
-        }
-        return [
-          {
-            ...event,
-            payload: event.payload,
-          },
-        ];
-      });
-      const nodeEvents = events.flatMap((event) =>
-        event.type === "node.updated" &&
-        event.payload.status === "interrupted" &&
-        (event.payload.id === runningNode.id || event.payload.id === runningChildNode.id)
-          ? [event]
-          : [],
-      );
-      const runUpdatedIndex = events.findIndex((event) => event.type === "run.updated");
-      assert.isAtLeast(runUpdatedIndex, 0, "root run.updated must be written");
-
-      assert.lengthOf(subagentEvents, 2);
-      const terminalSubagent = subagentEvents.find(
-        (event) => event.payload.id === runningSubagent.id,
-      );
-      const terminalMember = subagentEvents.find((event) => event.payload.id === runningMember.id);
-      assert.isDefined(terminalMember);
-      assert.equal(terminalMember.payload.status, "interrupted");
-      assert.equal(terminalMember.payload.runId, null);
-      assert.equal(terminalMember.payload.childThreadId, memberThreadId);
-      assert.isTrue(
-        events.some(
-          (event) =>
-            event.type === "node.updated" &&
-            event.payload.id === runningMemberRoot.id &&
-            event.payload.status === "interrupted",
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "subagent.updated" && event.payload.id === foreignSubagent.id,
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "node.updated" && event.payload.id === foreignChildNode.id,
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) =>
-            event.type === "turn-item.updated" && event.payload.id === foreignChildTurnItem.id,
-        ),
-      );
-      assert.isDefined(terminalSubagent);
-      assert.equal(terminalSubagent.payload.status, "interrupted");
-      assert.equal(terminalSubagent.payload.childThreadId, childThreadId);
-      assert.equal(terminalSubagent.payload.result, null);
-      assert.isNotNull(terminalSubagent.payload.completedAt);
-
-      assert.lengthOf(turnItemEvents, 1);
-      const terminalTurnItem = turnItemEvents[0];
-      assert.isDefined(terminalTurnItem);
-      assert.equal(terminalTurnItem.payload.status, "interrupted");
-      assert.equal(terminalTurnItem.payload.childThreadId, childThreadId);
-      assert.equal(terminalTurnItem.payload.result, null);
-
-      const terminalChildTurnItems = events.flatMap((event) =>
-        event.type === "turn-item.updated" &&
-        event.payload.id === runningChildTurnItem.id &&
-        event.payload.status === "interrupted"
-          ? [event]
-          : [],
-      );
-      assert.lengthOf(terminalChildTurnItems, 1);
-      const terminalChildTurnItem = terminalChildTurnItems[0];
-      assert.isDefined(terminalChildTurnItem);
-      assert.equal(terminalChildTurnItem.threadId, childThreadId);
-      assert.equal(terminalChildTurnItem.payload.threadId, childThreadId);
-      assert.equal(terminalChildTurnItem.payload.runId, null);
-      assert.equal(terminalChildTurnItem.payload.type, "command_execution");
-      assert.isFalse(
-        events.some(
-          (event) =>
-            event.type === "turn-item.updated" &&
-            event.payload.id === unrelatedChildTurnItem.id &&
-            event.payload.status === "interrupted",
-        ),
-        "related but unlinked child turn items must not cascade",
-      );
-      assert.isFalse(
-        events.some(
-          (event) =>
-            event.type === "turn-item.updated" &&
-            event.payload.id === suppressedChildAssistantTurnItem.id,
-        ),
-        "suppressed streaming child items must not be created by the cascade",
-      );
-
-      assert.lengthOf(nodeEvents, 2);
-      assert.isTrue(
-        nodeEvents.some(
-          (event) => event.payload.id === runningNode.id && event.payload.kind === "subagent",
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) =>
-            event.type === "node.updated" &&
-            event.payload.id === unrelatedChildNode.id &&
-            event.payload.status === "interrupted",
-        ),
-        "owned child threads without a live run-owned subagent link must not cascade",
-      );
-      assert.isTrue(
-        nodeEvents.some(
-          (event) =>
-            event.payload.id === runningChildNode.id &&
-            event.runId === (runningChildNode.runId ?? ids.runId) &&
-            event.payload.threadId === childThreadId &&
-            event.payload.kind === "root_turn",
-        ),
-      );
-
-      const cascadeIndexes = events.flatMap((event, index) => {
-        if (event.type === "subagent.updated" && event.payload.status === "interrupted") {
-          return [index];
-        }
-        if (
-          event.type === "turn-item.updated" &&
-          event.payload.status === "interrupted" &&
-          (event.payload.type === "subagent" || event.payload.id === runningChildTurnItem.id)
-        ) {
-          return [index];
-        }
-        if (event.type === "node.updated" && event.payload.status === "interrupted") {
-          return event.payload.id === runningNode.id || event.payload.id === runningChildNode.id
-            ? [index]
-            : [];
-        }
-        return [];
-      });
-      assert.isTrue(
-        cascadeIndexes.every((index) => index < runUpdatedIndex),
-        "subagent cascade must precede run.updated",
-      );
-      assert.isFalse(
-        events.some((event) => {
-          if (event.type === "subagent.updated") {
-            return event.payload.status === "completed";
-          }
-          if (event.type === "turn-item.updated" && event.payload.type === "subagent") {
-            return event.payload.status === "completed";
-          }
-          return false;
-        }),
-        "late provider completion must not reopen cascaded subagent rows",
-      );
-      assert.isFalse(
-        (yield* Ref.get(ingested)).some(
-          (event) =>
-            (event.type === "subagent.updated" && event.subagent.status === "completed") ||
-            (event.type === "turn_item.updated" && event.turnItem.status === "completed") ||
-            (event.type === "node.updated" && event.node.status === "completed"),
-        ),
-        "late provider completion must not be ingested after interrupt",
-      );
-    }),
-);
-
-it.effect("settles native subagents when a workspace handoff completes the root run", () =>
+it.effect("completes a workspace handoff and releases event ingestion", () =>
   Effect.gen(function* () {
-    const ids = backgroundScenarioIds("subagent-workspace-handoff");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-    const ingestionDone = yield* Deferred.make<void>();
-    const layerTest = RunExecutionService.layer.pipe(
-      Layer.provide(ProviderMcpCredentialsTestkit.layer),
-      Layer.provide(
-        Layer.mergeAll(
-          PreviewAgentActivity.layer,
-          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
-            captureBaseline: () => Effect.void,
-          }),
-          layerTurnItemPositionsTest,
-          mockEventSink({
-            write: () => Effect.succeed([]),
-            writeWithEffects: (input) =>
-              Ref.update(written, (current) => [...current, ...input.events]).pipe(Effect.as([])),
-            writeIfRunCurrent: (input) =>
-              Ref.update(written, (current) => [...current, ...input.events]).pipe(
-                Effect.as({ committed: true, storedEvents: [] }),
-              ),
-          }),
-          IdAllocator.layer,
-          ThreadCommandExecutor.layer,
-          Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-            ingestNormalized: () => Effect.succeed([]),
-          }),
-          ServerSettings.layerTest(),
-        ),
-      ),
-    );
-    const fixture = {
-      ids,
-      providerInstanceId,
-      childThreadId: ids.childThreadId,
-      driver,
-      status: "running",
-    } as const;
-    const runningSubagent = makeRunOwnedSubagentFixture(fixture);
-    const runningTurnItem = makeRunOwnedSubagentTurnItemFixture(fixture);
-    const runningNode = makeRunOwnedSubagentNodeFixture({ ids, status: "running" });
-    const runningChildNode = makeRunOwnedSubagentChildNodeFixture({ ids, status: "running" });
-
-    yield* Effect.gen(function* () {
-      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* startFixtureRun(runExecution, {
-        commandId: CommandId.make("command:subagent-workspace-handoff"),
-        appThread: rootAppThread(ids.threadId),
-        providerSessionId: ProviderSessionId.make("session:subagent-workspace-handoff"),
-        session: {
-          events: Stream.empty,
-          subscribeEvents: Effect.succeed({
-            // The provider event stream stays open: only settled children may end ingestion.
-            events: Stream.concat(
-              Stream.fromIterable([
-                childThreadCreatedEvent(ids),
-                { type: "subagent.updated", driver, subagent: runningSubagent },
-                { type: "node.updated", driver, node: runningNode },
-                { type: "node.updated", driver, node: runningChildNode },
-                { type: "turn_item.updated", driver, turnItem: runningTurnItem },
-                rootTerminalEvent(ids, "interrupted"),
-              ] satisfies ReadonlyArray<ProviderAdapterV2Event>),
-              Stream.never,
-            ),
-            close: Deferred.succeed(ingestionDone, undefined),
-          }),
-          startTurn: () => Effect.void,
-        } as unknown as ProviderAdapterV2SessionRuntime,
-        run: {
-          id: ids.runId,
-          threadId: ids.threadId,
-          ordinal: 1,
-          providerInstanceId,
-        } as OrchestrationV2Run,
-        rootNode: { id: ids.rootNodeId } as OrchestrationV2ExecutionNode,
-        checkpointScope: {
-          id: CheckpointScopeId.make("checkpoint-scope:subagent-workspace-handoff"),
-        } as OrchestrationV2CheckpointScope,
-        providerThread: { id: ids.providerThreadId, driver } as OrchestrationV2ProviderThread,
-        attempt: {
-          id: ids.attemptId,
-          providerTurnId: ids.rootProviderTurnId,
-        } as OrchestrationV2RunAttempt,
-        providerTurnOrdinal: 1,
-        shouldFinalizeRun: () => Effect.succeed(true),
-        hasWorkspaceMoved: () => Effect.succeed(true),
-        message: {
-          messageId: MessageId.make("message:subagent-workspace-handoff:user"),
-          text: "Spawn a subagent then move to a worktree.",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: process.cwd(),
-          approvalPolicy: "never",
-          sandboxPolicy: {
-            type: "readOnly",
-            access: { type: "fullAccess" },
-            networkAccess: false,
-          },
-        },
-      });
-    }).pipe(Effect.provide(layerTest));
-
-    const closed = yield* Deferred.await(ingestionDone).pipe(Effect.timeoutOption("2 seconds"));
-    assert.isTrue(Option.isSome(closed), "settled children must end event ingestion");
-
-    const events = yield* Ref.get(written);
-    const statusOf = (type: OrchestrationV2DomainEvent["type"], id: string) =>
-      events.flatMap((event) => {
-        if (event.type !== type) return [];
-        const payload = (
-          event as { readonly payload: { readonly id: string; readonly status: string } }
-        ).payload;
-        return payload.id === id ? [payload.status] : [];
-      });
-    assert.deepEqual(statusOf("subagent.updated", runningSubagent.id), ["interrupted"]);
-    assert.deepEqual(statusOf("turn-item.updated", runningTurnItem.id), ["interrupted"]);
-    assert.deepEqual(statusOf("node.updated", runningNode.id), ["interrupted"]);
-    assert.deepEqual(statusOf("node.updated", runningChildNode.id), ["interrupted"]);
-    assert.deepEqual(statusOf("run.updated", ids.runId), ["waiting"]);
-    assert.deepEqual(statusOf("run-attempt.updated", ids.attemptId), ["completed"]);
+    const { finalEvents, previewActivityEnded } = yield* captureRootRunTermination({
+      key: "workspace-handoff",
+      shouldFinalizeRun: () => Effect.succeed(true),
+      hasWorkspaceMoved: () => Effect.succeed(true),
+      events: (ids) =>
+        Stream.make(rootTerminalEvent(ids, "interrupted")).pipe(Stream.concat(Stream.never)),
+    });
+    const statuses = (type: "run.updated" | "run-attempt.updated") =>
+      finalEvents.flatMap((event) =>
+        (event.type === "run.updated" || event.type === "run-attempt.updated") &&
+        event.type === type
+          ? [event.payload.status]
+          : [],
+      );
+    assert.deepEqual(statuses("run.updated"), ["waiting"]);
+    assert.deepEqual(statuses("run-attempt.updated"), ["completed"]);
     assert.isFalse(
-      events.some(
+      finalEvents.some(
         (event) =>
           event.type === "turn-item.updated" && event.payload.type === "run_interrupt_result",
       ),
     );
+    assert.isTrue(previewActivityEnded);
   }),
 );
 
-it.effect("omits interrupt results and subagent cascade for a superseded attempt", () =>
+it.effect("omits interrupt results for a superseded attempt", () =>
   Effect.gen(function* () {
     const { written, observed } = yield* captureRootRunTermination({
       key: "steer-supersede",
       shouldFinalizeRun: () => Effect.succeed(false),
-      seedOpenSubagent: true,
     });
     assert.deepEqual(
       written.map((item) => item.type),
@@ -3308,84 +1895,6 @@ it.effect("keeps a running root command open when a write fails under a live pro
   }),
 );
 
-it.effect.each([
-  { ended: true },
-  // T3 ending the stream proves no dead runtime; Stop settles the work it releases.
-  { ended: false, raisedByT3: true },
-  // A Stop that already settled the subagent keeps its result.
-  { ended: false, stopped: true },
-] as const)(
-  "ends a subagent that outlived its root when the provider stream fails (%o)",
-  ({ ended, raisedByT3, stopped }) =>
-    Effect.gen(function* () {
-      const providerInstanceId = ProviderInstanceId.make("codex");
-      const { finalEvents } = yield* captureRootRunTermination({
-        key: "stream-error-outlived-subagent",
-        shouldFinalizeRun: () => Effect.succeed(true),
-        events: (ids) =>
-          Stream.make(
-            {
-              type: "subagent.updated" as const,
-              driver,
-              subagent: makeRunOwnedSubagentFixture({
-                ids,
-                providerInstanceId,
-                childThreadId: ids.childThreadId,
-                driver,
-                status: "running",
-              }),
-            },
-            {
-              type: "turn_item.updated" as const,
-              driver,
-              turnItem: makeRunOwnedSubagentTurnItemFixture({
-                ids,
-                providerInstanceId,
-                childThreadId: ids.childThreadId,
-                driver,
-                status: "running",
-              }),
-            },
-            rootTerminalEvent(ids, "completed"),
-          ).pipe(
-            Stream.concat(
-              Stream.fail(
-                new ProviderAdapterEventStreamError({
-                  driver,
-                  providerSessionId: ProviderSessionId.make(
-                    "session:stream-error-outlived-subagent",
-                  ),
-                  ...(raisedByT3 === undefined ? {} : { raisedByT3 }),
-                  cause: "provider process exited",
-                }),
-              ),
-            ),
-          ),
-        ...(stopped === true
-          ? {
-              settleStored: (work) => ({
-                ...work,
-                subagents: work.subagents.map((row) => ({ ...row, status: "interrupted" })),
-                turnItems: work.turnItems.map((row) => ({ ...row, status: "interrupted" })),
-              }),
-            }
-          : {}),
-      });
-      assert.deepEqual(
-        finalEvents.flatMap((event) =>
-          event.type === "run.updated" ||
-          event.type === "subagent.updated" ||
-          event.type === "turn-item.updated"
-            ? [`${event.type}:${event.payload.status}`]
-            : [],
-        ),
-        ended
-          ? ["run.updated:waiting", "subagent.updated:failed", "turn-item.updated:failed"]
-          : ["run.updated:waiting"],
-      );
-    }),
-);
-
 it.effect("restores dropped inline handoffs when ingestion fails before the terminal", () =>
   Effect.gen(function* () {
     const key = "dropped-turn-ingest-error";
@@ -3527,41 +2036,19 @@ it.effect.each(["completed", "failed"] as const)(
     }),
 );
 
-// Background commands keep the consumer alive for the whole session; only the agent's own
-// turn and the children it drives should hold the browser tab focused.
-it.effect.each([
-  { name: "ends once the root turn finishes beside background work", openSubagent: false },
-  { name: "stays while a run-owned subagent continues", openSubagent: true },
-])("preview activity $name", ({ openSubagent }) =>
+// Background commands keep ingestion alive after the root stops holding preview focus.
+it.effect("ends preview activity once the root turn finishes beside background work", () =>
   Effect.gen(function* () {
-    const key = `preview-activity:background:${openSubagent}`;
+    const key = "preview-activity:background";
     const consumerWaiting = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
-    const providerInstanceId = ProviderInstanceId.make("codex");
     yield* captureRootRunTermination({
       key,
       shouldFinalizeRun: () => Effect.succeed(true),
       hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
       events: (ids) =>
         Stream.concat(
-          Stream.fromIterable([
-            ...(openSubagent
-              ? [
-                  {
-                    type: "subagent.updated",
-                    driver,
-                    subagent: makeRunOwnedSubagentFixture({
-                      ids,
-                      providerInstanceId,
-                      childThreadId: ids.childThreadId,
-                      driver,
-                      status: "running",
-                    }),
-                  } as const,
-                ]
-              : []),
-            rootTerminalEvent(ids, "completed"),
-          ] satisfies ReadonlyArray<ProviderAdapterV2Event>),
+          Stream.make(rootTerminalEvent(ids, "completed")),
           Stream.fromEffect(
             Deferred.succeed(consumerWaiting, undefined).pipe(
               Effect.andThen(Deferred.await(release)),
@@ -3573,7 +2060,7 @@ it.effect.each([
           yield* Deferred.await(consumerWaiting);
           assert.isFalse(yield* Deferred.isDone(closed));
           const activity = yield* PreviewAgentActivity.PreviewAgentActivity;
-          assert.equal(yield* activity.active(ThreadId.make(`thread:${key}`)), openSubagent);
+          assert.isFalse(yield* activity.active(ThreadId.make(`thread:${key}`)));
           yield* Deferred.succeed(release, undefined);
         }),
     });
@@ -3747,7 +2234,6 @@ function captureRootRunTermination(input: {
   readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
   readonly loadDroppedInlineHandoffs?: RunExecutionService.RunExecutionServiceV2StartRootRunInput["loadDroppedInlineHandoffs"];
   readonly hasPendingBackgroundWorkForThread?: ProviderAdapterV2SessionRuntime["hasPendingBackgroundWorkForThread"];
-  readonly seedOpenSubagent?: boolean;
   readonly events?: (
     ids: BackgroundScenarioIds,
   ) => Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
@@ -3768,44 +2254,23 @@ function captureRootRunTermination(input: {
   readonly afterStart?: (
     closed: Deferred.Deferred<void>,
   ) => Effect.Effect<void, never, PreviewAgentActivity.PreviewAgentActivity>;
-  /** Changes the stored rows after the provider reported them, as a concurrent Stop does. */
-  readonly settleStored?: (
-    work: RunExecutionService.UnsettledWork,
-  ) => RunExecutionService.UnsettledWork;
 }) {
   return Effect.gen(function* () {
     const ids = backgroundScenarioIds(input.key);
     // The rows the provider's events stored, which the run reads back when its runtime is lost.
     const stored = {
-      subagents: new Map<string, OrchestrationV2Subagent>(),
-      nodes: new Map<string, OrchestrationV2ExecutionNode>(),
       turnItems: new Map<string, OrchestrationV2TurnItem>(),
     };
     const store = (event: ProviderAdapterV2Event) =>
       Effect.sync(() => {
-        if (event.type === "subagent.updated")
-          stored.subagents.set(event.subagent.id, event.subagent);
-        if (event.type === "node.updated") stored.nodes.set(event.node.id, event.node);
         if (event.type === "turn_item.updated")
           stored.turnItems.set(event.turnItem.id, event.turnItem);
       });
     const loadUnsettledWork = (threadId: ThreadId) =>
-      Effect.sync(() => {
-        const work = {
-          subagents: [...stored.subagents.values()].filter((row) => row.threadId === threadId),
-          nodes: [...stored.nodes.values()].filter((row) => row.threadId === threadId),
-          turnItems: [...stored.turnItems.values()].filter((row) => row.threadId === threadId),
-        };
-        return input.settleStored?.(work) ?? work;
-      });
+      Effect.sync(() => ({
+        turnItems: [...stored.turnItems.values()].filter((row) => row.threadId === threadId),
+      }));
     const providerInstanceId = ProviderInstanceId.make("codex");
-    const runningSubagent = makeRunOwnedSubagentFixture({
-      ids,
-      providerInstanceId,
-      childThreadId: ids.childThreadId,
-      driver,
-      status: "running",
-    });
     const writtenItems = yield* Ref.make<ReadonlyArray<OrchestrationV2TurnItem>>([]);
     const finalEvents = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
     const observed = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -3867,12 +2332,6 @@ function captureRootRunTermination(input: {
                 return { committed: true, storedEvents: [] };
               }),
             // Committed only against the row that was read, as the real conditional writes are.
-            writeIfSubagentUnchanged: (payload) =>
-              stored.subagents.get(payload.expected.id) === payload.expected
-                ? captureFinalEvents(payload.events).pipe(
-                    Effect.as({ committed: true, storedEvents: [] }),
-                  )
-                : Effect.succeed({ committed: false, storedEvents: [] }),
             writeIfTurnItemUnchanged: (payload) =>
               stored.turnItems.get(payload.expected.id) === payload.expected
                 ? captureFinalEvents(payload.events).pipe(
@@ -3933,27 +2392,6 @@ function captureRootRunTermination(input: {
             events:
               input.events?.(ids) ??
               Stream.fromIterable([
-                ...(input.seedOpenSubagent
-                  ? [
-                      { type: "subagent.updated", driver, subagent: runningSubagent } as const,
-                      {
-                        type: "node.updated",
-                        driver,
-                        node: makeRunOwnedSubagentNodeFixture({ ids, status: "running" }),
-                      } as const,
-                      {
-                        type: "turn_item.updated",
-                        driver,
-                        turnItem: makeRunOwnedSubagentTurnItemFixture({
-                          ids,
-                          providerInstanceId,
-                          childThreadId: ids.childThreadId,
-                          driver,
-                          status: "running",
-                        }),
-                      } as const,
-                    ]
-                  : []),
                 rootTerminalEvent(ids, "interrupted"),
               ] satisfies ReadonlyArray<ProviderAdapterV2Event>),
             close: Deferred.succeed(ingestionDone, undefined).pipe(
@@ -4050,70 +2488,29 @@ function captureRootRunTermination(input: {
 
 interface BackgroundScenarioIds {
   readonly threadId: ThreadId;
-  readonly childThreadId: ThreadId;
   readonly runId: RunId;
   readonly attemptId: RunAttemptId;
   readonly providerThreadId: ProviderThreadId;
   readonly rootProviderTurnId: ProviderTurnId;
   readonly rootNodeId: NodeId;
   readonly itemId: TurnItemId;
-  readonly childItemId: TurnItemId;
-  readonly subagentNodeId: NodeId;
 }
 
 function backgroundScenarioIds(key: string): BackgroundScenarioIds {
   return {
     threadId: ThreadId.make(`thread:${key}`),
-    childThreadId: ThreadId.make(`thread:${key}:child`),
     runId: RunId.make(`run:${key}`),
     attemptId: RunAttemptId.make(`attempt:${key}`),
     providerThreadId: ProviderThreadId.make(`provider-thread:${key}`),
     rootProviderTurnId: ProviderTurnId.make(`provider-turn:${key}`),
     rootNodeId: NodeId.make(`node:${key}`),
     itemId: TurnItemId.make(`turn-item:${key}`),
-    childItemId: TurnItemId.make(`turn-item:${key}:child`),
-    subagentNodeId: NodeId.make(`node:${key}:subagent`),
   };
-}
-
-function childThreadCreatedEvent(ids: BackgroundScenarioIds): ProviderAdapterV2Event {
-  return {
-    type: "app_thread.created",
-    driver,
-    appThread: {
-      id: ids.childThreadId,
-      lineage: {
-        parentThreadId: ids.threadId,
-        relationshipToParent: "subagent",
-        rootThreadId: ids.threadId,
-      },
-    },
-  } as ProviderAdapterV2Event;
-}
-
-function childBackgroundTurnItemEvent(
-  ids: BackgroundScenarioIds,
-  status: "running" | "completed" | "idle",
-  ordinal: number,
-): ProviderAdapterV2Event {
-  return {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: ids.childItemId,
-      threadId: ids.childThreadId,
-      runId: null,
-      providerTurnId: null,
-      ordinal,
-      type: "command_execution",
-      status,
-    },
-  } as ProviderAdapterV2Event;
 }
 
 function backgroundTurnItemEvent(
   ids: BackgroundScenarioIds,
-  type: "command_execution" | "dynamic_tool" | "subagent",
+  type: "command_execution" | "dynamic_tool",
   status: "running" | "completed" | "idle",
   ordinal: number,
   itemId?: TurnItemId,
@@ -4136,7 +2533,7 @@ function backgroundTurnItemEvent(
 function backgroundTurnItemEventForRun(
   ids: BackgroundScenarioIds,
   runId: RunId,
-  type: "command_execution" | "dynamic_tool" | "subagent",
+  type: "command_execution" | "dynamic_tool",
   status: "running" | "completed" | "idle",
   ordinal: number,
 ): ProviderAdapterV2Event {
@@ -4145,193 +2542,6 @@ function backgroundTurnItemEventForRun(
     return event;
   }
   return { ...event, turnItem: { ...event.turnItem, runId } };
-}
-
-function subagentEvent(
-  ids: BackgroundScenarioIds,
-  status: "running" | "completed" | "idle",
-): ProviderAdapterV2Event {
-  return {
-    type: "subagent.updated",
-    driver,
-    subagent: {
-      id: ids.subagentNodeId,
-      threadId: ids.threadId,
-      runId: ids.runId,
-      status,
-    },
-  } as ProviderAdapterV2Event;
-}
-
-function makeRunOwnedSubagentFixture(input: {
-  readonly ids: BackgroundScenarioIds;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly childThreadId: ThreadId;
-  readonly driver: typeof driver;
-  readonly status: "running" | "interrupted";
-}): OrchestrationV2Subagent {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  return {
-    id: input.ids.subagentNodeId,
-    threadId: input.ids.threadId,
-    runId: input.ids.runId,
-    parentNodeId: input.ids.rootNodeId,
-    origin: "provider_native",
-    createdBy: "agent",
-    driver: input.driver,
-    providerInstanceId: input.providerInstanceId,
-    providerThreadId: null,
-    childThreadId: input.childThreadId,
-    nativeTaskRef: {
-      driver: input.driver,
-      nativeId: `task:${input.ids.subagentNodeId}`,
-      strength: "strong",
-    },
-    prompt: "hold",
-    title: "Live-test subagent hold",
-    model: null,
-    status: input.status,
-    result: null,
-    startedAt: now,
-    completedAt: null,
-    updatedAt: now,
-  };
-}
-
-function makeRunOwnedSubagentTurnItemFixture(input: {
-  readonly ids: BackgroundScenarioIds;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly childThreadId: ThreadId;
-  readonly driver: typeof driver;
-  readonly status: "running" | "interrupted";
-}): Extract<OrchestrationV2TurnItem, { type: "subagent" }> {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  return {
-    id: input.ids.itemId,
-    threadId: input.ids.threadId,
-    runId: input.ids.runId,
-    nodeId: input.ids.subagentNodeId,
-    providerThreadId: input.ids.providerThreadId,
-    providerTurnId: input.ids.rootProviderTurnId,
-    nativeItemRef: {
-      driver: input.driver,
-      nativeId: `task:${input.ids.subagentNodeId}`,
-      strength: "strong",
-    },
-    parentItemId: null,
-    ordinal: 3,
-    status: input.status,
-    title: "Live-test subagent hold",
-    startedAt: now,
-    completedAt: null,
-    updatedAt: now,
-    type: "subagent",
-    subagentId: input.ids.subagentNodeId,
-    origin: "provider_native",
-    driver: input.driver,
-    providerInstanceId: input.providerInstanceId,
-    childThreadId: input.childThreadId,
-    prompt: "hold",
-    result: null,
-  };
-}
-
-function makeLinkedChildTurnItemFixture(input: {
-  readonly ids: BackgroundScenarioIds;
-  readonly driver: typeof driver;
-  readonly type: "assistant_message" | "command_execution" | "reasoning";
-}): OrchestrationV2TurnItem {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  const base = {
-    id: input.ids.childItemId,
-    threadId: input.ids.childThreadId,
-    runId: null,
-    nodeId: NodeId.make(`${input.ids.subagentNodeId}:child-root`),
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 1,
-    status: "running" as const,
-    title: "Working",
-    startedAt: now,
-    completedAt: null,
-    updatedAt: now,
-  };
-  if (input.type === "assistant_message") {
-    return {
-      ...base,
-      type: "assistant_message",
-      messageId: MessageId.make(`${input.ids.childItemId}:message`),
-      text: "partial response",
-      streaming: true,
-    };
-  }
-  if (input.type === "reasoning") {
-    return {
-      ...base,
-      type: "reasoning",
-      text: "partial progress",
-      streaming: true,
-    };
-  }
-  return {
-    ...base,
-    type: "command_execution",
-    input: "sleep 300",
-  };
-}
-
-function makeRunOwnedSubagentNodeFixture(input: {
-  readonly ids: BackgroundScenarioIds;
-  readonly status: "running" | "interrupted";
-}): OrchestrationV2ExecutionNode {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  return {
-    id: input.ids.subagentNodeId,
-    threadId: input.ids.threadId,
-    runId: input.ids.runId,
-    parentNodeId: input.ids.rootNodeId,
-    rootNodeId: input.ids.rootNodeId,
-    kind: "subagent",
-    status: input.status,
-    countsForRun: false,
-    providerThreadId: input.ids.providerThreadId,
-    providerTurnId: input.ids.rootProviderTurnId,
-    nativeItemRef: {
-      driver,
-      nativeId: `task:${input.ids.subagentNodeId}`,
-      strength: "strong",
-    },
-    runtimeRequestId: null,
-    checkpointScopeId: null,
-    startedAt: now,
-    completedAt: null,
-  };
-}
-
-function makeRunOwnedSubagentChildNodeFixture(input: {
-  readonly ids: BackgroundScenarioIds;
-  readonly status: "running" | "interrupted";
-}): OrchestrationV2ExecutionNode {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  return {
-    id: NodeId.make(`${input.ids.subagentNodeId}:child-root`),
-    threadId: input.ids.childThreadId,
-    runId: null,
-    parentNodeId: null,
-    rootNodeId: NodeId.make(`${input.ids.subagentNodeId}:child-root`),
-    kind: "root_turn",
-    status: input.status,
-    countsForRun: false,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    runtimeRequestId: null,
-    checkpointScopeId: null,
-    startedAt: now,
-    completedAt: null,
-  };
 }
 
 function rootAdmissionEvent(ids: BackgroundScenarioIds, now: DateTime.Utc) {
@@ -4450,10 +2660,6 @@ function runBackgroundItemScenario(
       ReadonlyArray<{ readonly id: TurnItemId; readonly runId: RunId }>
     >;
     readonly onSubscribe?: Effect.Effect<void>;
-    readonly onEventsConsumed?: Effect.Effect<void>;
-    readonly afterEvents?: (
-      activity: PreviewAgentActivity.PreviewAgentActivity["Service"],
-    ) => Effect.Effect<void>;
     readonly onFinalized?: (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
     ) => Effect.Effect<void>;
@@ -4526,12 +2732,6 @@ function runBackgroundItemScenario(
                     `turn_item:${event.turnItem.status}`,
                   ]);
                 }
-                if (event.type === "subagent.updated") {
-                  yield* Ref.update(observed, (current) => [
-                    ...current,
-                    `subagent:${event.subagent.status}`,
-                  ]);
-                }
                 return [];
               });
               // A write outside a batch waits for queued snapshots, as the event sink's does.
@@ -4557,16 +2757,7 @@ function runBackgroundItemScenario(
           subscribeEvents: Effect.gen(function* () {
             yield* options?.onSubscribe ?? Effect.void;
             const source = makeEvents(ids);
-            const events = (Stream.isStream(source) ? source : Stream.fromIterable(source)).pipe(
-              Stream.concat(
-                Stream.fromEffect(
-                  Effect.andThen(
-                    options?.onEventsConsumed ?? Effect.void,
-                    options?.afterEvents?.(previewActivity) ?? Effect.void,
-                  ),
-                ).pipe(Stream.drain),
-              ),
-            );
+            const events = Stream.isStream(source) ? source : Stream.fromIterable(source);
             return {
               events:
                 options?.keepEventStreamOpen === true
@@ -4629,55 +2820,6 @@ function runBackgroundItemScenario(
     return yield* Ref.get(observed);
   });
 }
-
-it.effect("keeps a failed root's still-running native children live while the run settles", () =>
-  Effect.gen(function* () {
-    const finalized = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-    const childTurn = (
-      ids: BackgroundScenarioIds,
-      status: "running" | "completed",
-    ): ProviderAdapterV2Event =>
-      ({
-        type: "node.updated",
-        driver,
-        node: {
-          id: NodeId.make(`${ids.subagentNodeId}:child-root`),
-          threadId: ids.childThreadId,
-          runId: null,
-          kind: "root_turn",
-          providerTurnId: ProviderTurnId.make(`${ids.rootProviderTurnId}:child`),
-          providerThreadId: ProviderThreadId.make(`${ids.providerThreadId}:child`),
-          status,
-        },
-      }) as ProviderAdapterV2Event;
-    const observed = yield* runBackgroundItemScenario(
-      "failed-root-live-child",
-      (ids) => [
-        childThreadCreatedEvent(ids),
-        subagentEvent(ids, "running"),
-        childTurn(ids, "running"),
-        { ...rootTerminalEvent(ids, "failed"), childTurnsContinue: true },
-        childTurn(ids, "completed"),
-        subagentEvent(ids, "completed"),
-      ],
-      {
-        keepEventStreamOpen: true,
-        onFinalized: (events) => Ref.set(finalized, events),
-      },
-    );
-
-    assert.deepEqual(observed, ["subagent:running", "root-finalized", "subagent:completed"]);
-    const written = yield* Ref.get(finalized);
-    assert.deepEqual(
-      written.flatMap((event) => (event.type === "run.updated" ? [event.payload.status] : [])),
-      ["failed"],
-    );
-    assert.isFalse(
-      written.some((event) => event.type === "subagent.updated"),
-      "a child that outlives the failed root must not be settled with it",
-    );
-  }),
-);
 
 it.effect.each([
   { name: "on time", wakesEarly: false },
@@ -4805,157 +2947,6 @@ it.effect.each([
   }),
 );
 
-const heldChildText = "partial response";
-
-function childAssistantSnapshot(ids: BackgroundScenarioIds): ProviderAdapterV2Event {
-  return {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      ...makeLinkedChildTurnItemFixture({ ids, driver, type: "assistant_message" }),
-      text: heldChildText,
-    },
-  } as ProviderAdapterV2Event;
-}
-
-function linkedSubagentEvent(
-  ids: BackgroundScenarioIds,
-  status: "running" | "completed",
-): ProviderAdapterV2Event {
-  return {
-    type: "subagent.updated",
-    driver,
-    subagent: {
-      ...makeRunOwnedSubagentFixture({
-        ids,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        childThreadId: ids.childThreadId,
-        driver,
-        status: "running",
-      }),
-      status,
-    },
-  };
-}
-
-const isHeldChildSnapshot = (event: ProviderAdapterV2Event) =>
-  event.type === "turn_item.updated" &&
-  "text" in event.turnItem &&
-  event.turnItem.text === heldChildText;
-
-// Feeds a held child snapshot, then waits until ingestion has read past it.
-const holdChildSnapshot = Effect.fn(function* (
-  ids: BackgroundScenarioIds,
-  events: Queue.Enqueue<ProviderAdapterV2Event, Cause.Done>,
-  subagentIngested: Deferred.Deferred<void>,
-) {
-  yield* Queue.offerAll(events, [
-    childThreadCreatedEvent(ids),
-    childAssistantSnapshot(ids),
-    linkedSubagentEvent(ids, "running"),
-  ]);
-  yield* Deferred.await(subagentIngested);
-});
-
-it.effect("settles a child message only an idle flush wrote when the root is interrupted", () =>
-  Effect.gen(function* () {
-    const ids = backgroundScenarioIds("idle-child-interrupt");
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event, Cause.Done>();
-    const subagentIngested = yield* Deferred.make<void>();
-    const flushed = yield* Deferred.make<void>();
-    const finalized = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-    const scenario = yield* runBackgroundItemScenario(
-      "idle-child-interrupt",
-      () => Stream.fromQueue(events),
-      {
-        onIngest: (event) =>
-          event.type === "subagent.updated"
-            ? Deferred.succeed(subagentIngested, undefined)
-            : isHeldChildSnapshot(event)
-              ? Deferred.succeed(flushed, undefined)
-              : Effect.void,
-        onFinalized: (written) => Ref.set(finalized, written),
-      },
-    ).pipe(Effect.forkChild);
-
-    yield* holdChildSnapshot(ids, events, subagentIngested);
-    yield* TestClock.adjust("1 second");
-    yield* Deferred.await(flushed);
-    yield* Queue.offer(events, rootTerminalEvent(ids, "interrupted"));
-    yield* Fiber.join(scenario);
-
-    const settled = (yield* Ref.get(finalized)).flatMap((event) =>
-      event.type === "turn-item.updated" && event.payload.id === ids.childItemId
-        ? [event.payload]
-        : [],
-    );
-    assert.equal(settled.length, 1);
-    assert.equal(settled[0]?.status, "interrupted");
-    assert.equal("text" in settled[0]! ? settled[0].text : null, heldChildText);
-    assert.isFalse("streaming" in settled[0]! && settled[0].streaming);
-  }),
-);
-
-it.effect.each([
-  { name: "completed", terminalStatus: "completed" as const },
-  { name: "failed with its children continuing", terminalStatus: "failed" as const },
-])("idle-flushes a continuing child's text after the root $name", ({ terminalStatus }) =>
-  Effect.gen(function* () {
-    const key = `idle-child-after-${terminalStatus}`;
-    const ids = backgroundScenarioIds(key);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event, Cause.Done>();
-    const subagentIngested = yield* Deferred.make<void>();
-    const rootFinalized = yield* Deferred.make<void>();
-    const flushed = yield* Deferred.make<void>();
-    const rootWrites = yield* Ref.make<ReadonlyArray<string>>([]);
-    const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(events), {
-      onIngest: (event) =>
-        event.type === "subagent.updated"
-          ? Deferred.succeed(subagentIngested, undefined)
-          : isHeldChildSnapshot(event)
-            ? Deferred.succeed(flushed, undefined)
-            : event.type === "message.updated" && event.message.threadId === ids.threadId
-              ? Ref.update(rootWrites, (current) => [...current, event.message.text])
-              : Effect.void,
-      onFinalized: () => Deferred.succeed(rootFinalized, undefined),
-    }).pipe(Effect.forkChild);
-
-    yield* holdChildSnapshot(ids, events, subagentIngested);
-    // The root ends mid-paragraph: its tail is held, and the run settles without it.
-    yield* Queue.offer(
-      events,
-      streamedMessageEvent({
-        id: `message:${key}:root`,
-        threadId: ids.threadId,
-        runId: ids.runId,
-        role: "assistant",
-        text: "Root.\n\nhalf",
-        streaming: true,
-      }),
-    );
-    const terminal = rootTerminalEvent(ids, terminalStatus);
-    yield* Queue.offer(
-      events,
-      terminalStatus === "failed"
-        ? ({ ...terminal, childTurnsContinue: true } as ProviderAdapterV2Event)
-        : terminal,
-    );
-    yield* Deferred.await(rootFinalized);
-    yield* TestClock.adjust("1 second");
-    yield* Deferred.await(flushed);
-    yield* Queue.offer(events, linkedSubagentEvent(ids, "completed"));
-    const observed = yield* Fiber.join(scenario);
-
-    assert.deepEqual(observed.slice(-3), [
-      "root-finalized",
-      "turn_item:running",
-      "subagent:completed",
-    ]);
-    // A streaming write after the run settled would reopen the root's message.
-    assert.deepEqual(yield* Ref.get(rootWrites), ["Root.\n\n"]);
-  }),
-);
-
 function streamedMessageEvent(input: {
   readonly id: string;
   readonly threadId: ThreadId;
@@ -4984,71 +2975,6 @@ function streamedMessageEvent(input: {
     },
   } as ProviderAdapterV2Event;
 }
-
-it.effect("drops a child's held text once the child is handed to another run", () =>
-  Effect.gen(function* () {
-    const key = "idle-child-handoff";
-    const ids = backgroundScenarioIds(key);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event, Cause.Done>();
-    const subagentIngested = yield* Deferred.make<void>();
-    const handoffRead = yield* Deferred.make<void>();
-    const rootFlushed = yield* Deferred.make<void>();
-    const staleWrites = yield* Ref.make<ReadonlyArray<string>>([]);
-    const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(events), {
-      onIngest: (event) => {
-        if (event.type === "subagent.updated") return Deferred.succeed(subagentIngested, undefined);
-        if (event.type !== "message.updated" && event.type !== "turn_item.updated")
-          return Effect.void;
-        const message = event.type === "message.updated" ? event.message : event.turnItem;
-        if (message.threadId === ids.childThreadId)
-          return Ref.update(staleWrites, (current) => [...current, event.type]);
-        if (event.type === "message.updated" && event.message.role === "user")
-          return Deferred.succeed(handoffRead, undefined);
-        return Deferred.succeed(rootFlushed, undefined);
-      },
-    }).pipe(Effect.forkChild);
-
-    yield* holdChildSnapshot(ids, events, subagentIngested);
-    const handoff = linkedSubagentEvent(ids, "running");
-    yield* Queue.offerAll(events, [
-      streamedMessageEvent({
-        id: `message:${key}:child`,
-        threadId: ids.childThreadId,
-        runId: null,
-        role: "assistant",
-        text: heldChildText,
-        streaming: true,
-      }),
-      handoff.type === "subagent.updated"
-        ? { ...handoff, subagent: { ...handoff.subagent, runId: RunId.make(`run:${key}:next`) } }
-        : handoff,
-      // Due in the same flush as the child's text, after it.
-      streamedMessageEvent({
-        id: `message:${key}:root`,
-        threadId: ids.threadId,
-        runId: ids.runId,
-        role: "assistant",
-        text: "Root partial",
-        streaming: true,
-      }),
-      streamedMessageEvent({
-        id: `message:${key}:marker`,
-        threadId: ids.threadId,
-        runId: ids.runId,
-        role: "user",
-        text: "marker",
-        streaming: false,
-      }),
-    ]);
-    yield* Deferred.await(handoffRead);
-    yield* TestClock.adjust("1 second");
-    yield* Deferred.await(rootFlushed);
-    yield* Queue.end(events);
-    yield* Fiber.join(scenario);
-
-    assert.deepEqual(yield* Ref.get(staleWrites), []);
-  }),
-);
 
 it.effect(
   "reserves held native content before later tools and rejects content from another run",
@@ -5086,13 +3012,22 @@ it.effect(
               type: "turn_item.updated",
               driver,
               turnItem: {
-                ...makeLinkedChildTurnItemFixture({ ids, driver, type: "command_execution" }),
+                id: ids.itemId,
                 threadId: ids.threadId,
                 runId: ids.runId,
+                nodeId: ids.rootNodeId,
+                providerThreadId: ids.providerThreadId,
                 providerTurnId: ids.rootProviderTurnId,
+                nativeItemRef: null,
+                parentItemId: null,
                 ordinal: 2,
                 status: "completed",
+                title: "Working",
+                startedAt: now,
                 completedAt: now,
+                updatedAt: now,
+                type: "command_execution",
+                input: "sleep 300",
               },
             },
             { ...content, type: "content.completed", text: "Held text" },

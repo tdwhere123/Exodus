@@ -154,9 +154,6 @@ describe("SubagentStopButton", () => {
         <SubagentStopButton
           environmentId={environmentId}
           subagent={makeSubagent({
-            origin: "provider_native",
-            driver: ProviderDriverKind.make("claudeAgent"),
-            childThreadId: null,
             workflow: { name: "Review", phases: [], agents: [] },
           })}
         />,

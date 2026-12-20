@@ -320,7 +320,7 @@ describe("orchestration V2 contracts", () => {
           threadId: "thread-1",
           runId: "run-1",
           parentNodeId: "node-root-1",
-          origin: "provider_native",
+          origin: "app_owned",
           createdBy: "agent",
           driver: "claudeAgent",
           providerInstanceId: "claudeAgent",
@@ -354,6 +354,9 @@ describe("orchestration V2 contracts", () => {
       };
       const { workflow, ...coordinator } = subagent;
       const incoming = { ...encodeOrchestrationV2SubagentJson(coordinator), workflow };
+      expect(() =>
+        decodeOrchestrationV2Subagent({ ...subagent, origin: "provider_native" }),
+      ).toThrow();
       for (const codec of [
         OrchestrationV2SubagentJson,
         Schema.toCodecJson(OrchestrationV2Subagent),

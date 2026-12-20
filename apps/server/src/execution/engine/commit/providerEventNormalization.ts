@@ -21,7 +21,6 @@ import type * as DateTime from "effect/DateTime";
 import * as DateTimeModule from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type { SchemaError } from "effect/Schema";
-import { modelSelectionsEqual } from "@exodus/shared/model";
 import type { AgentScope } from "@exodus/shared/AgentScope";
 import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -129,40 +128,6 @@ export interface NormalizationDeps {
     ProjectionStoreV2Error | IdAllocator.IdAllocatorV2Error
   >;
 }
-
-const normalizeAppThreadCreated = Effect.fnUntraced(function* (
-  deps: NormalizationDeps,
-  input: ProviderEventIngestInput,
-  event: Extract<ProviderAdapterV2Event, { readonly type: "app_thread.created" }>,
-) {
-  const offered = event.appThread;
-  const existing = yield* deps.projections.findThread(offered.id);
-  if (
-    existing !== null &&
-    (event.createOnly === true ||
-      (existing.title === offered.title &&
-        modelSelectionsEqual(existing.modelSelection, offered.modelSelection)))
-  ) {
-    return [];
-  }
-  const now = yield* DateTimeModule.now;
-  return [
-    yield* deps.makeDomainEvent(input, {
-      type: existing === null ? "thread.created" : "thread.metadata-updated",
-      threadId: offered.id,
-      payload:
-        existing === null
-          ? offered
-          : {
-              ...existing,
-              title: offered.title,
-              modelSelection: offered.modelSelection,
-              updatedAt: now,
-            },
-      occurredAt: now,
-    }),
-  ];
-});
 
 const normalizeSteerUpdated = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
@@ -577,8 +542,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
       return yield* Effect.die(
         new Error("Runtime content must pass through its Run before commit"),
       );
-    case "app_thread.created":
-      return yield* normalizeAppThreadCreated(deps, input, event);
     case "provider_session.updated":
       return [
         yield* deps.makeDomainEvent(input, {
@@ -596,16 +559,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
           payload: event.node,
           runId: event.node.runId,
           nodeId: event.node.id,
-        }),
-      ];
-    case "subagent.updated":
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "subagent.updated",
-          threadId: event.subagent.threadId,
-          payload: event.subagent,
-          runId: event.subagent.runId,
-          nodeId: event.subagent.id,
         }),
       ];
     case "message.updated":

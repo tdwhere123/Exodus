@@ -151,34 +151,11 @@ it("identifies lost subagents by their native ids", () => {
     cancelledTurnItemWork({
       id: "item-1",
       type: "subagent",
-      origin: "provider_native",
+      origin: "app_owned",
       title: "Review",
       nativeItemRef: { driver: "pi", nativeId: "agent-1", strength: "strong" },
-    } as never)?.label,
-    "Review (id agent-1)",
-  );
-  assert.equal(
-    cancelledTurnItemWork(
-      {
-        id: "item-2",
-        type: "subagent",
-        origin: "provider_native",
-        title: "Audit",
-        nativeItemRef: { driver: "pi", nativeId: "call_1:agent", strength: "strong" },
-      } as never,
-      "agent-thread",
-    )?.label,
-    "Audit (id agent-thread)",
-  );
-  assert.equal(
-    cancelledTurnItemWork({
-      id: "item-3",
-      type: "subagent",
-      origin: "provider_native",
-      title: "Lost",
-      nativeItemRef: { driver: "pi", nativeId: null, strength: "strong" },
-    } as never)?.label,
-    "Lost",
+    } as never),
+    undefined,
   );
 });
 

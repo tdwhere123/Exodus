@@ -46,7 +46,6 @@ import {
   layerSourceAuthorizationWithFolders,
 } from "../../access/session/Authorization.testkit.ts";
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
-import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CheckpointCaptureService from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
@@ -520,11 +519,6 @@ export function layerWithRegistry<Error>(
         layerStores,
         layerEventSinkProvided,
         IdAllocator.layer,
-        ThreadCommandExecutor.layer,
-        GitVcsDriver.layer.pipe(
-          Layer.provide(layerServerConfig),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
       ),
     ),
   );

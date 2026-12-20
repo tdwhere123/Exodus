@@ -25,7 +25,7 @@ import type {
 } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
-import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
+import { USER_STOP_REASON } from "../../execution/run/runSettlement.ts";
 import {
   emitCommandEvent,
   loadCommandProjection,
@@ -108,10 +108,7 @@ function initialSteerClear(
   );
   if (messageIds.length === 0) return { status: "reconciled", messageIds };
   const hasNativeInterrupt = effects.some(
-    (effect) =>
-      effect.commandId === commandId &&
-      effect.request.type === "provider-turn.interrupt" &&
-      effect.request.subagent === undefined,
+    (effect) => effect.commandId === commandId && effect.request.type === "provider-turn.interrupt",
   );
   return { status: hasNativeInterrupt ? "pending" : "unknown", messageIds };
 }
@@ -265,15 +262,8 @@ export function makeRunInterruptCommands({
   const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "subagent.stop" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
-    const projection = yield* loadCommandProjection(projectionStore, command, [
-      "runs",
-      "subagents",
-      "providerThreads",
-      "providerTurns",
-    ]);
-    const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    const projection = yield* loadCommandProjection(projectionStore, command, ["subagents"]);
     const subagent = projection.subagents.find((candidate) => candidate.id === command.subagentId);
     // User Stop cancels app-owned tasks with no bound child run unless they are the child's
     // original task, regardless of other child work. Bound runs keep their settlement path
@@ -320,70 +310,11 @@ export function makeRunInterruptCommands({
         now,
       });
     }
-    if (
-      subagent === undefined ||
-      subagent.runId !== command.runId ||
-      subagent.origin !== "provider_native" ||
-      subagent.nativeTaskRef?.strength !== "strong" ||
-      subagent.nativeTaskRef.nativeId === null
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "The requested native subagent cannot be stopped on this run.",
-      });
-    }
-    if (!["pending", "running", "waiting"].includes(subagent.status)) return;
-    const providerThread = projection.providerThreads.find(
-      (candidate) => candidate.id === run?.providerThreadId,
-    );
-    const providerTurn = projection.providerTurns.findLast(
-      (candidate) => candidate.providerThreadId === providerThread?.id,
-    );
-    if (
-      providerThread?.providerSessionId == null ||
-      providerTurn === undefined ||
-      providerThread.driver !== subagent.driver ||
-      providerThread.providerInstanceId !== subagent.providerInstanceId
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "The requested native subagent has no owning provider session.",
-      });
-    }
-    const providerSessionId = providerThread.providerSessionId;
-    const nativeTaskId = subagent.nativeTaskRef.nativeId;
-    const now = yield* DateTime.now;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "subagent.updated",
-      threadId: command.threadId,
-      runId: command.runId,
-      nodeId: subagent.id,
-      providerInstanceId: subagent.providerInstanceId,
-      occurredAt: now,
-      payload: { ...subagent, updatedAt: now },
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The requested app-owned task cannot be stopped on this run.",
     });
-    yield* Ref.update(effects, (existing) => [
-      ...existing,
-      {
-        id: `effect:${command.commandId}:subagent.stop:${subagent.id}`,
-        commandId: command.commandId,
-        threadId: command.threadId,
-        request: {
-          type: "provider-turn.interrupt",
-          providerSessionId,
-          providerThreadId: providerThread.id,
-          providerTurnId: providerTurn.id,
-          subagent: { id: subagent.id, nativeTaskId },
-        },
-      } satisfies PendingExecutionEffect,
-    ]);
-    return;
   });
 
   const dispatchRunTermination = Effect.fn("Orchestrator.dispatchRunInterrupt")(function* (

@@ -111,7 +111,6 @@ const runtimeRecoveryThread = (sql: SqlClient.SqlClient) =>
 
 export function makeRecoveryQueries(
   sql: SqlClient.SqlClient,
-  LIVE_NODES_INDEX: Statement.Fragment,
   shellRows: ReturnType<typeof makeShellRowQueries>,
   pendingBackgroundDataByThreadId: ReturnType<
     typeof makeShellQueries
@@ -380,7 +379,7 @@ export function makeRecoveryQueries(
                       ELSE 0 END
                   UNION
                   SELECT thread_id FROM exodus_timeline_items
-                  WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
+                  WHERE type IN ('command_execution', 'dynamic_tool')
                     AND status IN ('pending', 'running', 'waiting')
                 )
                 UNION
@@ -447,34 +446,12 @@ export function makeRecoveryQueries(
                 CROSS JOIN exodus_execution_nodes AS nodes
                   ON nodes.node_id = pending_provider_threads.owner_node_id
                 UNION
-                SELECT subagents.thread_id FROM pending_provider_threads
-                CROSS JOIN exodus_runtime_subagents AS subagents
-                  ON subagents.provider_thread_id = pending_provider_threads.provider_thread_id
-                -- A delegated task's provider thread belongs to its child thread.
-                WHERE subagents.origin = 'provider_native'
-                UNION
-                SELECT subagents.child_thread_id FROM exodus_runtime_subagents AS subagents
-                WHERE subagents.child_thread_id IS NOT NULL
-                  AND EXISTS (
-                    SELECT 1 FROM exodus_execution_nodes AS node
-                      ${LIVE_NODES_INDEX}
-                    WHERE node.thread_id = subagents.child_thread_id
-                      AND node.status IN ('pending', 'starting', 'running', 'waiting')
-                      AND node.run_id IS NULL
-                      AND node.kind = 'root_turn'
-                  )
-                UNION
-                -- No native subagent outlives the provider process that ran it.
-                SELECT thread_id FROM exodus_runtime_subagents
-                WHERE origin = 'provider_native'
-                  AND status IN ('pending', 'running', 'waiting')
-                UNION
                 SELECT item.thread_id FROM exodus_timeline_items AS item
                 WHERE NOT EXISTS (
                     SELECT 1 FROM exodus_runs AS run
                     WHERE run.run_id = item.run_id AND run.status = 'rolled_back'
                   )
-                  AND type IN ('command_execution', 'dynamic_tool', 'subagent')
+                  AND type IN ('command_execution', 'dynamic_tool')
                   AND status IN ('pending', 'running', 'waiting')
                 UNION
                 SELECT thread_id FROM exodus_effect_outbox

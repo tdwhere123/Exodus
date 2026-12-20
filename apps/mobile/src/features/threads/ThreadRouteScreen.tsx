@@ -31,7 +31,6 @@ import {
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { isProviderNativeSubagentThread } from "@exodus/contracts/execution";
 import type { ProjectScript } from "@exodus/contracts/workspace";
 import {
   projectScriptCwd,
@@ -394,7 +393,7 @@ function ThreadRouteContent(
   const requests = useSelectedThreadRequests();
   useThreadStatusAnnouncements({
     threadKey:
-      selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
+      selectedThread === null
         ? null
         : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     // A preview beside its host names its thread, so the two threads' statuses can't be confused.
@@ -1068,9 +1067,7 @@ function ThreadRouteContent(
           }
           isCompacting={composer.isCompacting}
           compactBeforeSend={composer.compactBeforeSend}
-          runlessWorkActive={composer.runlessWorkActive}
           extensionStatuses={composer.extensionStatuses}
-          providerSubagentStatus={composer.providerSubagentStatus}
           creationState={creationState}
           worktreeSetup={
             worktreeSetup

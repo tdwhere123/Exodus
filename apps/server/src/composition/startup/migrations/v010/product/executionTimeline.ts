@@ -69,7 +69,7 @@ export const executionTimelineDdl = [
   `CREATE INDEX exodus_runtime_subagents_child_thread_idx ON exodus_runtime_subagents(child_thread_id)`,
   `CREATE INDEX exodus_timeline_items_recovery_idx
     ON exodus_timeline_items(thread_id)
-    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
+    WHERE type IN ('command_execution', 'dynamic_tool')
       AND status IN ('pending', 'running', 'waiting')
   `,
   `CREATE INDEX exodus_timeline_items_thread_run_idx ON exodus_timeline_items(thread_id, run_id)`,
@@ -182,10 +182,6 @@ export const executionTimelineDdl = [
       AND CASE WHEN json_valid(payload_json) THEN
         json_extract(payload_json, '$.failure.class') = 'usage_limit'
         ELSE 0 END
-  `,
-  `CREATE INDEX exodus_runtime_subagents_routable_idx
-    ON exodus_runtime_subagents(thread_id, subagent_id)
-    WHERE origin = 'provider_native' AND status = 'completed'
   `,
   `CREATE INDEX exodus_threads_worktree_path_key_idx
     ON exodus_threads(

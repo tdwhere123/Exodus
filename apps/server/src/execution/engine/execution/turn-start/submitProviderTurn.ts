@@ -13,7 +13,6 @@ import {
   resumeTurnInput,
   type ProviderAdapterV2TurnInput,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
-import * as RunExecutionService from "../RunExecutionService.ts";
 import {
   nativeResumeInput,
   prepareProviderPrompt,
@@ -118,12 +117,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     | "runningAttempt"
     | "runningRootNode"
   >) {
-  // Delegated (app_owned) children run their own runs; routing them here ingests their items twice.
-  const routableSubagents = projection.subagents.filter(
-    (subagent) =>
-      subagent.origin === "provider_native" &&
-      RunExecutionService.canRouteRelatedSubagent(subagent.status),
-  );
   const persistHandoff = Effect.fn("ProviderTurnStartService.persist")(function* (
     handoff: OrchestrationV2ContextHandoff,
   ) {
@@ -298,9 +291,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
       attempt: runningAttempt,
       baseline,
       loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
-      relatedThreadIds: routableSubagents.flatMap((subagent) =>
-        subagent.childThreadId === null ? [] : [subagent.childThreadId],
-      ),
       providerTurnOrdinal:
         Math.max(
           0,

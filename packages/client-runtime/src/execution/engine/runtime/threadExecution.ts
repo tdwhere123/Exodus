@@ -6,15 +6,12 @@ import {
   usageLimitRunPresentedAsLatest,
 } from "@exodus/shared/orchestrationV2ThreadError";
 import {
-  isOrchestrationV2WorkActive,
-  isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
   PROVIDER_DISPLAY_NAMES,
   orchestrationV2RunWorkStartedAt,
   type ModelSelection,
   type OrchestrationV2ProviderSession,
   type ProviderOptionDescriptor,
-  type OrchestrationV2ExecutionNode,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
@@ -32,7 +29,6 @@ import {
   withLegacyUltracodeEffort,
 } from "@exodus/shared/model";
 import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
-import { formatDuration } from "@exodus/shared/orchestrationTiming";
 import { REASONING_EFFORT_OPTION_IDS } from "../../provider/modelTraits.ts";
 import * as DateTime from "effect/DateTime";
 
@@ -42,9 +38,8 @@ import {
   type ThreadStructure,
   type ThreadStructureRuntime,
 } from "../projection/models.ts";
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import { markedTextEnglish } from "../../../host/diagnostics/translatable.ts";
-import type { MFunctionType } from "gt-i18n/types";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 export const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
@@ -181,36 +176,6 @@ export function deriveThreadActivityRun(projection: ThreadStructure): ThreadRunS
   return run === null ? null : summarizeThreadRun(projection, run);
 }
 
-/**
- * Provider-native subagent threads never get app runs: their work is a runless
- * root turn whose status follows the subagent.
- */
-export function deriveRunlessWorkStartedAt(projection: ThreadStructure): string | null {
-  const status = deriveProviderSubagentStatus(projection);
-  return status !== null && isOrchestrationV2WorkActive(status.status) ? status.startedAt : null;
-}
-
-export interface ProviderSubagentStatus {
-  readonly status: OrchestrationV2ExecutionNode["status"];
-  readonly startedAt: string | null;
-  readonly completedAt: string | null;
-}
-
-export function deriveProviderSubagentStatus(
-  projection: ThreadStructure,
-): ProviderSubagentStatus | null {
-  if (!isProviderNativeSubagentThread(projection.thread)) return null;
-  const node = projection.nodes.findLast(
-    (candidate) => candidate.kind === "root_turn" && candidate.runId === null,
-  );
-  if (node === undefined) return null;
-  return {
-    status: node.status,
-    startedAt: node.startedAt === null ? null : DateTime.formatIso(node.startedAt),
-    completedAt: node.completedAt === null ? null : DateTime.formatIso(node.completedAt),
-  };
-}
-
 export function deriveReportedModelSelection(projection: ThreadStructure): ModelSelection | null {
   const providerThread = projection.providerThreads.find(
     (candidate) =>
@@ -290,40 +255,6 @@ export function readSelectedEffortValue(
       .map((id) => getModelSelectionStringOptionValue(selection, id))
       .find((value) => value && value !== DEFAULT_VARIANT_CHOICE_ID) ?? null
   );
-}
-
-const SUBAGENT_STATUS_LABELS: Record<OrchestrationV2ExecutionNode["status"], string> = {
-  idle: msg("Idle"),
-  pending: msg("Working"),
-  running: msg("Working"),
-  waiting: msg("Waiting"),
-  completed: msg("Completed"),
-  interrupted: msg("Interrupted"),
-  failed: msg("Failed"),
-  cancelled: msg("Cancelled"),
-  rolled_back: msg("Cancelled"),
-};
-
-export function formatProviderSubagentStatus(
-  status: ProviderSubagentStatus | null,
-  nowMs: number,
-  resolve: MFunctionType = mFallback,
-): string {
-  if (status === null) return resolve(msg("Starting"));
-  const label = resolve(SUBAGENT_STATUS_LABELS[status.status]);
-  const live = isOrchestrationV2WorkActive(status.status);
-  if (!live && status.status !== "completed") return label;
-  const start = status.startedAt === null ? Number.NaN : Date.parse(status.startedAt);
-  const end = live
-    ? nowMs
-    : status.completedAt === null
-      ? Number.NaN
-      : Date.parse(status.completedAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return label;
-  const elapsed = formatDuration(Math.max(1_000, Math.floor((end - start) / 1_000) * 1_000));
-  return live
-    ? resolve(msg("{label} {elapsed}", { label, elapsed }))
-    : resolve(msg("{label} in {elapsed}", { label, elapsed }));
 }
 
 export function deriveResumableRunId(

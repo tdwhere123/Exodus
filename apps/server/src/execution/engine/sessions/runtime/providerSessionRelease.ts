@@ -20,7 +20,6 @@ import {
   type ProviderSessionReleaseReason,
   readReleasedProviderThreads,
   writeReleasedToolCallEvents,
-  writeReleasedSubagentEvents,
   writeReleaseRecords,
 } from "../sessionReleaseReconciliation.ts";
 import { RELEASE_SCOPE_CLOSE_TIMEOUT_MS, mapReleaseError } from "./providerSessionTypes.ts";
@@ -236,10 +235,7 @@ export const makeProviderSessionRelease = ({
               // Queued events can persist tool calls after the release-time scan.
               const afterDrain = Effect.forEach(
                 releasedProviderThreads,
-                (thread) =>
-                  writeReleasedToolCallEvents(recordServices, thread, releasedAt).pipe(
-                    Effect.andThen(writeReleasedSubagentEvents(recordServices, thread, releasedAt)),
-                  ),
+                (thread) => writeReleasedToolCallEvents(recordServices, thread, releasedAt),
                 { discard: true },
               ).pipe(logReleaseFailure(input.providerSessionId));
               if (input.gracefulSubscribers === true) {

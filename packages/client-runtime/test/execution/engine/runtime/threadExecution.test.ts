@@ -10,10 +10,8 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
-  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ExecutionNode,
   OrchestrationV2RunStatus,
   OrchestrationV2RuntimeRequest,
 } from "@exodus/contracts/execution";
@@ -27,10 +25,8 @@ import {
   canResumeThread,
   deriveReportedModelSelection,
   deriveLatestThreadRun,
-  deriveProviderSubagentStatus,
   deriveProviderExtensionStatuses,
   deriveResumableRunId,
-  deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
   deriveThreadRuntime,
   formatModelSelectionEffort,
@@ -481,102 +477,6 @@ describe("thread execution presentation", () => {
   });
 });
 
-describe("deriveRunlessWorkStartedAt", () => {
-  const later = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
-  const rootTurn = (
-    status: OrchestrationV2ExecutionNode["status"],
-    startedAt = now,
-  ): OrchestrationV2ExecutionNode => ({
-    id: NodeId.make("child-root"),
-    threadId: v2Projection.thread.id,
-    runId: null,
-    parentNodeId: null,
-    rootNodeId: NodeId.make("child-root"),
-    kind: "root_turn",
-    status,
-    countsForRun: false,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    runtimeRequestId: null,
-    checkpointScopeId: null,
-    startedAt,
-    completedAt: null,
-  });
-
-  const nativeChild = {
-    ...v2Projection,
-    thread: {
-      ...v2Projection.thread,
-      creationSource: "provider" as const,
-      lineage: {
-        parentThreadId: ThreadId.make("parent"),
-        relationshipToParent: "subagent" as const,
-        rootThreadId: ThreadId.make("parent"),
-      },
-    },
-  };
-
-  it("times a provider-native subagent from its runless root turn while it works", () => {
-    const projection = {
-      ...nativeChild,
-      thread: {
-        ...nativeChild.thread,
-        activeProviderThreadId: ProviderThreadId.make("native-child"),
-      },
-      nodes: [rootTurn("running", later)],
-    };
-    expect(deriveRunlessWorkStartedAt(projection)).toBe("2026-07-28T10:05:00.000Z");
-    expect(deriveThreadRuntime(projection)).toBeNull();
-  });
-
-  it("ignores root turns that belong to a run, and threads the provider does not run", () => {
-    const owned = { ...rootTurn("running"), runId: RunId.make("run-1") };
-    expect(deriveRunlessWorkStartedAt({ ...nativeChild, nodes: [owned] })).toBeNull();
-    expect(
-      deriveRunlessWorkStartedAt({ ...v2Projection, nodes: [rootTurn("running")] }),
-    ).toBeNull();
-  });
-});
-
-describe("deriveProviderSubagentStatus", () => {
-  const root = {
-    id: NodeId.make("child-root"),
-    threadId: v2Projection.thread.id,
-    runId: null,
-    parentNodeId: null,
-    rootNodeId: NodeId.make("child-root"),
-    kind: "root_turn" as const,
-    status: "completed" as const,
-    countsForRun: false,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    runtimeRequestId: null,
-    checkpointScopeId: null,
-    startedAt: now,
-    completedAt: now,
-  };
-  const child = (creationSource: "provider" | "mcp") => ({
-    ...v2Projection,
-    thread: {
-      ...v2Projection.thread,
-      creationSource,
-      lineage: {
-        parentThreadId: ThreadId.make("parent"),
-        relationshipToParent: "subagent" as const,
-        rootThreadId: ThreadId.make("parent"),
-      },
-    },
-    nodes: [root],
-  });
-
-  it("leaves T3 delegated tasks and ordinary threads alone", () => {
-    expect(deriveProviderSubagentStatus(child("mcp"))).toBeNull();
-    expect(deriveProviderSubagentStatus({ ...v2Projection, nodes: [root] })).toBeNull();
-  });
-});
-
 describe("provider-reported model selection", () => {
   const selected = v2Projection.thread.modelSelection;
   const reported = { ...selected, options: [{ id: "reasoningEffort", value: "default" }] };
@@ -759,7 +659,7 @@ it("parks waiting runtime for a post-settlement roster without hiding active run
     updatedAt: now,
     type: "subagent" as const,
     subagentId: NodeId.make("subagent-review"),
-    origin: "provider_native" as const,
+    origin: "app_owned" as const,
     driver: ProviderDriverKind.make("codex"),
     providerInstanceId: v2Projection.thread.providerInstanceId,
     childThreadId: null,

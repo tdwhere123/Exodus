@@ -7,10 +7,10 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import {
   CommandId,
-  type NodeId,
   type ProviderSessionId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
@@ -28,7 +28,6 @@ import type {
 import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
 import type { InheritedBackgroundTurnItemRoute } from "../providerEventRouting.ts";
-import type { UnsettledWork } from "../childRunLifecycle.ts";
 
 export class RunExecutionStartError extends Schema.TaggedError<RunExecutionStartError>()(
   "RunExecutionStartError",
@@ -86,7 +85,6 @@ export interface RunExecutionServiceV2StartRootRunInput {
     ReadonlyArray<InheritedBackgroundTurnItemRoute>,
     ProjectionStoreV2Error
   >;
-  readonly relatedThreadIds?: ReadonlyArray<ThreadId>;
   readonly shouldStartProviderTurn?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly shouldFinalizeRun?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
@@ -103,8 +101,10 @@ export interface RunExecutionServiceV2StartRootRunInput {
    */
   readonly loadUnsettledWork?: (
     threadId: ThreadId,
-    nodeIds: ReadonlyArray<NodeId>,
-  ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
+  ) => Effect.Effect<
+    { readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem> },
+    ProjectionStoreV2Error
+  >;
   readonly message: ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderRuntimePolicy;

@@ -3,7 +3,6 @@ import {
   CheckpointId,
   CheckpointScopeId,
   MessageId,
-  NodeId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -22,6 +21,9 @@ import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
 } from "../../protocol/command/DispatchEffect.ts";
+
+export const restartContinuationEffectId = (sourceRunId: RunId) =>
+  `effect:restart-continuation:${sourceRunId}`;
 
 export const ExecutionEffectRequest = Schema.Union([
   ExodusDispatchEffect,
@@ -73,7 +75,6 @@ export const ExecutionEffectRequest = Schema.Union([
     providerSessionId: ProviderSessionId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
-    subagent: Schema.optional(Schema.Struct({ id: NodeId, nativeTaskId: Schema.String })),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.steer"),

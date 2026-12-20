@@ -1,3 +1,4 @@
+import { processBoundToolCallTypes } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { CommandId, type ProviderThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
@@ -13,11 +14,7 @@ import {
   cancelledTurnItemWork,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import { ProviderRuntimeRecoveryError } from "./runtimeRecoveryError.ts";
-import {
-  nonterminalRuns,
-  isBackgroundCapableTurnItemType,
-  isAppOwnedDelegation,
-} from "./runtimeRecoveryDecisions.ts";
+import { nonterminalRuns } from "./runtimeRecoveryDecisions.ts";
 import type { captureRuntimeRecoveryDependencies } from "./runtimeRecoveryDependencies.ts";
 import type { makeRuntimeRecoveryShutdown } from "./runtimeRecoveryShutdown.ts";
 
@@ -74,9 +71,9 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
   } = reconcileRuntimeRequests(projection, blocked);
   // Delegated task rows, items and nodes stay open: the child settles them.
   const delegatedTaskNodeIds = new Set<string>([
-    ...(projection.subagents ?? []).filter(isAppOwnedDelegation).map((subagent) => subagent.id),
+    ...(projection.subagents ?? []).map((subagent) => subagent.id),
     ...(projection.turnItems ?? []).flatMap((item) =>
-      item.type === "subagent" && isAppOwnedDelegation(item) ? [item.subagentId] : [],
+      item.type === "subagent" ? [item.subagentId] : [],
     ),
   ]);
   const detail = `Cancelled because the server ${trigger === "startup" ? "restarted" : "shut down"} before the provider work completed.`;
@@ -112,18 +109,9 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
   const recordCancelledBackgroundItem = (
     item: OrchestrationV2ThreadProjection["turnItems"][number],
   ) => {
-    if (!isBackgroundCapableTurnItemType(item.type)) return;
+    if (!processBoundToolCallTypes.includes(item.type)) return;
     const awaitingId = awaitingProviderThreadId(item, projection.runs);
-    const ownProviderThread =
-      item.providerThreadId === awaitingId
-        ? undefined
-        : (projection.providerThreads ?? []).find(
-            (candidate) => candidate.id === item.providerThreadId,
-          );
-    const work = cancelledTurnItemWork(
-      item,
-      ownProviderThread?.nativeThreadRef?.nativeId ?? undefined,
-    );
+    const work = cancelledTurnItemWork(item);
     if (work === undefined) return;
     recordCancelledBackgroundWork(awaitingId, work);
     if (item.nativeItemRef?.nativeId != null) {

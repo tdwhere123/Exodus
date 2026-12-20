@@ -1,3 +1,4 @@
+import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { CommandId, type ThreadId, type RunAttemptId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -123,7 +124,7 @@ export const makeRuntimeRecoveryShutdown = ({
             events: [],
             effects: [
               {
-                id: `effect:restart-continuation:${run.id}`,
+                id: restartContinuationEffectId(run.id),
                 commandId,
                 threadId,
                 request: {

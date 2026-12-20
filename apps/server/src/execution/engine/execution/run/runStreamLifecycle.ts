@@ -1,36 +1,24 @@
 import { makeAssistantStreamingFilter } from "../../policy/messages/assistantStreaming.ts";
 import type {
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderTurn,
-  OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type { NodeId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import {
+  type ProviderAdapterV2Event,
+  processBoundToolCallTypes,
+} from "../../policy/runtime/providerRuntimeEvents.ts";
 import {
   type ProviderEventRoutingState,
   type ProviderEventRouteIdentity,
-  backgroundCapableTurnItemTypes,
   isSettledTurnItemStatus,
   makeProviderEventRoutingState,
 } from "../providerEventRouting.ts";
-import {
-  type ProviderSettledEvent,
-  isSettledSubagentStatus,
-  processBoundToolCallTypes,
-  isOpenExecutionNodeStatus,
-  isRunOwnedSubagentTerminalStatus,
-  childTurnsContinue,
-  emptyOpenRunOwnedSubagentProjection,
-  withLinkedChildThreadId,
-  cascadeTerminalizeRunOwnedSubagents,
-  interruptLostToolCalls,
-  trackSubagentUpdate,
-} from "../childRunLifecycle.ts";
+import { type ProviderSettledEvent, interruptLostToolCalls } from "./runSettlement.ts";
 import { RunExecutionStartError, RunExecutionIngestError } from "./runExecutionTypes.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { makeRunTerminalEvents } from "./runTerminalEvents.ts";
@@ -92,15 +80,12 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       identity: routeIdentity,
       inheritedBackgroundTurnItems,
       providerTurnId: input.attempt.providerTurnId,
-      ...(input.relatedThreadIds === undefined ? {} : { relatedThreadIds: input.relatedThreadIds }),
     }),
   );
   const rootRunFinalized = yield* Ref.make(false);
-  const activeChildSubagents = yield* Ref.make<ReadonlyMap<NodeId, ThreadId>>(new Map());
   const activeBackgroundTurnItems = yield* Ref.make<ReadonlySet<OrchestrationV2TurnItem["id"]>>(
     new Set(inheritedBackgroundTurnItemsById.keys()),
   );
-  const openRunOwnedSubagents = yield* Ref.make(emptyOpenRunOwnedSubagentProjection());
   // Open tool calls on the root thread, to end from their stored rows if the runtime is lost.
   const openRootToolCalls = new Set<TurnItemId>();
   const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
@@ -119,7 +104,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       return;
     }
     const providerThread = yield* Ref.get(latestProviderThread);
-    const openSubagents = yield* Ref.get(openRunOwnedSubagents);
     const writeTerminal = Effect.fnUntraced(
       function* (settledTerminal: ProviderSettledEvent) {
         const restoredHandoffs =
@@ -145,8 +129,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
           ...(input.loadRunInterruptReason === undefined
             ? {}
             : { loadRunInterruptReason: input.loadRunInterruptReason }),
-          openRunOwnedSubagents: openSubagents,
-          openRunOwnedSubagentsTerminal: terminal,
           ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
           ...(restoredHandoffs === undefined ? {} : { restoredHandoffs }),
           terminal: settledTerminal,
@@ -160,111 +142,29 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
         ),
     );
     // A workspace handoff detaches the session and stops the turn that asked
-    // for it: the run completes, while its native subagents still settle
-    // as interrupted. The completed write refuses in the same transaction
+    // for it: the run completes. The completed write refuses in the same transaction
     // as a stored Stop request, so a racing Stop stays authoritative.
     const handedOff = terminal.outcome === "interrupted" && (yield* workspaceHandedOff);
     if (!handedOff || !(yield* writeTerminal({ ...terminal, outcome: "completed" }))) {
       yield* writeTerminal(terminal);
     }
-    if (isRunOwnedSubagentTerminalStatus(terminal.outcome) && !childTurnsContinue(terminal)) {
-      yield* Ref.set(openRunOwnedSubagents, emptyOpenRunOwnedSubagentProjection());
+    if (terminal.outcome !== "completed") {
       streamState.idleFlushClosed = true;
     }
     yield* Ref.set(rootRunFinalized, true);
   });
-  // The stored rows of the work this run still tracks as open on the given threads.
-  const loadTrackedWork = Effect.fn("RunExecutionService.loadTrackedWork")(function* (
-    threadIds: Iterable<ThreadId>,
-  ) {
-    const open = yield* Ref.get(openRunOwnedSubagents);
-    const subagents = new Map<NodeId, OrchestrationV2Subagent>();
-    const nodes = new Map<NodeId, OrchestrationV2ExecutionNode>();
-    const turnItems = new Map<TurnItemId, OrchestrationV2TurnItem>();
-    if (input.loadUnsettledWork === undefined) return { subagents, nodes, turnItems };
-    const trackedItemIds = new Set<TurnItemId>([
-      ...openRootToolCalls.keys(),
-      ...open.childTurnItems.keys(),
-      ...[...open.turnItems.values()].map((item) => item.id),
-    ]);
-    for (const threadId of new Set(threadIds)) {
-      const stored = yield* input.loadUnsettledWork(
-        threadId,
-        [...open.nodes.values(), ...open.subagents.values()]
-          .filter((record) => record.threadId === threadId)
-          .map((record) => record.id),
-      );
-      for (const subagent of stored.subagents) {
-        if (open.subagents.has(subagent.id) && !isSettledSubagentStatus(subagent.status)) {
-          subagents.set(subagent.id, subagent);
-        }
-      }
-      for (const node of stored.nodes) {
-        if (open.nodes.has(node.id) && isOpenExecutionNodeStatus(node.status)) {
-          nodes.set(node.id, node);
-        }
-      }
-      for (const item of stored.turnItems) {
-        if (trackedItemIds.has(item.id) && !isSettledTurnItemStatus(item.status)) {
-          turnItems.set(item.id, item);
-        }
-      }
-    }
-    return { subagents, nodes, turnItems };
+  const loadLostRootToolCalls = Effect.gen(function* () {
+    if (input.loadUnsettledWork === undefined) return [];
+    const stored = yield* input.loadUnsettledWork(input.run.threadId);
+    return stored.turnItems.filter(
+      (item) => openRootToolCalls.has(item.id) && !isSettledTurnItemStatus(item.status),
+    );
   });
-  const loadLostRootToolCalls = loadTrackedWork([input.run.threadId]).pipe(
-    Effect.map(({ turnItems }) =>
-      [...turnItems.values()].filter((item) => openRootToolCalls.has(item.id)),
-    ),
-  );
-  // Subagents and tool calls that outlived the root run die with the provider runtime. Stop
-  // can settle them meanwhile, so each write holds only while its stored row is unchanged.
+  // Stop can settle a tool meanwhile; write only while its stored row is unchanged.
   const endWorkLostAfterRootRun = Effect.fn("RunExecutionService.endWorkLostAfterRootRun")(
     function* (completedAt: DateTime.Utc) {
       const allocateEventId = () => idAllocator.allocate.event({ threadId: input.run.threadId });
-      const open = yield* Ref.get(openRunOwnedSubagents);
-      const stored = yield* loadTrackedWork([
-        input.run.threadId,
-        ...[
-          ...open.subagents.values(),
-          ...open.nodes.values(),
-          ...open.childTurnItems.values(),
-        ].map((record) => record.threadId),
-      ]);
-      for (const subagent of stored.subagents.values()) {
-        const subagentItemId = open.turnItems.get(subagent.id)?.id;
-        const subagentItem =
-          subagentItemId === undefined ? undefined : stored.turnItems.get(subagentItemId);
-        const events = yield* cascadeTerminalizeRunOwnedSubagents({
-          run: input.run,
-          open: {
-            subagents: new Map([[subagent.id, subagent]]),
-            turnItems: new Map(
-              subagentItem?.type === "subagent" ? [[subagent.id, subagentItem]] : [],
-            ),
-            childTurnItems: new Map(
-              [...stored.turnItems].filter(
-                ([id, item]) =>
-                  open.childTurnItems.has(id) && item.threadId === subagent.childThreadId,
-              ),
-            ),
-            nodes: new Map(
-              [...stored.nodes].filter(
-                ([id, node]) => id === subagent.id || node.threadId === subagent.childThreadId,
-              ),
-            ),
-            linkedChildThreadIds: new Set(
-              subagent.childThreadId === null ? [] : [subagent.childThreadId],
-            ),
-          },
-          status: "failed",
-          completedAt,
-          allocateEventId,
-        });
-        yield* eventSink.writeIfSubagentUnchanged({ expected: subagent, events });
-      }
-      for (const toolCall of stored.turnItems.values()) {
-        if (!openRootToolCalls.has(toolCall.id)) continue;
+      for (const toolCall of yield* loadLostRootToolCalls) {
         yield* eventSink.writeIfTurnItemUnchanged({
           expected: toolCall,
           events: yield* interruptLostToolCalls({
@@ -275,7 +175,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
           }),
         });
       }
-      yield* Ref.set(openRunOwnedSubagents, emptyOpenRunOwnedSubagentProjection());
       openRootToolCalls.clear();
     },
     (effect) =>
@@ -290,118 +189,31 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
         ),
       ),
   );
-  // Runs for every provider event, including streamed text updates; avoid a per-event span.
-  const trackChildLifecycle = Effect.fnUntraced(function* (
-    event: ProviderAdapterV2Event,
-    deliverable: boolean,
-  ) {
-    const routing = yield* Ref.get(eventRouting);
-    if (event.type === "subagent.updated") {
-      yield* trackSubagentUpdate(
-        event,
-        input.run,
-        routing,
-        activeChildSubagents,
-        openRunOwnedSubagents,
-      );
-    }
-    if (event.type === "node.updated") {
-      const belongsToRootSubagent =
-        event.node.kind === "subagent" && event.node.runId === input.run.id;
-      const belongsToOwnedChildThread =
-        event.node.threadId !== input.run.threadId &&
-        routing.ownedThreadIds.has(event.node.threadId);
-      if (
-        !belongsToRootSubagent &&
-        !(
-          belongsToOwnedChildThread &&
-          (event.node.runId === null || event.node.runId === input.run.id)
-        )
-      ) {
-        return;
-      }
-      yield* Ref.update(openRunOwnedSubagents, (current) => {
-        const nodes = new Map(current.nodes);
-        if (isOpenExecutionNodeStatus(event.node.status)) {
-          nodes.set(event.node.id, event.node);
-        } else {
-          nodes.delete(event.node.id);
-        }
-        return { ...current, nodes };
-      });
-    }
-    if (event.type === "turn_item.updated") {
-      const belongsToRootRun = event.turnItem.runId === input.run.id;
-      const belongsToOwnedChildThread =
-        event.turnItem.threadId !== input.run.threadId &&
-        routing.ownedThreadIds.has(event.turnItem.threadId);
-      const belongsToInheritedBackgroundItem =
-        event.turnItem.threadId === input.run.threadId &&
-        event.turnItem.runId !== null &&
-        inheritedBackgroundTurnItemsById.get(event.turnItem.id) === event.turnItem.runId;
-      if (
-        backgroundCapableTurnItemTypes.has(event.turnItem.type) &&
-        (belongsToRootRun || belongsToOwnedChildThread || belongsToInheritedBackgroundItem)
-      ) {
-        yield* Ref.update(activeBackgroundTurnItems, (current) => {
-          const next = new Set(current);
-          if (isSettledTurnItemStatus(event.turnItem.status)) {
-            next.delete(event.turnItem.id);
-          } else {
-            next.add(event.turnItem.id);
-          }
-          return next;
-        });
-        if (
-          event.turnItem.threadId === input.run.threadId &&
-          processBoundToolCallTypes.has(event.turnItem.type)
-        ) {
-          if (isSettledTurnItemStatus(event.turnItem.status)) {
-            openRootToolCalls.delete(event.turnItem.id);
-          } else {
-            openRootToolCalls.add(event.turnItem.id);
-          }
-        }
-      }
-      if (
-        belongsToOwnedChildThread &&
-        (event.turnItem.runId === null || belongsToRootRun) &&
-        deliverable
-      ) {
-        yield* Ref.update(openRunOwnedSubagents, (current) => {
-          const childTurnItems = new Map(current.childTurnItems);
-          if (isSettledTurnItemStatus(event.turnItem.status)) {
-            childTurnItems.delete(event.turnItem.id);
-          } else {
-            childTurnItems.set(event.turnItem.id, event.turnItem);
-          }
-          return { ...current, childTurnItems };
-        });
-      }
-      if (belongsToRootRun && event.turnItem.type === "subagent") {
-        const subagentItem = event.turnItem;
-        yield* Ref.update(openRunOwnedSubagents, (current) => {
-          const withLink = withLinkedChildThreadId(current, subagentItem.childThreadId);
-          const turnItems = new Map(withLink.turnItems);
-          if (isSettledTurnItemStatus(subagentItem.status)) {
-            turnItems.delete(subagentItem.subagentId);
-          } else {
-            turnItems.set(subagentItem.subagentId, subagentItem);
-          }
-          return { ...withLink, turnItems };
-        });
-      }
-    }
+  // Root tool calls may continue producing updates after the turn settles.
+  const trackBackgroundToolLifecycle = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
+    if (event.type !== "turn_item.updated") return;
+    const item = event.turnItem;
+    if (item.threadId !== input.run.threadId) return;
+    const belongsToRootRun = item.runId === input.run.id;
+    const belongsToInheritedBackgroundItem =
+      item.runId !== null && inheritedBackgroundTurnItemsById.get(item.id) === item.runId;
+    if (
+      !processBoundToolCallTypes.includes(item.type) ||
+      (!belongsToRootRun && !belongsToInheritedBackgroundItem)
+    )
+      return;
+    yield* Ref.update(activeBackgroundTurnItems, (current) => {
+      const next = new Set(current);
+      if (isSettledTurnItemStatus(item.status)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+    if (isSettledTurnItemStatus(item.status)) openRootToolCalls.delete(item.id);
+    else openRootToolCalls.add(item.id);
   });
-  const agentTurnsSettled = Effect.gen(function* () {
-    const terminal = yield* Ref.get(terminalEvent);
-    if (terminal === null) return false;
-    if (terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
-      return true;
-    }
-    const childSubagents = yield* Ref.get(activeChildSubagents);
-    return childSubagents.size === 0;
-  });
+  const agentTurnsSettled = Ref.get(terminalEvent).pipe(
+    Effect.map((terminal) => terminal !== null),
+  );
   // Only work on this thread may keep its subscription alive.
   const threadHasPendingBackgroundWork = Effect.gen(function* () {
     if (input.session.hasPendingBackgroundWorkForThread === undefined) {
@@ -412,11 +224,9 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       .pipe(Effect.catchCause(() => Effect.succeed(false)));
   });
   const shouldStopProviderEventIngestion = Effect.gen(function* () {
-    if (!(yield* agentTurnsSettled)) {
-      return false;
-    }
     const terminal = yield* Ref.get(terminalEvent);
-    if (terminal !== null && terminal.outcome !== "completed" && !childTurnsContinue(terminal)) {
+    if (terminal === null) return false;
+    if (terminal.outcome !== "completed") {
       // A failed turn can leave background work running in a live provider process.
       return terminal.outcome !== "failed" || !(yield* threadHasPendingBackgroundWork);
     }
@@ -436,15 +246,12 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     eventSubscription,
     eventRouting,
     rootRunFinalized,
-    activeChildSubagents,
-    activeBackgroundTurnItems,
-    openRunOwnedSubagents,
     assistantStreaming,
     workspaceHandedOff,
     finalizeRootRun,
     loadLostRootToolCalls,
     endWorkLostAfterRootRun,
-    trackChildLifecycle,
+    trackBackgroundToolLifecycle,
     agentTurnsSettled,
     shouldStopProviderEventIngestion,
     streamState,

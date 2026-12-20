@@ -1,7 +1,6 @@
 import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -223,32 +222,16 @@ export const layerExecutor = Layer.effect(
                 providerThreadId: request.providerThreadId,
                 providerTurnId: request.providerTurnId,
                 interruptCommandId: effect.commandId,
-                ...(request.subagent === undefined
-                  ? {}
-                  : {
-                      subagent: {
-                        ...request.subagent,
-                        requestedAt: DateTime.makeUnsafe(effect.createdAt),
-                      },
-                    }),
               })
               .pipe(
-                Effect.tapError((cause) =>
-                  request.subagent === undefined
-                    ? Effect.void
-                    : Effect.logWarning("orchestration-v2.subagent-stop-failed", {
-                        effectId: effect.id,
-                        cause,
-                      }),
-                ),
                 Effect.map((outcome) => ({ unresponsive: false, outcome }) as const),
                 // A timeout does not establish that the provider stopped.
                 Effect.catchIf(
-                  (cause) => request.subagent === undefined && cause.unresponsive === true,
+                  (cause) => cause.unresponsive === true,
                   () => Effect.succeed({ unresponsive: true, outcome: undefined } as const),
                 ),
                 Effect.catchIf(
-                  (cause) => request.subagent === undefined && cause.turnCompleted === true,
+                  (cause) => cause.turnCompleted === true,
                   () => Effect.succeed({ unresponsive: false, outcome: undefined } as const),
                 ),
                 Effect.tap(({ outcome }) =>
@@ -260,7 +243,7 @@ export const layerExecutor = Layer.effect(
                       : undefined,
                   ),
                 ),
-                Effect.andThen(({ unresponsive, outcome }) =>
+                Effect.andThen(({ unresponsive }) =>
                   unresponsive
                     ? threads.dispatch({
                         type: "thread.interrupt.unresponsive",
@@ -269,26 +252,13 @@ export const layerExecutor = Layer.effect(
                         providerThreadId: request.providerThreadId,
                         providerTurnId: request.providerTurnId,
                       })
-                    : request.subagent !== undefined && (!outcome || !("completedAt" in outcome))
-                      ? Effect.void
-                      : threads.dispatch({
-                          type: "thread.background-work.settle",
-                          commandId: CommandId.make(`${effect.id}:background-work-settled`),
-                          ...(request.subagent === undefined ||
-                          !outcome ||
-                          !("completedAt" in outcome)
-                            ? {}
-                            : {
-                                subagent: {
-                                  id: request.subagent.id,
-                                  stoppedAt: DateTime.makeUnsafe(effect.createdAt),
-                                  outcome,
-                                },
-                              }),
-                          threadId: effect.threadId,
-                          providerThreadId: request.providerThreadId,
-                          providerTurnId: request.providerTurnId,
-                        }),
+                    : threads.dispatch({
+                        type: "thread.background-work.settle",
+                        commandId: CommandId.make(`${effect.id}:background-work-settled`),
+                        threadId: effect.threadId,
+                        providerThreadId: request.providerThreadId,
+                        providerTurnId: request.providerTurnId,
+                      }),
                 ),
                 Effect.mapError(mapEffectFailure(effect)),
               );

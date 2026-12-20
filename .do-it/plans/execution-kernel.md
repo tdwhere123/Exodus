@@ -33,6 +33,17 @@
 
 ## 工作卡
 
+**K6 运行时子线程与 K4 停止（接续 `accb1671f`）。** 运行时不再代建应用线程、发布子任务快照、保持无 Run 的子树，或接收面向原生子任务的停止。删除旧树遍历、失联回收、重启扫描和索引。宿主委派保留自主结算，Pi 进程退出只回收命令与动态工具。带已删除目标字段的中断在读取 Outbox 时拒绝，避免扩大为整回合停止。移动端移除旧停止按钮、子代理计时与脚本开场，保留只读保护、普通委派和工作流分组。
+
+- 源码 +514/−2901，测试与基线 +493/−5642。服务端 `pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 60000` 加本批改动的 23 个测试文件、`test/testkit/provider/PiReplayFixtures.integration.test.ts ReleaseBaseline.test releaseDatabaseFormat`，25 个匹配文件、704 项通过。含真实 SQLite，覆盖宿主委派隔离、中断拒绝、后台命令、审批及重启恢复。
+- `pnpm --dir packages/contracts exec vp test run --maxWorkers 2 orchestrationV2.test` 40 项，通过两个编解码器保留工作流文本，旧来源被拒。相同参数在 `packages/client-runtime` 运行 `threadExecution.test subagentRuntime.test linkedThread.test` 42 项，在 `apps/mobile` 运行 `threadAgentsPresentation.test SubagentStopButton.test threadActivity.test filePreview.test pending-thread-feed.test use-thread-composer-state.test ThreadFeed.test ThreadDetailScreen.test ThreadRouteScreen.test` 匹配 5 个文件、185 项。均通过。
+- `pnpm bench:sqlite` 两种模式均完成。新夹具 `pnpm bench:projection` 的 1,000 条消息、16 个重放事件，服务端全量与增量 p95 分别为 5.74 与 2.14 ms。客户端分别为 0.075 与 0.072 ms。统计不含线路和 DOM。
+- Node 26.13.1、pnpm 12.14.0，`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37，`pnpm lint` 无错误、16 条警告，`pnpm check:structure` 无错误与过期豁免。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 6/6。按[正式 Web 旅程](acceptance.md#本地正式-web-复跑)逐项执行 25/25，服务端同参数跑 `piProductionDriver.integration piSteerReturn.integration executionPermit.integration workerCompletionWake.integration` 40/40。未验真机、桌面安装包、跨机及 S01–S37 全矩阵。
+
+**K4 中断续跑（接续 `accb1671f`）。** 删除旧路由的两项续跑查询和错误包装。发起、恢复、停止和等待共用 Outbox 的效果标识与待结算判断。订阅后才中断的运行也跟踪续跑结算，拒绝续跑没有线程事件也能唤醒。真实 SQLite 用例覆盖订阅前后中断，等待已进入 Outbox 后再结算，另验损坏记录不能当作已结束。函数上限收紧至 124、341 行。源码 +82/−79，测试 +133/−120。
+
+- 时间线迁移后 `pnpm --dir apps/server exec vp test run --maxWorkers 2 piProductionDriver.integration piSteerReturn.integration executionPermit.integration workerCompletionWake.integration --testTimeout 60000` 40/40。续跑改动落定后同前缀 `ThreadCommandWaiter.test ThreadManagementService.test EffectOutbox.test ThreadStop.test ProviderRuntimeRecoveryService.test RestartContinuation.test SteeringCompletion.integration.test --testTimeout 30000` 270/270。类型检查 37/37，构建 6/6，结构检查 0 失效豁免，lint 16 条警告，命令同下。重新构建后复跑 `main-stop main-reconnect worker-project worker` 全部退出 0。其余旅程未在本次续跑改动后重验。
+
 **K4、K7 时间线与游标（接续 `e3771365d`）。** 删除最后四张旧投影表和引擎迁移目录，移除 34 个 SQL 文件例外与 3 个目录例外。线程、执行节点、运行时子任务和时间线只写记录，按记录生成索引列，主键与正文不符或 JSON 非法时拒绝写入。新基线 `1_ExodusV010ExecutionTimeline` 要求重建旧开发库。本地订阅从已应用的状态序号续接，过滤事件也推进序号。服务端和客户端源码 +512/−733，测试 +1351/−1130。旧线程协议和远端子任务仍在使用。
 
 - 分组运行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 40000`，筛选本批 `apps/server/test` 改动的测试文件。投影、控制读取与发布基线 4 文件初跑 103/105，其余 59 文件 833/843。修复索引读取验证、清理测试会话表名、Fork 失效重取快照、Pi 完成事件、祖先访问故障注入与 Worker SQL 后，同前缀筛选 `ProjectionStore.test storageCleanup.test executionMcp.integration botHistoryInspection.integration forkCollaboration.integration ExecutionQueueProjection.test`（30 秒）317/317，另以单 worker 跑 `runtimeResponseActor.test` 2/2。分组有重叠。客户端 `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 threads-sync.test threads-atoms.test` 70/70。
@@ -88,7 +99,7 @@
 - `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 threadDetail.test threadWorkflows.test` 56 项通过。服务端 `workerCompletionWake.integration workReconciler.idle WorkerDelegation workerDispatch workerCompletionEvidence ProviderEventIngestor.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test ProviderSessionManager.test ThreadCommandExecutor.test dispatchPlan.test Orchestrator.receipt-race` 11 文件 289 项通过。
 - 合入日志删改后，修复失效的结算函数导入、Worker 旧卡断言、本地解绑与远端拒绝竞态。服务端 `DelegatedCompletionDelivery.test RemoteDelegation.test PeerLinks.test ProviderEventIngestor.test FoundationPersistence.test EffectOutbox.test AttachmentClaims.test CommandReceiptStore.test TurnItemPositionStore.test ReleaseBaseline.test` 初次 273/275，通过订阅提交等待结果入库，并在测试中注入运行时共用的日志服务，复跑 `DelegatedCompletionDelivery.test` 75/75。各批有重叠，不合计。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false`、`pnpm lint`、`pnpm check:structure` 通过。同一最终候选全量验收仍为 NOT_VERIFIED。
 
-**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，已移除线程和回合快照事件，仍有原生事件桥。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
+**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，已移除线程、回合与原生子代理快照事件，仍有节点、消息和时间线条目事件桥。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
 `c7f6affd5` 复跑记录。Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7583 个源文件，918 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [25 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
 

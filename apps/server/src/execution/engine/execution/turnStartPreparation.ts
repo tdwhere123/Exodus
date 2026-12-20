@@ -9,7 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type { RunId, NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -171,17 +171,14 @@ export const makeRunControls = (
         Effect.map((current) => current.thread.worktreePath !== input.worktreePath),
         Effect.catchCause(() => Effect.succeed(false)),
       ),
-    loadUnsettledWork: (threadId: ThreadId, nodeIds: ReadonlyArray<NodeId>) =>
+    loadUnsettledWork: (threadId: ThreadId) =>
       projectionStore
-        .getThreadRecords(threadId, ["subagents", "nodes", "turnItems"], {
-          nodeIds,
-          subagentIds: nodeIds,
+        .getThreadRecords(threadId, ["turnItems"], {
           turnItemStatuses: ["pending", "running", "waiting"],
         })
         .pipe(
           Effect.catchTags({
-            ProjectionStoreThreadNotFoundError: () =>
-              Effect.succeed({ subagents: [], nodes: [], turnItems: [] }),
+            ProjectionStoreThreadNotFoundError: () => Effect.succeed({ turnItems: [] }),
           }),
         ),
     loadRunInterruptReason: () =>

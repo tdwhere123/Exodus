@@ -61,14 +61,13 @@ export function createThreadFeedGrouping() {
   const ungrouped = resolveUserMessageGrouping(undefined, undefined, undefined);
   return (
     feed: ReadonlyArray<ThreadFeedRow>,
-    options: { readonly workflowOpeningMessageId?: string; readonly setupAnchorIndex?: number },
+    options: { readonly setupAnchorIndex?: number },
   ): ReadonlyArray<GroupedThreadFeedRow> => {
     const groupingMessage = (index: number) => {
       const entry = feed[index];
       return entry?.type === "message" &&
         entry.message.role === "user" &&
-        !isCompactionCommandFeedEntry(entry) &&
-        entry.message.id !== options.workflowOpeningMessageId
+        !isCompactionCommandFeedEntry(entry)
         ? entry.message
         : undefined;
     };

@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "../../projection/ProjectionStore.ts";
 
@@ -18,29 +15,8 @@ export function nonterminalRuns(projection: ProjectionStore.ProjectionRuntimeRec
   });
 }
 
-export function isBackgroundCapableTurnItemType(type: string): boolean {
-  return type === "command_execution" || type === "dynamic_tool" || type === "subagent";
-}
-
 export function isNonterminalTurnItemStatus(status: string): boolean {
   return status === "pending" || status === "running" || status === "waiting";
-}
-
-/**
- * A delegate_task child. Its own thread is reconciled and continued on its own
- * (here, or in the linked environment it runs in) and reports back through
- * the app, so it is not provider background work.
- */
-export function isAppOwnedDelegation(task: {
-  readonly origin: OrchestrationV2Subagent["origin"];
-}): boolean {
-  return task.origin === "app_owned";
-}
-
-export function isAppOwnedDelegationItem(
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
-): boolean {
-  return item.type === "subagent" && isAppOwnedDelegation(item);
 }
 
 export function providerThreadHasPendingBackgroundTasks(
@@ -58,9 +34,6 @@ export function resolveStaleBackgroundItemProviderInstanceId(
     if (run !== undefined) {
       return run.providerInstanceId;
     }
-  }
-  if (item.type === "subagent") {
-    return item.providerInstanceId;
   }
   if (item.providerThreadId !== null && item.providerThreadId !== undefined) {
     const providerThread = projection.providerThreads.find(

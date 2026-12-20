@@ -617,7 +617,7 @@ export function makeCommandRouter({
         yield* dispatchPreparedRunRetry(command, events);
         break;
       case "subagent.stop":
-        yield* dispatchSubagentStop(command, events, effects);
+        yield* dispatchSubagentStop(command, events);
         break;
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
@@ -715,7 +715,6 @@ export function makeCommandRouter({
     queue,
     requeueUnreadSteers,
     retryContinuationStart,
-    awaitsRestartContinuation,
     childAwaitsRestartContinuation,
     finalizeAppOwnedSubagent,
     finalizeDelegatedCompletionDelivery: completions.finalizeDelegatedCompletionDelivery,

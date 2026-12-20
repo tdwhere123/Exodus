@@ -18,7 +18,6 @@ import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
-import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import * as CheckpointStore from "../../../src/workspace/source-control/git/checkpoint/CheckpointStore.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
@@ -209,13 +208,7 @@ export const layerTest = Layer.mergeAll(
   PullRequestSharedObservation.layer,
   ProviderEventIngestor.layer.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        RuntimeLayer.layerEventSink,
-        IdAllocator.layer,
-        ProjectionStore.layer,
-        ThreadCommandExecutor.layer,
-        GitVcsDriver.layer,
-      ),
+      Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, ProjectionStore.layer),
     ),
   ),
 ).pipe(

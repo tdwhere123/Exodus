@@ -12,8 +12,6 @@ import {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
   type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type ModelSelection,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -23,14 +21,11 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@exodus/shared/AgentScope";
-import { modelSelectionsEqual } from "@exodus/shared/model";
-import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ThreadCommandExecutor from "../../kernel/ThreadCommandExecutor.ts";
 import {
   compactUndefined,
   normalizeProviderEvent,
@@ -108,19 +103,15 @@ export const layer: Layer.Layer<
   ProviderEventIngestorV2,
   never,
   | EventSink.EventSinkV2
-  | GitVcsDriver.GitVcsDriver
   | IdAllocator.IdAllocatorV2
   | ProjectionStore.ProjectionStoreV2
-  | ThreadCommandExecutor.ThreadCommandExecutor
   | ProviderInstanceRegistry.ProviderInstanceRegistry
 > = Layer.effect(
   ProviderEventIngestorV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
-    const git = yield* GitVcsDriver.GitVcsDriver;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
-    const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const scope = yield* Effect.scope;
@@ -207,51 +198,6 @@ export const layer: Layer.Layer<
           );
         }
         return events;
-      },
-    );
-
-    /** Providers may reveal native subagent models late; lock full-row updates against concurrent thread commands. */
-    const syncSubagentThreadModel = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
-      function* (input: ProviderEventIngestInput, subagent: OrchestrationV2Subagent) {
-        const { childThreadId, model } = subagent;
-        if (
-          subagent.origin !== "provider_native" ||
-          childThreadId === null ||
-          (model === null && subagent.modelSelection === undefined)
-        ) {
-          return [];
-        }
-        const reportedSelection = ({ modelSelection }: { modelSelection: ModelSelection }) =>
-          subagent.modelSelection ??
-          (model === null || model === modelSelection.model
-            ? modelSelection
-            : { instanceId: modelSelection.instanceId, model });
-        const staleThread = projections.getThread(childThreadId).pipe(
-          Effect.map((thread) =>
-            modelSelectionsEqual(thread.modelSelection, reportedSelection(thread)) ? null : thread,
-          ),
-          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
-        );
-        if ((yield* staleThread) === null) return [];
-        return yield* threadCommands.withLock(
-          childThreadId,
-          Effect.gen(function* () {
-            const thread = yield* staleThread;
-            if (thread === null) return [];
-            const now = yield* DateTime.now;
-            const event = yield* makeDomainEvent(input, {
-              type: "thread.model-selection-updated",
-              threadId: thread.id,
-              payload: {
-                ...thread,
-                modelSelection: reportedSelection(thread),
-                updatedAt: now,
-              },
-              occurredAt: now,
-            });
-            return yield* eventSink.write({ events: [event] }).pipe(retryLockTimeout);
-          }),
-        );
       },
     );
 
@@ -413,60 +359,6 @@ export const layer: Layer.Layer<
                   );
                 }),
               ),
-              Effect.flatMap((storedEvents) =>
-                Effect.gen(function* () {
-                  if (input.event.type !== "app_thread.created") return storedEvents;
-                  const created = storedEvents.find(
-                    (stored) => stored.event.type === "thread.created",
-                  );
-                  if (created?.event.type !== "thread.created") return storedEvents;
-                  const child = created.event.payload;
-                  if (child.worktreePath === null || child.branch === null) return storedEvents;
-                  // Git renames before scanning committed threads. If that scan missed this
-                  // creation, HEAD already has the new name, even if the parent moved away.
-                  const branch = yield* git.resolveBranchName(child.worktreePath, "HEAD");
-                  if (branch === null || branch === child.branch) return storedEvents;
-                  const now = yield* DateTime.now;
-                  const event = yield* makeDomainEvent(input, {
-                    type: "thread.metadata-updated",
-                    threadId: child.id,
-                    payload: { ...child, branch, updatedAt: now },
-                    occurredAt: now,
-                  });
-                  const synced = yield* eventSink.write({ events: [event] });
-                  return [...storedEvents, ...synced];
-                }).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Native thread worktree branch recheck failed", {
-                      threadId:
-                        input.event.type === "app_thread.created"
-                          ? input.event.appThread.id
-                          : input.threadId,
-                      cause,
-                    }).pipe(Effect.as(storedEvents)),
-                  ),
-                ),
-              ),
-              // @effect-diagnostics-next-line flatMapConditionalToFilterOrFail:off - The predicate narrows the captured event for the subagent update.
-              Effect.flatMap((storedEvents) =>
-                storedEvents.length === 0 || input.event.type !== "subagent.updated"
-                  ? Effect.succeed(storedEvents)
-                  : syncSubagentThreadModel(input, input.event.subagent).pipe(
-                      Effect.map((synced) => [...storedEvents, ...synced]),
-                      Effect.mapError(
-                        (cause) =>
-                          new ProviderEventPublishError({
-                            providerSessionId: input.providerSessionId,
-                            eventCount: 1,
-                            cause,
-                          }),
-                      ),
-                    ),
-              ),
-              (effect) =>
-                input.event.type === "app_thread.created"
-                  ? threadCommands.withLock(input.event.appThread.id, effect)
-                  : effect,
             ),
         ),
     });

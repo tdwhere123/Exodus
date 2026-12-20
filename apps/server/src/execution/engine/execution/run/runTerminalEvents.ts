@@ -17,15 +17,10 @@ import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts
 import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import {
   type ProviderSettledEvent,
-  type OpenRunOwnedSubagentProjection,
-  isRunOwnedSubagentTerminalStatus,
-  childTurnsContinue,
-  emptyOpenRunOwnedSubagentProjection,
-  cascadeTerminalizeRunOwnedSubagents,
   interruptLostToolCalls,
   finalProviderThreadStatus,
   makeInterruptResultTurnItem,
-} from "../childRunLifecycle.ts";
+} from "./runSettlement.ts";
 import { repositoryScopes as loadRepositoryScopes } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import type { RunBaselineInput } from "./runExecutionTypes.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
@@ -91,8 +86,6 @@ export const makeRunTerminalEvents = ({
       readonly shouldFinalizeRun?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
       readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
       readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
-      readonly openRunOwnedSubagents?: OpenRunOwnedSubagentProjection;
-      readonly openRunOwnedSubagentsTerminal?: ProviderSettledEvent;
       // Root turn snapshot written with the run when T3 ends the run itself.
       readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
       // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
@@ -175,25 +168,6 @@ export const makeRunTerminalEvents = ({
               ? undefined
               : yield* input.loadRunInterruptReason()) ?? input.terminal.reason)
           : undefined;
-      const open = input.openRunOwnedSubagents ?? emptyOpenRunOwnedSubagentProjection();
-      const hasOpenSubagentProjection =
-        open.subagents.size > 0 ||
-        open.turnItems.size > 0 ||
-        open.childTurnItems.size > 0 ||
-        open.nodes.size > 0;
-      const subagentTerminal = input.openRunOwnedSubagentsTerminal ?? input.terminal;
-      const cascadedSubagentEvents =
-        isRunOwnedSubagentTerminalStatus(subagentTerminal.outcome) &&
-        !childTurnsContinue(subagentTerminal) &&
-        hasOpenSubagentProjection
-          ? yield* cascadeTerminalizeRunOwnedSubagents({
-              run: input.run,
-              open,
-              status: subagentTerminal.outcome,
-              completedAt,
-              allocateEventId,
-            })
-          : [];
       const persistedStatus =
         input.terminal.outcome === "completed" ? "waiting" : input.terminal.outcome;
       // Omit delegatedCompletion; the startup snapshot must not overwrite newer acknowledgements, successors, or Stop barriers.
@@ -242,7 +216,6 @@ export const makeRunTerminalEvents = ({
               ]
             : [],
         events: [
-          ...cascadedSubagentEvents,
           ...(yield* interruptLostToolCalls({
             run: input.run,
             toolCalls: input.lostToolCalls ?? [],

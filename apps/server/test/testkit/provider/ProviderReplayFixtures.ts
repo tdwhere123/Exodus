@@ -15,7 +15,6 @@ import type { ProviderInstanceRegistry } from "../../../src/execution/provider/r
 import { provideDeterministicTestRuntime } from "../execution/DeterministicRuntime.ts";
 import { ORCHESTRATOR_REPLAY_FIXTURES } from "./replays/index.ts";
 import {
-  assertProviderNativeSubagentRootTurns,
   materializeFixtureInput,
   type OrchestratorFixtureInput,
   type ProviderOrchestratorReplayVariant,
@@ -147,7 +146,6 @@ const runFixtureProvider = Effect.fn("runOrchestratorReplayFixture")(function* <
       : { providerInstances: input.providerInstances }),
   }).pipe(provideDeterministicTestRuntime);
   input.driver.assertOutput(result, transcript);
-  assertProviderNativeSubagentRootTurns(result);
   const expectedAbsentWorkspacePaths = input.driver.expectedAbsentWorkspacePaths;
   if (expectedAbsentWorkspacePaths !== undefined) {
     yield* Effect.gen(function* () {

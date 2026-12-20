@@ -9,7 +9,6 @@ import {
   type ProviderDriverKind,
 } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2ExecutionNode,
@@ -923,111 +922,6 @@ export function assertSemanticProjectionIntegrity(projection: OrchestrationV2Thr
   assertTurnItemsReferenceProjection(projection);
   assertMessagesReferenceProjection(projection);
   assertRuntimeRequestsReferenceProjection(projection);
-}
-
-export function assertProviderNativeSubagentRootTurns(result: OrchestratorV2ScenarioResult) {
-  const activity = (statuses: ReadonlyArray<OrchestrationV2ExecutionNode["status"]>) =>
-    statuses
-      .map((status) => (isOrchestrationV2WorkActive(status) ? "active" : status))
-      .filter((status, index, all) => status !== all[index - 1]);
-  for (const projection of result.projections.values()) {
-    for (const subagent of projection.subagents) {
-      if (subagent.origin !== "provider_native" || subagent.childThreadId === null) continue;
-      const childThreadId = subagent.childThreadId;
-      const child = result.projections.get(childThreadId);
-      assert.isDefined(child, `missing child thread for subagent ${subagent.id}`);
-      assert.equal(child.thread.creationSource, "provider");
-      assert.deepEqual(child.thread.forkedFrom, { type: "node", nodeId: subagent.id });
-      assert.lengthOf(child.runs, 0);
-      const roots = child.nodes.filter((node) => node.kind === "root_turn");
-      assert.isNotEmpty(roots, `child ${childThreadId} must have a root turn`);
-      for (const root of roots) assert.isNull(root.runId);
-
-      const runByChildUpdate = new Map<string, string | undefined>();
-      for (const event of result.domainEvents) {
-        if (event.threadId !== childThreadId) continue;
-        const update = `${event.type}:${JSON.stringify(event.payload)}`;
-        const storedBy = runByChildUpdate.get(update);
-        if (runByChildUpdate.has(update) && storedBy !== event.runId) {
-          assert.fail(
-            `child ${childThreadId} stored ${event.type} in ${storedBy} and ${event.runId}`,
-          );
-        }
-        runByChildUpdate.set(update, event.runId);
-      }
-
-      const rootEvents = result.domainEvents.flatMap((event, index) =>
-        event.type === "node.updated" &&
-        event.payload.threadId === childThreadId &&
-        event.payload.kind === "root_turn"
-          ? [{ index, status: event.payload.status }]
-          : [],
-      );
-      const firstItemIndex = result.domainEvents.findIndex(
-        (event) =>
-          event.type === "turn-item.updated" &&
-          event.payload.threadId === childThreadId &&
-          event.payload.type !== "user_message",
-      );
-      assert.equal(rootEvents[0]?.status, "running");
-      if (firstItemIndex !== -1) {
-        assert.isBelow(
-          rootEvents[0]?.index ?? Infinity,
-          firstItemIndex,
-          `child ${childThreadId} must be working before its first item`,
-        );
-      }
-      const subagentStatuses = result.domainEvents.flatMap((event) =>
-        event.type === "subagent.updated" && event.payload.id === subagent.id
-          ? [event.payload.status]
-          : [],
-      );
-      const rootActivity = activity(rootEvents.map((event) => event.status));
-      const subagentActivity = activity(subagentStatuses);
-      const wokenAfterEnd =
-        child.subagents.length > 0 && rootActivity.length > subagentActivity.length;
-      assert.deepEqual(
-        wokenAfterEnd ? rootActivity.slice(0, subagentActivity.length) : rootActivity,
-        subagentActivity,
-        `child ${childThreadId} root turn must follow subagent ${subagent.id}`,
-      );
-      if (wokenAfterEnd) {
-        assert.notEqual(rootActivity.at(-1), "active", `child ${childThreadId} must end its turns`);
-        const childSubagentIds = new Set(child.subagents.map((nested) => nested.id));
-        const nestedEndIndexes = result.domainEvents.flatMap((event, index) =>
-          event.type === "subagent.updated" &&
-          childSubagentIds.has(event.payload.id) &&
-          !isOrchestrationV2WorkActive(event.payload.status)
-            ? [index]
-            : [],
-        );
-        const subagentEndIndex = result.domainEvents.findLastIndex(
-          (event) =>
-            event.type === "subagent.updated" &&
-            event.payload.id === subagent.id &&
-            !isOrchestrationV2WorkActive(event.payload.status),
-        );
-        const wakeStarts = rootEvents.filter(
-          (event, position) =>
-            event.index > subagentEndIndex &&
-            isOrchestrationV2WorkActive(event.status) &&
-            !isOrchestrationV2WorkActive(rootEvents[position - 1]?.status ?? "completed"),
-        );
-        assert.isNotEmpty(wakeStarts, `child ${childThreadId} woke without a new turn`);
-        assert.isAtMost(
-          wakeStarts.length,
-          nestedEndIndexes.length,
-          `child ${childThreadId} woke more often than its subagents ended`,
-        );
-        for (const wake of wakeStarts) {
-          assert.isTrue(
-            nestedEndIndexes.some((endIndex) => endIndex < wake.index),
-            `child ${childThreadId} woke before any of its subagents ended`,
-          );
-        }
-      }
-    }
-  }
 }
 
 export function assertExecutionNodeKinds(

@@ -13,7 +13,10 @@ import * as Ref from "effect/Ref";
 
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import * as RunExecutionService from "../../execution/RunExecutionService.ts";
+import {
+  terminalizeRunOwnedRecords,
+  makeInterruptResultTurnItem,
+} from "../../execution/run/runSettlement.ts";
 import { emitCommandEvent } from "../router/context.ts";
 import { mapDispatchError } from "../router/errors.ts";
 
@@ -119,7 +122,7 @@ const interruptOpenTurnRecords = Effect.fnUntraced(function* (input: {
   return { base, providerThread };
 });
 
-const cascadeInterruptedRunOwned = Effect.fnUntraced(function* (input: {
+const settleInterruptedRunOwned = Effect.fnUntraced(function* (input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly emitEvent: ReturnType<typeof emitCommandEvent>;
@@ -142,7 +145,7 @@ const cascadeInterruptedRunOwned = Effect.fnUntraced(function* (input: {
       turnItemStatuses: ["waiting"],
     })
     .pipe(mapDispatchError(input.command));
-  const cascaded = yield* RunExecutionService.cascadeTerminalizeRunOwnedSubagents({
+  const terminalized = yield* terminalizeRunOwnedRecords({
     run: input.run,
     status: "interrupted",
     completedAt: input.now,
@@ -152,18 +155,12 @@ const cascadeInterruptedRunOwned = Effect.fnUntraced(function* (input: {
         commandId: input.command.commandId,
       }),
     open: {
-      subagents: new Map(
-        input.projection.subagents
-          .filter((task) => task.runId === input.run.id && task.origin !== "app_owned")
-          .map((task) => [task.id, task]),
-      ),
       nodes: new Map(
         input.projection.nodes
           .filter((node) => node.runId === input.run.id && !delegatedNodeIds.has(node.id))
           .map((node) => [node.id, node]),
       ),
-      turnItems: new Map(),
-      childTurnItems: new Map(
+      turnItems: new Map(
         [
           ...input.projection.turnItems.filter(
             (item) =>
@@ -173,10 +170,9 @@ const cascadeInterruptedRunOwned = Effect.fnUntraced(function* (input: {
           ...requestCards.turnItems,
         ].map((item) => [item.id, item]),
       ),
-      linkedChildThreadIds: new Set([input.run.threadId]),
     },
   }).pipe(mapDispatchError(input.command));
-  yield* Ref.update(input.events, (events) => [...events, ...cascaded]);
+  yield* Ref.update(input.events, (events) => [...events, ...terminalized]);
   for (const request of input.projection.runtimeRequests) {
     if (
       request.status !== "pending" ||
@@ -244,7 +240,7 @@ export const makeSettleInterruptedRun = ({
       rootNode,
       now: input.now,
     });
-    yield* cascadeInterruptedRunOwned({
+    yield* settleInterruptedRunOwned({
       idAllocator,
       projectionStore,
       emitEvent,
@@ -262,7 +258,7 @@ export const makeSettleInterruptedRun = ({
         providerInstanceId: run.providerInstanceId,
         occurredAt: input.now,
         type: "turn-item.updated",
-        payload: RunExecutionService.makeInterruptResultTurnItem({
+        payload: makeInterruptResultTurnItem({
           idAllocator,
           run,
           rootNode,

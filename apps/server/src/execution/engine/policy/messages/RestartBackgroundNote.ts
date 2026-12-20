@@ -40,25 +40,8 @@ function labelWithId(name: unknown, fallback: string, suffix: string): string {
   return `${compactLabel(name, budget) ?? compactLabel(fallback, budget)}${suffix}`;
 }
 
-/** resumeId overrides the item id for native resume, such as Codex's child provider-thread id. */
-export function cancelledTurnItemWork(
-  item: OrchestrationV2TurnItem,
-  resumeId?: string,
-): Work | undefined {
+export function cancelledTurnItemWork(item: OrchestrationV2TurnItem): Work | undefined {
   switch (item.type) {
-    case "subagent": {
-      const nativeId =
-        item.origin === "provider_native" ? (resumeId ?? item.nativeItemRef?.nativeId) : undefined;
-      return {
-        kind: "subagent",
-        label: labelWithId(
-          compactLabel(item.title) === undefined ? item.prompt : item.title,
-          "subagent",
-          nativeId == null ? "" : ` (id ${nativeId})`,
-        ),
-        id: item.id,
-      };
-    }
     case "command_execution":
       return {
         kind: item.monitor === true ? "monitor" : "shell",
@@ -82,15 +65,11 @@ export function cancelledTurnItemWork(
   }
 }
 
-/** Returns the awaiting provider thread; native subagents can run on children while their launching turn awaits them. */
 export function awaitingProviderThreadId(
   item: OrchestrationV2TurnItem,
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "providerThreadId">>,
 ): OrchestrationV2Run["providerThreadId"] | undefined {
-  const runProviderThreadId = runs.find((run) => run.id === item.runId)?.providerThreadId;
-  return item.type === "subagent" && item.origin === "provider_native"
-    ? (runProviderThreadId ?? item.providerThreadId)
-    : (item.providerThreadId ?? runProviderThreadId);
+  return item.providerThreadId ?? runs.find((run) => run.id === item.runId)?.providerThreadId;
 }
 
 function restartWorkKind(task: OrchestrationV2PendingBackgroundTask): Work["kind"] {

@@ -159,7 +159,7 @@ export function makeDelegatedDeliveryOffers({
   };
 }
 
-// Providers own native subagent conversations; messages cannot target them, and adapters ask questions on the parent.
+// Reject unsupported provider children even when their thread ids are known.
 export const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
   command: Pick<OrchestrationV2Command, "commandId"> & { readonly threadId: ThreadId },

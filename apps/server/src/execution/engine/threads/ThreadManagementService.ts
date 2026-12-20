@@ -7,6 +7,7 @@ import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
+import { ExecutionOutbox } from "../../outbox/EffectOutbox.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
 import { mapProjectionError, shellProjectionError } from "../commands/router/errors.ts";
@@ -59,6 +60,7 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSinkV2;
+  const outbox = yield* ExecutionOutbox;
   const getThreadRecords: ThreadManagementServiceShape["getThreadRecords"] = (
     threadId,
     fields,
@@ -125,6 +127,7 @@ const make = Effect.gen(function* () {
     dispatch,
     orchestrator,
     eventSink,
+    outbox,
     layerScope,
   });
   const { awaitBackgroundTasks, stopDelegatedTasks } = makeThreadBackgroundTasks({
@@ -197,6 +200,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | ProviderSessionManager.ProviderSessionManagerV2
   | ProjectionStore.ProjectionStoreV2
   | EventSinkV2
+  | ExecutionOutbox
   | ServerSettings.ServerSettingsService
   | CommandReceiptStore.CommandReceipts
 > = Layer.effect(ThreadManagementService, make);

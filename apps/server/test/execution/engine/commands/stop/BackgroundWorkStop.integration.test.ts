@@ -49,14 +49,12 @@ const stopEarlierBackgroundWork = ({
   olderStart = false,
   backgroundWorkAfterStop,
   stalledRun,
-  workflowMember = false,
 }: {
   readonly wakeAfterStop?: boolean;
   readonly failedStart?: boolean;
   readonly backgroundWorkAfterStop?: "running" | "unknown";
   readonly stopWithQueue?: "thread.stop" | "run.interrupt";
   readonly olderStart?: boolean;
-  readonly workflowMember?: boolean;
   readonly stalledRun?: "missing-session-terminal" | "returned-interrupt" | "superseded-attempt";
 }) =>
   Effect.gen(function* () {
@@ -538,142 +536,11 @@ const stopEarlierBackgroundWork = ({
         { taskId: "sleep", description: "Wait before the recheck", kind: "command" as const },
       ];
       const otherBackgroundTasks = [{ ...backgroundTasks[0]!, taskId: "other-sleep" }];
-      const subagentThread = (name: string) =>
-        Effect.gen(function* () {
-          const subagentThreadId = ThreadId.make(`thread:${name}`);
-          const rootId = NodeId.make(`node:${name}-root`);
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            commandId: CommandId.make(`create-${name}`),
-            threadId: subagentThreadId,
-            projectId: ProjectId.make("project:background-work-stop"),
-            title: name,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: cwd,
-            createdBy: "agent",
-            creationSource: "provider",
-          });
-          yield* sink.write({
-            events: [
-              {
-                id: EventId.make(`${name}-root`),
-                type: "node.updated",
-                threadId: subagentThreadId,
-                occurredAt: now,
-                payload: {
-                  id: rootId,
-                  threadId: subagentThreadId,
-                  runId: null,
-                  parentNodeId: null,
-                  rootNodeId: rootId,
-                  kind: "root_turn",
-                  status: "running",
-                  countsForRun: false,
-                  providerThreadId: null,
-                  providerTurnId: null,
-                  nativeItemRef: null,
-                  runtimeRequestId: null,
-                  checkpointScopeId: null,
-                  startedAt: now,
-                  completedAt: null,
-                },
-              },
-            ],
-          });
-          return { threadId: subagentThreadId, rootId };
-        });
-      const { threadId: reviewerThreadId, rootId: reviewerRootId } =
-        yield* subagentThread("reviewer");
-      const tester = yield* subagentThread("tester");
-      const nestedSubagentId = NodeId.make("subagent:nested");
-      const nestedItemId = TurnItemId.make("turn-item:nested-subagent");
-      const nested = {
-        threadId: reviewerThreadId,
-        runId: null,
-        origin: "provider_native",
-        driver,
-        providerInstanceId: instanceId,
-        providerThreadId: null,
-        childThreadId: tester.threadId,
-        prompt: "Check the tests",
-        title: null,
-        status: "running",
-        result: null,
-        startedAt: now,
-        completedAt: null,
-        updatedAt: now,
-      } as const;
-      yield* sink.write({
-        events: [
-          ...(workflowMember
-            ? []
-            : [
-                {
-                  id: EventId.make("nested-subagent-item"),
-                  type: "turn-item.updated",
-                  threadId: reviewerThreadId,
-                  occurredAt: now,
-                  payload: {
-                    ...nested,
-                    id: nestedItemId,
-                    nodeId: nestedSubagentId,
-                    providerTurnId: null,
-                    nativeItemRef: null,
-                    parentItemId: null,
-                    ordinal: 1,
-                    type: "subagent",
-                    subagentId: nestedSubagentId,
-                  },
-                } as const,
-              ]),
-          {
-            id: EventId.make("nested-subagent"),
-            type: "subagent.updated",
-            threadId: reviewerThreadId,
-            occurredAt: now,
-            payload: {
-              ...nested,
-              id: nestedSubagentId,
-              parentNodeId: reviewerRootId,
-              createdBy: "agent",
-              nativeTaskRef: workflowMember
-                ? { driver, nativeId: "workflow:member", strength: "strong" }
-                : null,
-              model: null,
-            },
-          },
-        ],
-      });
-      if (workflowMember) {
-        const memberRoot = (yield* projectionReads.getThreadProjection(tester.threadId)).nodes[0]!;
-        yield* sink.write({
-          events: [
-            {
-              id: EventId.make("workflow-member-node"),
-              type: "node.updated",
-              threadId: reviewerThreadId,
-              occurredAt: now,
-              payload: {
-                ...memberRoot,
-                id: nestedSubagentId,
-                threadId: reviewerThreadId,
-                parentNodeId: reviewerRootId,
-                rootNodeId: reviewerRootId,
-                kind: "subagent",
-              },
-            },
-          ],
-        });
-      }
       const settledRun = (input: {
         readonly ordinal: number;
         readonly providerThreadId: ProviderThreadId;
         readonly runningItem?: {
           readonly id: TurnItemId;
-          readonly kind: "command" | "subagent";
         };
       }) => {
         const runId = RunId.make(`run:${input.ordinal}`);
@@ -789,46 +656,8 @@ const stopEarlierBackgroundWork = ({
             threadId,
             runId,
             occurredAt: now,
-            payload:
-              item.kind === "command"
-                ? { ...base, type: "command_execution", input: "vp run test --watch" }
-                : {
-                    ...base,
-                    providerThreadId: ProviderThreadId.make("provider-thread:codex-subagent"),
-                    type: "subagent",
-                    subagentId: NodeId.make(`subagent:${input.ordinal}`),
-                    origin: "provider_native",
-                    driver,
-                    providerInstanceId: instanceId,
-                    childThreadId: reviewerThreadId,
-                    prompt: "Review the change",
-                    result: null,
-                  },
+            payload: { ...base, type: "command_execution", input: "vp run test --watch" },
           });
-          if (item.kind === "subagent") {
-            events.push({
-              id: EventId.make(`subagent:${input.ordinal}`),
-              type: "subagent.updated",
-              threadId,
-              runId,
-              occurredAt: now,
-              payload: {
-                ...base,
-                id: NodeId.make(`subagent:${input.ordinal}`),
-                parentNodeId: nodeId,
-                origin: "provider_native",
-                createdBy: "agent",
-                driver,
-                providerInstanceId: instanceId,
-                providerThreadId: null,
-                childThreadId: reviewerThreadId,
-                nativeTaskRef: null,
-                prompt: "Review the change",
-                model: null,
-                result: null,
-              },
-            });
-          }
         }
         return { runId, providerTurnId, events };
       };
@@ -838,19 +667,19 @@ const stopEarlierBackgroundWork = ({
       const watcherRun = settledRun({
         ordinal: 2,
         providerThreadId: olderStart ? otherProviderThreadId : codexProviderThread.id,
-        ...(olderStart ? {} : { runningItem: { id: watcherId, kind: "command" as const } }),
+        ...(olderStart ? {} : { runningItem: { id: watcherId } }),
       });
-      const reviewerId = TurnItemId.make("turn-item:reviewer");
-      const reviewerRun = settledRun({
+      const laterToolId = TurnItemId.make("turn-item:later-tool");
+      const laterToolRun = settledRun({
         ordinal: 3,
         providerThreadId: codexProviderThread.id,
-        runningItem: { id: reviewerId, kind: "subagent" },
+        runningItem: { id: laterToolId },
       });
       const latestRun = settledRun({ ordinal: 4, providerThreadId: otherProviderThreadId });
       yield* sink.write({
         events: [
           ...watcherRun.events,
-          ...reviewerRun.events,
+          ...laterToolRun.events,
           {
             id: EventId.make("provider-thread:other"),
             type: "provider-thread.updated",
@@ -1015,7 +844,7 @@ const stopEarlierBackgroundWork = ({
             : latestRun.providerTurnId;
         assert.isTrue(interrupts.every((interrupt) => interrupt.providerTurnId === targetTurnId));
         const after = yield* projectionReads.getThreadProjection(threadId);
-        assert.equal(after.turnItems.find((item) => item.id === reviewerId)?.status, "running");
+        assert.equal(after.turnItems.find((item) => item.id === laterToolId)?.status, "running");
         if (stop._tag === "Success") {
           assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
         } else {
@@ -1029,7 +858,7 @@ const stopEarlierBackgroundWork = ({
         interrupts.map((interrupt) => [interrupt.providerThread.id, interrupt.providerTurnId]),
         [
           ...(olderStart || failedStart ? [] : [[otherProviderThreadId, latestRun.providerTurnId]]),
-          [codexProviderThread.id, reviewerRun.providerTurnId],
+          [codexProviderThread.id, laterToolRun.providerTurnId],
         ],
       );
       const after = yield* projectionReads.getThreadProjection(threadId);
@@ -1042,29 +871,11 @@ const stopEarlierBackgroundWork = ({
         assert.lengthOf(started, 1);
       }
       assert.deepEqual(
-        [devServerId, ...(olderStart ? [] : [watcherId]), reviewerId].map(
+        [devServerId, ...(olderStart ? [] : [watcherId]), laterToolId].map(
           (id) => after.turnItems.find((item) => item.id === id)?.status,
         ),
         olderStart ? ["interrupted", "interrupted"] : ["interrupted", "interrupted", "interrupted"],
       );
-      assert.equal(after.subagents[0]?.status, "interrupted");
-      const reviewerThread = yield* projectionReads.getThreadProjection(reviewerThreadId);
-      assert.equal(reviewerThread.nodes[0]?.status, "interrupted");
-      assert.equal(reviewerThread.subagents[0]?.status, "interrupted");
-      if (workflowMember) {
-        assert.isUndefined(reviewerThread.turnItems.find((item) => item.id === nestedItemId));
-        assert.equal(
-          reviewerThread.nodes.find((node) => node.id === nestedSubagentId)?.status,
-          "interrupted",
-        );
-      } else {
-        assert.equal(
-          reviewerThread.turnItems.find((item) => item.id === nestedItemId)?.status,
-          "interrupted",
-        );
-      }
-      const testerThread = yield* projectionReads.getThreadProjection(tester.threadId);
-      assert.equal(testerThread.nodes[0]?.status, "interrupted");
       if (failedStart) {
         assert.deepEqual(
           after.providerThreads.find((candidate) => candidate.id === codexProviderThread.id)
@@ -1090,10 +901,6 @@ const stopEarlierBackgroundWork = ({
 
 it.effect("targeted Stop leaves background work on an earlier provider thread alone", () =>
   stopEarlierBackgroundWork({}),
-);
-
-it.effect("Stop settles workflow members without subagent turn items", () =>
-  stopEarlierBackgroundWork({ workflowMember: true }),
 );
 
 it.effect(

@@ -181,34 +181,30 @@ it.effect(
     }).pipe(Effect.provide(Layer.provide(SqlitePersistence.layerMemory, Layer.empty))),
 );
 
-it.effect(
-  "preserves provider-native questions and the human-only obligation of legacy non-waking delegates",
-  () =>
-    Effect.gen(function* () {
-      const child = {
-        ...thread,
-        lineage: { parentThreadId: caller.threadId },
-        forkedFrom: null,
-      } as OrchestrationV2AppThread;
-      const resolve = (
-        origin: "app_owned" | "provider_native",
-        completionWake: "never" | "always",
-      ) =>
-        resolveRuntimeResponseActor(
-          {
-            getThreadRecords: () =>
-              Effect.succeed({
-                runs: [{ id: runId, delegatedTaskId: "task" }],
-                subagents: [{ id: "task", childThreadId: threadId, origin, completionWake }],
-              }),
-          } as never,
-          child,
-          runId,
-          command,
-          request,
-        ).pipe(Effect.provideService(RuntimeRequestActor, "agent"));
-      assert.isUndefined(yield* resolve("provider_native", "never"));
-      assert.isUndefined(yield* resolve("app_owned", "always"));
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(resolve("app_owned", "never"))));
-    }),
+it.effect("keeps non-waking delegates restricted to human responses", () =>
+  Effect.gen(function* () {
+    const child = {
+      ...thread,
+      lineage: { parentThreadId: caller.threadId },
+      forkedFrom: null,
+    } as OrchestrationV2AppThread;
+    const resolve = (completionWake: "never" | "always") =>
+      resolveRuntimeResponseActor(
+        {
+          getThreadRecords: () =>
+            Effect.succeed({
+              runs: [{ id: runId, delegatedTaskId: "task" }],
+              subagents: [
+                { id: "task", childThreadId: threadId, origin: "app_owned", completionWake },
+              ],
+            }),
+        } as never,
+        child,
+        runId,
+        command,
+        request,
+      ).pipe(Effect.provideService(RuntimeRequestActor, "agent"));
+    assert.isUndefined(yield* resolve("always"));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(resolve("never"))));
+  }),
 );

@@ -91,7 +91,6 @@ import { makeTimelineIndex } from "./timeline/timelineIndex.ts";
 
 export {
   encodeProviderThreadPayload,
-  encodeSubagentPayload,
   encodeTurnItemPayload,
   type ProjectionCheckpointContext,
 } from "./codecs.ts";
@@ -343,7 +342,6 @@ export interface ProjectionStoreV2Shape {
       | "runs"
       | "attempts"
       | "nodes"
-      | "subagents"
       | "providerSessions"
       | "providerThreads"
       | "providerTurns"
@@ -530,7 +528,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     });
     const recoveryQueries = makeRecoveryQueries(
       sql,
-      sqlFragments.liveNodesIndex,
       shellRows,
       shellQueries.pendingBackgroundDataByThreadId,
     );

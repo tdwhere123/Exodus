@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { makeSettleBackgroundWork } from "../../../../../src/execution/engine/commands/stop/settleBackgroundWork.ts";
-import { makeEndNativeSubagentTrees } from "../../../../../src/execution/engine/commands/stop/nativeSubagentTrees.ts";
 
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 const threadId = ThreadId.make("thread:roster-probe");
@@ -73,20 +72,12 @@ describe("background work roster", () => {
               hasPendingBackgroundWorkForThread: () => Effect.die("probe failed"),
             }),
         } as never,
-        endNativeSubagentTrees: makeEndNativeSubagentTrees({
-          idAllocator: {
-            allocate: { event: () => Effect.succeed("event:tree" as never) },
-          } as never,
-          projectionStore: { getThreadRecords: () => Effect.die("unused") } as never,
-        }),
       });
       yield* settleBackgroundWork({
         command,
         events: events as never,
         projection: {
           runs: [],
-          nodes: [],
-          subagents: [],
           turnItems: [],
           providerThreads: [providerThread],
         },

@@ -13,7 +13,6 @@ import type {
   ExecutionSnapshotId,
   OrchestrationV2DomainEvent,
   OrchestrationV2LimitRecoveryUpdate,
-  OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
@@ -130,11 +129,6 @@ export interface OrchestratorV2Shape {
     childThreadId: ThreadId,
     taskId?: NodeId,
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
-  readonly restartContinuationPending: (
-    run: OrchestrationV2Run,
-  ) => Effect.Effect<boolean, OrchestratorProjectionError>;
-  /** Declined continuations emit no thread event; this still wakes waiters. */
-  readonly awaitRestartContinuation: (run: OrchestrationV2Run) => Effect.Effect<void>;
   readonly requestDelegatedTask: (
     command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
     snapshotId?: ExecutionSnapshotId,
@@ -240,20 +234,6 @@ const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecuti
     return yield* resolveExecutionRunAttachment(command, events, snapshotId);
   },
 );
-
-const makeRestartContinuationReader = (
-  awaitsRestartContinuation: ReturnType<typeof makeCommandRouter>["awaitsRestartContinuation"],
-  effectOutbox: Pick<EffectOutbox.ExecutionOutbox["Service"], "awaitSettled">,
-): Pick<OrchestratorV2Shape, "restartContinuationPending" | "awaitRestartContinuation"> => ({
-  restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
-    function (run) {
-      return awaitsRestartContinuation(run).pipe(mapProjectionError(run.threadId));
-    },
-  ),
-  awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
-    return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
-  }),
-});
 
 const checkDispatchProject = Effect.fnUntraced(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
@@ -580,7 +560,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
   const controls = OrchestratorV2.of({
     ...recovery,
-    ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: writer.dispatch,
     mutateRemoteTask: Effect.fn("Orchestrator.mutateRemoteTask")((command) =>
       threadDispatch.withLock(

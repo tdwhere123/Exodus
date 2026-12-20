@@ -14,16 +14,13 @@ import * as Ref from "effect/Ref";
 
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { emitCommandEvent } from "../router/context.ts";
-import type { makeEndNativeSubagentTrees } from "./nativeSubagentTrees.ts";
 
 export const makeSettleBackgroundWork = ({
   idAllocator,
   providerSessions,
-  endNativeSubagentTrees,
 }: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly providerSessions: Pick<ProviderSessionManagerV2["Service"], "get">;
-  readonly endNativeSubagentTrees: ReturnType<typeof makeEndNativeSubagentTrees>;
 }) =>
   Effect.fn("Orchestrator.settleBackgroundWork")(function* (input: {
     readonly command: Extract<
@@ -33,7 +30,7 @@ export const makeSettleBackgroundWork = ({
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
     readonly projection: Pick<
       OrchestrationV2ThreadProjection,
-      "runs" | "nodes" | "subagents" | "turnItems" | "providerThreads"
+      "runs" | "turnItems" | "providerThreads"
     >;
     readonly stoppedProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
     readonly throughRunOrdinal: number;
@@ -41,7 +38,6 @@ export const makeSettleBackgroundWork = ({
   }) {
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
     const runOrdinals = new Map(input.projection.runs.map((run) => [run.id, run.ordinal]));
-    const childThreadIds = new Set<ThreadId>();
     const liveness = new Map<string, boolean>();
     const hasLiveSession = Effect.fn("Orchestrator.hasLiveSession")(function* (
       providerThreadId: OrchestrationV2ProviderThread["id"],
@@ -103,15 +99,6 @@ export const makeSettleBackgroundWork = ({
           completedAt: input.now,
           updatedAt: input.now,
         },
-      });
-      if (item.type !== "subagent") continue;
-      // A native subagent died with the process too.
-      yield* endNativeSubagentTrees({
-        command: input.command,
-        events: input.events,
-        dying: [{ projection: input.projection, subagent: item }],
-        childThreadIds,
-        now: input.now,
       });
     }
     yield* clearStoppedBackgroundRosters({

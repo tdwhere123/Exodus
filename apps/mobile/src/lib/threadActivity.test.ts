@@ -546,7 +546,6 @@ describe("buildThreadFeed", () => {
         new Set(),
         new Set(),
         null,
-        false,
         cache,
       );
       expect(fallback.at(-1)).toMatchObject({ message: { checkpointSummary: summary } });
@@ -557,7 +556,7 @@ describe("buildThreadFeed", () => {
         projected(final, 3),
       ];
       const workBefore = buildThreadFeed(workRows, { cache });
-      deriveThreadFeedPresentation(workBefore, null, new Set(), new Set(), null, false, cache);
+      deriveThreadFeedPresentation(workBefore, null, new Set(), new Set(), null, cache);
       const workAfter = buildThreadFeed(workRows, { checkpointSummaries: [summary], cache });
       for (const expanded of [new Set<RunId>(), new Set([runId])]) {
         const presented = deriveThreadFeedPresentation(
@@ -566,7 +565,6 @@ describe("buildThreadFeed", () => {
           expanded,
           new Set(),
           null,
-          false,
           cache,
         );
         expect(presented.find((entry) => entry.type === "run-fold")).toMatchObject({
@@ -585,7 +583,6 @@ describe("buildThreadFeed", () => {
         new Set(),
         new Set(),
         null,
-        false,
         cache,
       );
       expect(active.find((entry) => entry.type === "work-toggle")).toMatchObject({
@@ -666,24 +663,19 @@ describe("buildThreadFeed", () => {
       title: "Ran command",
       status: "running",
       completedAt: null,
-      runId: null,
       input: "",
     };
-    const feed = buildThreadFeed([
-      projected({ ...userMessage(), runId: null }, 0),
-      projected(item, 1),
-    ]);
+    const feed = buildThreadFeed([projected(userMessage(), 0), projected(item, 1)]);
     const activity = feed.flatMap((entry) =>
       entry.type === "activity-group" ? entry.activities : [],
     )[0]!;
     expect(workEntryRowLabel(activity.workEntry)).toBe("Running command");
     const presented = deriveThreadFeedPresentation(
       feed,
-      null,
+      { runId, status: "running", startedAt: "2026-06-20T00:00:01.000Z", completedAt: null },
       new Set(),
       new Set(),
       "2026-06-20T00:00:01.000Z",
-      true,
     );
     expect(presented.find((entry) => entry.type === "activity-group")).toMatchObject({
       activities: [{ live: true, groupStandIn: { label: "Running command" } }],
@@ -1060,7 +1052,7 @@ describe("buildThreadFeed", () => {
 
     // Hiding tools leaves no output before the steer, so nothing splits there.
     const hideAll = (expanded: ReadonlySet<RunId>) =>
-      deriveThreadFeedPresentation(feed, null, expanded, new Set(), null, false, undefined, {
+      deriveThreadFeedPresentation(feed, null, expanded, new Set(), null, undefined, {
         toolCallVisibility: "hideAll",
         revealedMessageId: null,
       });
@@ -1213,91 +1205,6 @@ describe("buildThreadFeed", () => {
     expect(finished.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
   });
 
-  it("folds each run of a provider-native subagent thread like a normal turn", () => {
-    const runless = <T extends OrchestrationV2TurnItem>(item: T, id: string, ordinal: number) => ({
-      ...item,
-      id: TurnItemId.make(id),
-      runId: null,
-      ordinal,
-    });
-    const prompt = (id: string, ordinal: number, at: string) =>
-      runless(
-        { ...userMessage(at), messageId: MessageId.make(id), creationSource: "provider" as const },
-        id,
-        ordinal,
-      );
-    const answer = (id: string, ordinal: number, at: string) =>
-      runless({ ...assistantMessage(at), messageId: MessageId.make(id) }, id, ordinal);
-    const { exitCode: _exitCode, ...completedCommand } = command("2026-06-20T00:01:17.000Z");
-    const feed = (resumeRunning: boolean) =>
-      buildThreadFeed(
-        [
-          prompt("launch", 1, "2026-06-20T00:00:00.000Z"),
-          runless(command("2026-06-20T00:00:04.000Z"), "launch-ls", 2),
-          answer("launch-answer", 3, "2026-06-20T00:00:08.000Z"),
-          prompt("resume", 4, "2026-06-20T00:01:12.000Z"),
-          resumeRunning
-            ? runless(
-                { ...completedCommand, status: "running", completedAt: null, output: "" },
-                "resume-ls",
-                5,
-              )
-            : runless(command("2026-06-20T00:01:17.000Z"), "resume-ls", 5),
-          ...(resumeRunning ? [] : [answer("resume-answer", 6, "2026-06-20T00:01:20.000Z")]),
-        ].map((item, position) => projected(item, position)),
-      );
-    const shape = (entries: ReadonlyArray<ThreadFeedEntry>) =>
-      entries.map((entry) =>
-        entry.type === "run-fold"
-          ? `fold:${entry.label}`
-          : entry.type === "message"
-            ? `${entry.message.role}:${entry.message.id}`
-            : entry.type,
-      );
-
-    const settled = deriveThreadFeedPresentation(feed(false), null, new Set());
-    expect(shape(settled)).toEqual([
-      "user:launch",
-      "fold:Worked for 8s",
-      "assistant:launch-answer",
-      "user:resume",
-      "fold:Worked for 8s",
-      "assistant:resume-answer",
-    ]);
-    const launchFold = settled.find((entry) => entry.type === "run-fold");
-    if (launchFold?.type !== "run-fold") throw new Error("Expected the launch fold");
-    expect(
-      shape(deriveThreadFeedPresentation(feed(false), null, new Set([launchFold.runId]))),
-    ).toEqual([
-      "user:launch",
-      "fold:Worked for 8s",
-      "activity-group",
-      "assistant:launch-answer",
-      "user:resume",
-      "fold:Worked for 8s",
-      "assistant:resume-answer",
-    ]);
-
-    const working = deriveThreadFeedPresentation(
-      feed(true),
-      null,
-      new Set(),
-      new Set(),
-      "2026-06-20T00:01:12.000Z",
-      true,
-    );
-    expect(shape(working)).toEqual([
-      "user:launch",
-      "fold:Worked for 8s",
-      "assistant:launch-answer",
-      "user:resume",
-      "fold:Working",
-      "activity-group",
-    ]);
-    // The live timer row becomes the settled fold in place.
-    expect(working[4]?.id).toBe(settled[4]?.id);
-  });
-
   it("keeps imported V1 turns folded once the thread's first V2 run starts", () => {
     const imported = <T extends OrchestrationV2TurnItem>(item: T, id: string) => ({
       ...item,
@@ -1351,36 +1258,6 @@ describe("buildThreadFeed", () => {
         summary: "Background task finished",
       }),
     ).toEqual(["user", "run-fold", "assistant"]);
-  });
-
-  it("keeps a provider-native subagent's runless tool call live while it works", () => {
-    const startedAt = "2026-06-20T00:00:01.000Z";
-    const { exitCode: _exitCode, ...completedCommand } = command();
-    const runningCommand: OrchestrationV2TurnItem = {
-      ...completedCommand,
-      runId: null,
-      status: "running",
-      completedAt: null,
-      output: "",
-    };
-    const feed = buildThreadFeed([
-      projected({ ...userMessage(), runId: null }, 0),
-      projected(runningCommand, 1),
-    ]);
-
-    const presented = deriveThreadFeedPresentation(
-      feed,
-      null,
-      new Set(),
-      new Set(),
-      startedAt,
-      true,
-    );
-    expect(presented.find((entry) => entry.type === "activity-group")).toMatchObject({
-      id: "live-activity-row",
-      activities: [{ live: true, groupStandIn: { label: "Running vp" } }],
-    });
-    expect(presented.some((entry) => entry.type === "thinking")).toBe(false);
   });
 
   it("does not show Thinking once the provider turn has ended or its reply is streaming", () => {
@@ -1438,7 +1315,6 @@ describe("buildThreadFeed", () => {
         new Set([runId]),
         new Set(),
         latestRun ? at(1) : null,
-        false,
         undefined,
         { toolCallVisibility, revealedMessageId: null },
       ).map((row) =>
@@ -1567,17 +1443,13 @@ describe("retained v2 feed presentation", () => {
   ])(
     "folds matched $envelope delegations without hiding pending, failed or unmatched calls",
     ({ output }) => {
-      const agent = (
-        id: string,
-        index: number,
-        origin = "app_owned" as "app_owned" | "provider_native",
-      ) =>
+      const agent = (id: string, index: number) =>
         projected(
           {
             ...base(id, "2026-06-20T00:00:01.000Z", index),
             type: "subagent",
             subagentId: NodeId.make(id),
-            origin,
+            origin: "app_owned",
             driver: ProviderDriverKind.make("codex"),
             providerInstanceId: ProviderInstanceId.make("codex"),
             childThreadId: ThreadId.make(`child-${id}`),
@@ -1611,8 +1483,6 @@ describe("retained v2 feed presentation", () => {
         delegation("failed", 6, { status: "failed" }),
         delegation("error-output", 7, { output: { taskId: "a", isError: true } }),
         delegation("other-run", 8, { runId: RunId.make("other-run") }),
-        agent("native", 9, "provider_native"),
-        delegation("native-delegation", 10, { output: { taskId: "native" } }),
       ]);
       const groups = feed.flatMap((entry) =>
         entry.type === "activity-group"
@@ -1628,8 +1498,6 @@ describe("retained v2 feed presentation", () => {
         "failed",
         "error-output",
         "other-run",
-        "native",
-        "native-delegation",
       ]);
       const presented = deriveThreadFeedPresentation(
         feed,
@@ -1731,7 +1599,7 @@ describe("subagent continued by a later turn", () => {
       ...item("subagent", run2, 1_000_003, 2),
       type: "subagent",
       subagentId: NodeId.make("subagent"),
-      origin: "provider_native",
+      origin: "app_owned",
       driver: ProviderDriverKind.make("claudeAgent"),
       providerInstanceId: ProviderInstanceId.make("claudeAgent"),
       childThreadId: null,
@@ -2006,7 +1874,6 @@ describe("streamed feed updates", () => {
     ...lateChild,
     ...item("resumed", 3, runs[2]),
     subagentId: NodeId.make("resumed"),
-    origin: "provider_native",
     childThreadId: null,
   };
   const history: OrchestrationV2TurnItem[] = [
@@ -2147,7 +2014,6 @@ describe("streamed feed updates", () => {
       expandedRunIds,
       new Set(),
       step.latestRun.status === "running" ? at(20) : null,
-      false,
       cache,
     );
 

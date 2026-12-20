@@ -1,3 +1,4 @@
+import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import { makeSteerClear } from "../router/steerClear.ts";
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -87,7 +88,7 @@ const readProcessLosses = Effect.fn("QueuedRunRecovery.readProcessLossCount")(fu
   const previous =
     sourceRunId === undefined
       ? undefined
-      : Option.getOrUndefined(yield* effectOutbox.get(`effect:restart-continuation:${sourceRunId}`))
+      : Option.getOrUndefined(yield* effectOutbox.get(restartContinuationEffectId(sourceRunId)))
           ?.request;
   return previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
 });
@@ -411,7 +412,7 @@ export function makeQueuedRunRecovery({
       [],
       [
         {
-          id: `effect:restart-continuation:${run.id}`,
+          id: restartContinuationEffectId(run.id),
           commandId,
           threadId,
           request: {

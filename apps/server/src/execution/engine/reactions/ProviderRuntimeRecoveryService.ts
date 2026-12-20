@@ -1,3 +1,4 @@
+import { restartContinuationEffectId } from "../../outbox/effectRequests.ts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -98,7 +99,7 @@ export const make = Effect.gen(function* () {
         continuationRun.status !== "waiting"
       ) {
         const previous = yield* outbox
-          .get(`effect:restart-continuation:${continuationRun.restartContinuationOfRunId}`)
+          .get(restartContinuationEffectId(continuationRun.restartContinuationOfRunId))
           .pipe(
             Effect.mapError(
               (cause) =>
@@ -115,7 +116,7 @@ export const make = Effect.gen(function* () {
       const effects: Array<EffectOutbox.PendingExecutionEffect> = continuationRun
         ? [
             {
-              id: `effect:restart-continuation:${continuationRun.id}`,
+              id: restartContinuationEffectId(continuationRun.id),
               commandId,
               threadId: projection.thread.id,
               request: {

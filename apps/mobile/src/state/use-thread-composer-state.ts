@@ -15,11 +15,9 @@ import * as Dialog from "../components/ui/Dialog";
 import { announcedRun, isDetailBehindShell } from "../legacy-ade/threadControls";
 import {
   canResumeThread,
-  deriveProviderSubagentStatus,
   deriveProviderExtensionStatuses,
   deriveResumableRunId,
   deriveLatestThreadRun,
-  deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
   deriveThreadRuntime,
   threadRuntimeHasInterruptibleRun,
@@ -419,24 +417,11 @@ export function useThreadComposerState(input: {
     ? canResumeThread(selectedThreadProjection.projection, resumableRunId, queueHeld)
     : queueHeld;
 
-  const runlessWorkStartedAt = selectedThreadProjection
-    ? deriveRunlessWorkStartedAt(selectedThreadProjection.projection)
-    : null;
-  const activeWorkStartedAt = (() => {
-    if (!selectedThreadShell) {
-      return null;
-    }
-    return (
-      resolveThreadWorkingStartedAt({
+  const activeWorkStartedAt = selectedThreadShell
+    ? resolveThreadWorkingStartedAt({
         latestRun: selectedThreadActivityRun,
         runtime: selectedThreadRuntime,
-      }) ?? runlessWorkStartedAt
-    );
-  })();
-  const runlessWorkActive = runlessWorkStartedAt !== null;
-
-  const providerSubagentStatus = selectedThreadProjection
-    ? deriveProviderSubagentStatus(selectedThreadProjection.projection)
+      })
     : null;
 
   const activeThreadBusy = threadRuntimeIsActive(selectedThreadRuntime);
@@ -453,10 +438,7 @@ export function useThreadComposerState(input: {
           settings: serverConfig.settings,
           text,
           threadIdle:
-            !activeThreadBusy &&
-            !runlessWorkActive &&
-            !isCompacting &&
-            selectedThreadQueuedMessages.length === 0,
+            !activeThreadBusy && !isCompacting && selectedThreadQueuedMessages.length === 0,
           now,
         })
       : null;
@@ -940,11 +922,9 @@ export function useThreadComposerState(input: {
     selectedThreadQueuedMessages,
     dispatchingQueuedMessageId,
     activeWorkStartedAt,
-    runlessWorkActive,
     extensionStatuses: deriveProviderExtensionStatuses(
       selectedThreadProjection?.projection ?? null,
     ),
-    providerSubagentStatus,
     isCompacting,
     compactBeforeSend:
       compactTokens === null || selectedThreadKey === null

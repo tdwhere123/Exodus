@@ -23,7 +23,6 @@ import {
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RuntimeRequest,
-  OrchestrationV2Subagent,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
@@ -224,12 +223,6 @@ export interface ProviderAdapterV2EventSubscription {
   readonly close: Effect.Effect<void>;
 }
 
-export type ProviderAdapterV2SubagentOutcome = {
-  readonly status: "completed" | "failed" | "cancelled";
-  readonly completedAt: NonNullable<OrchestrationV2Subagent["completedAt"]>;
-  readonly result: OrchestrationV2Subagent["result"];
-};
-
 export interface ProviderAdapterV2SessionRuntime {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
@@ -304,12 +297,6 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
   ) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderAdapterV2Error>;
-  readonly stopSubagent?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly nativeTaskId: string;
-    /** A delayed Stop must not interrupt a task resumed after this request. */
-    readonly requestedAt?: NonNullable<OrchestrationV2Subagent["startedAt"]>;
-  }) => Effect.Effect<void | ProviderAdapterV2SubagentOutcome, ProviderAdapterV2Error>;
   readonly unloadThread?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     /** Also hide it from native clients where supported; resuming it must restore it. */

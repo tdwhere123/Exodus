@@ -831,67 +831,81 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     ),
   );
 
-  it.effect("fails an effect this build cannot decode and claims the thread's next effect", () =>
-    Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.ExecutionOutbox;
-      const sql = yield* SqlClient.SqlClient;
-      const nowIso = DateTime.formatIso(yield* DateTime.now);
-      const workerId = "undecodable-worker";
-      const commandId = CommandId.make("command:foundation-undecodable");
-      const threadId = ThreadId.make("thread:foundation-undecodable");
-      yield* sql`
+  it.effect.each([
+    { type: "future-effect.kind" },
+    {
+      type: "provider-turn.interrupt",
+      providerSessionId: "session",
+      providerThreadId: "provider-thread",
+      providerTurnId: "turn",
+      subagent: { id: "child", nativeTaskId: "target" },
+    },
+  ])(
+    "fails an unsupported $type payload without executing a broader action and claims the next effect",
+    (request) =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
+        const sql = yield* SqlClient.SqlClient;
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        const workerId = "undecodable-worker";
+        const commandId = CommandId.make("command:foundation-undecodable");
+        const threadId = ThreadId.make("thread:foundation-undecodable");
+        yield* sql`
         INSERT INTO exodus_effect_outbox (
           effect_id, command_id, thread_id, effect_type, payload_json, status,
           available_at, created_at, updated_at
         )
         VALUES (
-          'effect:foundation-undecodable:a', ${commandId}, ${threadId}, 'future-effect.kind',
-          '{"type":"future-effect.kind"}', 'pending', ${nowIso}, ${nowIso}, ${nowIso}
+          'effect:foundation-undecodable:a', ${commandId}, ${threadId}, ${request.type},
+          ${JSON.stringify(request)}, 'pending', ${nowIso}, ${nowIso}, ${nowIso}
         )
       `;
-      yield* outbox.enqueue([
-        {
-          id: "effect:foundation-undecodable:b",
-          commandId,
-          threadId,
-          request: { type: "provider-turn.start", runId: RunId.make("run:foundation-undecodable") },
-        },
-      ]);
+        yield* outbox.enqueue([
+          {
+            id: "effect:foundation-undecodable:b",
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-undecodable"),
+            },
+          },
+        ]);
 
-      const claimed = yield* Effect.exit(outbox.claimNext({ workerId }));
+        const claimed = yield* Effect.exit(outbox.claimNext({ workerId }));
 
-      const rows = yield* sql<{
-        readonly effect_id: string;
-        readonly status: string;
-        readonly outcome_code: string | null;
-        readonly lease_owner: string | null;
-        readonly last_error: string | null;
-      }>`
+        const rows = yield* sql<{
+          readonly effect_id: string;
+          readonly status: string;
+          readonly outcome_code: string | null;
+          readonly lease_owner: string | null;
+          readonly last_error: string | null;
+        }>`
         SELECT effect_id, status, outcome_code, lease_owner, last_error
         FROM exodus_effect_outbox
         ORDER BY effect_id
       `;
-      assert.deepEqual(rows, [
-        {
-          effect_id: "effect:foundation-undecodable:a",
-          status: "failed",
-          outcome_code: "unreadable",
-          lease_owner: null,
-          last_error: "This server build cannot decode the future-effect.kind effect.",
-        },
-        {
-          effect_id: "effect:foundation-undecodable:b",
-          status: "running",
-          outcome_code: null,
-          lease_owner: workerId,
-          last_error: null,
-        },
-      ]);
-      assert.equal(
-        Exit.isSuccess(claimed) ? Option.getOrUndefined(claimed.value)?.id : undefined,
-        "effect:foundation-undecodable:b",
-      );
-    }).pipe(Effect.provide(layerIsolatedOutbox)),
+        assert.deepEqual(rows, [
+          {
+            effect_id: "effect:foundation-undecodable:a",
+            status: "failed",
+            outcome_code: "unreadable",
+            lease_owner: null,
+            last_error: `This server build cannot decode the ${request.type} effect.`,
+          },
+          {
+            effect_id: "effect:foundation-undecodable:b",
+            status: "running",
+            outcome_code: null,
+            lease_owner: workerId,
+            last_error: null,
+          },
+        ]);
+        assert.equal(
+          Exit.isSuccess(claimed) ? Option.getOrUndefined(claimed.value)?.id : undefined,
+          "effect:foundation-undecodable:b",
+        );
+      }).pipe(Effect.provide(layerIsolatedOutbox)),
   );
 
   it.effect.each(["queued", "waiting"])(

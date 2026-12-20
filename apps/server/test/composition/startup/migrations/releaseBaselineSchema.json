@@ -505,12 +505,6 @@
   },
   {
     "type": "index",
-    "name": "exodus_runtime_subagents_routable_idx",
-    "tbl_name": "exodus_runtime_subagents",
-    "sql": "CREATE INDEX exodus_runtime_subagents_routable_idx\n    ON exodus_runtime_subagents(thread_id, subagent_id)\n    WHERE origin = 'provider_native' AND status = 'completed'\n  "
-  },
-  {
-    "type": "index",
     "name": "exodus_runtime_subagents_settled_idx",
     "tbl_name": "exodus_runtime_subagents",
     "sql": "CREATE INDEX exodus_runtime_subagents_settled_idx\n    ON exodus_runtime_subagents(thread_id, status, completion_delivery_state, run_id)\n  "
@@ -669,7 +663,7 @@
     "type": "index",
     "name": "exodus_timeline_items_recovery_idx",
     "tbl_name": "exodus_timeline_items",
-    "sql": "CREATE INDEX exodus_timeline_items_recovery_idx\n    ON exodus_timeline_items(thread_id)\n    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')\n      AND status IN ('pending', 'running', 'waiting')\n  "
+    "sql": "CREATE INDEX exodus_timeline_items_recovery_idx\n    ON exodus_timeline_items(thread_id)\n    WHERE type IN ('command_execution', 'dynamic_tool')\n      AND status IN ('pending', 'running', 'waiting')\n  "
   },
   {
     "type": "index",

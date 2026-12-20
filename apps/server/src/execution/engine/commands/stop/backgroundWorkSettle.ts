@@ -1,13 +1,7 @@
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2InternalCommand,
-  OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import {
-  endOrphanedNativeSubagent,
-  endRunlessRootTurns,
-} from "@exodus/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -18,79 +12,11 @@ import { mapDispatchError, OrchestratorProjectionError } from "../router/errors.
 import type { makeSettleBackgroundWork } from "./settleBackgroundWork.ts";
 import type { makeSettleInterruptedRun } from "./settleInterruptedRun.ts";
 
-const settleTargetedNativeSubagent = Effect.fnUntraced(function* (input: {
-  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
-  readonly command: Extract<
-    OrchestrationV2InternalCommand,
-    { readonly type: "thread.background-work.settle" }
-  >;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly projection: Pick<OrchestrationV2ThreadProjection, "subagents" | "nodes" | "turnItems">;
-}) {
-  const outcome = input.command.subagent?.outcome;
-  const subagent = input.projection.subagents.find(
-    (task) => task.id === input.command.subagent?.id,
-  );
-  if (
-    outcome === undefined ||
-    subagent?.origin !== "provider_native" ||
-    !["pending", "running", "waiting"].includes(subagent.status) ||
-    (subagent.startedAt !== null &&
-      DateTime.toEpochMillis(subagent.startedAt) >
-        DateTime.toEpochMillis(input.command.subagent!.stoppedAt))
-  )
-    return;
-  const now = yield* DateTime.now;
-  const allocateEventId = () =>
-    input.idAllocator.allocate.event({
-      threadId: input.command.threadId,
-      commandId: input.command.commandId,
-    });
-  const ended = yield* endOrphanedNativeSubagent({
-    projection: input.projection,
-    subagentId: subagent.id,
-    result: outcome.result,
-    status: outcome.status,
-    completedAt: outcome.completedAt,
-    now,
-    emitted: yield* Ref.get(input.events),
-    allocateEventId,
-  }).pipe(mapDispatchError(input.command));
-  yield* Ref.update(input.events, (current) => [...current, ...ended]);
-  if (subagent.childThreadId !== null) {
-    const child = yield* input.projectionStore
-      .getThreadRecords(subagent.childThreadId, ["nodes", "providerTurns", "turnItems"], {
-        turnItemRunIds: [null],
-        turnItemStatuses: ["pending", "running", "waiting"],
-      })
-      .pipe(
-        Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
-        mapDispatchError(input.command),
-      );
-    if (child !== null) {
-      const childEnded = yield* endRunlessRootTurns({
-        threadId: subagent.childThreadId,
-        providerInstanceId: subagent.providerInstanceId,
-        projection: child,
-        status: outcome.status,
-        completedAt: outcome.completedAt,
-        now,
-        emitted: yield* Ref.get(input.events),
-        allocateEventId,
-      }).pipe(mapDispatchError(input.command));
-      yield* Ref.update(input.events, (current) => [...current, ...childEnded]);
-    }
-  }
-});
-
 export const makeDispatchBackgroundWorkSettle = ({
-  idAllocator,
   projectionStore,
   settleInterruptedRun,
   settleBackgroundWork,
 }: {
-  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projectionStore: Pick<
     ProjectionStoreV2["Service"],
     "getThreadRecords" | "getProviderControlContext"
@@ -138,16 +64,6 @@ export const makeDispatchBackgroundWorkSettle = ({
         (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
       ),
     );
-    if (command.subagent !== undefined) {
-      yield* settleTargetedNativeSubagent({
-        idAllocator,
-        projectionStore,
-        command,
-        events,
-        projection,
-      });
-      return;
-    }
     const stoppedRunId = projection.attempts.find(
       (attempt) => attempt.id === stopped.providerTurn?.runAttemptId,
     )?.runId;

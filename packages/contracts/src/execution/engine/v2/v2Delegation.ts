@@ -171,7 +171,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
   parentNodeId: NodeId,
-  origin: Schema.Literals(["provider_native", "app_owned"]),
+  origin: Schema.Literal("app_owned"),
   createdBy: OrchestrationV2Actor,
   driver: ProviderDriverKind,
   providerInstanceId: ProviderInstanceId,
@@ -386,16 +386,5 @@ export const OrchestrationV2DelegationInternalCommandMembers = [
     providerTurnId: ProviderTurnId,
     /** Replaces the Stop's own reason on the result. */
     reason: Schema.optional(Schema.String),
-    subagent: Schema.optional(
-      Schema.Struct({
-        id: NodeId,
-        stoppedAt: Schema.DateTimeUtc,
-        outcome: Schema.Struct({
-          status: Schema.Literals(["completed", "failed", "cancelled"]),
-          completedAt: Schema.DateTimeUtc,
-          result: Schema.NullOr(Schema.String),
-        }),
-      }),
-    ),
   }),
 ] as const;

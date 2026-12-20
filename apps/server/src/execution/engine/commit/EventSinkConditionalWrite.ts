@@ -3,7 +3,6 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { CommandId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -227,36 +226,10 @@ const writeIfTurnItemUnchangedEffect = <NE, GE, AE, CE>(
     );
   });
 
-const writeIfSubagentUnchangedEffect = <NE, GE, AE, CE>(
-  input: ConditionalWriteDeps<NE, GE, AE, CE>,
-) =>
-  Effect.fn("orchestrationV2.EventSink.writeIfSubagentUnchanged")(function* (writeInput: {
-    readonly expected: OrchestrationV2Subagent;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  }) {
-    yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.subagent_id": writeInput.expected.id,
-    });
-    const expectedJson = yield* ProjectionStore.encodeSubagentPayload(writeInput.expected);
-    return yield* writeIfStoredPayloadMatches(
-      input,
-      input.sql<{ readonly payload_json: string }>`
-          SELECT payload_json
-          FROM exodus_runtime_subagents
-          WHERE subagent_id = ${writeInput.expected.id}
-          LIMIT 1
-        `,
-      expectedJson,
-      writeInput.events,
-    );
-  });
-
 export const makeEventSinkConditionalWrite = <NE, GE, AE, CE>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
 ) => ({
   writeIfRunCurrentEffect: writeIfRunCurrentEffect(input),
   writeIfProviderThreadUnchangedEffect: writeIfProviderThreadUnchangedEffect(input),
   writeIfTurnItemUnchangedEffect: writeIfTurnItemUnchangedEffect(input),
-  writeIfSubagentUnchangedEffect: writeIfSubagentUnchangedEffect(input),
 });

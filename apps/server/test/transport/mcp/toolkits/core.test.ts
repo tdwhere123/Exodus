@@ -1101,7 +1101,7 @@ it.effect(
         updatedAt: shell.updatedAt,
         type: "subagent",
         subagentId,
-        origin: "provider_native",
+        origin: "app_owned",
         driver: ProviderDriverKind.make("claudeAgent"),
         providerInstanceId: ProviderInstanceId.make("claudeAgent"),
         childThreadId: ThreadId.make("workflow-child"),

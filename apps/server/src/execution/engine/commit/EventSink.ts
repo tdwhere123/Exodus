@@ -10,7 +10,6 @@ import {
   OrchestrationV2StoredEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
-  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
@@ -131,17 +130,6 @@ export interface EventSinkV2Shape {
   /** Commits only if the stored turn item still equals expected. */
   readonly writeIfTurnItemUnchanged: (input: {
     readonly expected: OrchestrationV2TurnItem;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  }) => Effect.Effect<
-    {
-      readonly committed: boolean;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
-    },
-    EventSinkV2Error
-  >;
-  /** Commits only if the stored subagent still equals expected. */
-  readonly writeIfSubagentUnchanged: (input: {
-    readonly expected: OrchestrationV2Subagent;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   }) => Effect.Effect<
     {
@@ -300,7 +288,6 @@ const layerBase: Layer.Layer<
       writeIfRunCurrentEffect,
       writeIfProviderThreadUnchangedEffect,
       writeIfTurnItemUnchangedEffect,
-      writeIfSubagentUnchangedEffect,
     } = makeEventSinkConditionalWrite({
       sql,
       eventStore,
@@ -616,8 +603,6 @@ const layerBase: Layer.Layer<
         writeIfProviderThreadUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       writeIfTurnItemUnchanged: (input) =>
         writeIfTurnItemUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
-      writeIfSubagentUnchanged: (input) =>
-        writeIfSubagentUnchangedEffect(input).pipe(mapWriteError(input.events.length)),
       commitCommand: (input) =>
         commitCommandEffect(input).pipe(mapWriteError(input.events.length, input.commandId)),
       commitRejectedCommand: (input) =>

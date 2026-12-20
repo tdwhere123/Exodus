@@ -9,10 +9,8 @@ import {
   ProviderTurnId,
   ThreadId,
   type CommandId,
-  type NodeId,
 } from "@exodus/contracts/protocol/identity";
 import { withMessageSenderNote, type ModelSelection } from "@exodus/contracts/execution";
-import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,10 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
-import type {
-  ProviderAdapterV2SteerClear,
-  ProviderAdapterV2SubagentOutcome,
-} from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -47,20 +42,12 @@ const isProviderTurnControlError = Schema.is(ProviderTurnControlError);
 
 export interface ProviderTurnControlServiceV2Shape {
   readonly interrupt: (input: {
-    readonly subagent?: {
-      readonly id: NodeId;
-      readonly nativeTaskId: string;
-      readonly requestedAt?: DateTime.Utc;
-    };
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
     readonly providerThreadId: ProviderThreadId;
     readonly providerTurnId: ProviderTurnId;
     readonly interruptCommandId?: CommandId;
-  }) => Effect.Effect<
-    void | ProviderAdapterV2SubagentOutcome | ProviderAdapterV2SteerClear,
-    ProviderTurnControlError
-  >;
+  }) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderTurnControlError>;
   readonly steer: (input: {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
@@ -258,32 +245,7 @@ export const layer: Layer.Layer<
             ? loaded.session
             : yield* sessions.get(input.providerSessionId);
           if (Option.isNone(session)) {
-            if (input.subagent !== undefined) {
-              return yield* new ProviderTurnControlError({
-                threadId: input.threadId,
-                operation: "interrupt",
-                providerTurnId: input.providerTurnId,
-                cause: "No live provider session can confirm this subagent's outcome.",
-              });
-            }
             return;
-          }
-          if (input.subagent !== undefined) {
-            if (session.value.stopSubagent === undefined) {
-              return yield* new ProviderTurnControlError({
-                threadId: input.threadId,
-                operation: "interrupt",
-                providerTurnId: input.providerTurnId,
-                cause: "The provider does not support stopping a native subagent.",
-              });
-            }
-            return yield* session.value.stopSubagent({
-              providerThread: loaded.providerThread,
-              nativeTaskId: input.subagent.nativeTaskId,
-              ...(input.subagent.requestedAt === undefined
-                ? {}
-                : { requestedAt: input.subagent.requestedAt }),
-            });
           }
           // Settled turns still reach adapters, which alone know whether background work remains.
           const clear = yield* session.value

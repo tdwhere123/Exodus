@@ -1154,7 +1154,6 @@ function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<Messa
 function deriveThreadFeedRunFolds(
   feed: ReadonlyArray<ThreadFeedEntry>,
   latestRun: ThreadFeedLatestRun | null,
-  runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
   resolve: MessageResolver,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
@@ -1242,7 +1241,6 @@ function deriveThreadFeedRunFolds(
   for (const [runId, group] of groupsByRunId) {
     if (
       runId === activeRunId ||
-      (runlessWorkActive && runId === runlessKey) ||
       interruptedRunIds.has(runId) ||
       failedRunIds.has(runId) ||
       group.entries.some((entry) => entry.type === "message" && entry.message.streaming)
@@ -1411,7 +1409,6 @@ interface ThreadFeedPresentationBuild {
   readonly expandedRunIds: ReadonlySet<RunId>;
   readonly expandedWorkGroupIds: ReadonlySet<string>;
   readonly activeWorkStartedAt: string | null;
-  readonly runlessWorkActive: boolean;
   readonly display: ThreadFeedDisplay;
   readonly locale: string | undefined;
   readonly rows: ReadonlyArray<ThreadFeedEntry>;
@@ -1476,7 +1473,6 @@ function presentationRestart(
   expandedRunIds: ReadonlySet<RunId>,
   expandedWorkGroupIds: ReadonlySet<string>,
   activeWorkStartedAt: string | null,
-  runlessWorkActive: boolean,
   display: ThreadFeedDisplay,
   locale: string | undefined,
 ): { readonly entry: number; readonly rowsLength: number; readonly index: number } | null {
@@ -1485,7 +1481,6 @@ function presentationRestart(
     previous.locale !== locale ||
     !latestRunsEqual(previous.latestRun, latestRun) ||
     previous.activeWorkStartedAt !== activeWorkStartedAt ||
-    previous.runlessWorkActive !== runlessWorkActive ||
     previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
@@ -1655,7 +1650,6 @@ export function deriveThreadFeedPresentation(
   expandedRunIds: ReadonlySet<RunId>,
   expandedWorkGroupIds: ReadonlySet<string> = new Set(),
   activeWorkStartedAt: string | null = null,
-  runlessWorkActive = false,
   cache?: ThreadFeedCache,
   display: ThreadFeedDisplay = DEFAULT_THREAD_FEED_DISPLAY,
   resolve: MessageResolver = m,
@@ -1669,7 +1663,6 @@ export function deriveThreadFeedPresentation(
     expandedRunIds,
     expandedWorkGroupIds,
     activeWorkStartedAt,
-    runlessWorkActive,
     display,
     locale,
   );
@@ -1758,13 +1751,7 @@ export function deriveThreadFeedPresentation(
   }
   const foldsByAnchorId = zen
     ? new Map<string, ThreadFeedRunFold>()
-    : deriveThreadFeedRunFolds(
-        sourceFeed,
-        latestRun,
-        isWorking && runlessWorkActive,
-        failedRunIds,
-        resolve,
-      );
+    : deriveThreadFeedRunFolds(sourceFeed, latestRun, failedRunIds, resolve);
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
     if (!expandedRunIds.has(fold.runId)) {
@@ -1773,20 +1760,13 @@ export function deriveThreadFeedPresentation(
   }
   // The working run's fold row shows its live timer where "Worked for" lands once it settles.
   // Zen never folds, so it keeps only the Thinking row.
-  // Runless work folds under its prompt's key once it settles, so the live row takes that key.
-  const runlessPrompt =
-    activeRunId === null && runlessWorkActive
-      ? sourceFeed.findLast((entry) => isUserMessageEntry(entry) && feedEntryRunId(entry) === null)
-      : undefined;
-  const liveRunId =
-    activeRunId ?? (runlessPrompt ? RunId.make(`runless:${runlessPrompt.id}`) : null);
   const liveFold =
     !zen &&
     isWorking &&
     activeWorkStartedAt !== null &&
-    liveRunId !== null &&
-    !compactionCommandRunIds.has(liveRunId)
-      ? liveRunFoldRow(liveRunId, activeWorkStartedAt, resolve)
+    activeRunId !== null &&
+    !compactionCommandRunIds.has(activeRunId)
+      ? liveRunFoldRow(activeRunId, activeWorkStartedAt, resolve)
       : null;
   let liveFoldPlaced = false;
   // Earlier turns can hold the run's own items (a subagent it continued), so wait for its prompt.
@@ -1799,7 +1779,7 @@ export function deriveThreadFeedPresentation(
     const feedIndex = retainedFeedIndices[sourceIndex]!;
     if (liveFold !== null && !liveFoldPlaced && feedEntryRunId(entry) === activeRunId) {
       if (isUserMessageEntry(entry)) {
-        liveFoldReady = activeRunId !== null || entry === runlessPrompt;
+        liveFoldReady = true;
       } else if (
         liveFoldReady &&
         !staysOutOfFold(entry) &&
@@ -1814,7 +1794,7 @@ export function deriveThreadFeedPresentation(
     }
     const isActiveTailGroup =
       isWorking &&
-      (activeRunId !== null || runlessWorkActive) &&
+      activeRunId !== null &&
       entry.type === "activity-group" &&
       activeTailGroup?.type === "activity-group" &&
       activeTailGroup.id === entry.id &&
@@ -1995,7 +1975,6 @@ export function deriveThreadFeedPresentation(
       expandedRunIds,
       expandedWorkGroupIds,
       activeWorkStartedAt,
-      runlessWorkActive,
       display,
       locale,
       rows: result,

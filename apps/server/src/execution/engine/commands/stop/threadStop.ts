@@ -24,7 +24,7 @@ import * as Ref from "effect/Ref";
 import { isActiveRun, isBufferedProviderNotification } from "../../../kernel/queueOrder.ts";
 import type { EffectOutboxError, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
-import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
+import { USER_STOP_REASON } from "../../execution/run/runSettlement.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -38,7 +38,7 @@ import {
 } from "../router/errors.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type { makeRecordCommands } from "../thread/recordCommands.ts";
-import { makeBackgroundSettle, nativeSubagentRef } from "./backgroundSettle.ts";
+import { makeBackgroundSettle } from "./backgroundSettle.ts";
 import { cancelledAppOwnedTask, makeRunInterruptCommands } from "./runInterrupt.ts";
 
 /** Waiting runs only drain post-terminal output; their agent turn is over and still needs a wake. */
@@ -130,8 +130,7 @@ export function makeStopCommands({
   closePendingLinkRequests,
 }: StopCommandDeps) {
   const background = makeBackgroundSettle({ idAllocator, projectionStore, providerSessions });
-  const { endNativeSubagentTrees, dispatchInterruptUnresponsive, dispatchBackgroundWorkSettle } =
-    background;
+  const { dispatchInterruptUnresponsive, dispatchBackgroundWorkSettle } = background;
 
   /** Late tool calls and restart continuations must not outlive Stop. */
   const stopReachedRun = (
@@ -471,44 +470,6 @@ export function makeStopCommands({
     return interrupted.value;
   });
 
-  const settleOrphanedNativeWork = Effect.fn("Orchestrator.settleOrphanedNativeWork")(function* (
-    command: Extract<OrchestrationV2Command, { type: "thread.stop" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    projection: Pick<OrchestrationV2ThreadProjection, "subagents" | "turnItems">,
-    now: DateTime.Utc,
-  ) {
-    // Record and item are written together, so an active record without a live item lost its end.
-    const staleNative = projection.subagents.filter(
-      (subagent) =>
-        subagent.origin === "provider_native" &&
-        subagent.runId !== null &&
-        isOrchestrationV2WorkActive(subagent.status) &&
-        !projection.turnItems.some(
-          (item) => item.type === "subagent" && item.subagentId === subagent.id,
-        ),
-    );
-    if (staleNative.length > 0) {
-      const { nodes } = yield* projectionStore
-        .getThreadRecords(command.threadId, ["nodes"])
-        .pipe(mapDispatchError(command));
-      const threadProjection = {
-        nodes,
-        subagents: projection.subagents,
-        turnItems: projection.turnItems,
-      };
-      yield* endNativeSubagentTrees({
-        command,
-        events,
-        dying: staleNative.map((subagent) => ({
-          projection: threadProjection,
-          subagent: nativeSubagentRef(subagent),
-        })),
-        childThreadIds: new Set(),
-        now,
-      });
-    }
-  });
-
   const dispatchThreadStop = Effect.fn("Orchestrator.dispatchThreadStop")(function* (
     command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -605,7 +566,6 @@ export function makeStopCommands({
     for (const run of reached.values()) {
       yield* markStoppedRun({ command, events, thread: projection.thread, run, now });
     }
-    if (target === undefined) yield* settleOrphanedNativeWork(command, events, projection, now);
     yield* Ref.update(effects, (existing) => [...existing, ...backgroundInterrupts]);
     yield* pauseIdleQueue(idAllocator, command, events, projection.thread, executed, now);
     yield* holdStoppedThread({ command, events, projection, now });

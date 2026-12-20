@@ -13,7 +13,6 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
     request: Extract<ExecutionEffect["request"], { readonly type: "provider-turn.interrupt" }>,
     clear: ProviderAdapterV2SteerClear | undefined,
   ) {
-    if (request.subagent !== undefined) return;
     const thread = yield* projections.findThread(effect.threadId);
     const hold = thread?.queuePause?.hold;
     if (

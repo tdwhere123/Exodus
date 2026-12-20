@@ -55,7 +55,6 @@ import * as Scheduler from "../../platform/clock/Scheduler.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import * as PreviewAgentActivity from "../../workspace/preview/session/PreviewAgentActivity.ts";
@@ -222,15 +221,7 @@ export const layerContextAssembler = ContextAssembler.layer.pipe(
 );
 
 const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerEventSink,
-      IdAllocator.layer,
-      ProjectionStore.layer,
-      ThreadCommandExecutor.layer,
-      GitVcsDriver.layer,
-    ),
-  ),
+  Layer.provide(Layer.mergeAll(layerEventSink, IdAllocator.layer, ProjectionStore.layer)),
 );
 
 const layerGitTurnCheckpointServiceProvided = GitTurnCheckpointService.layer.pipe(
@@ -374,6 +365,7 @@ export const layerThreadManagementProvided = ThreadManagementService.layerWithWo
     Layer.mergeAll(
       layerOrchestratorProvided,
       CommandReceiptStore.layer,
+      EffectOutbox.layer,
       layerProviderSessionManagerProvided,
       ProjectionStore.layer,
       layerEventSink,

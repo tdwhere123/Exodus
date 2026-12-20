@@ -2,9 +2,6 @@ import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import {
   isOrchestrationV2WorkActive,
-  isProviderNativeSubagentThread,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
   type OrchestrationV2Subagent,
   type OrchestrationV2SubagentWorkflow,
   type OrchestrationV2TurnItem,
@@ -198,21 +195,6 @@ function promptTitle(prompt: string): string {
   return `${prompt.slice(0, end)}...`;
 }
 
-export function workflowMemberModelSelection(
-  member: Pick<RuntimeSubagent, "model" | "effort" | "speed">,
-  instanceId: ModelSelection["instanceId"],
-): ModelSelection | undefined {
-  if (!member.model) return undefined;
-  return {
-    instanceId,
-    model: member.model,
-    options: [
-      ...(member.effort ? [{ id: "effort", value: member.effort }] : []),
-      ...(member.speed ? [{ id: "fastMode", value: member.speed === "fast" }] : []),
-    ],
-  };
-}
-
 export function projectedSubagentsToRuntime(
   subagents: ReadonlyArray<{
     readonly id: string;
@@ -332,149 +314,4 @@ export function deriveWorkflowGroups(
 
     return { workflow, phases, unphasedMembers };
   });
-}
-
-// Workflow scripts open with their `meta` export, after any leading comments.
-// Each comment has one way to match, so a prompt of `////` divider lines cannot backtrack.
-const WORKFLOW_SCRIPT_START =
-  /^\s*(?:(?:\/\/[^\r\n\u2028\u2029]*(?:[\r\n\u2028\u2029]|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*export\s+const\s+meta\b/;
-
-/**
- * Whether a user message is the script a provider-native workflow runs. Servers mark every
- * subagent prompt either way; only threads recorded before the mark fall back to the text.
- */
-export function isWorkflowScriptMessage(message: {
-  readonly role: string;
-  readonly text: string;
-  readonly workflowScript?: boolean | undefined;
-}): boolean {
-  return (
-    message.role === "user" && (message.workflowScript ?? WORKFLOW_SCRIPT_START.test(message.text))
-  );
-}
-
-type ProjectedSubagent = Parameters<typeof projectedSubagentsToRuntime>[0][number] &
-  Pick<OrchestrationV2Subagent, "driver" | "providerInstanceId">;
-
-export interface WorkflowOpening {
-  readonly messageId: string;
-  readonly script: string;
-  readonly name: string | null;
-  readonly description: string | null;
-  readonly driver: OrchestrationV2Subagent["driver"] | null;
-  readonly providerInstanceId: OrchestrationV2Subagent["providerInstanceId"] | null;
-  /** Null until the parent thread's coordinator row is loaded. */
-  readonly group: SubagentWorkflowGroup | null;
-}
-
-/**
- * The opening of a workflow coordinator's thread: its first user message is the workflow script,
- * shown as the workflow's plan. The coordinator row lives on the parent thread, so
- * `parentSubagents` is the parent projection's subagents, or null when it is not loaded.
- */
-export function resolveWorkflowOpening(
-  input: {
-    readonly thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "creationSource">;
-    readonly messages: ReadonlyArray<{
-      readonly id: string;
-      readonly role: string;
-      readonly text: string;
-      readonly workflowScript?: boolean | undefined;
-    }>;
-    readonly parentSubagents: ReadonlyArray<ProjectedSubagent> | null;
-  },
-  resolve: MFunctionType = mFallback,
-): WorkflowOpening | null {
-  if (!isProviderNativeSubagentThread(input.thread)) return null;
-  const first = input.messages.find((message) => message.role === "user");
-  if (first === undefined) return null;
-  const coordinator = input.parentSubagents?.find(
-    (subagent) => subagent.childThreadId === input.thread.id,
-  );
-  if (first.workflowScript === false) return null;
-  if (coordinator?.workflow === undefined && !isWorkflowScriptMessage(first)) return null;
-  return {
-    messageId: first.id,
-    script: first.text,
-    name: coordinator?.workflow?.name ?? null,
-    description: coordinator?.title ?? null,
-    driver: coordinator?.driver ?? null,
-    providerInstanceId: coordinator?.providerInstanceId ?? null,
-    group:
-      coordinator?.workflow === undefined
-        ? null
-        : (deriveWorkflowGroups(projectedSubagentsToRuntime([coordinator]), resolve)[0] ?? null),
-  };
-}
-
-/**
- * The parent thread whose subagent rows describe this thread's workflow, or null when the thread
- * does not open with a workflow script. Gates loading the parent so ordinary subagent threads
- * never subscribe to their parent's detail.
- */
-export function workflowOpeningParentThreadId(input: {
-  readonly thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">;
-  readonly messages: ReadonlyArray<Parameters<typeof isWorkflowScriptMessage>[0]>;
-}): OrchestrationV2AppThread["id"] | null {
-  if (!isProviderNativeSubagentThread(input.thread)) return null;
-  const first = input.messages.find((message) => message.role === "user");
-  return first !== undefined && isWorkflowScriptMessage(first)
-    ? input.thread.lineage.parentThreadId
-    : null;
-}
-
-const WORKFLOW_AGENT_COUNTS = {
-  working: msg("{count} working"),
-  done: msg("{count} done"),
-  failed: msg("{count} failed"),
-  stopped: msg("{count} stopped"),
-};
-
-/** The opening block's heading: the workflow, what it does, and how its agents stand. */
-export function workflowOpeningHeadline(
-  opening: WorkflowOpening,
-  resolve: MFunctionType = mFallback,
-): {
-  readonly title: string;
-  readonly description: string | null;
-  readonly agents: string | null;
-} {
-  const title = opening.name ?? opening.description ?? resolve(msg("Workflow"));
-  const members =
-    opening.group === null
-      ? []
-      : [
-          ...opening.group.phases.flatMap((phase) => phase.members),
-          ...opening.group.unphasedMembers,
-        ];
-  const counts = new Map<string, number>();
-  for (const member of members) {
-    const key = isTerminalSubagentStatus(member.status)
-      ? member.status === "completed"
-        ? "done"
-        : member.status === "failed"
-          ? "failed"
-          : "stopped"
-      : "working";
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const agents =
-    members.length === 0
-      ? null
-      : [
-          resolve(
-            msg("{count, plural, one {{count} agent} other {{count} agents}}", {
-              count: members.length,
-            }),
-          ),
-          ...(["working", "done", "failed", "stopped"] as const)
-            .filter((key) => counts.has(key))
-            .map((key) => resolve(WORKFLOW_AGENT_COUNTS[key], { count: counts.get(key)! })),
-        ].join(" · ");
-  return {
-    title,
-    description:
-      opening.description !== null && opening.description !== title ? opening.description : null,
-    agents,
-  };
 }

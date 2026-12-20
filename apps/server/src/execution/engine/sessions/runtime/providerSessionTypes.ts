@@ -253,7 +253,9 @@ export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): Th
     case "interaction.resolved":
       return event.providerTurnId === null ? event.threadId : undefined;
     case "node.updated":
-      return event.node.runId === null && event.node.runtimeRequestId !== null
+      return event.node.kind !== "subagent" &&
+        event.node.runId === null &&
+        event.node.runtimeRequestId !== null
         ? event.node.threadId
         : undefined;
     case "turn_item.updated":

@@ -7127,7 +7127,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           threadId: blocked.childThreadId,
           runId: blocked.run.id,
           parentNodeId: NodeId.make(`late-settle-child-root-${key}`),
-          origin: "provider_native" as const,
+          origin: "app_owned" as const,
           createdBy: "agent" as const,
           driver,
           providerInstanceId: modelSelection.instanceId,

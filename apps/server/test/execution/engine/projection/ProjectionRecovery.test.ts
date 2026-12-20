@@ -160,6 +160,39 @@ it.effect("selects unfinished recovery work without reading settled thread histo
         output: null,
       },
     });
+    // Only the child owns this live delegation. Its parent's process has no tool to recover.
+    const parent = yield* createThread("delegating-parent");
+    const parentRun = yield* createRun(parent, "completed");
+    yield* projections.apply({
+      id: EventId.make("event:recovery:delegation"),
+      type: "turn-item.updated",
+      threadId: parent,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:recovery:delegation"),
+        threadId: parent,
+        runId: parentRun,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        type: "subagent",
+        status: "running",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        subagentId: NodeId.make("node:recovery:delegation"),
+        origin: "app_owned",
+        driver,
+        providerInstanceId,
+        childThreadId: yield* createThread("delegated-child"),
+        prompt: "Review",
+        result: null,
+      },
+    });
     const outboxOnly = yield* createThread("outbox-only");
     yield* outbox.enqueue([
       {
@@ -209,7 +242,7 @@ it.effect("selects unfinished recovery work without reading settled thread histo
       [
         "runtime",
         [queued, archived, blocked, background, outboxOnly, requestOnly],
-        "nodes_live_idx",
+        "runtime_interactions_recovery_idx",
       ],
       ["delegated-completions", [delivery], "runs_delegated_delivery_idx"],
       ["subagent-results", [], "threads_subagent_result_idx"],
@@ -229,6 +262,7 @@ it.effect("selects unfinished recovery work without reading settled thread histo
       );
       const [query, params] = statements[0]!;
       const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, params);
+      if (kind === "runtime") assert.isFalse(query.includes("exodus_runtime_subagents"));
       assert.isTrue(
         plan.some((row) => row.detail.includes(index)),
         JSON.stringify(plan),
@@ -825,11 +859,10 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
       { name: "direct", ownership: "direct", status: "active", ordinal: 2, included: true },
       { name: "owner", ownership: "owner", status: "active", ordinal: null, included: true },
       { name: "owner-only", ownership: "owner", status: "active", ordinal: 1, included: true },
-      { name: "subagent", ownership: "subagent", status: "active", ordinal: 1, included: true },
       { name: "duplicate", ownership: "all", status: "active", ordinal: 1, included: true },
       { name: "roster", ownership: "direct", status: "idle", ordinal: 3, included: true },
       { name: "run", ownership: "owner", status: "idle", ordinal: 4, included: true },
-      { name: "item", ownership: "subagent", status: "idle", ordinal: 5, included: true },
+      { name: "item", ownership: "direct", status: "idle", ordinal: 5, included: true },
       { name: "waiting-run", ownership: "direct", status: "idle", ordinal: 6, included: true },
       { name: "settled", ownership: "all", status: "idle", ordinal: 7, included: false },
       { name: "unrelated", ownership: "none", status: "active", ordinal: 8, included: false },
@@ -872,27 +905,6 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
               : [],
         },
       });
-      if (entry.ownership === "subagent" || entry.ownership === "all") {
-        for (const suffix of ["a", "b"]) {
-          const subagentId = `${id}:${suffix}`;
-          yield* sql`
-            INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
-            VALUES (${subagentId}, ${threadId}, ${JSON.stringify({
-              id: subagentId,
-              threadId,
-              runId: null,
-              parentNodeId: ownerNodeId,
-              driver,
-              providerInstanceId,
-              providerThreadId: id,
-              childThreadId: null,
-              origin: "provider_native",
-              status: "completed",
-              updatedAt: DateTime.formatIso(now),
-            })})
-          `;
-        }
-      }
       if (entry.name === "run" || entry.name === "unrelated-run") {
         yield* createRun(threadId, "waiting", { ordinal: entry.ordinal, providerThreadId: id });
       }

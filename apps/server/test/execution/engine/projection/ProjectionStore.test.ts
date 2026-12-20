@@ -1955,7 +1955,7 @@ it.effect("SQL shells use the latest subagent owner for duplicate provider-threa
       type: "subagent" as const,
       status: "running" as const,
       subagentId: NodeId.make("node:duplicate-provider-thread-owner"),
-      origin: "provider_native" as const,
+      origin: "app_owned" as const,
       driver,
       providerInstanceId,
       childThreadId: null,
@@ -2757,50 +2757,6 @@ const backgroundThreadUpdatesKeepTimestamp = Effect.gen(function* () {
 it.effect("SQL projection keeps background thread updates out of updatedAt", () =>
   backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
 );
-
-const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
-  const store = yield* ProjectionStore.ProjectionStoreV2;
-  const threadId = yield* addRolledBackRecoveryCandidate("runless-native-recovery");
-  const now = yield* DateTime.now;
-  const id = NodeId.make("node:runless-native-recovery");
-  assert.notInclude(yield* store.getRecoveryThreadIds("runtime"), threadId);
-  for (const status of ["pending", "running", "waiting", "completed"] as const) {
-    yield* store.apply({
-      id: EventId.make(`event:runless-native-recovery:${status}`),
-      type: "subagent.updated",
-      threadId,
-      nodeId: id,
-      driver,
-      providerInstanceId,
-      occurredAt: now,
-      payload: {
-        id,
-        threadId,
-        runId: null,
-        parentNodeId: NodeId.make("node:runless-native-parent"),
-        origin: "provider_native",
-        createdBy: "agent",
-        driver,
-        providerInstanceId,
-        providerThreadId: null,
-        childThreadId: null,
-        nativeTaskRef: { driver, nativeId: "runless-native", strength: "strong" },
-        prompt: "Do the work",
-        title: "Workflow member",
-        model: null,
-        status,
-        result: null,
-        startedAt: now,
-        completedAt: status === "completed" ? now : null,
-        updatedAt: now,
-      },
-    });
-    assert.equal(
-      (yield* store.getRecoveryThreadIds("runtime")).includes(threadId),
-      status !== "completed",
-    );
-  }
-});
 
 const subagentRecordsSelectById = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -3943,10 +3899,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect(
-    "SQL recovery selects unfinished runless native subagents",
-    () => runlessNativeSubagentNeedsRecovery,
-  );
-  it.effect(
     "worktree path and title lookups skip deleted threads, and can include archived ones",
     () => threadWorktreePathsIncludeArchivedOnRequest,
   );
@@ -4565,7 +4517,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`
         UPDATE exodus_timeline_items
         SET payload_json = json_set(payload_json,
-          '$.type', 'subagent', '$.subagentId', ${subagentId}, '$.origin', 'provider_native',
+          '$.type', 'subagent', '$.subagentId', ${subagentId}, '$.origin', 'app_owned',
           '$.driver', ${driver}, '$.providerInstanceId', ${providerInstanceId},
           '$.childThreadId', json('null'), '$.prompt', 'Look', '$.result', 'Done')
         WHERE thread_id = ${threadId} AND ordinal = 580
@@ -4583,7 +4535,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           threadId,
           runId: RunId.make("run:bounded-sql-history:580"),
           parentNodeId: NodeId.make("node:bounded-sql-history:580"),
-          origin: "provider_native",
+          origin: "app_owned",
           createdBy: "agent",
           driver,
           providerInstanceId,
@@ -7549,61 +7501,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             updatedAt: created,
           },
         });
-        const nativeId = NodeId.make("subagent:turn-start-commands:native");
-        yield* projectionStore.apply({
-          id: EventId.make("event:turn-start-commands:native"),
-          type: "subagent.updated",
-          threadId,
-          runId,
-          nodeId: nativeId,
-          driver,
-          providerInstanceId,
-          occurredAt: created,
-          payload: {
-            id: nativeId,
-            threadId,
-            runId,
-            parentNodeId: NodeId.make("node:turn-start-commands:rolled-back"),
-            status: "completed",
-            startedAt: created,
-            completedAt: created,
-            origin: "provider_native",
-            createdBy: "agent",
-            driver,
-            providerInstanceId,
-            providerThreadId: null,
-            childThreadId: null,
-            nativeTaskRef: null,
-            prompt: "Do the work",
-            title: "native",
-            model: null,
-            completionDelivery: { state: "delivered", observedByRunId: null },
-            result: null,
-            updatedAt: created,
-          },
-        });
-        for (const [suffix, origin, status] of [
-          ["delegated", "app_owned", "completed"],
-          ["running", "provider_native", "running"],
-        ] as const) {
-          const id = `subagent:turn-start-commands:${suffix}`;
-          yield* sql`
-            INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
-            VALUES (${id}, ${threadId}, ${JSON.stringify({
-              id,
-              threadId,
-              runId: null,
-              parentNodeId: "node",
-              driver,
-              providerInstanceId,
-              providerThreadId: null,
-              childThreadId: null,
-              origin,
-              status,
-              updatedAt: nowIso,
-            })})
-          `;
-        }
         yield* sql`
         INSERT INTO exodus_handoff_evidence (
           context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at,
@@ -7628,9 +7525,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             "message:turn-start-commands:rolled-back",
           ],
         );
-        assert.deepEqual(
-          context.subagents.map((task) => task.id),
-          [nativeId],
+        assert.isFalse(
+          statements.some((statement) => statement.includes("exodus_runtime_subagents")),
         );
         assert.deepEqual(
           context.contextTransfers.map((item) => item.id),
@@ -7651,7 +7547,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
         for (const [table, index] of [
           ["exodus_messages", "exodus_messages_deferred_command_idx"],
-          ["exodus_runtime_subagents", "exodus_runtime_subagents_routable_idx"],
           ["exodus_handoff_evidence", "exodus_handoff_evidence_fork_idx"],
         ] as const) {
           const plan = yield* planOf(table);
@@ -8667,8 +8562,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const now = yield* DateTime.now;
       const settledThreadId = ThreadId.make("thread:recovery-candidates:settled");
       const runningThreadId = ThreadId.make("thread:recovery-candidates:running");
-      const memberThreadId = ThreadId.make("thread:recovery-candidates:member");
-      const childThreadId = ThreadId.make("thread:recovery-candidates:child");
       const rolledBackThreadId = yield* addRolledBackRecoveryCandidate("recovery-candidates");
       const orphanedThreadId = yield* addOrphanedRecoveryCandidate("recovery-candidates");
       const projectId = ProjectId.make("project:recovery-candidates");
@@ -8700,7 +8593,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         deletedAt: null,
       });
 
-      for (const threadId of [settledThreadId, runningThreadId, memberThreadId, childThreadId]) {
+      for (const threadId of [settledThreadId, runningThreadId]) {
         yield* projectionStore.apply({
           id: EventId.make(`event:recovery-candidates:${threadId}:created`),
           type: "thread.created",
@@ -8740,118 +8633,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
 
-      const memberId = NodeId.make("node:recovery-candidates:member");
-      const childRootNodeId = NodeId.make("node:recovery-candidates:child-root");
-      const nativeTaskRef = { driver, nativeId: "workflow:agent:1", strength: "strong" as const };
-      const memberNode = {
-        id: memberId,
-        threadId: memberThreadId,
-        runId: null,
-        parentNodeId: NodeId.make("node:recovery-candidates:coordinator-root"),
-        rootNodeId: NodeId.make("node:recovery-candidates:coordinator-root"),
-        kind: "subagent" as const,
-        status: "running" as const,
-        countsForRun: false,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: nativeTaskRef,
-        runtimeRequestId: null,
-        checkpointScopeId: null,
-        startedAt: now,
-        completedAt: null,
-      };
-      yield* projectionStore.apply({
-        id: EventId.make("event:recovery-candidates:member"),
-        type: "subagent.updated",
-        threadId: memberThreadId,
-        nodeId: memberId,
-        driver,
-        providerInstanceId,
-        occurredAt: now,
-        payload: {
-          id: memberId,
-          threadId: memberThreadId,
-          runId: null,
-          parentNodeId: memberNode.parentNodeId,
-          origin: "provider_native",
-          createdBy: "agent",
-          driver,
-          providerInstanceId,
-          providerThreadId: null,
-          childThreadId,
-          nativeTaskRef,
-          prompt: "Do the work",
-          title: "Member",
-          model: null,
-          status: "running",
-          result: null,
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-        },
-      });
-      for (const [threadId, node] of [
-        [memberThreadId, memberNode],
-        [
-          childThreadId,
-          {
-            ...memberNode,
-            id: childRootNodeId,
-            threadId: childThreadId,
-            parentNodeId: null,
-            rootNodeId: childRootNodeId,
-            kind: "root_turn" as const,
-          },
-        ],
-      ] as const) {
-        yield* projectionStore.apply({
-          id: EventId.make(`event:recovery-candidates:node:${node.id}`),
-          type: "node.updated",
-          threadId,
-          nodeId: node.id,
-          driver,
-          occurredAt: now,
-          payload: node,
-        });
-      }
-
       const recoveryThreadIds = yield* projectionStore.getRecoveryThreadIds("runtime");
       assert.include(recoveryThreadIds, runningThreadId);
       assert.include(recoveryThreadIds, orphanedThreadId);
-      assert.include(recoveryThreadIds, memberThreadId);
-      assert.include(recoveryThreadIds, childThreadId);
       assert.notInclude(recoveryThreadIds, settledThreadId);
       assert.notInclude(recoveryThreadIds, rolledBackThreadId);
-      const memberRecovery = yield* projectionStore.getRuntimeRecoveryProjection(memberThreadId);
-      const childRecovery = yield* projectionStore.getRuntimeRecoveryProjection(childThreadId);
-      assert.deepEqual(
-        memberRecovery.subagents.map((subagent) => subagent.id),
-        [memberId],
-      );
-      assert.deepEqual(
-        memberRecovery.nodes.map((node) => node.id),
-        [memberId],
-      );
-      assert.deepEqual(
-        childRecovery.nodes.map((node) => node.id),
-        [childRootNodeId],
-      );
-      yield* projectionStore.apply({
-        id: EventId.make("event:recovery-candidates:member-cancelled"),
-        type: "subagent.updated",
-        threadId: memberThreadId,
-        nodeId: memberId,
-        driver,
-        providerInstanceId,
-        occurredAt: now,
-        payload: {
-          ...memberRecovery.subagents[0]!,
-          status: "cancelled",
-          completedAt: now,
-          updatedAt: now,
-        },
-      });
-      assert.include(yield* projectionStore.getRecoveryThreadIds("runtime"), childThreadId);
     }),
   );
 

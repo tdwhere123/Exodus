@@ -75,8 +75,7 @@ export function pendingThreadTitleGenerationEffect(
 }
 
 // Detaching kills background work running inside the provider process.
-// Probe even with an empty roster: Claude's native subagents never reach
-// pendingBackgroundTasks. Sessions shared across threads probe per thread.
+// Probe the live runtime even before its roster reaches the projection.
 export const sessionHasBackgroundWork = Effect.fn("Orchestrator.sessionHasBackgroundWork")(
   function* (
     providerSessions: ProviderSessionManagerV2["Service"],

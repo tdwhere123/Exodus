@@ -40,7 +40,6 @@ import {
   decodeRunAttemptPayload,
   decodeRunPayload,
   decodeRuntimeRequestPayload,
-  decodeSubagentPayload,
   decodeTurnItemPayload,
   encodeIdList,
   encodeNodePayload,
@@ -160,11 +159,6 @@ export function makeDelegatedQueries(deps: {
               INDEXED BY sqlite_autoindex_exodus_execution_nodes_1
               WHERE thread_id = ${threadId} AND node_id IN (SELECT json_extract(payload_json, '$.rootNodeId') FROM exodus_runs WHERE thread_id = ${threadId} AND run_id = ${runId}) ORDER BY node_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeNodePayload, threadId)));
-          // Only the completed provider-native ones are routed. A long thread holds thousands of delegated ones.
-          const subagents = yield* sql<PayloadRow>`
-              SELECT payload_json FROM exodus_runtime_subagents
-              WHERE thread_id = ${threadId} AND origin = 'provider_native' AND status = 'completed' ORDER BY subagent_id ASC
-            `.pipe(Effect.flatMap(decodeRows(decodeSubagentPayload, threadId)));
           const providerThreads = yield* sql<PayloadRow>`
               SELECT payload_json FROM exodus_runtime_threads
               WHERE thread_id = ${threadId} ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC
@@ -237,7 +231,6 @@ export function makeDelegatedQueries(deps: {
             runs,
             attempts,
             nodes,
-            subagents,
             providerSessions,
             providerThreads,
             providerTurns,

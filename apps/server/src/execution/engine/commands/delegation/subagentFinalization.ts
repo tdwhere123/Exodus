@@ -1,3 +1,4 @@
+import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import {
   CommandId,
   type NodeId,
@@ -25,7 +26,6 @@ import {
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
 import type {
@@ -192,13 +192,7 @@ export interface SubagentFinalizationDeps {
 
 function restartContinuationReader(effectOutbox: ExecutionOutbox["Service"]) {
   const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
-    effectOutbox
-      .get(`effect:restart-continuation:${run.id}`)
-      .pipe(
-        Effect.map(
-          Option.exists((effect) => effect.status === "pending" || effect.status === "running"),
-        ),
-      );
+    effectOutbox.isUnsettled(restartContinuationEffectId(run.id));
 
   const childAwaitsRestartContinuation = (
     runs: ReadonlyArray<OrchestrationV2Run>,

@@ -286,8 +286,7 @@ export const layerWithOptions = (
             }
             const unloadThread = detached.exposedRuntime.unloadThread;
             if (detached.supportsMultipleProviderThreads && unloadThread !== undefined) {
-              // The projection includes native children owned by other app threads;
-              // lock each owner so an attached child stays loaded and later attaches wait.
+              // Lock each owner so an attached thread stays loaded and later attaches wait.
               for (const providerThread of detachedProviderThreads) {
                 if (providerThread.nativeThreadRef === null) continue;
                 const ownerThreadId = providerThread.appThreadId ?? input.threadId;

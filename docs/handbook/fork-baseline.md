@@ -35,6 +35,18 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Only the host creates delegated threads and settles their tasks. Runtime
+events cannot create child threads or stop a separate agent tree. A Stop
+with an obsolete child target fails decoding before it can interrupt a
+whole turn. Startup and session release share the two process-bound tool
+kinds and leave live delegations to their owning threads. Clients no
+longer infer work from a child root without a run or offer native task
+controls. Unsupported provider children remain read-only.
+
+The execution outbox owns restart effect identities and pending status.
+Waiters observe settlement even when a run is cut after subscription and
+the host declines to continue it without publishing another thread event.
+
 The release schema stores threads, execution nodes, runtime subagents and
 timeline items as canonical records with indexed fields derived by SQLite.
 Identity mismatches and malformed JSON fail at write time. The last four

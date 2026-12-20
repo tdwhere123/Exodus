@@ -12,11 +12,8 @@ import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionMan
 import { emitCommandEvent } from "../router/context.ts";
 import { mapDispatchError } from "../router/errors.ts";
 import { makeDispatchBackgroundWorkSettle } from "./backgroundWorkSettle.ts";
-import { makeEndNativeSubagentTrees } from "./nativeSubagentTrees.ts";
 import { makeSettleBackgroundWork } from "./settleBackgroundWork.ts";
 import { makeSettleInterruptedRun } from "./settleInterruptedRun.ts";
-
-export { nativeSubagentRef } from "./nativeSubagentTrees.ts";
 
 export function makeBackgroundSettle({
   idAllocator,
@@ -30,15 +27,12 @@ export function makeBackgroundSettle({
   >;
   readonly providerSessions: Pick<ProviderSessionManagerV2["Service"], "get">;
 }) {
-  const endNativeSubagentTrees = makeEndNativeSubagentTrees({ idAllocator, projectionStore });
   const settleBackgroundWork = makeSettleBackgroundWork({
     idAllocator,
     providerSessions,
-    endNativeSubagentTrees,
   });
   const settleInterruptedRun = makeSettleInterruptedRun({ idAllocator, projectionStore });
   const dispatchBackgroundWorkSettle = makeDispatchBackgroundWorkSettle({
-    idAllocator,
     projectionStore,
     settleInterruptedRun,
     settleBackgroundWork,
@@ -94,7 +88,6 @@ export function makeBackgroundSettle({
   );
 
   return {
-    endNativeSubagentTrees,
     settleBackgroundWork,
     settleInterruptedRun,
     dispatchInterruptUnresponsive,

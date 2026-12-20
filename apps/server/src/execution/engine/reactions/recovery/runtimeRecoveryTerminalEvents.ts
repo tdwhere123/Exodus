@@ -1,18 +1,13 @@
+import { processBoundToolCallTypes } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
-import {
-  endOrphanedNativeSubagent,
-  endRunlessRootTurns,
-} from "@exodus/provider-core/server/subagentProjection";
 import {
   cancelledRosterTaskWork,
   mergeRestartCancelledBackgroundWork,
   latestStartedRun,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import {
-  isBackgroundCapableTurnItemType,
   isNonterminalTurnItemStatus,
-  isAppOwnedDelegationItem,
   providerThreadHasPendingBackgroundTasks,
   resolveStaleBackgroundItemProviderInstanceId,
   cancelledItem,
@@ -189,7 +184,7 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
         candidate.runId === run.id &&
         !unsentResumePromptIds.has(candidate.id) &&
         (candidate.nodeId === null || !messageNodeIds.has(candidate.nodeId)) &&
-        !isAppOwnedDelegationItem(candidate) &&
+        candidate.type !== "subagent" &&
         // A link card waits on the user, not the run, and answers by message.
         candidate.type !== "link_request" &&
         // The orchestrator queues a steer the provider never reported reading.
@@ -203,10 +198,7 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
           candidate.status === "running" ||
           candidate.status === "waiting"),
     )) {
-      // Cut native subagents do not resume; record them for the continuation to restart.
       if (run.status === "waiting") recordCancelledBackgroundItem(item);
-      else if (item.type === "subagent" && item.origin === "provider_native")
-        recordCancelledBackgroundItem(item);
       events.push({
         id: yield* allocateEventId(),
         type: "turn-item.updated",
@@ -253,7 +245,6 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
   const cutRunIds = new Set(runs.map((run) => run.id));
   for (const task of projection.subagents ?? []) {
     if (
-      task.origin !== "app_owned" ||
       task.runId === null ||
       !cutRunIds.has(task.runId) ||
       task.completionWake !== "settled_only" ||
@@ -272,16 +263,15 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       payload: { ...task, completionWake: "always", updatedAt: now },
     });
   }
-  const recoveredNonterminalRunIds = new Set(runs.map((run) => run.id));
   const cancelledStaleNodeIds = new Set<string>();
   for (const item of projection.turnItems ?? []) {
-    if (item.runId !== null && recoveredNonterminalRunIds.has(item.runId)) {
+    if (item.runId !== null && cutRunIds.has(item.runId)) {
       continue;
     }
-    if (!isBackgroundCapableTurnItemType(item.type)) {
+    if (!processBoundToolCallTypes.includes(item.type)) {
       continue;
     }
-    if (!isNonterminalTurnItemStatus(item.status) || isAppOwnedDelegationItem(item)) {
+    if (!isNonterminalTurnItemStatus(item.status)) {
       continue;
     }
     const providerInstanceId = resolveStaleBackgroundItemProviderInstanceId(item, projection);
@@ -316,31 +306,6 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       }
     }
   }
-  // No provider process survives the server; open native subagents can never report completion.
-  for (const subagent of projection.subagents ?? []) {
-    events.push(
-      ...(yield* endOrphanedNativeSubagent({
-        projection,
-        subagentId: subagent.id,
-        status: "cancelled",
-        now,
-        emitted: events,
-        allocateEventId,
-      })),
-    );
-  }
-  // Native subagent threads have no runs to settle their runless root turns.
-  events.push(
-    ...(yield* endRunlessRootTurns({
-      threadId: projection.thread.id,
-      providerInstanceId: projection.thread.providerInstanceId,
-      projection,
-      status: "cancelled",
-      now,
-      emitted: events,
-      allocateEventId,
-    })),
-  );
   for (const providerThread of projection.providerThreads ?? []) {
     const needsIdle = providerThread.status === "active";
     const needsRosterClear = providerThreadHasPendingBackgroundTasks(providerThread);

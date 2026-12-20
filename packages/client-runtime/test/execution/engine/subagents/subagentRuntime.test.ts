@@ -1,9 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2Subagent,
   OrchestrationV2SubagentWorkflow,
@@ -12,13 +7,9 @@ import * as DateTime from "effect/DateTime";
 
 import {
   deriveWorkflowGroups,
-  isWorkflowScriptMessage,
   projectedSubagentsToRuntime,
-  resolveWorkflowOpening,
-  workflowMemberModelSelection,
 } from "../../../../src/execution/engine/subagents/subagentRuntime.ts";
 import { resolveSubagentMetadata } from "../../../../src/execution/engine/subagents/subagentDisplay.ts";
-import { formatSubagentEffort } from "../../../../src/execution/engine/runtime/threadExecution.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
@@ -87,31 +78,6 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
     expect(settled?.speed).toBe("standard");
     expect(settled?.progress).toBe("Reply with exactly: A1");
     expect(settled?.usage).toEqual({ totalTokens: 71_141, toolUses: 3, durationMs: 1500 });
-    const instanceId = ProviderInstanceId.make("claudeAgent");
-    expect(workflowMemberModelSelection(settled!, instanceId)).toEqual({
-      instanceId,
-      model: "claude-opus-5[1m]",
-      options: [
-        { id: "effort", value: "xhigh" },
-        { id: "fastMode", value: false },
-      ],
-    });
-    expect(workflowMemberModelSelection({ model: null, effort: "xhigh" }, instanceId)).toBe(
-      undefined,
-    );
-    const provider = {
-      driver: ProviderDriverKind.make("claudeAgent"),
-      models: [
-        { slug: "claude-opus-5", name: "Claude Opus 5", isCustom: false, capabilities: null },
-      ],
-    };
-    const modelSelection = workflowMemberModelSelection(settled!, instanceId);
-    const { modelSlug } = resolveSubagentMetadata({
-      model: settled!.model,
-      modelSelection,
-      provider,
-    });
-    expect(formatSubagentEffort({ modelSlug, modelSelection, provider })).toBe("xhigh");
   });
 
   it("names a workflow by the model it runs on when the provider reports none", () => {
@@ -231,104 +197,5 @@ describe("deriveWorkflowGroups over a dynamic workflow", () => {
     expect(groups[0]?.unphasedMembers.map((agent) => agent.title)).toEqual(["alpha:one"]);
     expect(groups[1]?.phases).toEqual([]);
     expect(groups[1]?.unphasedMembers).toEqual([]);
-  });
-});
-
-describe("resolveWorkflowOpening", () => {
-  const SCRIPT = '// probe\nexport const meta = { name: "probe-wf" };\nconst GROUPS = [];';
-  const childThread = {
-    id: ThreadId.make("child"),
-    lineage: {
-      parentThreadId: ThreadId.make("parent"),
-      relationshipToParent: "subagent" as const,
-      rootThreadId: ThreadId.make("parent"),
-    },
-    creationSource: "provider" as const,
-  };
-  const coordinator = (workflow?: OrchestrationV2SubagentWorkflow) => ({
-    ...subagent({
-      title: "Run the alpha workflow",
-      childThreadId: "child",
-      ...(workflow === undefined ? {} : { workflow }),
-    }),
-    driver: ProviderDriverKind.make("claudeAgent"),
-    providerInstanceId: ProviderInstanceId.make("claude"),
-  });
-  const brief = (text: string, workflowScript?: boolean) => ({
-    id: "message-1",
-    role: "user",
-    text,
-    ...(workflowScript === undefined ? {} : { workflowScript }),
-  });
-
-  it("opens a marked thread with the coordinator's plan and members", () => {
-    const opening = resolveWorkflowOpening({
-      thread: childThread,
-      messages: [brief(SCRIPT, true)],
-      parentSubagents: [
-        coordinator({
-          name: "probe-wf",
-          phases: [{ index: 1, title: "Alpha" }],
-          agents: [member({ childThreadId: ThreadId.make("member-1") })],
-        }),
-      ],
-    });
-    expect(opening).toMatchObject({
-      messageId: "message-1",
-      script: SCRIPT,
-      name: "probe-wf",
-      description: "Run the alpha workflow",
-    });
-    expect(
-      opening?.group?.phases.map((phase) => ({
-        title: phase.title,
-        members: phase.members.map((agent) => [agent.title, agent.status, agent.childThreadId]),
-      })),
-    ).toEqual([{ title: "Alpha", members: [["alpha:one", "running", "member-1"]] }]);
-  });
-
-  it("recognizes an unmarked script before the parent loads", () => {
-    const opening = resolveWorkflowOpening({
-      thread: childThread,
-      messages: [brief(SCRIPT)],
-      parentSubagents: null,
-    });
-    expect(opening).toMatchObject({ script: SCRIPT, name: null, group: null });
-  });
-
-  it("leaves an ordinary subagent thread and other threads alone", () => {
-    expect(
-      resolveWorkflowOpening({
-        thread: childThread,
-        messages: [brief("Audit the last five commits.")],
-        parentSubagents: [coordinator()],
-      }),
-    ).toBeNull();
-    expect(
-      resolveWorkflowOpening({
-        thread: {
-          ...childThread,
-          lineage: { ...childThread.lineage, relationshipToParent: null, parentThreadId: null },
-        },
-        messages: [brief(SCRIPT)],
-        parentSubagents: null,
-      }),
-    ).toBeNull();
-    expect(isWorkflowScriptMessage({ role: "user", text: "Explain `export const meta`." })).toBe(
-      false,
-    );
-    expect(isWorkflowScriptMessage({ role: "assistant", text: SCRIPT })).toBe(false);
-    expect(
-      isWorkflowScriptMessage({ role: "user", text: `// a\r// b\u2028/* c\n * d */\r\n${SCRIPT}` }),
-    ).toBe(true);
-    expect(isWorkflowScriptMessage({ role: "user", text: "// export const meta = {}" })).toBe(
-      false,
-    );
-    // Divider comments ahead of ordinary code must reject without catastrophic backtracking.
-    const dividers = `${"/".repeat(40)}\n`.repeat(40);
-    expect(isWorkflowScriptMessage({ role: "user", text: `${dividers}const x = 1;` })).toBe(false);
-    expect(
-      isWorkflowScriptMessage({ role: "user", text: `${"/**/".repeat(200)}const x = 1;` }),
-    ).toBe(false);
   });
 });

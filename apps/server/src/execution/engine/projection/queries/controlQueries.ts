@@ -188,11 +188,6 @@ export function makeControlQueries(deps: {
                     WHERE item.thread_id = ${threadId} AND item.type = 'subagent'
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
-                  OR node.node_id IN (
-                    SELECT subagent_id FROM exodus_runtime_subagents
-                    WHERE thread_id = ${threadId} AND origin = 'provider_native'
-                      AND status IN ('pending', 'running', 'waiting')
-                  )
                 )
               ORDER BY COALESCE(node.started_at, ''), node.node_id ASC
             `,
@@ -201,8 +196,7 @@ export function makeControlQueries(deps: {
               WHERE subagent.thread_id = ${threadId}
                 AND subagent.status IN ('pending', 'starting', 'running', 'waiting')
                 AND (
-                  subagent.origin = 'provider_native'
-                  OR subagent.run_id IN (
+                  subagent.run_id IN (
                     SELECT run_id FROM exodus_runs
                     WHERE thread_id = ${threadId}
                       AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
@@ -268,10 +262,6 @@ export function makeControlQueries(deps: {
                   CROSS JOIN exodus_execution_nodes AS owner
                     ON owner.node_id = owned.owner_node_id
                   WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
-                  UNION
-                  SELECT provider_thread_id FROM exodus_runtime_subagents
-                  WHERE thread_id = ${threadId} AND provider_thread_id IS NOT NULL
-                    AND origin = 'provider_native'
                 )
                 AND (
                   provider_thread.status = 'active'
@@ -289,8 +279,7 @@ export function makeControlQueries(deps: {
                     WHERE item.thread_id = ${threadId}
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
-                  -- A native subagent's item names its own provider thread; the
-                  -- run that waits on it (see awaitingProviderThreadId) is woken.
+                  -- A timeline item without a provider identity falls back to its run.
                   OR provider_thread.provider_thread_id IN (
                     SELECT run.provider_thread_id
                     FROM exodus_timeline_items AS item

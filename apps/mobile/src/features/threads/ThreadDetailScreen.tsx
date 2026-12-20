@@ -73,10 +73,7 @@ import {
   presentPendingBackgroundWork,
   presentProviderGoal,
   resolveSubagentPillSegment,
-  formatModelSelectionEffort,
-  type ProviderSubagentStatus,
 } from "@exodus/client-runtime/execution";
-import { formatModelSlugName, resolveSelectableModel } from "@exodus/shared/model";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@exodus/client-runtime/conversation";
@@ -186,7 +183,8 @@ import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
-import { ProviderSubagentBar } from "./ProviderSubagentBar";
+import { AppText as Text } from "../../components/ui/AppText";
+import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import {
   FLOATING_WORKING_CONTROL_COVERAGE,
@@ -249,8 +247,6 @@ export interface ThreadDetailScreenProps {
   readonly pendingHandoff?: HandoffEndpoints | null;
   readonly activityRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
-  readonly runlessWorkActive?: boolean;
-  readonly providerSubagentStatus?: ProviderSubagentStatus | null;
   readonly extensionStatuses?: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]>;
   readonly isCompacting: boolean;
   /** Set while the next send compacts the thread first. */
@@ -515,7 +511,7 @@ function ThreadDetailBody(
   const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
-  const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const isReadOnlyThread = isProviderNativeSubagentThread(props.selectedThread.source);
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -916,7 +912,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!isReadOnlyThread && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1180,19 +1176,6 @@ function ThreadDetailBody(
       : isSplitLayout
         ? CHAT_CONTENT_MAX_WIDTH
         : undefined;
-  const providerSubagentProvider = props.serverConfig?.providers.find(
-    (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
-  );
-  const providerSubagentModelSlug = providerSubagentProvider
-    ? resolveSelectableModel(
-        providerSubagentProvider.driver,
-        props.selectedThread.modelSelection.model,
-        providerSubagentProvider.models,
-      )
-    : null;
-  const providerSubagentCatalogModel = providerSubagentProvider?.models.find(
-    (model) => model.slug === providerSubagentModelSlug,
-  );
   const workspaceContentWidth = useWorkspaceContentWidth();
   // Clearing animated width can retain the unfolded width after Android resumes folded.
   const composerWidthStyle = useAnimatedStyle(() =>
@@ -1351,7 +1334,7 @@ function ThreadDetailBody(
 
   const canCiteAssistantText =
     props.composerDraftKey !== null &&
-    !isProviderSubagent &&
+    !isReadOnlyThread &&
     !composerSlotHidden &&
     !props.isSavingQueuedEdit &&
     !props.draftMode?.interactionLocked &&
@@ -1485,18 +1468,15 @@ function ThreadDetailBody(
                   }
                   queuedMessages={props.queuedMessages}
                   dispatchingMessageId={props.dispatchingMessageId}
-                  // A native subagent has no composer to edit a pending message in;
+                  // A read-only thread has no composer to edit a pending message in;
                   // Cancel on the edit banner would discard it.
                   onEditPendingMessage={
-                    isProviderSubagent || pendingMessageEditBlocked
-                      ? null
-                      : handleEditPendingMessage
+                    isReadOnlyThread || pendingMessageEditBlocked ? null : handleEditPendingMessage
                   }
                   contentPresentation={props.contentPresentation}
                   threadTitle={props.selectedThread.title}
                   latestRun={props.activityRun}
                   activeWorkStartedAt={props.activeWorkStartedAt}
-                  runlessWorkActive={props.runlessWorkActive ?? false}
                   listRef={listRef}
                   freeze={freeze}
                   anchorMessageId={anchorMessageId}
@@ -1786,7 +1766,7 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {isReadOnlyThread ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{
@@ -1795,28 +1775,11 @@ function ThreadDetailBody(
                         paddingBottom: composerBottomInset + 6,
                       }}
                     >
-                      <ProviderSubagentBar
-                        provider={providerSubagentProvider ?? null}
-                        modelLabel={
-                          providerSubagentCatalogModel?.name ??
-                          formatModelSlugName(props.selectedThread.modelSelection.model)
-                        }
-                        effortLabel={formatModelSelectionEffort(
-                          props.selectedThread.modelSelection,
-                          providerSubagentProvider?.models,
-                          reportedModelSelection,
-                        )}
-                        status={props.providerSubagentStatus ?? null}
-                        onOpenParent={
-                          props.selectedThread.lineage.parentThreadId === null
-                            ? null
-                            : () =>
-                                openLinkedThread({
-                                  environmentId: String(props.environmentId),
-                                  threadId: String(props.selectedThread.lineage.parentThreadId),
-                                })
-                        }
-                      />
+                      <ReadOnlyComposerBar>
+                        <Text className="flex-1 font-sans text-sm text-foreground-secondary">
+                          {gt("This thread is read-only.")}
+                        </Text>
+                      </ReadOnlyComposerBar>
                     </View>
                   ) : (
                     <>

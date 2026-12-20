@@ -11,6 +11,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Deferred from "effect/Deferred";
+import { vi } from "vite-plus/test";
+import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import { restartContinuationEffectId } from "../../../../src/execution/outbox/effectRequests.ts";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -43,61 +49,125 @@ const threadManagement = ThreadManagementService.layer.pipe(
   Layer.provideMerge(database),
 );
 
+const createWaitRun = Effect.fn("test.createWaitRun")(function* (status: "running" | "cancelled") {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const sink = yield* EventSinkV2;
+  const outbox = yield* EffectOutbox.ExecutionOutbox;
+  const service = yield* ThreadManagementService.ThreadManagementService;
+  const projectId = ProjectId.make("project:wait-continuation");
+  const threadId = ThreadId.make("thread:wait-continuation");
+  const runId = RunId.make("run:wait-continuation");
+  const commandId = CommandId.make("command:wait-continuation");
+  const instanceId = ProviderInstanceId.make("pi");
+  const modelSelection = { instanceId, model: "test-model" };
+  const now = yield* DateTime.now;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId,
+    projectId,
+    threadId,
+    title: "Waiting for continuation",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const run: OrchestrationV2Run = {
+    id: runId,
+    threadId,
+    ordinal: 1,
+    providerInstanceId: instanceId,
+    modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("message:wait-continuation"),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status,
+    requestedAt: now,
+    startedAt: null,
+    completedAt: status === "cancelled" ? now : null,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make("wait-continuation:run"),
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: run,
+      },
+    ],
+  });
+  const wait = service.waitForThread({ projectId, threadId, runId, timeoutMs: 60_000 });
+  const effectId = restartContinuationEffectId(runId);
+  return { run, runId, effectId, threadId, commandId, sink, outbox, wait };
+});
+
+it.effect.each(["before", "after"] as const)(
+  "wakes without another thread event when a restart requested %s subscription is declined",
+  (cut) =>
+    Effect.gen(function* () {
+      const { run, runId, effectId, threadId, commandId, sink, outbox, wait } =
+        yield* createWaitRun("running");
+      const now = yield* DateTime.now;
+      const interrupt = sink.writeWithEffects({
+        events: [
+          {
+            id: EventId.make("wait-continuation:interrupted"),
+            type: "run.updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...run, status: "cancelled", completedAt: now },
+          },
+        ],
+        effects: [
+          {
+            id: effectId,
+            commandId,
+            threadId,
+            request: { type: "provider-runtime.continue", sourceRunId: runId },
+          },
+        ],
+      });
+      const subscribed = yield* Deferred.make<void>();
+      const waiting = yield* Deferred.make<string>();
+      const stream = sink.stream;
+      const awaitSettled = outbox.awaitSettled;
+      vi.spyOn(sink, "stream").mockImplementation((input) => {
+        if (input?.eventType === "run.updated") Deferred.doneUnsafe(subscribed, Effect.void);
+        return stream(input);
+      });
+      vi.spyOn(outbox, "awaitSettled").mockImplementation((id) =>
+        Deferred.succeed(waiting, id).pipe(Effect.andThen(awaitSettled(id))),
+      );
+      if (cut === "before") yield* interrupt;
+      const waiter = yield* wait.pipe(Effect.forkChild);
+      yield* Deferred.await(subscribed);
+      if (cut === "after") yield* interrupt;
+      expect(yield* Deferred.await(waiting)).toBe(effectId);
+      expect(waiter.pollUnsafe()).toBeUndefined();
+      const workerId = "declined-continuation";
+      expect(yield* outbox.claimNext({ workerId })).toMatchObject({ value: { id: effectId } });
+      expect(yield* outbox.succeed({ effectId, workerId })).toBe(true);
+      expect(yield* Fiber.join(waiter)).toMatchObject({
+        timedOut: false,
+        run: { id: runId, status: "cancelled" },
+      });
+    }).pipe(Effect.provide(threadManagement)),
+);
+
 it.effect("reports a wait error when the outbox cannot decode a restart continuation", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const outbox = yield* EffectOutbox.ExecutionOutbox;
-    const service = yield* ThreadManagementService.ThreadManagementService;
+    const { runId, effectId, threadId, commandId, outbox, wait } =
+      yield* createWaitRun("cancelled");
     const sql = yield* SqlClient.SqlClient;
-    const projectId = ProjectId.make("project:wait-continuation");
-    const threadId = ThreadId.make("thread:wait-continuation");
-    const runId = RunId.make("run:wait-continuation");
-    const commandId = CommandId.make("command:wait-continuation");
-    const instanceId = ProviderInstanceId.make("pi");
-    const modelSelection = { instanceId, model: "test-model" };
-    const now = yield* DateTime.now;
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      commandId,
-      projectId,
-      threadId,
-      title: "Waiting for continuation",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    });
-    yield* projections.apply({
-      id: EventId.make("wait-continuation:run"),
-      type: "run.created",
-      threadId,
-      occurredAt: now,
-      payload: {
-        id: runId,
-        threadId,
-        ordinal: 1,
-        providerInstanceId: instanceId,
-        modelSelection,
-        providerThreadId: null,
-        userMessageId: MessageId.make("message:wait-continuation"),
-        rootNodeId: null,
-        activeAttemptId: null,
-        status: "cancelled",
-        requestedAt: now,
-        startedAt: null,
-        completedAt: now,
-        checkpointId: null,
-        contextHandoffId: null,
-      },
-    });
-    const wait = service.waitForThread({ projectId, threadId, runId, timeoutMs: 1_000 });
     expect(yield* wait).toMatchObject({ timedOut: false, run: { id: runId, status: "cancelled" } });
 
-    const effectId = `effect:restart-continuation:${runId}`;
     yield* outbox.enqueue([
       { id: effectId, commandId, threadId, request: { type: "terminal.cleanup" } },
     ]);
@@ -110,10 +180,7 @@ it.effect("reports a wait error when the outbox cannot decode a restart continua
     expect(error).toMatchObject({
       _tag: "ThreadManagementProjectionLoadError",
       threadId,
-      cause: {
-        _tag: "OrchestratorProjectionError",
-        cause: { _tag: "EffectOutboxError", effectId },
-      },
+      cause: { _tag: "EffectOutboxError", effectId },
     });
   }).pipe(Effect.provide(threadManagement)),
 );

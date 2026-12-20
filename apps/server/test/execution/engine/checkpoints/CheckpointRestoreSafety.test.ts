@@ -314,12 +314,7 @@ it.effect.each([
 
 it.effect.each([
   { name: "completed child", isolated: true },
-  { name: "completed native child", isolated: true },
-  { name: "native child with running tool", isolated: false },
-  { name: "native child with provider background task", isolated: false },
-  { name: "native child with parent background task", isolated: false },
-  { name: "native child with another provider parent task", isolated: true },
-  { name: "native child grandchild with root background task", isolated: false },
+  { name: "idle child without a run", isolated: false },
   { name: "missing task record", isolated: false },
   { name: "task belongs to another child", isolated: false },
   { name: "completed child with pending task", isolated: false },
@@ -345,22 +340,22 @@ it.effect.each([
       worktreePath,
       activeRunId: name === "running child" ? "child-run" : null,
       activityRunStatus: null,
-      latestRunId: name.includes("native child") ? null : "child-run",
-      creationSource: name.includes("native child") ? "provider" : "user",
+      latestRunId: name === "idle child without a run" ? null : "child-run",
+      creationSource: "user",
       forkedFrom: { type: "node", nodeId: "child-task" },
-      status: name.includes("native child")
-        ? "idle"
-        : name === "running child"
-          ? "running"
-          : name === "failed child"
-            ? "failed"
-            : "completed",
+      status:
+        name === "idle child without a run"
+          ? "idle"
+          : name === "running child"
+            ? "running"
+            : name === "failed child"
+              ? "failed"
+              : "completed",
       pendingRuntimeRequest: null,
       pendingBackgroundTasks: [],
       lineage: {
         parentThreadId:
           name === "completed grandchild" ||
-          name === "native child grandchild with root background task" ||
           name === "grandchild through fork" ||
           name === "cyclic ancestry"
             ? ancestorId
@@ -383,7 +378,6 @@ it.effect.each([
     };
     const children =
       name === "completed grandchild" ||
-      name === "native child grandchild with root background task" ||
       name === "grandchild through fork" ||
       name === "cyclic ancestry"
         ? [child, ancestor]
@@ -403,31 +397,9 @@ it.effect.each([
       getThreadRecords: (
         _threadId: unknown,
         _fields: readonly string[],
-        filter: { subagentIds?: string[]; turnItemStatuses?: string[] } = {},
+        filter: { subagentIds?: string[] } = {},
       ) =>
         Effect.succeed({
-          providerThreads:
-            _threadId === parentId &&
-            (name.includes("parent") ||
-              name === "native child grandchild with root background task") &&
-            name.includes("native child")
-              ? [
-                  {
-                    providerInstanceId:
-                      name === "native child with another provider parent task"
-                        ? "other-provider"
-                        : "claude",
-                    status: "idle",
-                    pendingBackgroundTasks: [{ taskId: "background", kind: "command" }],
-                  },
-                ]
-              : name === "native child with provider background task"
-                ? [{ status: "idle", pendingBackgroundTasks: [{ taskId: "background" }] }]
-                : [],
-          turnItems:
-            filter.turnItemStatuses !== undefined && name === "native child with running tool"
-              ? [{ type: "command_execution", status: "running" }]
-              : [],
           subagents:
             name === "missing task record"
               ? []
@@ -435,14 +407,13 @@ it.effect.each([
                   {
                     id: filter.subagentIds?.[0],
                     providerInstanceId: "claude",
-                    nativeTaskRef: { nativeId: "native-task" },
                     childThreadId:
                       name === "task belongs to another child"
                         ? "another-child"
                         : filter.subagentIds?.[0] === "ancestor-task"
                           ? ancestorId
                           : childId,
-                    origin: name.includes("native child") ? "provider_native" : "app_owned",
+                    origin: "app_owned",
                     status: name === "completed child with pending task" ? "running" : "completed",
                   },
                 ],

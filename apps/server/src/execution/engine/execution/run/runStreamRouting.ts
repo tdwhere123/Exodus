@@ -10,7 +10,6 @@ import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
-import { committedChildUpdates, detachChildProjection } from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
@@ -29,12 +28,9 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   routeIdentity,
   eventRouting,
   rootRunFinalized,
-  activeChildSubagents,
-  activeBackgroundTurnItems,
-  openRunOwnedSubagents,
   assistantStreaming,
   finalizeRootRun,
-  trackChildLifecycle,
+  trackBackgroundToolLifecycle,
   streamState,
   input,
 }: Pick<
@@ -55,18 +51,15 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     | "routeIdentity"
     | "eventRouting"
     | "rootRunFinalized"
-    | "activeChildSubagents"
-    | "activeBackgroundTurnItems"
-    | "openRunOwnedSubagents"
     | "assistantStreaming"
     | "finalizeRootRun"
-    | "trackChildLifecycle"
+    | "trackBackgroundToolLifecycle"
     | "streamState"
   > & { readonly input: RunExecutionServiceV2StartRootRunInput }) {
   // Held text writes nothing, so its item would take a position only
   // when finally written, behind every item that began after it.
   const reservedHeldTurnItemIds = new Set<TurnItemId>();
-  // Ends once the root turn and the children it drives settle. Background commands such
+  // Ends once the root turn settles. Background commands such
   // as a dev server keep this consumer alive afterwards and must not pin preview focus.
   const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
   // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
@@ -81,30 +74,6 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     )
       return { event, accepted: false };
     yield* Ref.set(eventRouting, routing);
-    if (
-      event.type === "subagent.updated" &&
-      event.subagent.childThreadId !== null &&
-      previous.ownedThreadIds.has(event.subagent.childThreadId) &&
-      !routing.ownedThreadIds.has(event.subagent.childThreadId)
-    ) {
-      const moved = event.subagent;
-      const detached = yield* Ref.modify(openRunOwnedSubagents, (current) =>
-        detachChildProjection(current, moved),
-      );
-      yield* Ref.update(
-        activeChildSubagents,
-        (current) =>
-          new Map(
-            [...current].filter(
-              ([id, threadId]) => !detached.subagentIds.has(id) && threadId !== moved.childThreadId,
-            ),
-          ),
-      );
-      yield* Ref.update(
-        activeBackgroundTurnItems,
-        (current) => new Set([...current].filter((id) => !detached.itemIds.has(id))),
-      );
-    }
     return { event, accepted };
   });
   // Per-event ingestion avoids adding a span for every provider snapshot.
@@ -150,8 +119,14 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         yield* Ref.set(latestProviderThread, committed.payload);
       }
     }
-    for (const update of committedChildUpdates(deliveredEvent, storedEvents)) {
-      yield* trackChildLifecycle(update, true);
+    for (const { event: committed } of storedEvents) {
+      if (committed.type === "turn-item.updated") {
+        yield* trackBackgroundToolLifecycle({
+          type: "turn_item.updated",
+          driver: deliveredEvent.driver,
+          turnItem: committed.payload,
+        });
+      }
     }
     return storedEvents.length;
   });
@@ -199,13 +174,12 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     if (streamState.idleFlushClosed) return;
     const rootSettled = yield* Ref.get(rootRunFinalized);
     for (const event of assistantStreaming.takeIdleFlushes(now)) {
-      // Settling the root run closed its messages; only children may still stream.
+      // Settling the root run closed its messages.
       if (rootSettled && streamedThreadId(event) === input.run.threadId) continue;
-      // The held text's child may have been handed to another run since it arrived.
       if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0]) continue;
       // A failed write fails ingestion like any provider write.
       yield* ingestDelivered(event, event);
-      yield* trackChildLifecycle(event, true);
+      yield* trackBackgroundToolLifecycle(event);
     }
     yield* scheduleIdleFlush;
   });
@@ -273,7 +247,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       yield* Ref.set(terminalEvent, event);
       yield* finalizeRootRun(event);
     }
-    yield* trackChildLifecycle(event, deliveredEvent !== null);
+    yield* trackBackgroundToolLifecycle(event);
     yield* scheduleIdleFlush;
   });
   return {

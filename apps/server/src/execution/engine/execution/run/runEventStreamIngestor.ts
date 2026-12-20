@@ -17,7 +17,7 @@ import {
   makeProviderFailure,
 } from "@exodus/provider-core/server/failure";
 import { userFacingDatabaseErrorMessage } from "../../policy/messages/UserFacingErrors.ts";
-import { type ProviderSettledEvent, isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
+import { type ProviderSettledEvent, isTerminalProviderTurnStatus } from "./runSettlement.ts";
 import {
   isProviderEventStreamError,
   RunExecutionIngestError,
@@ -41,7 +41,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
   eventSubscription,
   eventRouting,
   rootRunFinalized,
-  openRunOwnedSubagents,
   workspaceHandedOff,
   finalizeRootRun,
   loadLostRootToolCalls,
@@ -70,7 +69,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
     | "eventSubscription"
     | "eventRouting"
     | "rootRunFinalized"
-    | "openRunOwnedSubagents"
     | "workspaceHandedOff"
     | "finalizeRootRun"
     | "loadLostRootToolCalls"
@@ -235,7 +233,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
                     )
                 : null;
             const latestItemOrdinal = yield* Ref.get(latestTurnItemOrdinal);
-            const openSubagents = yield* Ref.get(openRunOwnedSubagents);
             const droppedPrompt =
               streamState.promptDropped || rootProviderTurn?.promptDropped === true;
             const recoveredHandoffs =
@@ -261,7 +258,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
               checkpointScope: input.checkpointScope,
               providerThread,
               attempt: input.attempt,
-              openRunOwnedSubagents: openSubagents,
               ...(abandonedProviderTurn === null ? {} : { abandonedProviderTurn }),
               ...(recoveredHandoffs === undefined ? {} : { restoredHandoffs: recoveredHandoffs }),
               lostToolCalls,

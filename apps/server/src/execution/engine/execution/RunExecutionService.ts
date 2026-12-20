@@ -26,7 +26,7 @@ import {
 } from "./run/runExecutionTypes.ts";
 import { captureRunExecutionDependencies } from "./run/runExecutionDependencies.ts";
 import { makeRunTerminalEvents } from "./run/runTerminalEvents.ts";
-import type { ProviderSettledEvent } from "./childRunLifecycle.ts";
+import type { ProviderSettledEvent } from "./run/runSettlement.ts";
 import { initializeRunStream } from "./run/runStreamLifecycle.ts";
 import { makeRunStreamRouting } from "./run/runStreamRouting.ts";
 import { startRunEventStream } from "./run/runEventStreamIngestor.ts";
@@ -43,16 +43,9 @@ export {
   type ProviderEventRouteIdentity,
   type InheritedBackgroundTurnItemRoute,
   selectInheritedBackgroundTurnItems,
-  canRouteRelatedSubagent,
   makeProviderEventRoutingState,
   routeProviderEvent,
 } from "./providerEventRouting.ts";
-export {
-  type UnsettledWork,
-  cascadeTerminalizeRunOwnedSubagents,
-  USER_STOP_REASON,
-  makeInterruptResultTurnItem,
-} from "./childRunLifecycle.ts";
 
 export class RunExecutionServiceV2 extends Context.Service<
   RunExecutionServiceV2,
@@ -180,7 +173,7 @@ export const layer: Layer.Layer<
           failedProviderTurnId,
           makeFailedTerminalEvent,
         });
-        const { latestTurnItemOrdinal, latestProviderThread, openRunOwnedSubagents } = stream;
+        const { latestTurnItemOrdinal, latestProviderThread } = stream;
 
         // A provider turn is a sign that the session is still alive. Keep
         // its already-issued MCP credential valid even when the agent goes
@@ -225,27 +218,22 @@ export const layer: Layer.Layer<
               Effect.flatMap((providerThread) =>
                 Ref.get(latestTurnItemOrdinal).pipe(
                   Effect.flatMap((latestItemOrdinal) =>
-                    Ref.get(openRunOwnedSubagents).pipe(
-                      Effect.flatMap((openSubagents) =>
-                        writeFinalRunEvents({
-                          run: input.run,
-                          rootNode: input.rootNode,
-                          checkpointScope: input.checkpointScope,
-                          providerThread,
-                          attempt: input.attempt,
-                          openRunOwnedSubagents: openSubagents,
-                          terminal: makeFailedTerminalEvent(
-                            makeProviderFailure({
-                              cause: Cause.squash(cause),
-                              class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-                            }),
-                            latestItemOrdinal + 1,
-                          ),
-                          failureItemPersisted: false,
-                          refreshAfterTurn,
+                    writeFinalRunEvents({
+                      run: input.run,
+                      rootNode: input.rootNode,
+                      checkpointScope: input.checkpointScope,
+                      providerThread,
+                      attempt: input.attempt,
+                      terminal: makeFailedTerminalEvent(
+                        makeProviderFailure({
+                          cause: Cause.squash(cause),
+                          class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
                         }),
+                        latestItemOrdinal + 1,
                       ),
-                    ),
+                      failureItemPersisted: false,
+                      refreshAfterTurn,
+                    }),
                   ),
                 ),
               ),

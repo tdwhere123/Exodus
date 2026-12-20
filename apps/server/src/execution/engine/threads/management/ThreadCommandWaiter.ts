@@ -12,6 +12,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
+import type { ExecutionOutbox } from "../../../outbox/EffectOutbox.ts";
+import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
@@ -101,16 +103,36 @@ const withAssembledWait =
   (input) =>
     waitForThread(input).pipe(Effect.flatMap((result) => assembleThreadWait(deps, input, result)));
 
-const waitWakeEventTypes = (untilOutput: boolean, untilDelegatedWorkSettled: boolean) =>
-  [
+function waitWakeEvents(
+  sink: Pick<EventSinkV2Shape, "stream">,
+  input: ThreadManagementWaitInput,
+  runId: OrchestrationV2Run["id"],
+  afterSequence: number,
+) {
+  const types = [
     "run.updated",
     "thread.deleted",
-    ...(untilOutput ? (["run.output-submitted"] as const) : []),
+    ...(input.untilOutput ? (["run.output-submitted"] as const) : []),
     // Delegated work may settle when its task, delivery, or provider background state changes.
-    ...(untilDelegatedWorkSettled
+    ...(input.untilDelegatedWorkSettled
       ? (["subagent.updated", "provider-thread.updated"] as const)
       : []),
   ] as const;
+  return Stream.mergeAll(
+    types.map((eventType) =>
+      sink.stream({ threadId: input.threadId, afterSequence, eventType, bounded: true }),
+    ),
+    { concurrency: "unbounded" },
+  ).pipe(
+    Stream.filter(
+      ({ event }) =>
+        input.untilDelegatedWorkSettled === true ||
+        event.type !== "run.updated" ||
+        event.payload.id === runId ||
+        event.payload.restartContinuationOfRunId !== undefined,
+    ),
+  );
+}
 
 export const makeThreadCommandWaiter = ({
   getThreadRecords,
@@ -119,6 +141,7 @@ export const makeThreadCommandWaiter = ({
   dispatch,
   orchestrator,
   eventSink,
+  outbox,
   layerScope,
 }: {
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
@@ -127,11 +150,9 @@ export const makeThreadCommandWaiter = ({
   readonly getThreadShell: ThreadManagementServiceShape["getThreadShell"];
   readonly orchestrator: Pick<
     Orchestrator.OrchestratorV2["Service"],
-    | "dispatch"
-    | "restartContinuationPending"
-    | "delegatedTaskResultPending"
-    | "awaitRestartContinuation"
+    "dispatch" | "delegatedTaskResultPending"
   >;
+  readonly outbox: Pick<ExecutionOutbox["Service"], "isUnsettled" | "awaitSettled">;
   readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly layerScope: Scope.Scope;
 }) => {
@@ -177,7 +198,9 @@ export const makeThreadCommandWaiter = ({
       const run = latestRestartContinuation(runs, current);
       const pending =
         isTerminalRunStatus(run.status) &&
-        (yield* orchestrator.restartContinuationPending(run).pipe(Effect.mapError(loadError)));
+        (yield* outbox
+          .isUnsettled(restartContinuationEffectId(run.id))
+          .pipe(Effect.mapError(loadError)));
       const owesOutput =
         input.untilOutput === true &&
         run.status === "completed" &&
@@ -224,38 +247,30 @@ export const makeThreadCommandWaiter = ({
     });
     const initial = yield* evaluate(target.runs);
     if (initial.settled) return settledResult(initial);
-    // A declined continuation records no event, so its effect settling wakes
-    // the wait too.
-    const wait = Stream.merge(
-      Stream.mergeAll(
-        waitWakeEventTypes(input.untilOutput === true, untilDelegatedWorkSettled).map((eventType) =>
-          eventSink.stream({
-            threadId: input.threadId,
-            afterSequence,
-            eventType,
-            bounded: true,
-          }),
-        ),
-        { concurrency: "unbounded" },
-      ).pipe(
-        Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
-        Stream.filter(
-          (stored) =>
-            untilDelegatedWorkSettled ||
-            stored.event.type !== "run.updated" ||
-            stored.event.payload.id === selectedRun.id ||
-            stored.event.payload.restartContinuationOfRunId !== undefined,
-        ),
-      ),
-      initial.pending
-        ? Stream.fromEffect(orchestrator.awaitRestartContinuation(initial.run))
-        : Stream.empty,
-    ).pipe(
-      Stream.mapEffect(() =>
-        getProjectThreadRecords(input, ["runs"]).pipe(
-          Effect.flatMap((current) => evaluate(current.runs)),
-        ),
-      ),
+    const reload = () =>
+      getProjectThreadRecords(input, ["runs"]).pipe(
+        Effect.flatMap((current) => evaluate(current.runs)),
+      );
+    // A cut can arrive after subscription. Follow the current run's outbox
+    // settlement even if declining its continuation produces no thread event.
+    const followContinuation = Effect.fn("ThreadManagementService.followContinuation")(function* (
+      current: typeof initial,
+    ) {
+      while (current.pending) {
+        yield* outbox
+          .awaitSettled(restartContinuationEffectId(current.run.id))
+          .pipe(Effect.mapError(loadError));
+        current = yield* reload();
+      }
+      return current;
+    });
+    const updates = waitWakeEvents(eventSink, input, selectedRun.id, afterSequence).pipe(
+      Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
+      Stream.mapEffect(reload),
+    );
+    const wait = Stream.make(initial).pipe(
+      Stream.concat(updates),
+      Stream.switchMap((current) => Stream.fromEffect(followContinuation(current))),
       Stream.filter((current) => current.settled),
       Stream.runHead,
       Effect.timeoutOption(Duration.millis(Math.max(1, input.timeoutMs))),

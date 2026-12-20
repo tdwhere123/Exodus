@@ -322,13 +322,13 @@ it.effect(
       messages: [],
       turnItems: [
         {
-          id: TurnItemId.make("turn_item_switch_note_subagent"),
+          id: TurnItemId.make("turn_item_switch_note_command"),
           runId: claudeRunId,
           nodeId: null,
           providerThreadId: claudeThreadId,
           nativeItemRef: null,
-          type: "subagent",
-          title: "Background subagent",
+          type: "command_execution",
+          title: "Background command",
           status: "running",
         },
       ],
@@ -369,7 +369,7 @@ it.effect(
           runId: entry.runId,
           kinds: entry.restartCancelledBackgroundWork.map((work) => work.kind),
         })),
-        [{ runId: claudeRunId, kinds: ["subagent", "task"] }],
+        [{ runId: claudeRunId, kinds: ["shell", "task"] }],
       );
     }).pipe(Effect.provide(layer));
   },
@@ -979,97 +979,6 @@ it.effect(
   },
 );
 
-it.effect("cancels workflow members and child roots without run ids after restart", () => {
-  const parentThreadId = ThreadId.make("thread_recovery_workflow_members");
-  const childThreadId = ThreadId.make("thread_recovery_workflow_member_child");
-  const memberId = NodeId.make("node_recovery_workflow_member");
-  const childRootId = NodeId.make("node_recovery_workflow_member_root");
-  const providerInstanceId = ProviderInstanceId.make("claudeAgent");
-  const driver = ProviderDriverKind.make("claudeAgent");
-  const member = {
-    id: memberId,
-    threadId: parentThreadId,
-    runId: null,
-    origin: "provider_native",
-    status: "running",
-    driver,
-    providerInstanceId,
-  };
-  const parentProjection = {
-    thread: { id: parentThreadId, providerInstanceId },
-    runs: [],
-    attempts: [],
-    nodes: [
-      { id: memberId, threadId: parentThreadId, runId: null, kind: "subagent", status: "running" },
-    ],
-    subagents: [member],
-    runtimeRequests: [],
-    providerSessions: [],
-    providerThreads: [],
-    providerTurns: [],
-    messages: [],
-    turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
-  const childProjection = {
-    ...parentProjection,
-    thread: { id: childThreadId, providerInstanceId },
-    nodes: [
-      {
-        id: childRootId,
-        threadId: childThreadId,
-        runId: null,
-        kind: "root_turn",
-        status: "running",
-      },
-    ],
-    subagents: [],
-  } as unknown as OrchestrationV2ThreadProjection;
-  const committed: Array<Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0]> = [];
-  const layer = ProviderRuntimeRecovery.layer.pipe(
-    Layer.provide(ServerSettings.layerTest()),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getRecoveryThreadIds: () => Effect.succeed([parentThreadId, childThreadId]),
-          getRuntimeRecoveryProjection: (threadId) =>
-            Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection),
-        }),
-        Layer.mock(EventSink.EventSinkV2)({
-          commitCommand: (input) => {
-            committed.push(input);
-            return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
-          },
-        }),
-        IdAllocator.layer,
-        Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
-          runRecoveryOnce: Effect.succeed(false),
-        }),
-        Layer.mock(EffectOutbox.ExecutionOutbox)({
-          reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
-        }),
-      ),
-    ),
-  );
-
-  return Effect.gen(function* () {
-    yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
-    assert.deepEqual(
-      committed.flatMap((command) =>
-        command.events.map((event) => [
-          command.threadId,
-          event.type,
-          "status" in event.payload ? event.payload.status : null,
-        ]),
-      ),
-      [
-        [parentThreadId, "subagent.updated", "cancelled"],
-        [parentThreadId, "node.updated", "cancelled"],
-        [childThreadId, "node.updated", "cancelled"],
-      ],
-    );
-  }).pipe(Effect.provide(layer));
-});
-
 it.effect(
   "clears persisted pendingBackgroundTasks and terminalizes stale background items on settled runs",
   () => {
@@ -1089,10 +998,11 @@ it.effect(
     const settledStaleItemId = TurnItemId.make("turn_item_recovery_background_stale");
     const activeRunItemId = TurnItemId.make("turn_item_recovery_background_active");
     const nullRunCommandItemId = TurnItemId.make("turn_item_recovery_background_null_run");
-    const nullRunSubagentItemId = TurnItemId.make("turn_item_recovery_background_null_subagent");
+    const nullRunToolItemId = TurnItemId.make("turn_item_recovery_background_null_tool");
     const claudeInstanceId = ProviderInstanceId.make("claude");
     const secondaryInstanceId = ProviderInstanceId.make("claude-secondary");
-    const subagentInstanceId = ProviderInstanceId.make("claude-subagent");
+    const toolInstanceId = ProviderInstanceId.make("claude-tool");
+    const toolThreadId = ProviderThreadId.make("thread:recovery-background-tool");
     let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
       null;
     const projection = {
@@ -1126,6 +1036,13 @@ it.effect(
           id: secondaryProviderThreadId,
           driver: ProviderDriverKind.make("claude"),
           providerInstanceId: secondaryInstanceId,
+          status: "idle",
+          pendingBackgroundTasks: [],
+        },
+        {
+          id: toolThreadId,
+          driver: ProviderDriverKind.make("claude"),
+          providerInstanceId: toolInstanceId,
           status: "idle",
           pendingBackgroundTasks: [],
         },
@@ -1181,13 +1098,12 @@ it.effect(
           status: "running",
         },
         {
-          id: nullRunSubagentItemId,
+          id: nullRunToolItemId,
           runId: null,
           nodeId: null,
-          providerThreadId: secondaryProviderThreadId,
-          type: "subagent",
+          providerThreadId: toolThreadId,
+          type: "dynamic_tool",
           status: "running",
-          providerInstanceId: subagentInstanceId,
         },
       ],
     } as unknown as OrchestrationV2ThreadProjection;
@@ -1232,7 +1148,7 @@ it.effect(
         turnItemCancels
           .map((event) => event.type === "turn-item.updated" && event.payload.id)
           .sort(),
-        [activeRunItemId, nullRunCommandItemId, nullRunSubagentItemId, settledStaleItemId].sort(),
+        [activeRunItemId, nullRunCommandItemId, nullRunToolItemId, settledStaleItemId].sort(),
       );
 
       const cancelById = (id: TurnItemId) =>
@@ -1241,8 +1157,8 @@ it.effect(
         );
       assert.equal(cancelById(nullRunCommandItemId)?.providerInstanceId, secondaryInstanceId);
 
-      assert.notEqual(subagentInstanceId, secondaryInstanceId);
-      assert.equal(cancelById(nullRunSubagentItemId)?.providerInstanceId, subagentInstanceId);
+      assert.notEqual(toolInstanceId, secondaryInstanceId);
+      assert.equal(cancelById(nullRunToolItemId)?.providerInstanceId, toolInstanceId);
 
       assert.equal(cancelById(settledStaleItemId)?.providerInstanceId, claudeInstanceId);
 
@@ -1401,152 +1317,6 @@ it.effect(
   },
 );
 
-it.effect(
-  "terminalizes the linked subagent and node for a stale subagent item on a settled run",
-  () => {
-    const threadId = ThreadId.make("thread_recovery_subagent");
-    const settledRunId = RunId.make("run_recovery_subagent_settled");
-    const providerThreadId = ProviderThreadId.make("provider_thread_recovery_subagent");
-    const staleSubagentNodeId = NodeId.make("node_recovery_subagent_stale");
-    const doneSubagentNodeId = NodeId.make("node_recovery_subagent_done");
-    const staleItemId = TurnItemId.make("turn_item_recovery_subagent_stale");
-    const doneItemId = TurnItemId.make("turn_item_recovery_subagent_done");
-    const claudeInstanceId = ProviderInstanceId.make("claude");
-    let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
-      null;
-    const projection = {
-      thread: { id: threadId },
-      runtimeRequests: [],
-      providerSessions: [],
-      providerThreads: [
-        {
-          id: providerThreadId,
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "idle",
-          pendingBackgroundTasks: [],
-        },
-      ],
-      providerTurns: [],
-
-      runs: [{ id: settledRunId, status: "completed", providerInstanceId: claudeInstanceId }],
-      attempts: [],
-      nodes: [
-        { id: staleSubagentNodeId, runId: settledRunId, status: "running" },
-        { id: doneSubagentNodeId, runId: settledRunId, status: "completed" },
-      ],
-      subagents: [
-        {
-          id: staleSubagentNodeId,
-          runId: settledRunId,
-          origin: "provider_native",
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "running",
-        },
-        {
-          id: doneSubagentNodeId,
-          runId: settledRunId,
-          origin: "provider_native",
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "completed",
-          result: "done",
-        },
-      ],
-      messages: [],
-      turnItems: [
-        {
-          id: staleItemId,
-          runId: settledRunId,
-          nodeId: staleSubagentNodeId,
-          providerThreadId,
-          type: "subagent",
-          status: "running",
-          subagentId: staleSubagentNodeId,
-          providerInstanceId: claudeInstanceId,
-        },
-        {
-          id: doneItemId,
-          runId: settledRunId,
-          nodeId: doneSubagentNodeId,
-          providerThreadId,
-          type: "subagent",
-          status: "completed",
-          subagentId: doneSubagentNodeId,
-          providerInstanceId: claudeInstanceId,
-        },
-      ],
-    } as unknown as OrchestrationV2ThreadProjection;
-    const layer = ProviderRuntimeRecovery.layer.pipe(
-      Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getRecoveryThreadIds: () => Effect.succeed([threadId]),
-            getRuntimeRecoveryProjection: () => Effect.succeed(projection),
-          }),
-          Layer.mock(EventSink.EventSinkV2)({
-            commitCommand: (input) => {
-              committedInput = input;
-              return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
-            },
-          }),
-          IdAllocator.layer,
-          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
-            runRecoveryOnce: Effect.succeed(false),
-          }),
-          Layer.mock(EffectOutbox.ExecutionOutbox)({
-            listByCommandId: () => Effect.succeed([]),
-            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
-          }),
-        ),
-      ),
-    );
-
-    return Effect.gen(function* () {
-      yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
-      const events = committedInput?.events ?? [];
-
-      const turnItemCancels = events.filter(
-        (event) => event.type === "turn-item.updated" && event.payload.status === "cancelled",
-      );
-      assert.equal(turnItemCancels.length, 1);
-
-      const subagentCancels = events.filter((event) => event.type === "subagent.updated");
-      assert.equal(subagentCancels.length, 1);
-      const subagentCancel = subagentCancels[0];
-      assert.equal(
-        subagentCancel?.type === "subagent.updated" ? subagentCancel.payload.id : null,
-        staleSubagentNodeId,
-      );
-      assert.equal(
-        subagentCancel?.type === "subagent.updated" ? subagentCancel.payload.status : null,
-        "cancelled",
-      );
-
-      const nodeCancels = events.filter((event) => event.type === "node.updated");
-      assert.equal(nodeCancels.length, 1);
-      const nodeCancel = nodeCancels[0];
-      assert.equal(
-        nodeCancel?.type === "node.updated" ? nodeCancel.payload.id : null,
-        staleSubagentNodeId,
-      );
-
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "subagent.updated" && event.payload.id === doneSubagentNodeId,
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "node.updated" && event.payload.id === doneSubagentNodeId,
-        ),
-      );
-    }).pipe(Effect.provide(layer));
-  },
-);
-
 it.effect("leaves delegated tasks to their own child threads after process loss", () => {
   const threadId = ThreadId.make("thread_recovery_delegation");
   const settledRunId = RunId.make("run_recovery_delegation_settled");
@@ -1556,7 +1326,6 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
   const driver = ProviderDriverKind.make("claude");
   const settledTaskId = NodeId.make("node_recovery_delegation_settled");
   const runningTaskId = NodeId.make("node_recovery_delegation_running");
-  const nativeSubagentId = NodeId.make("node_recovery_native_subagent");
   const delegatedTask = (id: NodeId, runId: RunId) => ({
     id,
     runId,
@@ -1566,7 +1335,7 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     providerInstanceId: claudeInstanceId,
     status: "running",
   });
-  const subagentItem = (subagentId: NodeId, runId: RunId, origin: string) => ({
+  const subagentItem = (subagentId: NodeId, runId: RunId) => ({
     id: TurnItemId.make(`turn_item:${subagentId}`),
     runId,
     nodeId: subagentId,
@@ -1574,9 +1343,8 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     type: "subagent",
     status: "running",
     subagentId,
-    origin,
-    childThreadId:
-      origin === "app_owned" ? ThreadId.make(`thread:delegated-task:${subagentId}`) : null,
+    origin: "app_owned",
+    childThreadId: ThreadId.make(`thread:delegated-task:${subagentId}`),
     providerInstanceId: claudeInstanceId,
     title: `subagent ${subagentId}`,
   });
@@ -1620,22 +1388,15 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     nodes: [
       { id: settledTaskId, runId: settledRunId, status: "running", kind: "subagent" },
       { id: runningTaskId, runId: runningRunId, status: "running", kind: "subagent" },
-      { id: nativeSubagentId, runId: settledRunId, status: "running", kind: "subagent" },
     ],
     subagents: [
       delegatedTask(settledTaskId, settledRunId),
       delegatedTask(runningTaskId, runningRunId),
-      {
-        ...delegatedTask(nativeSubagentId, settledRunId),
-        origin: "provider_native",
-        childThreadId: null,
-      },
     ],
     messages: [],
     turnItems: [
-      subagentItem(settledTaskId, settledRunId, "app_owned"),
-      subagentItem(runningTaskId, runningRunId, "app_owned"),
-      subagentItem(nativeSubagentId, settledRunId, "provider_native"),
+      subagentItem(settledTaskId, settledRunId),
+      subagentItem(runningTaskId, runningRunId),
     ],
   } as unknown as OrchestrationV2ThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
@@ -1687,14 +1448,13 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     );
     assert.notInclude(touched, settledTaskId);
     assert.notInclude(touched, runningTaskId);
-    assert.include(touched, nativeSubagentId);
 
     const noted = events.flatMap((event) =>
       event.type === "run.background-work-cancelled"
         ? event.payload.restartCancelledBackgroundWork.map((work) => work.label)
         : [],
     );
-    assert.deepEqual(noted, [`subagent ${nativeSubagentId}`]);
+    assert.deepEqual(noted, []);
   }).pipe(Effect.provide(layer));
 });
 
@@ -2099,7 +1859,7 @@ it.effect("lets a cut blocking delegate_task wake its parent like an async task"
 );
 
 it.effect.each(["running", "waiting"])(
-  "wakes a %s run to restart the native subagent it waited on",
+  "records background tools only when the interrupted %s run was waiting",
   (status) =>
     Effect.gen(function* () {
       const base = makeProjection();
@@ -2118,14 +1878,7 @@ it.effect.each(["running", "waiting"])(
           { ...base.providerTurns[0]!, status: status === "waiting" ? "completed" : "running" },
         ],
         turnItems: [
-          item("item:native", {
-            type: "subagent",
-            origin: "provider_native",
-            providerThreadId: ProviderThreadId.make("provider-thread:child"),
-            nativeItemRef: { driver, nativeId: "agent-1" },
-            title: "Sleeper",
-            childThreadId: ThreadId.make("thread:child"),
-          }),
+          item("item:wait", { type: "dynamic_tool", providerThreadId, title: "Wait" }),
           item("item:shell", { type: "command_execution", providerThreadId, input: "ls" }),
         ],
       } as unknown as OrchestrationV2ThreadProjection;
@@ -2157,17 +1910,20 @@ it.effect.each(["running", "waiting"])(
       const work = (committed?.events ?? []).flatMap((event) =>
         event.type === "run.background-work-cancelled" ? [event.payload] : [],
       );
-      assert.deepEqual(work, [
-        {
-          runId,
-          restartCancelledBackgroundWork: [
-            { kind: "subagent", label: "Sleeper (id agent-1)", id: "item:native" },
-            ...(status === "waiting"
-              ? [{ kind: "shell" as const, label: "ls", id: "item:shell" }]
-              : []),
-          ],
-        },
-      ]);
+      assert.deepEqual(
+        work,
+        status === "waiting"
+          ? [
+              {
+                runId,
+                restartCancelledBackgroundWork: [
+                  { kind: "task", label: "Wait", id: "item:wait" },
+                  { kind: "shell", label: "ls", id: "item:shell" },
+                ],
+              },
+            ]
+          : [],
+      );
       assert.deepEqual(
         committed?.effects.map((effect) => effect.request),
         [{ type: "provider-runtime.continue", sourceRunId: runId, processLossCount: 1 }],
@@ -2185,10 +1941,10 @@ it.effect("prepares no continuation for background work another provider thread 
       providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
       turnItems: [
         {
-          id: "turn-item:claude-subagent",
+          id: "turn-item:claude-tool",
           runId: RunId.make("run:claude"),
           providerThreadId: claudeThreadId,
-          type: "subagent",
+          type: "dynamic_tool",
           status: "running",
         },
       ],
@@ -2252,22 +2008,21 @@ it.effect("prepares no continuation for background work another provider thread 
   }),
 );
 
-const backgroundSubagent = {
+const backgroundTool = {
   turnItem: {
-    id: "turn-item:background-subagent",
+    id: "turn-item:background-tool",
     runId,
     nodeId: null,
     providerThreadId,
     providerInstanceId: instanceId,
-    type: "subagent",
-    subagentId: "subagent:background",
-    title: "Background reviewer",
+    type: "dynamic_tool",
+    title: "Background tool",
     status: "running",
   },
   work: {
-    kind: "subagent" as const,
-    label: "Background reviewer",
-    id: "turn-item:background-subagent",
+    kind: "task" as const,
+    label: "Background tool",
+    id: "turn-item:background-tool",
   },
 };
 const devServer = {
@@ -2294,14 +2049,14 @@ const unacceptedFollowUp = {
 };
 
 it.effect.each([
-  ["completed", scratchProjectId, backgroundSubagent, true, ""],
-  ["waiting", ProjectId.make("restart-project"), backgroundSubagent, true, ""],
+  ["completed", scratchProjectId, backgroundTool, true, ""],
+  ["waiting", ProjectId.make("restart-project"), backgroundTool, true, ""],
   ["completed", ProjectId.make("restart-project"), devServer, false, ""],
   ["waiting", scratchProjectId, devServer, false, ""],
   [
     "completed",
     ProjectId.make("restart-project"),
-    backgroundSubagent,
+    backgroundTool,
     true,
     ", past a later prompt the provider never accepted",
   ],
@@ -2319,19 +2074,6 @@ it.effect.each([
         ],
         providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
         turnItems: [background.turnItem],
-        subagents:
-          background === backgroundSubagent
-            ? [
-                {
-                  id: "subagent:background",
-                  runId,
-                  origin: "provider_native",
-                  driver,
-                  providerInstanceId: instanceId,
-                  status: "running",
-                },
-              ]
-            : [],
       } as unknown as OrchestrationV2ThreadProjection;
       for (const trigger of ["startup", "shutdown"] as const) {
         const commits: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0][] = [];
@@ -2971,143 +2713,6 @@ it.effect.each([
   }).pipe(Effect.provide(layerRecoveryTest)),
 );
 
-it.effect("wakes a settled run whose native subagent ran on its own provider thread", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
-    const sql = yield* SqlClient.SqlClient;
-    const now = yield* DateTime.now;
-    const threadId = yield* createThread("native-subagent");
-    const parentProviderThreadId = ProviderThreadId.make(`provider-thread:${threadId}`);
-    const childProviderThreadId = ProviderThreadId.make(`provider-thread:${threadId}:child`);
-    const providerSessionId = ProviderSessionId.make(`session:${threadId}`);
-    const subagentId = NodeId.make(`node:${threadId}:subagent`);
-    // An older thread on the same Codex session is recovered first and stops it.
-    const sibling = yield* createThread("a-shared-session");
-    yield* createRun(sibling, "completed");
-    for (const boundThreadId of [sibling, threadId]) {
-      yield* projections.apply({
-        id: EventId.make(`event:${boundThreadId}:session`),
-        type: "provider-session.attached",
-        threadId: boundThreadId,
-        driver,
-        providerInstanceId,
-        occurredAt: now,
-        payload: {
-          id: providerSessionId,
-          driver,
-          providerInstanceId,
-          status: "ready",
-          cwd: "/workspace",
-          model: modelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
-          createdAt: now,
-          updatedAt: now,
-          lastError: null,
-        },
-      });
-    }
-    const settledRun = yield* createRun(threadId, "completed", {
-      providerThreadId: parentProviderThreadId,
-    });
-    for (const [id, nativeId] of [
-      [parentProviderThreadId, "native-thread"],
-      [childProviderThreadId, "agent-thread"],
-    ] as const) {
-      yield* projections.apply({
-        id: EventId.make(`event:${id}`),
-        type: "provider-thread.updated",
-        threadId,
-        driver,
-        providerInstanceId,
-        occurredAt: now,
-        payload: {
-          id,
-          appThreadId:
-            id === parentProviderThreadId ? threadId : ThreadId.make(`${threadId}:child`),
-          ownerNodeId: null,
-          driver,
-          providerInstanceId,
-          providerSessionId,
-          nativeThreadRef: { driver, nativeId, strength: "strong" },
-          nativeConversationHeadRef: null,
-          status: "idle",
-          firstRunOrdinal: id === parentProviderThreadId ? 1 : null,
-          lastRunOrdinal: id === parentProviderThreadId ? 1 : null,
-          handoffIds: [],
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-    }
-    const subagent = {
-      threadId,
-      runId: settledRun,
-      origin: "provider_native",
-      driver,
-      providerInstanceId,
-      childThreadId: null,
-      prompt: "audit src",
-      status: "running",
-      result: null,
-      startedAt: now,
-      completedAt: null,
-      updatedAt: now,
-    } as const;
-    yield* projections.apply({
-      id: EventId.make(`event:${threadId}:subagent`),
-      type: "subagent.updated",
-      threadId,
-      occurredAt: now,
-      payload: {
-        ...subagent,
-        id: subagentId,
-        parentNodeId: NodeId.make(`node:${threadId}:root`),
-        createdBy: "agent",
-        providerThreadId: childProviderThreadId,
-        nativeTaskRef: { driver, nativeId: "call_1:agent-thread", strength: "strong" },
-        title: null,
-        model: null,
-      },
-    });
-    yield* projections.apply({
-      id: EventId.make(`event:${threadId}:subagent-item`),
-      type: "turn-item.updated",
-      threadId,
-      occurredAt: now,
-      payload: {
-        ...subagent,
-        id: TurnItemId.make(`item:${threadId}:subagent`),
-        nodeId: subagentId,
-        providerThreadId: childProviderThreadId,
-        providerTurnId: null,
-        nativeItemRef: { driver, nativeId: "call_1:agent-thread", strength: "strong" },
-        parentItemId: null,
-        ordinal: 1,
-        type: "subagent",
-        title: "audit",
-        subagentId,
-      },
-    });
-
-    yield* recovery.reconcile("startup");
-
-    const effects = yield* sql<{ readonly effect_id: string }>`
-      SELECT effect_id FROM exodus_effect_outbox WHERE thread_id = ${threadId}
-    `;
-    assert.deepEqual(effects, [{ effect_id: `effect:restart-continuation:${settledRun}` }]);
-    const projection = yield* projections.getThreadProjection(threadId);
-    assert.deepEqual(projection.runs[0]?.restartCancelledBackgroundWork, [
-      {
-        kind: "subagent",
-        label: "audit (id agent-thread)",
-        id: TurnItemId.make(`item:${threadId}:subagent`),
-      },
-    ]);
-  }).pipe(Effect.provide(layerRecoveryTest)),
-);
-
 it.effect("leaves a finished delegated child's background roster to the child", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -3213,104 +2818,5 @@ it.effect("leaves a finished delegated child's background roster to the child", 
     assert.deepEqual(projection.runs[0]?.restartCancelledBackgroundWork, [
       { kind: "shell", label: "sleep 600 (id wait)", id: "wait", awaited: true },
     ]);
-  }).pipe(Effect.provide(layerRecoveryTest)),
-);
-
-it.effect("startup ends the provider turn of a native child root it cancels", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
-    const now = yield* DateTime.now;
-    const parentThreadId = yield* createThread("native-child-root-turn-parent");
-    const threadId = yield* createThread("native-child-root-turn");
-    const rootNodeId = NodeId.make(`node:${threadId}:thread-root`);
-    const providerThreadId = ProviderThreadId.make(`provider-thread:${threadId}`);
-    const providerTurnId = ProviderTurnId.make(`provider-turn:${threadId}`);
-    yield* projections.apply({
-      id: EventId.make(`event:${threadId}:root`),
-      type: "node.updated",
-      threadId,
-      nodeId: rootNodeId,
-      driver,
-      occurredAt: now,
-      payload: {
-        id: rootNodeId,
-        threadId,
-        runId: null,
-        parentNodeId: null,
-        rootNodeId,
-        kind: "root_turn",
-        status: "running",
-        countsForRun: false,
-        providerThreadId,
-        providerTurnId,
-        nativeItemRef: null,
-        runtimeRequestId: null,
-        checkpointScopeId: null,
-        startedAt: now,
-        completedAt: null,
-      },
-    });
-    // A native subagent's turn belongs to no run attempt.
-    yield* projections.apply({
-      id: EventId.make(`event:${threadId}:provider-turn`),
-      type: "provider-turn.updated",
-      threadId,
-      nodeId: rootNodeId,
-      driver,
-      occurredAt: now,
-      payload: {
-        id: providerTurnId,
-        providerThreadId,
-        nodeId: rootNodeId,
-        runAttemptId: null,
-        nativeTurnRef: null,
-        ordinal: 1,
-        status: "running",
-        startedAt: now,
-        completedAt: null,
-      },
-    });
-
-    const subagentId = NodeId.make(`node:${parentThreadId}:subagent`);
-    yield* projections.apply({
-      id: EventId.make(`event:${parentThreadId}:subagent`),
-      type: "subagent.updated",
-      threadId: parentThreadId,
-      occurredAt: now,
-      payload: {
-        id: subagentId,
-        threadId: parentThreadId,
-        runId: null,
-        parentNodeId: NodeId.make(`node:${parentThreadId}:root`),
-        origin: "provider_native",
-        createdBy: "agent",
-        driver,
-        providerInstanceId,
-        providerThreadId,
-        childThreadId: threadId,
-        nativeTaskRef: null,
-        title: null,
-        model: null,
-        prompt: "sleep 300",
-        status: "running",
-        result: null,
-        startedAt: now,
-        completedAt: null,
-        updatedAt: now,
-      },
-    });
-
-    yield* recovery.reconcile("startup");
-
-    const projection = yield* projections.getThreadProjection(threadId);
-    assert.deepEqual(
-      {
-        root: projection.nodes.find((node) => node.id === rootNodeId)?.status,
-        providerTurn: projection.providerTurns.find((turn) => turn.id === providerTurnId)?.status,
-      },
-      { root: "cancelled", providerTurn: "cancelled" },
-      "a root startup recovery cancelled left its provider turn running",
-    );
   }).pipe(Effect.provide(layerRecoveryTest)),
 );

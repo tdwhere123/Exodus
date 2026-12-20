@@ -167,6 +167,7 @@ export interface ExecutionOutboxShape {
   readonly signalCancellations: (effectIds: ReadonlyArray<string>) => Effect.Effect<void>;
   readonly awaitCancellation: (effectId: string) => Effect.Effect<void>;
   readonly clearCancellation: (effectId: string) => Effect.Effect<void>;
+  readonly isUnsettled: (effectId: string) => Effect.Effect<boolean, EffectOutboxError>;
   /** Resolves once the effect is neither pending nor running, or right away when it does not exist. */
   readonly awaitSettled: (effectId: string) => Effect.Effect<void, EffectOutboxError>;
   readonly reconcileAfterProcessLoss: Effect.Effect<
@@ -255,7 +256,13 @@ const rowToEffect = Effect.fn("EffectOutbox.rowToEffect")(function* (
     }
   }
   const outcomeCode = yield* decodeOutcomeCode(row.outcome_code);
-  const request = yield* decodeRequest(row.payload_json);
+  // Ignoring an unknown target could widen an interrupt to the entire turn.
+  const request = yield* decodeRequest(
+    row.payload_json,
+    row.effect_type === "provider-turn.interrupt" ? { onExcessProperty: "error" } : undefined,
+  );
+  if (request.type !== row.effect_type)
+    return yield* Effect.fail("Effect type does not match its payload.");
   return {
     id: row.effect_id,
     commandId: CommandId.make(row.command_id),
@@ -480,12 +487,15 @@ export const layer: Layer.Layer<ExecutionOutbox, never, SqlClient.SqlClient> = L
         Effect.sync(() => {
           cancellationSignals.delete(effectId);
         }),
+      isUnsettled: Effect.fn("EffectOutbox.isUnsettled")(function* (effectId) {
+        const effect = yield* service.get(effectId);
+        return Option.exists(effect, ({ status }) => status === "pending" || status === "running");
+      }),
       awaitSettled: Effect.fn("EffectOutbox.awaitSettled")(function* (effectId) {
         // Registered before the read, so a settle right after it still resolves.
         const signal = settledSignals.get(effectId) ?? Deferred.makeUnsafe<void>();
         settledSignals.set(effectId, signal);
-        const effect = yield* service.get(effectId);
-        if (Option.exists(effect, ({ status }) => status === "pending" || status === "running")) {
+        if (yield* service.isUnsettled(effectId)) {
           return yield* Deferred.await(signal);
         }
         yield* signalSettled([effectId]);
