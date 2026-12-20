@@ -1,16 +1,13 @@
 # Performance regression checks
 
-The v2 transport has a focused regression command:
+Run the execution transport regression suite with the repository script.
 
 ```bash
 vp run test:perf:v2-wire
 ```
 
-It exercises the real v2 projection and client reducers. This matters because the older
-built-app benchmark fixtures seed v1 orchestration events; running those fixtures against a v2
-client can produce reassuring timings while missing the active transport path.
-
-The v2 checks pin these invariants:
+The suite exercises protocol 5, including the live projection and the client reducers.
+Its checks cover the following invariants.
 
 - Cold opens and history pages stop at about 1 MiB of encoded rows. A window that holds a user
   turn also stops at 10 user turns (20 on older pages) or 500 rows, so ordinary turns stay whole.
@@ -23,7 +20,7 @@ The v2 checks pin these invariants:
   a run that is still in progress are the exception: all of them accompany the window.
 - Older activity is fetched in bounded HTTP pages and merged without disturbing the live scroll
   window.
-- Orchestration protocol 4 always uses a bounded recent-history window on socket opens and
+- Execution protocol 5 always uses a bounded recent-history window on socket opens and
   replay fallback. A subscription carries the thread ID and an optional resume sequence.
   The client requires HTTP history paging to recover older rows and deferred work. Worker
   details expand the local trace anchors in the loaded window while the detail is open.
@@ -45,10 +42,10 @@ The v2 checks pin these invariants:
   agent can read the context. The export rejects timeline JSON above the file attachment limit
   before sending it, and before decoding any row when the tool output text alone is over that
   limit; the client still applies its attachment limit to the complete file.
-- Live command output reaches a client only through `orchestration.subscribeCommandOutput`, which
+- Live command output reaches a client only through `execution.subscribeCommandOutput`, which
   an expanded command row opens and closes with itself. Raw output deltas are never orchestration
   events: adapters send them to the
-  [command output hub](../../apps/server/src/execution/engine/sessions/CommandOutputHub.ts) ahead of
+  [command output hub](../../apps/server/src/execution/sessions/CommandOutputHub.ts) ahead of
   ingestion, which keeps one bounded tail per running command and throttles each subscriber. Do not
   route output deltas through `turn_item.updated`: a busy command would flood the event store and
   block ingestion for every other thread.

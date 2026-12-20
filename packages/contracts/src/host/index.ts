@@ -92,10 +92,10 @@ export {
 export type { EnvironmentSessionPrincipalShape } from "./connection/http/errors.ts";
 
 export {
-  EnvironmentOrchestrationShellSnapshotQuery,
-  EnvironmentOrchestrationThreadBoundedSnapshotQuery,
-  EnvironmentOrchestrationThreadHistoryQuery,
-} from "./connection/http/orchestrationAndWorkspaceRoutes.ts";
+  EnvironmentExecutionShellSnapshotQuery,
+  EnvironmentExecutionThreadBoundedSnapshotQuery,
+  EnvironmentExecutionThreadHistoryQuery,
+} from "./connection/http/executionAndWorkspaceRoutes.ts";
 
 export {
   EnvironmentCloudLinkStateResult,

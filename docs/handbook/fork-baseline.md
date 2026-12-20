@@ -33,6 +33,25 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Execution protocol 5 and lifecycle ownership
+
+Update the Host and all clients together. The ten WebSocket methods use
+`execution.*`. Shell, transcript, bounded snapshot and history requests use
+`/api/execution`. The existing handshake rejects clients on protocol 4.
+The authorization scopes still protect reads and mutations. The RPC groups
+reference the command and projection schemas directly.
+
+The execution kernel decides admission, queue transitions and receipts.
+The command layer supplies the runtime services. Local Worker completion
+uses the task identity frozen on the WorkAttempt. Remote task mutations use
+the dedicated writer. Pi compaction shares the turn submission checks.
+Local and linked clients merge live events and history with one reducer.
+
+Workspace services own issue links, pull request synchronization and
+worktree branch reconciliation. The latter reads each branch with its path
+and submits both expected values to the kernel, so an intervening checkout
+or thread move cannot be overwritten by a stale notification.
+
 ### Provider session ownership and release
 
 The kernel reserves sessions for direct, deferred, handoff and queued starts.

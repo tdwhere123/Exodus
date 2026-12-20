@@ -61,7 +61,7 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
   };
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
-    group: "orchestration",
+    group: "execution",
     method: "GET",
     url: (urls) => urls.shellSnapshot(endpoint),
     timeoutMs: input.timeoutMs ?? DEFAULT_SHELL_SNAPSHOT_TIMEOUT_MS,

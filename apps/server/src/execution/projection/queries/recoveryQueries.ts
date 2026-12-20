@@ -21,6 +21,12 @@ import type { makeShellQueries } from "../shell/shellQueries.ts";
 import type { makeShellRowQueries, ShellThreadRow } from "../shell/shellRowQueries.ts";
 import { shellStatusFromStoredRunStatus } from "../shell/shellState.ts";
 
+interface WorktreeRow {
+  readonly threadId: string;
+  readonly worktreePath: string;
+  readonly branch: string | null;
+}
+
 export type ProjectionRecoveryKind =
   | "queued-runs"
   | "runtime"
@@ -647,19 +653,15 @@ export function makeRecoveryQueries(
   );
 
   const getThreadWorktreePaths = (options?: { readonly includeArchived?: boolean }) =>
-    sql<{ readonly thread_id: string; readonly worktree_path: string }>`
-        SELECT thread_id, json_extract(payload_json, '$.worktreePath') AS worktree_path
+    sql<WorktreeRow>`
+        SELECT thread_id AS threadId, json_extract(payload_json, '$.worktreePath') AS worktreePath,
+               json_extract(payload_json, '$.branch') AS branch
         FROM exodus_threads
         WHERE deleted_at IS NULL
           ${options?.includeArchived === true ? sql`` : sql`AND archived_at IS NULL`}
           AND json_extract(payload_json, '$.worktreePath') IS NOT NULL
       `.pipe(
-      Effect.map((rows) =>
-        rows.map((row) => ({
-          threadId: ThreadId.make(row.thread_id),
-          worktreePath: row.worktree_path,
-        })),
-      ),
+      Effect.map((rows) => rows.map((row) => ({ ...row, threadId: ThreadId.make(row.threadId) }))),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 

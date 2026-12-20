@@ -88,3 +88,20 @@ export class SourceControlDomainEventPort extends Context.Service<
 >()(
   "@exodus/server/workspace/source-control/thread/SourceControlThreadPort/SourceControlDomainEventPort",
 ) {}
+
+export interface WorktreeBinding {
+  readonly threadId: ThreadId;
+  readonly worktreePath: string;
+  readonly branch: string | null;
+}
+
+export class WorktreeBranchPort extends Context.Service<
+  WorktreeBranchPort,
+  {
+    readonly bindings: Effect.Effect<ReadonlyArray<WorktreeBinding>, SourceControlThreadError>;
+    readonly updateBranch: (
+      binding: WorktreeBinding,
+      branch: string,
+    ) => Effect.Effect<void, SourceControlThreadError>;
+  }
+>()("@exodus/server/workspace/source-control/thread/SourceControlThreadPort/WorktreeBranchPort") {}

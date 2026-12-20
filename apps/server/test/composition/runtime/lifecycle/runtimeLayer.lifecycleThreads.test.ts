@@ -99,6 +99,15 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - thread commands and recovery
         expectedWorktreePath: null,
       }).pipe(Effect.flip);
       assert.instanceOf(staleWorkspaceUpdate, CommandErrors.OrchestratorDispatchError);
+      const staleBranch = yield* orchestrator({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("runtime-layer-lifecycle-stale-branch"),
+        threadId,
+        branch: "feature/stale",
+        expectedWorktreePath: "/tmp/t3-v2-worktree",
+        expectedBranch: "feature/earlier",
+      }).pipe(Effect.flip);
+      assert.instanceOf(staleBranch, CommandErrors.OrchestratorDispatchError);
       const projectionAfterStaleWorkspaceUpdate =
         yield* projectionReads.getThreadProjection(threadId);
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.branch, "feature/v2");

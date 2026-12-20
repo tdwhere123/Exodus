@@ -7,12 +7,13 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
-import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import * as VcsStatusBroadcaster from "../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
-import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
-import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
-import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
-import * as WorktreeBranchSync from "../../../src/execution/threads/WorktreeBranchSync.ts";
+import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
+import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
+import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
+import * as CommandErrors from "../../../../../src/execution/kernel/commandErrors.ts";
+import { InternalCommandWrites } from "../../../../../src/execution/kernel/writeAuthority.ts";
+import { worktreeBranchPortLayer } from "../../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as WorktreeBranchSync from "../../../../../src/workspace/source-control/git/worktrees/WorktreeBranchSync.ts";
 
 it.effect.each([false, true])(
   "reconciles shared worktree branches without changing root checkouts or detached HEADs, conflict=%s",
@@ -34,7 +35,7 @@ it.effect.each([false, true])(
       archivedThreads: [thread("archived", "t3/bfc349ae", "/worktree")],
     };
     return Effect.gen(function* () {
-      yield* Layer.build(WorktreeBranchSync.layer);
+      yield* Layer.build(WorktreeBranchSync.layer.pipe(Layer.provide(worktreeBranchPortLayer)));
       yield* Deferred.await(reconciled);
       assert.deepEqual(
         commands.map((command) => {
@@ -65,7 +66,13 @@ it.effect.each([false, true])(
                 [...snapshot.threads, ...snapshot.archivedThreads].flatMap((thread) =>
                   thread.worktreePath === null
                     ? []
-                    : [{ threadId: thread.id, worktreePath: thread.worktreePath }],
+                    : [
+                        {
+                          threadId: thread.id,
+                          worktreePath: thread.worktreePath,
+                          branch: thread.branch,
+                        },
+                      ],
                 ),
               ),
           }),
@@ -81,25 +88,23 @@ it.effect.each([false, true])(
           Layer.mock(GitWorkflowService.GitWorkflowService)({
             currentBranch: () => Effect.succeed("union"),
           }),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getShellSnapshot: () => Effect.succeed(snapshot),
-            dispatch: (command) =>
-              Effect.gen(function* () {
-                commands.push(command);
-                if (
-                  command.type === "thread.metadata.update" &&
-                  command.threadId === ThreadId.make("generated") &&
-                  conflict
-                ) {
-                  return yield* new CommandErrors.OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause: "Thread moved before branch metadata could be applied.",
-                  });
-                }
-                return { sequence: commands.length, storedEvents: [] };
-              }),
-          }),
+          Layer.succeed(InternalCommandWrites, (command) =>
+            Effect.gen(function* () {
+              commands.push(command);
+              if (
+                command.type === "thread.metadata.update" &&
+                command.threadId === ThreadId.make("generated") &&
+                conflict
+              ) {
+                return yield* new CommandErrors.OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: "Thread moved before branch metadata could be applied.",
+                });
+              }
+              return { sequence: commands.length, storedEvents: [] };
+            }),
+          ),
         ),
       ),
     );

@@ -39,7 +39,7 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
   };
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
-    group: "orchestration",
+    group: "execution",
     method: "GET",
     url: (urls) => urls.threadBoundedSnapshot(endpoint),
     timeoutMs: input.timeoutMs ?? DEFAULT_BOUNDED_THREAD_SNAPSHOT_TIMEOUT_MS,

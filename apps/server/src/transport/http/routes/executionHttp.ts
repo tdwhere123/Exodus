@@ -50,7 +50,7 @@ const isThreadNotFound = Schema.is(ProjectionStoreThreadNotFoundError);
 
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
-  "orchestration",
+  "execution",
   Effect.fnUntraced(function* (handlers) {
     const sql = yield* SqlClient.SqlClient;
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
@@ -60,7 +60,7 @@ export const layer = HttpApiBuilder.group(
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
 
-    const enrichProjectShells = Effect.fn("http.orchestration.enrichProjectShells")(
+    const enrichProjectShells = Effect.fn("http.execution.enrichProjectShells")(
       (projects: ReadonlyArray<OrchestrationProjectShell>) =>
         Effect.forEach(
           projects,
@@ -76,30 +76,28 @@ export const layer = HttpApiBuilder.group(
         ),
     );
 
-    const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(
-      function* (options: {
-        readonly omitIdleSubagents: boolean;
-        readonly omitOlderSettled: boolean;
-      }) {
-        const { snapshot } = yield* loadSubscriberShellSnapshot({
-          sql,
-          listShellIndex: projections.listActiveShellIndex(),
-          readThreads: (threadIds) =>
-            projections.readShellSnapshot({
-              location: "active",
-              ...(threadIds === undefined ? {} : { threadIds }),
-            }),
-          listProjects: projectStore.listShells(),
-          latestSequence: applicationEvents.latestApplicationSequence,
-          options,
-        });
-        const projects = yield* enrichProjectShells(snapshot.projects);
-        return { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) };
-      },
-    );
+    const loadShellSnapshot = Effect.fn("http.execution.loadShellSnapshot")(function* (options: {
+      readonly omitIdleSubagents: boolean;
+      readonly omitOlderSettled: boolean;
+    }) {
+      const { snapshot } = yield* loadSubscriberShellSnapshot({
+        sql,
+        listShellIndex: projections.listActiveShellIndex(),
+        readThreads: (threadIds) =>
+          projections.readShellSnapshot({
+            location: "active",
+            ...(threadIds === undefined ? {} : { threadIds }),
+          }),
+        listProjects: projectStore.listShells(),
+        latestSequence: applicationEvents.latestApplicationSequence,
+        options,
+      });
+      const projects = yield* enrichProjectShells(snapshot.projects);
+      return { ...snapshot, projects, projectIdentities: projectIdentitiesDigest(projects) };
+    });
 
     // A client that holds rows names their cursor; a small answer tells it to keep them.
-    const answerShellSnapshot = Effect.fn("http.orchestration.answerShellSnapshot")((query: {
+    const answerShellSnapshot = Effect.fn("http.execution.answerShellSnapshot")((query: {
       readonly omitIdleSubagents?: string;
       readonly omitOlderSettled?: string;
       readonly resumeFrom?: string;
@@ -115,7 +113,7 @@ export const layer = HttpApiBuilder.group(
       });
     });
 
-    const loadThreadSnapshotWindow = Effect.fn("http.orchestration.loadThreadSnapshotWindow")(
+    const loadThreadSnapshotWindow = Effect.fn("http.execution.loadThreadSnapshotWindow")(
       function* (
         threadId: Parameters<typeof projections.getThreadSnapshotWindow>[0],
         anchorItemId?: Parameters<typeof projections.getThreadSnapshotWindow>[1]["anchorItemId"],
@@ -145,7 +143,7 @@ export const layer = HttpApiBuilder.group(
                 if (isThreadNotFound(error)) {
                   return yield* failEnvironmentNotFound("thread_not_found");
                 }
-                return yield* failEnvironmentInternal("orchestration_thread_history_failed", error);
+                return yield* failEnvironmentInternal("execution_thread_history_failed", error);
               }),
             ),
           );
@@ -155,20 +153,18 @@ export const layer = HttpApiBuilder.group(
     return handlers
       .handle(
         "shellSnapshot",
-        Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
+        Effect.fn("environment.execution.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* answerShellSnapshot(args.query).pipe(
             traceLocalHandlerWork,
-            Effect.catch((cause) =>
-              failEnvironmentInternal("orchestration_snapshot_failed", cause),
-            ),
+            Effect.catch((cause) => failEnvironmentInternal("execution_snapshot_failed", cause)),
           );
         }),
       )
       .handle(
         "threadTranscript",
-        Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
+        Effect.fn("environment.execution.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* getThreadTranscript(args.params.threadId).pipe(
@@ -182,10 +178,7 @@ export const layer = HttpApiBuilder.group(
                 if (isThreadNotFound(error)) {
                   return yield* failEnvironmentNotFound("thread_not_found");
                 }
-                return yield* failEnvironmentInternal(
-                  "orchestration_thread_snapshot_failed",
-                  error,
-                );
+                return yield* failEnvironmentInternal("execution_thread_snapshot_failed", error);
               }),
             ),
           );
@@ -193,7 +186,7 @@ export const layer = HttpApiBuilder.group(
       )
       .handle(
         "threadBoundedSnapshot",
-        Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
+        Effect.fn("environment.execution.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const snapshot = yield* loadThreadSnapshotWindow(
@@ -219,7 +212,7 @@ export const layer = HttpApiBuilder.group(
       )
       .handle(
         "threadHistoryPage",
-        Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
+        Effect.fn("environment.execution.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));
@@ -227,7 +220,7 @@ export const layer = HttpApiBuilder.group(
             const cause = decoded.failure;
             if (isInvalidThreadHistoryCursorError(cause))
               return yield* failEnvironmentInvalidRequest("invalid_history_cursor");
-            return yield* failEnvironmentInternal("orchestration_thread_history_failed", cause);
+            return yield* failEnvironmentInternal("execution_thread_history_failed", cause);
           }
           return yield* projections
             .getThreadHistoryPage(
@@ -250,10 +243,7 @@ export const layer = HttpApiBuilder.group(
                 Effect.fnUntraced(function* (cause) {
                   if (isThreadNotFound(cause))
                     return yield* failEnvironmentNotFound("thread_not_found");
-                  return yield* failEnvironmentInternal(
-                    "orchestration_thread_history_failed",
-                    cause,
-                  );
+                  return yield* failEnvironmentInternal("execution_thread_history_failed", cause);
                 }),
               ),
             );

@@ -50,7 +50,7 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../../../src/workspace/project/store/ProjectEnrichmentService.ts";
 import { subscribeExecutionThread } from "../../../src/transport/ws/ws.ts";
-import * as OrchestrationHttp from "../../../src/transport/http/routes/orchestrationHttp.ts";
+import * as ExecutionHttp from "../../../src/transport/http/routes/executionHttp.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
@@ -86,7 +86,7 @@ const events = Layer.mock(EventSinkV2)({
 });
 
 class OrchestrationApi extends HttpApi.make("environment").add(
-  EnvironmentHttpApi.groups.orchestration,
+  EnvironmentHttpApi.groups.execution,
 ) {}
 const auth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
   effect.pipe(
@@ -391,7 +391,7 @@ const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<
   Effect.gen(function* () {
     const context = yield* Effect.context<Layer.Success<typeof TestLayer>>();
     const appLayer = HttpApiBuilder.layer(OrchestrationApi).pipe(
-      Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(ExecutionHttp.layer),
       Layer.provide(auth),
       Layer.provide(Layer.succeedContext(context)),
       Layer.provide(NodeHttpPlatform.layer),
@@ -438,7 +438,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
   ])("%s", (_, threadId) => {
     it.effect("HTTP: legacy, ignored and opted-in requests restore to the same snapshot", () =>
       withHttp(async (get) => {
-        const base = `/api/orchestration/threads/${encodeURIComponent(threadId)}/bounded`;
+        const base = `/api/execution/threads/${encodeURIComponent(threadId)}/bounded`;
         const legacyBody = await (await get(base)).text();
         const ignoredBody = await (await get(`${base}?compactTurnItems=yes&unknown=1`)).text();
         const compactResponse = await get(`${base}?compactTurnItems=1`);
@@ -487,7 +487,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
 
     it.effect("HTTP: the ID table is opt-in and decodes to the same snapshot", () =>
       withHttp(async (get) => {
-        const base = `/api/orchestration/threads/${encodeURIComponent(threadId)}/bounded?compactTurnItems=1`;
+        const base = `/api/execution/threads/${encodeURIComponent(threadId)}/bounded?compactTurnItems=1`;
         const plainBody = await (await get(base)).text();
         const tableBody = await (await get(`${base}&compactIds=1`)).text();
         const wire = JSON.parse(tableBody);
@@ -503,7 +503,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
         // Only the long thread has older history to page.
         if (threadId !== LONG) return;
         assert.isNotNull(decoded.historyCursor);
-        const history = `/api/orchestration/threads/${encodeURIComponent(threadId)}/history?cursor=${encodeURIComponent(decoded.historyCursor ?? "")}`;
+        const history = `/api/execution/threads/${encodeURIComponent(threadId)}/history?cursor=${encodeURIComponent(decoded.historyCursor ?? "")}`;
         const plainPage = await (await get(history)).text();
         const tablePage = await (await get(`${history}&compactIds=1`)).text();
         assert.isArray(JSON.parse(tablePage).ids);
@@ -519,7 +519,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
         const http = yield* withHttp(async (get) =>
           decodeBounded(
             await (
-              await get(`/api/orchestration/threads/${encodeURIComponent(threadId)}/bounded`)
+              await get(`/api/execution/threads/${encodeURIComponent(threadId)}/bounded`)
             ).text(),
           ),
         );
@@ -544,7 +544,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
       "HTTP: opted-in snapshots blank repeated bodies and restore to the same snapshot",
       () =>
         withHttp(async (get) => {
-          const base = `/api/orchestration/threads/${encodeURIComponent(BODIES)}/bounded`;
+          const base = `/api/execution/threads/${encodeURIComponent(BODIES)}/bounded`;
           const compactBody = await (await get(`${base}?compactTurnItems=1`)).text();
           const dedupedBody = await (await get(`${base}?compactTurnItems=1&dedupeBodies=1`)).text();
 

@@ -1,3 +1,4 @@
+import type { WorktreeBinding } from "../../workspace/source-control/thread/SourceControlThreadPort.ts";
 import type { WorkspaceThreadSnapshot } from "../../workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import type {
@@ -292,10 +293,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
-  }) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly worktreePath: string }>,
-    ProjectionStoreV2Error
-  >;
+  }) => Effect.Effect<ReadonlyArray<WorktreeBinding>, ProjectionStoreV2Error>;
   /**
    * Delegated tasks in a linked environment with work left for this one: no
    * result yet, or cancelled or stopped here without that stop reaching there,

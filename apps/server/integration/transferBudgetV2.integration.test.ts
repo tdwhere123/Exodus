@@ -11,9 +11,9 @@ import {
   EnvironmentHttpApi,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
-  type EnvironmentOrchestrationShellSnapshotQuery,
-  type EnvironmentOrchestrationThreadBoundedSnapshotQuery,
-  type EnvironmentOrchestrationThreadHistoryQuery,
+  type EnvironmentExecutionShellSnapshotQuery,
+  type EnvironmentExecutionThreadBoundedSnapshotQuery,
+  type EnvironmentExecutionThreadHistoryQuery,
 } from "@exodus/contracts/host";
 import {
   AuthSessionId,
@@ -57,7 +57,7 @@ import * as ProjectionStore from "../src/execution/projection/ProjectionStore.ts
 import * as ProjectStore from "../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectService from "../src/workspace/project/store/ProjectService.ts";
 import * as ProjectEnrichmentService from "../src/workspace/project/store/ProjectEnrichmentService.ts";
-import * as OrchestrationHttp from "../src/transport/http/routes/orchestrationHttp.ts";
+import * as ExecutionHttp from "../src/transport/http/routes/executionHttp.ts";
 import * as ServerHttp from "../src/transport/http/routes/http.ts";
 import { subscribeExecutionThread, subscribeExecutionShell } from "../src/transport/ws/ws.ts";
 import {
@@ -106,14 +106,14 @@ const CLIENT_BOUNDED_OPT_INS = {
   dedupeBodies: "1",
   compactIds: "1",
   deferWork: "1",
-} satisfies Required<typeof EnvironmentOrchestrationThreadBoundedSnapshotQuery.Type>;
+} satisfies Required<typeof EnvironmentExecutionThreadBoundedSnapshotQuery.Type>;
 const CLIENT_HISTORY_OPT_INS = { compactIds: "1", deferWork: "1" } satisfies Required<
-  Omit<typeof EnvironmentOrchestrationThreadHistoryQuery.Type, "cursor" | "throughEntryId" | "view">
+  Omit<typeof EnvironmentExecutionThreadHistoryQuery.Type, "cursor" | "throughEntryId" | "view">
 >;
 const CLIENT_SHELL_OPT_INS = {
   omitIdleSubagents: "1",
   omitOlderSettled: "1",
-} satisfies Required<Omit<typeof EnvironmentOrchestrationShellSnapshotQuery.Type, "resumeFrom">>;
+} satisfies Required<Omit<typeof EnvironmentExecutionShellSnapshotQuery.Type, "resumeFrom">>;
 type ShellResumeField = "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities";
 const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
@@ -129,7 +129,7 @@ const clientShellResumeQuery = (resumeFrom: number) =>
   query({
     ...CLIENT_SHELL_OPT_INS,
     resumeFrom: String(resumeFrom),
-  } satisfies Required<typeof EnvironmentOrchestrationShellSnapshotQuery.Type>);
+  } satisfies Required<typeof EnvironmentExecutionShellSnapshotQuery.Type>);
 
 const decodeBoundedSnapshot = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadBoundedSnapshot)),
@@ -171,9 +171,7 @@ const layerServices = Layer.mergeAll(
   Layer.mock(ProjectService.ProjectService)({}),
   layerEnrichment,
 ).pipe(Layer.provideMerge(layerPersistence));
-class TransferApi extends HttpApi.make("environment").add(
-  EnvironmentHttpApi.groups.orchestration,
-) {}
+class TransferApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.execution) {}
 const layerAuth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
   effect.pipe(
     Effect.provideService(EnvironmentAuthenticatedPrincipal, {
@@ -204,7 +202,7 @@ const layerHandlers = group.toLayer({
 });
 const layerRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(TransferApi).pipe(
-    Layer.provide(OrchestrationHttp.layer),
+    Layer.provide(ExecutionHttp.layer),
     Layer.provide(layerAuth),
   ),
   RpcServer.layerHttp({ group, path: "/ws", protocol: "websocket" }).pipe(
@@ -303,7 +301,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           if (!("port" in address)) return yield* Effect.die("Expected TCP server");
           const base = `http://127.0.0.1:${address.port}`;
           const threadSnapshot = yield* measureHttpGet({
-            url: `${base}/api/orchestration/threads/${THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
+            url: `${base}/api/execution/threads/${THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
             headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
           });
           assert.equal(
@@ -325,7 +323,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           );
           assert.notInclude(Buffer.from(threadSnapshot.decodedBody).toString(), "digest=");
           const shellSnapshot = yield* measureHttpGet({
-            url: `${base}/api/orchestration/shell`,
+            url: `${base}/api/execution/shell`,
             headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
           });
           assert.equal(shellSnapshot.status, 200);
@@ -409,7 +407,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             }).pipe(Effect.tap((http) => Effect.sync(() => assert.equal(http.status, 200))));
           const decoded = (http: HttpTransferMeasurement) =>
             Buffer.from(http.decodedBody).toString();
-          const longTurnPath = `/api/orchestration/threads/${LONG_TURN_THREAD_ID}`;
+          const longTurnPath = `/api/execution/threads/${LONG_TURN_THREAD_ID}`;
           const readColdOpen = (query: string) =>
             Effect.gen(function* () {
               const http = yield* get(`${longTurnPath}/bounded?${query}`);
@@ -429,7 +427,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             });
           const readShell = (query: string) =>
             Effect.gen(function* () {
-              const http = yield* get(`/api/orchestration/shell?${query}`);
+              const http = yield* get(`/api/execution/shell?${query}`);
               const { threads, snapshotSequence, projectIdentities } = yield* decodeShellSnapshot(
                 decoded(http),
               );
@@ -526,7 +524,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           assert.notInclude(fleetShellSubscribe.kinds, "snapshot");
           // A client that holds those rows asks the route whether they still resume, and keeps them.
           const fleetShellResumeHttp = yield* get(
-            `/api/orchestration/shell?${clientShellResumeQuery(fleetShell.snapshotSequence)}`,
+            `/api/execution/shell?${clientShellResumeQuery(fleetShell.snapshotSequence)}`,
           );
           yield* decodeShellResumable(decoded(fleetShellResumeHttp));
           const fleetShellResume = { http: fleetShellResumeHttp, rows: 0 };
@@ -543,7 +541,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
 
           for (const events of staleTodoListThreadBatches(provider)) yield* sink.write({ events });
           const staleTodoHttp = yield* get(
-            `/api/orchestration/threads/${STALE_TODO_THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
+            `/api/execution/threads/${STALE_TODO_THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
           );
           const staleTodo = (yield* decodeBoundedSnapshot(decoded(staleTodoHttp))).projection;
           // Clients show the diff of the last finished turn from this record.

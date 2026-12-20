@@ -202,7 +202,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)));
   const shell = () =>
     http
-      .get(`${origin}/api/orchestration/shell`)
+      .get(`${origin}/api/execution/shell`)
       .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
   const createProject = Effect.fn("environment.createProject")(function* (
     title: string,

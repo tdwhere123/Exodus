@@ -43,33 +43,25 @@ select known environment-local checkouts; the group itself does not store inheri
 
 ## Durable intent and side effects
 
-Orchestration state is decided as events, and projections are the source of truth once they apply
-them. The [v2 orchestrator](../../apps/server/src/execution/engine/commands/router/Orchestrator.ts) serializes commands and
-decides events without performing provider or filesystem work.
-[EventSink](../../apps/server/src/execution/engine/commit/EventSink.ts) commits events, persisted projections,
+The [command layer](../../apps/server/src/execution/commands/router/commandLayer.ts) connects
+thread commands to the [execution kernel](../../apps/server/src/execution/kernel/commandPlan.ts).
+The kernel plans changes before any provider work starts.
+[EventSink](../../apps/server/src/execution/commit/EventSink.ts) commits events, persisted projections,
 the accepted command receipt, and outbox effects in one database transaction. Subscribers receive
 events after that commit. This keeps command retries idempotent and prevents a persisted projection
 from getting ahead of the event log.
 
-The [effect worker](../../apps/server/src/execution/engine/effects/EffectWorker.ts) performs side effects,
+The [effect worker](../../apps/server/src/execution/effects/EffectWorker.ts) performs side effects,
 after intent has been recorded, then feeds results back into orchestration. A command acknowledgement
 therefore means the intent committed, not that the provider, checkpoint, or other follow-up work
 finished. Keep external I/O out of command decisions and the database transaction. Effects tied to
 a lost provider process cannot simply replay; recovery retires them before admitting new work.
 
-The event log only keeps what live readers need: about a day of history for reconnect replay and
-command-id retries.
-[ProjectionMaintenance](../../apps/server/src/execution/engine/projection/ProjectionMaintenance.ts) deletes
-older events the projections cover, so projections cannot be rebuilt from the log. It keeps each
-stream's newest event (high-water marks, stream versions, snapshot sequences), `thread.created`
-(the legacy importer's marker), every `running` run update (Codex usage history reads the first
-of each attempt), and prompt anchors that retained subagent rows reference. A client whose cursor
-is below both its thread's newest event and the recorded pruned-through sequence missed pruned
-events, so it resumes from a snapshot; an idle thread's cursor resumes without one. Resumes
-recheck that sequence after reading the replay, since a pass can prune during the read. V2 command
-receipts stay for idempotency: a retry older than the retained history is still deduplicated,
-but its replay comes back without the pruned events. Receipts of imported legacy commands are
-removed once their threads are imported.
+[Event retention](../../apps/server/src/platform/sqlite/EventRetention.ts) prunes replay history
+only through the committed projection watermark. It preserves application events, stream heads,
+thread creation, running attempts and referenced prompt anchors. Clients that missed pruned events
+resume from a bounded snapshot. Command receipts in `exodus_command_receipts` deduplicate retries
+independently of the replay window.
 
 Retained events must remain decodable on replay. Changing a schema affects old environments at
 startup as well as live RPC traffic. Compatibility work must account for stored history, not just
@@ -79,12 +71,12 @@ what the newest client sends.
 
 A provider turn ending and its follow-up work settling are separate milestones. Orchestration
 records provider turn and run state independently from
-[run finalization](../../apps/server/src/execution/engine/execution/RunFinalizationService.ts). A late
+[run finalization](../../apps/server/src/execution/runs/RunFinalizationService.ts). A late
 checkpoint or diff must not extend the recorded provider duration or keep the client showing
 provider work as active. PR discovery after completion also checks that the checkout still matches
 the thread's non-default branch and that a newer run is not active.
 
-[Checkpoints](../../apps/server/src/execution/engine/checkpoint-diff/CheckpointStore.ts) use hidden Git refs to
+[Checkpoints](../../apps/server/src/workspace/source-control/git/checkpoint/CheckpointStore.ts) use hidden Git refs to
 capture workspace state without adding commits to the user's branch. A revert must coordinate
 workspace state with the provider conversation. A provider that cannot roll back its conversation
 must reject that operation before changing the filesystem.
@@ -113,11 +105,16 @@ linked, so they stay shared with the original. Its root checkpoints are `missing
 a file rewind there restores the repositories alone. `TaskFolders` owns every change to a task folder,
 and removal keeps any checkout the single-worktree rules would keep.
 
+[Branch reconciliation](../../apps/server/src/workspace/source-control/git/worktrees/WorktreeBranchSync.ts)
+loads paths and branches together, including archived threads. It checks the live branch before
+submitting updates. Each update carries the path and branch observed for that thread. If either
+changed while the update waited, the kernel rejects the stale write.
+
 Thread settlement is server-owned. The
-[settlement service](../../apps/server/src/execution/engine/reactions/ThreadSettlementService.ts) evaluates PR
+[settlement service](../../apps/server/src/execution/reactions/ThreadSettlementService.ts) evaluates PR
 and inactivity settings without a connected client. Merge notifications invalidate cached PR state
 and trigger a check. A merge outside T3, such as an agent running `gh pr merge`, sends no
-notification, so the [PR sync reactor](../../apps/server/src/execution/engine/reactions/PullRequestSyncReactor.ts)
+notification, so the [PR sync reactor](../../apps/server/src/workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts)
 re-reads a thread's open links when a run that ran a merge or close command ends. Each forge's
 definition names its CLI's commands in `changeRequestCloseCommand`. The guarded
 `thread.auto-settle` command rejects newer activity, explicit settlement overrides, and live or

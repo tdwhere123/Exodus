@@ -224,7 +224,7 @@ const LOADERS: ReadonlyArray<{
   {
     name: "shell snapshot",
     method: "GET",
-    path: "/api/orchestration/shell",
+    path: "/api/execution/shell",
     response: SHELL,
     expected: SHELL,
     load: (input: HttpInput) =>
@@ -239,7 +239,7 @@ const LOADERS: ReadonlyArray<{
   {
     name: "thread transcript",
     method: "GET",
-    path: `/api/orchestration/threads/${TRANSCRIPT.threadId}/transcript`,
+    path: `/api/execution/threads/${TRANSCRIPT.threadId}/transcript`,
     response: encodeThreadTranscript(TRANSCRIPT),
     expected: TRANSCRIPT,
     load: (input: HttpInput) =>
@@ -248,7 +248,7 @@ const LOADERS: ReadonlyArray<{
   {
     name: "bounded thread snapshot",
     method: "GET",
-    path: `/api/orchestration/threads/${THREAD.projection.thread.id}/bounded`,
+    path: `/api/execution/threads/${THREAD.projection.thread.id}/bounded`,
     response: encodeBoundedSnapshot(BOUNDED_THREAD),
     expected: BOUNDED_THREAD,
     load: (input: HttpInput) =>
@@ -257,7 +257,7 @@ const LOADERS: ReadonlyArray<{
   {
     name: "older thread history",
     method: "GET",
-    path: `/api/orchestration/threads/${THREAD.projection.thread.id}/history`,
+    path: `/api/execution/threads/${THREAD.projection.thread.id}/history`,
     response: THREAD_HISTORY,
     expected: THREAD_HISTORY,
     load: (input: HttpInput) =>
@@ -310,7 +310,7 @@ describe("authenticated environment HTTP requests", () => {
       expect(new Headers(call.init.headers).get("authorization")).toBe("DPoP current-token");
       expect(new Headers(call.init.headers).get("dpop")).toBe("proof-1");
       expect(call.init.credentials).toBeUndefined();
-      if (loader.path.startsWith("/api/orchestration/")) {
+      if (loader.path.startsWith("/api/execution/")) {
         expect(new Headers(call.init.headers).get(ORCHESTRATION_PROTOCOL_HEADER)).toBe(
           ORCHESTRATION_PROTOCOL_VERSION_TEXT,
         );

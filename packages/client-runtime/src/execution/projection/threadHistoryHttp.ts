@@ -36,7 +36,7 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
   };
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
-    group: "orchestration",
+    group: "execution",
     method: "GET",
     url: (urls) => urls.threadHistoryPage(endpoint),
     timeoutMs: input.timeoutMs ?? DEFAULT_THREAD_HISTORY_TIMEOUT_MS,

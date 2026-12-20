@@ -33,7 +33,8 @@ import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts"
 import * as EventSink from "../../../execution/commit/EventSink.ts";
 import * as ProjectionStore from "../../../execution/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../../execution/sessions/ProviderSessionManager.ts";
-import * as WorktreeBranchSync from "../../../execution/threads/WorktreeBranchSync.ts";
+import { worktreeBranchPortLayer } from "../../../execution/threads/sourceControlThreadPortLive.ts";
+import * as WorktreeBranchSync from "../../../workspace/source-control/git/worktrees/WorktreeBranchSync.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import * as Settings from "../../../host/settings/serverSettings.ts";
@@ -84,7 +85,9 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const gitManager = yield* GitManager.GitManager;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
-  const reconcileBranch = yield* WorktreeBranchSync.makeReconcile;
+  const reconcileBranch = yield* WorktreeBranchSync.makeReconcile.pipe(
+    Effect.provide(worktreeBranchPortLayer),
+  );
   const terminals = yield* TerminalManager.TerminalManager;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

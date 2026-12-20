@@ -40,7 +40,7 @@ import * as ProjectionStore from "../../../../src/execution/projection/Projectio
 import * as ProviderSessionManager from "../../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
-import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
+import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 
 import { ServerActivation } from "../../../../src/platform/lifecycle/serverActivation.ts";
@@ -444,32 +444,32 @@ const cleanupFixture = (
               thread.deletedAt === null &&
               (input?.includeArchived === true || thread.archivedAt === null) &&
               thread.worktreePath !== null
-                ? [{ threadId: thread.id, worktreePath: thread.worktreePath }]
+                ? [
+                    {
+                      threadId: thread.id,
+                      worktreePath: thread.worktreePath,
+                      branch: thread.branch,
+                    },
+                  ]
                 : [],
             ),
           ),
         getThreadShell: (threadId: ThreadId) =>
           Effect.sync(() => threads.find((thread) => thread.id === threadId) ?? null),
       } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
-      Effect.provideService(ThreadManagement.ThreadManagementService, {
-        getShellSnapshot: (input?: { threadIds?: ReadonlyArray<ThreadId> }) =>
-          Effect.sync(() => ({
-            threads: threads.filter((thread) => input?.threadIds?.includes(thread.id) ?? true),
-            archivedThreads: [],
-          })),
-        dispatch: (command: ExecutionServerCommand) =>
-          Effect.sync(() => {
-            if (command.type === "thread.metadata.update" && command.branch != null) {
-              const branch = command.branch;
-              threads = threads.map((thread) =>
-                thread.id === command.threadId && thread.branch === command.expectedBranch
-                  ? { ...thread, branch }
-                  : thread,
-              );
-            }
-            return { sequence: 0, storedEvents: [] };
-          }),
-      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+      Effect.provideService(InternalCommandWrites, (command: ExecutionServerCommand) =>
+        Effect.sync(() => {
+          if (command.type === "thread.metadata.update" && command.branch != null) {
+            const branch = command.branch;
+            threads = threads.map((thread) =>
+              thread.id === command.threadId && thread.branch === command.expectedBranch
+                ? { ...thread, branch }
+                : thread,
+            );
+          }
+          return { sequence: 0, storedEvents: [] };
+        }),
+      ),
       Effect.provideService(GitWorkflowService.GitWorkflowService, {
         currentBranch: (cwd: string) =>
           command(cwd, ["branch", "--show-current"]).pipe(

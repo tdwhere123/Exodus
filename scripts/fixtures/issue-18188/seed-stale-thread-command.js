@@ -5,12 +5,9 @@
  */
 globalThis.seedStaleThreadCommand = async function ({ environmentId, threadId, itemId }) {
   const readPage = async (path) => {
-    const response = await fetch(
-      `/api/orchestration/threads/${encodeURIComponent(threadId)}/${path}`,
-      {
-        headers: { "x-t3-orchestration-protocol": "5" },
-      },
-    );
+    const response = await fetch(`/api/execution/threads/${encodeURIComponent(threadId)}/${path}`, {
+      headers: { "x-t3-orchestration-protocol": "5" },
+    });
     if (!response.ok) throw new Error(`Thread fetch failed: ${response.status}`);
     return response.json();
   };

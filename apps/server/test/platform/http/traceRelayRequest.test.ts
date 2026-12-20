@@ -58,10 +58,10 @@ describe("relay request tracing boundary", () => {
           },
         });
       const request = HttpServerRequest.fromWeb(
-        new Request("https://environment.example.test/api/orchestration/threads/thread-1/bounded"),
+        new Request("https://environment.example.test/api/execution/threads/thread-1/bounded"),
       );
 
-      const handler = Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* () {
+      const handler = Effect.fn("environment.execution.threadBoundedSnapshot")(function* () {
         yield* Effect.void.pipe(
           Effect.withSpan("sql.execute"),
           Effect.withSpan("ServerSecretStore.get"),
@@ -78,7 +78,7 @@ describe("relay request tracing boundary", () => {
       expect(productSpans).toEqual([
         "environment.relay.request",
         "EnvironmentAuth.authenticateHttpRequest",
-        "environment.orchestration.threadBoundedSnapshot",
+        "environment.execution.threadBoundedSnapshot",
       ]);
       expect(localSpans).toEqual(["ServerSecretStore.get", "sql.execute"]);
     }),

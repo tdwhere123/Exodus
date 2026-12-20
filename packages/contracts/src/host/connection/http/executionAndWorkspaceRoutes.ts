@@ -21,22 +21,22 @@ import {
   EnvironmentAuthInvalidError,
   EnvironmentAuthenticatedAuth,
   EnvironmentInternalError,
-  EnvironmentOrchestrationSnapshotErrors,
-  EnvironmentOrchestrationThreadHistoryErrors,
-  EnvironmentOrchestrationThreadSnapshotErrors,
+  EnvironmentExecutionSnapshotErrors,
+  EnvironmentExecutionThreadHistoryErrors,
+  EnvironmentExecutionThreadSnapshotErrors,
   EnvironmentProjectMutationErrors,
   EnvironmentProjectSnapshotErrors,
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
   OptionalBearerHeaders,
-  OrchestrationProtocolHeaders,
+  ExecutionProtocolHeaders,
 } from "./errors.ts";
 
-const EnvironmentOrchestrationThreadSnapshotParams = Schema.Struct({
+const EnvironmentExecutionThreadSnapshotParams = Schema.Struct({
   threadId: ThreadId,
 });
 
-export const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
+export const EnvironmentExecutionShellSnapshotQuery = Schema.Struct({
   omitIdleSubagents: Schema.optionalKey(Schema.String),
   omitOlderSettled: Schema.optionalKey(Schema.String),
   /**
@@ -46,14 +46,14 @@ export const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
   resumeFrom: Schema.optionalKey(Schema.String),
 });
 
-export const EnvironmentOrchestrationThreadBoundedSnapshotQuery = Schema.Struct({
+export const EnvironmentExecutionThreadBoundedSnapshotQuery = Schema.Struct({
   deferWork: Schema.optionalKey(Schema.String),
   compactTurnItems: Schema.optionalKey(Schema.String),
   dedupeBodies: Schema.optionalKey(Schema.String),
   compactIds: Schema.optionalKey(Schema.String),
 });
 
-export const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
+export const EnvironmentExecutionThreadHistoryQuery = Schema.Struct({
   cursor: TrimmedNonEmptyString,
   throughEntryId: Schema.optional(TrimmedNonEmptyString),
   view: Schema.optional(Schema.Literals(["conversation", "activity", "work"])),
@@ -61,39 +61,39 @@ export const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
   compactIds: Schema.optionalKey(Schema.String),
 });
 
-export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
+export class EnvironmentExecutionHttpApi extends HttpApiGroup.make("execution")
   .add(
-    HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
-      headers: OrchestrationProtocolHeaders,
-      query: EnvironmentOrchestrationShellSnapshotQuery,
+    HttpApiEndpoint.get("shellSnapshot", "/api/execution/shell", {
+      headers: ExecutionProtocolHeaders,
+      query: EnvironmentExecutionShellSnapshotQuery,
       success: [ExecutionShellHttpSnapshot, ExecutionShellResumable],
-      error: EnvironmentOrchestrationSnapshotErrors,
+      error: EnvironmentExecutionSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
-    HttpApiEndpoint.get("threadTranscript", "/api/orchestration/threads/:threadId/transcript", {
-      headers: OrchestrationProtocolHeaders,
-      params: EnvironmentOrchestrationThreadSnapshotParams,
+    HttpApiEndpoint.get("threadTranscript", "/api/execution/threads/:threadId/transcript", {
+      headers: ExecutionProtocolHeaders,
+      params: EnvironmentExecutionThreadSnapshotParams,
       success: ExecutionThreadTranscript,
-      error: [EnvironmentRequestInvalidError, ...EnvironmentOrchestrationThreadSnapshotErrors],
+      error: [EnvironmentRequestInvalidError, ...EnvironmentExecutionThreadSnapshotErrors],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
-    HttpApiEndpoint.get("threadBoundedSnapshot", "/api/orchestration/threads/:threadId/bounded", {
-      headers: OrchestrationProtocolHeaders,
-      params: EnvironmentOrchestrationThreadSnapshotParams,
-      query: EnvironmentOrchestrationThreadBoundedSnapshotQuery,
+    HttpApiEndpoint.get("threadBoundedSnapshot", "/api/execution/threads/:threadId/bounded", {
+      headers: ExecutionProtocolHeaders,
+      params: EnvironmentExecutionThreadSnapshotParams,
+      query: EnvironmentExecutionThreadBoundedSnapshotQuery,
       success: ExecutionThreadBoundedSnapshot,
-      error: EnvironmentOrchestrationThreadSnapshotErrors,
+      error: EnvironmentExecutionThreadSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
-    HttpApiEndpoint.get("threadHistoryPage", "/api/orchestration/threads/:threadId/history", {
-      headers: OrchestrationProtocolHeaders,
-      params: EnvironmentOrchestrationThreadSnapshotParams,
-      query: EnvironmentOrchestrationThreadHistoryQuery,
+    HttpApiEndpoint.get("threadHistoryPage", "/api/execution/threads/:threadId/history", {
+      headers: ExecutionProtocolHeaders,
+      params: EnvironmentExecutionThreadSnapshotParams,
+      query: EnvironmentExecutionThreadHistoryQuery,
       success: ExecutionThreadHistoryPage,
-      error: EnvironmentOrchestrationThreadHistoryErrors,
+      error: EnvironmentExecutionThreadHistoryErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 

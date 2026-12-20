@@ -47,7 +47,7 @@ const responses = {
     capabilities: { repositoryIdentity: true },
   },
   "/api/auth/websocket-ticket": { ticket: "test-ticket", expiresAt: timestamp },
-  "/api/orchestration/threads/thread-v2/bounded": {
+  "/api/execution/threads/thread-v2/bounded": {
     snapshotSequence: 1,
     projection: thread,
     historyCursor: null,

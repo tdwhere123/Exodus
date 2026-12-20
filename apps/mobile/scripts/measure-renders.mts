@@ -138,7 +138,7 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
     .get(`${options.server}/.well-known/t3/environment`)
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)));
   const shell = yield* http
-    .get(`${options.server}/api/orchestration/shell`)
+    .get(`${options.server}/api/execution/shell`)
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
   let projectId = shell.projects.find(
     (project) => project.workspaceRoot === options.projectRoot,

@@ -2,7 +2,8 @@ import { WorkspaceThreadCommands } from "../../workspace/project/store/workspace
 import * as HostResources from "../../host/perception/telemetry/HostResources.ts";
 import * as PhysicalResourceAdmission from "../../host/admission/resourceAdmission.ts";
 import * as PhysicalResourceProjection from "../../host/admission/PhysicalResourceProjection.ts";
-import * as WorktreeBranchSync from "../../execution/threads/WorktreeBranchSync.ts";
+import { worktreeBranchPortLayer } from "../../execution/threads/sourceControlThreadPortLive.ts";
+import * as WorktreeBranchSync from "../../workspace/source-control/git/worktrees/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../../execution/binding/CommandAdmission.ts";
 import * as AccessHostPorts from "./accessHostPorts.ts";
 import * as CommandDispatch from "./CommandDispatch.ts";
@@ -745,7 +746,8 @@ export const layerProduction = Layer.merge(
     layerAutomationGrantsProvided,
     layerObservationCrudProvided,
     WorktreeBranchSync.layer.pipe(
-      Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
+      Layer.provide(worktreeBranchPortLayer),
+      Layer.provide(Layer.merge(layerOrchestratorProvided, ProjectionStore.layer)),
     ),
     // provideMerge injects into EffectExecutor; a mergeAll sibling leaves the Reference no-op.
     layer.pipe(

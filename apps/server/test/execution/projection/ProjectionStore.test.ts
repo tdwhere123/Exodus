@@ -2213,11 +2213,23 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   });
 
   assert.deepEqual(yield* store.getThreadWorktreePaths(), [
-    { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
+    {
+      threadId: ThreadId.make("thread:active"),
+      worktreePath: "/worktrees/active",
+      branch: "thread:active",
+    },
   ]);
   assert.deepEqual(yield* store.getThreadWorktreePaths({ includeArchived: true }), [
-    { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
-    { threadId: ThreadId.make("thread:archived"), worktreePath: "/worktrees/archived" },
+    {
+      threadId: ThreadId.make("thread:active"),
+      worktreePath: "/worktrees/active",
+      branch: "thread:active",
+    },
+    {
+      threadId: ThreadId.make("thread:archived"),
+      worktreePath: "/worktrees/archived",
+      branch: "thread:archived",
+    },
   ]);
 });
 

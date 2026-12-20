@@ -20,7 +20,7 @@ export const fetchEnvironmentThreadTranscript = Effect.fn(
 }) {
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
-    group: "orchestration",
+    group: "execution",
     method: "GET",
     url: (urls) => urls.threadTranscript({ params: { threadId: input.threadId } }),
     timeoutMs: 60_000,

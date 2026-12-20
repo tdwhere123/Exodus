@@ -42,7 +42,7 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectEnrichmentService } from "../../../../src/workspace/project/store/ProjectEnrichmentService.ts";
-import * as OrchestrationHttp from "../../../../src/transport/http/routes/orchestrationHttp.ts";
+import * as ExecutionHttp from "../../../../src/transport/http/routes/executionHttp.ts";
 import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
@@ -52,7 +52,7 @@ import {
 } from "../../../../src/execution/threads/ThreadHistory.ts";
 
 class TranscriptTestApi extends HttpApi.make("environment").add(
-  EnvironmentHttpApi.groups.orchestration,
+  EnvironmentHttpApi.groups.execution,
 ) {}
 const decodeTranscript = Schema.decodeUnknownEffect(Schema.toCodecJson(ExecutionThreadTranscript));
 
@@ -122,8 +122,8 @@ const rolledBackRun = Schema.decodeSync(ExecutionRun)({
   contextHandoffId: null,
 });
 
-// Serves the orchestration HTTP routes over real stores; `allowed` gates the read scope.
-const serveOrchestrationHttp = (allowed: () => boolean) =>
+// Serves the execution HTTP routes over real stores; `allowed` gates the read scope.
+const serveExecutionHttp = (allowed: () => boolean) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(
       Layer.mergeAll(
@@ -147,7 +147,7 @@ const serveOrchestrationHttp = (allowed: () => boolean) =>
       ],
     });
     const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
-      Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(ExecutionHttp.layer),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
@@ -181,11 +181,11 @@ const serveOrchestrationHttp = (allowed: () => boolean) =>
 it.effect("exports full history with size, scope, and missing-thread checks", () =>
   Effect.gen(function* () {
     let allowed = true;
-    const { services, eventSink, handler } = yield* serveOrchestrationHttp(() => allowed);
+    const { services, eventSink, handler } = yield* serveExecutionHttp(() => allowed);
     const read = (threadId: ThreadId) =>
       Effect.promise(() =>
         handler(
-          new Request(`http://localhost/api/orchestration/threads/${threadId}/transcript`, {
+          new Request(`http://localhost/api/execution/threads/${threadId}/transcript`, {
             headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
           }),
         ),
@@ -199,6 +199,14 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
       Effect.flip,
     );
 
+    const retired = yield* Effect.promise(() =>
+      handler(
+        new Request(`http://localhost/api/orchestration/threads/${thread.id}/transcript`, {
+          headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+        }),
+      ),
+    );
+    expect(retired.status).toBe(404);
     const emptyResponse = yield* read(thread.id);
     expect(emptyResponse.status).toBe(200);
     expect(
@@ -327,7 +335,7 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
 
 it.effect("leaves older settled threads out of the HTTP shell only when asked", () =>
   Effect.gen(function* () {
-    const { eventSink, handler } = yield* serveOrchestrationHttp(() => true);
+    const { eventSink, handler } = yield* serveExecutionHttp(() => true);
     yield* eventSink.write({
       events: Array.from({ length: 26 }, (_, index) => {
         const id = ThreadId.make(`settled-${index}`);
@@ -349,7 +357,7 @@ it.effect("leaves older settled threads out of the HTTP shell only when asked", 
     const shell = (query: string) =>
       Effect.promise(async () => {
         const response = await handler(
-          new Request(`http://localhost/api/orchestration/shell${query}`, {
+          new Request(`http://localhost/api/execution/shell${query}`, {
             headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
           }),
         );

@@ -52,10 +52,10 @@ import {
   OptionalBearerHeaders,
 } from "./errors.ts";
 import {
-  EnvironmentOrchestrationHttpApi,
+  EnvironmentExecutionHttpApi,
   EnvironmentProjectsHttpApi,
   EnvironmentPullRequestsHttpApi,
-} from "./orchestrationAndWorkspaceRoutes.ts";
+} from "./executionAndWorkspaceRoutes.ts";
 
 export const EnvironmentCloudRelayConfigResult = Schema.Struct({
   ok: Schema.Boolean,
@@ -432,7 +432,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentMcpOAuthHttpApi)
-  .add(EnvironmentOrchestrationHttpApi)
+  .add(EnvironmentExecutionHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)

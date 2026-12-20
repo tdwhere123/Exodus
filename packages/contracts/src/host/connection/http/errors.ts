@@ -24,7 +24,7 @@ export const OptionalBearerHeaders = Schema.Struct({
   dpop: Schema.optionalKey(Schema.String),
 });
 
-export const OrchestrationProtocolHeaders = Schema.Struct({
+export const ExecutionProtocolHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
   dpop: Schema.optionalKey(Schema.String),
   [ORCHESTRATION_PROTOCOL_HEADER]: Schema.Literal(ORCHESTRATION_PROTOCOL_VERSION_TEXT),
@@ -72,10 +72,10 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "connect_device_revoke_failed",
   "project_snapshot_failed",
   "project_mutation_failed",
-  "orchestration_snapshot_failed",
-  "orchestration_thread_snapshot_failed",
+  "execution_snapshot_failed",
+  "execution_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
-  "orchestration_thread_history_failed",
+  "execution_thread_history_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -341,12 +341,12 @@ export const EnvironmentProjectSnapshotErrors = [
   EnvironmentInternalError,
 ] as const;
 
-export const EnvironmentOrchestrationSnapshotErrors = [
+export const EnvironmentExecutionSnapshotErrors = [
   EnvironmentScopeRequiredError,
   EnvironmentInternalError,
 ] as const;
 
-export const EnvironmentOrchestrationThreadSnapshotErrors = [
+export const EnvironmentExecutionThreadSnapshotErrors = [
   EnvironmentScopeRequiredError,
   EnvironmentResourceNotFoundError,
   EnvironmentInternalError,
@@ -358,7 +358,7 @@ export const EnvironmentProjectMutationErrors = [
   EnvironmentInternalError,
 ] as const;
 
-export const EnvironmentOrchestrationThreadHistoryErrors = [
+export const EnvironmentExecutionThreadHistoryErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
   EnvironmentResourceNotFoundError,
