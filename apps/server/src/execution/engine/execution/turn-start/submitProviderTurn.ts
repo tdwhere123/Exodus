@@ -9,12 +9,8 @@ import {
   protectedSegmentDelivery,
 } from "../../continuity/ContextHandoffDelivery.ts";
 import { ProviderAdapterTurnStartError } from "../../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2TurnInput } from "../../policy/runtime/providerRuntimeTypes.ts";
 import {
-  resumeTurnInput,
-  type ProviderAdapterV2TurnInput,
-} from "../../policy/runtime/providerRuntimeTypes.ts";
-import {
-  nativeResumeInput,
   prepareProviderPrompt,
   requestedProviderTurn,
   submitNativeProviderTurn,
@@ -274,7 +270,18 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     )
       return submitNativeProviderTurn(session, turn, requested);
     return startWithHandoffs(
-      requested === "resume" ? resumeTurnInput(nativeResumeInput(turn)) : turn,
+      requested === "resume"
+        ? {
+            ...turn,
+            message: {
+              messageId: turn.message.messageId,
+              text: "",
+              attachments: [],
+              createdBy: "user",
+              creationSource: "server",
+            },
+          }
+        : turn,
       requested,
     );
   };

@@ -125,24 +125,6 @@ export interface ProviderAdapterV2TurnInput {
   readonly assembledContext?: ProviderAdapterV2AssembledContext;
 }
 
-export type ProviderAdapterV2ResumeTurnInput = Omit<
-  ProviderAdapterV2TurnInput,
-  "message" | "resume"
-> & {
-  readonly messageId: MessageId;
-};
-
-export function resumeTurnInput(
-  input: ProviderAdapterV2ResumeTurnInput,
-): ProviderAdapterV2TurnInput {
-  const { messageId, ...turn } = input;
-  return {
-    ...turn,
-    resume: true,
-    message: { messageId, text: "", attachments: [], createdBy: "user", creationSource: "server" },
-  };
-}
-
 export interface ProviderAdapterV2SteerInput {
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -268,9 +250,6 @@ export interface ProviderAdapterV2SessionRuntime {
     },
     ProviderAdapterV2Error
   >;
-  readonly resumeTurn?: (
-    input: ProviderAdapterV2ResumeTurnInput,
-  ) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly compactThread?: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

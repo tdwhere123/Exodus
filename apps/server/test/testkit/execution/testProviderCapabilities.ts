@@ -24,7 +24,6 @@ export const CodexProviderCapabilitiesV2 = {
   turns: {
     exposesNativeTurnId: true,
     supportsInterrupt: true,
-    supportsNativeResume: true,
     supportsActiveSteering: true,
     activeSteeringDuringCompaction: true,
     supportsQueuedMessages: true,
@@ -68,7 +67,6 @@ export const ClaudeProviderCapabilitiesV2 = {
   turns: {
     exposesNativeTurnId: false,
     supportsInterrupt: true,
-    supportsNativeResume: true,
     supportsActiveSteering: true,
     activeSteeringInterruptsTools: false,
     supportsQueuedMessages: true,
@@ -113,7 +111,6 @@ export const CursorProviderCapabilitiesV2 = {
   turns: {
     exposesNativeTurnId: true,
     supportsInterrupt: true,
-    supportsNativeResume: true,
     supportsActiveSteering: true,
     activeSteeringInterruptsTools: true,
     activeSteeringAcceptsAttachments: false,
@@ -159,7 +156,6 @@ export const AcpProviderCapabilitiesV2 = {
   turns: {
     exposesNativeTurnId: false,
     supportsInterrupt: true,
-    supportsNativeResume: false,
     supportsActiveSteering: false,
     supportsQueuedMessages: true,
   },

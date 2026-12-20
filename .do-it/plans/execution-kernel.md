@@ -33,6 +33,14 @@
 
 ## 工作卡
 
+**当前退役范围（相对 `c7f6affd5`）。** 两个引擎源码目录由 311 个文件减至 272 个（服务端 229、客户端 43）。删除 41 个文件，新增宿主委派构造和 Run 结算两个文件，目录内 +2979/−18201 行。服务端源码已没有旧事件表、回执表、Outbox 表及 `orchestration_v2_projection_*`。K4 命令规划与执行、K5 普通与远端委派读取、K6 会话绑定到领域记录的转换、K7 消息与审批订阅仍用引擎代码。K9 需随这些消费者迁出删除旧目录、线协议和测试，再在同一候选核对 S01–S37。
+
+**K4、K6 手动续接（接续 `fbfcc8a2c`）。** 移除只有测试替身实现的 `resumeTurn`、两次输入转换、`supportsNativeResume` 契约与客户端会话查找。客户端和服务端都沿手动续接链核对已送达的尝试。原消息未送达时可以重发，携带已授权的待交接上下文时可提示继续。已送达且没有新上下文时，不启动空回合。恢复暂停的队列仍是独立操作。源码 +22/−79，测试 +36/−68。
+
+- 在 Node 26.13.1、pnpm 12.14.0 下执行 `VITEST_MAX_WORKERS=2 pnpm check:changed fbfcc8a2c --concurrency 1`，七项通过，4 文件 104 项。执行中输入变化，未缓存结果。另用 `VITEST_MAX_WORKERS=2 pnpm exec vp test run --maxWorkers 2 --testTimeout 60000 resume-thread.test orchestrationV2ManualContinuation.test ThreadStop.test Orchestrator.receipt-race.test Orchestrator.control-reads.test RestartContinuation.test`，6 文件 160 项通过。
+- 整轮 `VITEST_MAX_WORKERS=2 pnpm check:changed c7f6affd5 --concurrency 1` 九项通过。280 文件 3979 项通过、4 项跳过，React Compiler 另选 25 项通过。未跑仓库全套测试、Rust、桌面整包、原生移动、真实账号或跨机联验。
+- 按下方 K6 运行时事件的 Pi 与构建命令复跑，分别通过 48 项和 6 个构建任务。[本地正式 Web](acceptance.md#本地正式-web-复跑) 25 个入口全部通过。早前的 Worker 撤权偶发失败见 K5 记录。
+
 **K6 运行时事件（接续 `7d0ef8b12`）。** 删除进程内 `ProviderAdapterV2Event` 的重复 Schema 和测试专用解码。Pi 事件正文由 `AgentRuntimeEvent` 定义，宿主补入归属和顺序，领域提交继续校验持久化记录。会话层已按原生回合取当前执行。执行层也要拒绝原生回合不匹配的正文和没有回合的空闲压缩。源码 +160/−300，测试 +104/−72。
 
 - `pnpm --dir apps/server exec vp test run --maxWorkers 1 RunExecutionService.test.ts -t 'routes shared-runtime events'` 补测空闲压缩，先失败，收紧路由后通过。手动压缩仍进当前 Run。初验 `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 通过。收紧后 `VITEST_MAX_WORKERS=2 pnpm check:changed 7d0ef8b12 --concurrency 1` 七项通过，13 文件 388 项测试。

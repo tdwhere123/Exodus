@@ -46,7 +46,6 @@ export const PI_PROVIDER_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
   turns: {
     exposesNativeTurnId: false,
     supportsInterrupt: true,
-    supportsNativeResume: false,
     supportsActiveSteering: true,
     supportsQueuedMessages: true,
   },

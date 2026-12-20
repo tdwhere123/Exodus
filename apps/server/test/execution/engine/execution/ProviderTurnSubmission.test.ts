@@ -112,33 +112,26 @@ it.effect("submits exactly the requested provider operation, without falling thr
           assert.equal(turn, input);
           called.push("compact");
         }),
-      resumeTurn: (turn) =>
-        Effect.sync(() => {
-          assert.equal(turn.messageId, input.message.messageId);
-          assert.isFalse("message" in turn);
-          assert.isFalse("resume" in turn);
-          called.push("resume");
-        }),
-    } satisfies Pick<
-      ProviderAdapterV2SessionRuntime,
-      "driver" | "startTurn" | "compactThread" | "resumeTurn"
-    >;
+    } satisfies Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn" | "compactThread">;
     assert.equal(requestedProviderTurn(input), "compact");
     const resume = { ...input, resume: true } as const;
     assert.equal(requestedProviderTurn(resume), "resume");
     yield* submitNativeProviderTurn(session, input, "prompt");
     yield* submitNativeProviderTurn(session, input, "compact");
-    yield* submitNativeProviderTurn(session, resume, "resume");
-    assert.deepEqual(called, ["prompt", "compact", "resume"]);
+    assert.deepEqual(called, ["prompt", "compact"]);
 
     const bare = { driver: session.driver, startTurn: session.startTurn };
     for (const operation of ["resume", "compact"] as const) {
-      const unavailable = yield* submitNativeProviderTurn(bare, input, operation).pipe(Effect.flip);
+      const unavailable = yield* submitNativeProviderTurn(
+        bare,
+        operation === "resume" ? resume : input,
+        operation,
+      ).pipe(Effect.flip);
       assert.equal(unavailable._tag, "ProviderAdapterTurnStartError");
     }
     assert.deepEqual(
       called,
-      ["prompt", "compact", "resume"],
+      ["prompt", "compact"],
       "unsupported operations never submit a raw prompt",
     );
   }),

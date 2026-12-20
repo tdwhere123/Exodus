@@ -117,13 +117,8 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     sideChatHandoff !== undefined ||
     restartNote !== "" ||
     noteContinuation;
-  // Pending context turns the resume into a prompted turn, which needs no native resume.
-  if (
-    manualResume &&
-    unsentResumeMessage === undefined &&
-    session.resumeTurn === undefined &&
-    !carriesPendingContext
-  ) {
+  // Pi can only continue with an undelivered message or new context.
+  if (manualResume && unsentResumeMessage === undefined && !carriesPendingContext) {
     yield* settleStartFailure({
       signal: "resume-unsupported",
       title: "Native resume is unavailable",

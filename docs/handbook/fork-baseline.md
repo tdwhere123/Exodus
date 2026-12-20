@@ -35,6 +35,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Pi has no promptless turn resume. The client and server use the same
+continuation history to find an undelivered message. The server may also
+carry authorized pending context into a prompted turn. An already delivered
+message alone cannot trigger another turn. Resuming a paused queue remains
+a separate operation.
+
 The host binds Pi events to runs using the payload types from
 `AgentRuntimeEvent`. This removes the duplicate adapter schema. The domain
 commit still validates persisted records. Content and compaction can enter a

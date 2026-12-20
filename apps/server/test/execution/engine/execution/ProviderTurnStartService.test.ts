@@ -103,12 +103,10 @@ import {
   ProviderAdapterTurnStartError,
   ProviderAdapterV2Error,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import {
-  type ProviderAdapterV2InterruptInput,
-  type ProviderAdapterV2ResumeTurnInput,
-  type ProviderAdapterV2SessionRuntime,
-  type ProviderAdapterV2TurnInput,
-  resumeTurnInput,
+import type {
+  ProviderAdapterV2InterruptInput,
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnInput,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnStart from "../../../../src/execution/engine/execution/ProviderTurnStartService.ts";
@@ -341,7 +339,6 @@ it.each([
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly manualContinuation?: boolean;
-  readonly nativeResumeUnsupported?: boolean;
   readonly nativeGoals?: boolean;
   readonly canForkWhileSourceRunning?: boolean;
   readonly exposesNativeTurnId?: boolean;
@@ -1047,9 +1044,6 @@ function makeLocalCommandHarness(input: {
     resumeThread: () => Effect.succeed(sideChatThread),
     forkThread,
     startTurn,
-    resumeTurn: input.nativeResumeUnsupported
-      ? undefined
-      : (input: ProviderAdapterV2ResumeTurnInput) => startTurn(resumeTurnInput(input)),
   };
   const open = vi.fn(() =>
     input.sideChat !== undefined
@@ -2122,7 +2116,6 @@ effectIt.effect("refuses unsupported resume instead of manufacturing a user prom
     const harness = makeLocalCommandHarness({
       text: "",
       manualContinuation: true,
-      nativeResumeUnsupported: true,
       sideChat: { contextRun: "delivered" },
     });
     yield* harness.start;
@@ -2152,7 +2145,6 @@ effectIt.effect.each([
       const harness = makeLocalCommandHarness({
         text: "",
         manualContinuation: true,
-        nativeResumeUnsupported: true,
         sideChat,
       });
       yield* harness.start;
@@ -2218,21 +2210,22 @@ effectIt.effect.each([
         expect.objectContaining({ runtimePolicy: expect.objectContaining({ runtimeMode }) }),
       );
       const resendsOriginal = "unsentResume" in sideChat && !("acceptedResume" in sideChat);
+      if (context === "" && !resendsOriginal) {
+        expect(harness.startTurn).not.toHaveBeenCalled();
+        expect(harness.startRootRun).not.toHaveBeenCalled();
+        return;
+      }
       const texts = harness.startTurn.mock.calls.map(([turn]) => turn.message.text);
       expect(texts).toHaveLength(1);
-      if (resendsOriginal || context === "") {
-        expect(texts[0]).toBe(
-          withInlineContext(context, resendsOriginal ? "Original request" : ""),
-        );
+      if (resendsOriginal) {
+        expect(texts[0]).toBe(withInlineContext(context, "Original request"));
       } else {
         // A resume that has to carry context still tells the agent to continue.
         const contextPrefix = withInlineContext(context, "");
         expect(texts[0]?.startsWith(contextPrefix)).toBe(true);
         expect(texts[0]?.slice(contextPrefix.length).trim()).not.toBe("");
       }
-      expect(harness.startTurn.mock.calls[0]?.[0].resume === true).toBe(
-        context === "" && !resendsOriginal,
-      );
+      expect(harness.startTurn.mock.calls[0]?.[0].resume).toBeUndefined();
       expect(harness.projection().contextHandoffs).toMatchObject([
         {
           id: "side-chat-context",

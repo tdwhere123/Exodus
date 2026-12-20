@@ -8,7 +8,6 @@ import {
   ProviderResumeUnsupportedError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
-  ProviderAdapterV2ResumeTurnInput,
   ProviderAdapterV2SessionRuntime,
   ProviderAdapterV2TurnInput,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
@@ -47,7 +46,7 @@ export function prepareProviderPrompt(
       : retryAttachments.filter(
           (missed) => !turn.message.attachments.some((current) => current.id === missed.id),
         );
-  // A provider resume carries neither inline context nor pending attachments.
+  // A continuation needs a real payload. A bare resume must not become an empty prompt.
   const prompted =
     context !== "" ||
     missedAttachments.length > 0 ||
@@ -76,25 +75,12 @@ export function prepareProviderPrompt(
   } as const;
 }
 
-export function nativeResumeInput({
-  message,
-  resume: _resume,
-  ...turn
-}: ProviderAdapterV2TurnInput): ProviderAdapterV2ResumeTurnInput {
-  return { ...turn, messageId: message.messageId };
-}
-
 export const submitNativeProviderTurn = Effect.fn("submitNativeProviderTurn")(function (
-  session: Pick<
-    ProviderAdapterV2SessionRuntime,
-    "driver" | "startTurn" | "resumeTurn" | "compactThread"
-  >,
+  session: Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn" | "compactThread">,
   turn: ProviderAdapterV2TurnInput,
   operation: ProviderTurnOperation,
 ) {
   if (operation === "prompt") return session.startTurn(turn);
-  if (operation === "resume" && session.resumeTurn !== undefined)
-    return session.resumeTurn(nativeResumeInput(turn));
   if (operation === "compact" && session.compactThread !== undefined)
     return session.compactThread(turn);
 

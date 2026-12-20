@@ -258,10 +258,7 @@ export function readSelectedEffortValue(
 }
 
 export function deriveResumableRunId(
-  projection: Pick<
-    ThreadStructure,
-    "runs" | "turnItems" | "attempts" | "providerTurns" | "providerThreads" | "providerSessions"
-  > &
+  projection: Pick<ThreadStructure, "runs" | "turnItems" | "attempts" | "providerTurns"> &
     Partial<Pick<ThreadStructure, "thread">>,
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
@@ -272,28 +269,10 @@ export function deriveResumableRunId(
       runtime?.lastErrorClass === "usage_limit" &&
       latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
   if (!resumable || projection.thread?.queuePause?.hold != null) return null;
-  // Without native resume the server can only resend a message the provider never received.
-  if (
-    runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&
-    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) === undefined
-  ) {
-    return null;
-  }
-  return run.id;
-}
-
-function runProviderSession(
-  projection: Pick<ThreadStructure, "providerThreads" | "providerSessions">,
-  run: ThreadStructure["runs"][number],
-) {
-  const sessionId = projection.providerThreads.find(
-    (thread) => thread.id === run.providerThreadId,
-  )?.providerSessionId;
-  return sessionId == null
-    ? projection.providerSessions.findLast(
-        (session) => session.providerInstanceId === run.providerInstanceId,
-      )
-    : projection.providerSessions.find((session) => session.id === sessionId);
+  // Only an undelivered original message can be resent to Pi.
+  return unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection)
+    ? run.id
+    : null;
 }
 
 /**
