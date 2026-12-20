@@ -15,7 +15,7 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import { resolveProviderInstanceEnabled } from "@exodus/contracts/host";
+import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import { modelSelectionsEqual } from "@exodus/shared/model";
@@ -503,15 +503,10 @@ export function makeQueuedRunStart({
         run: OrchestrationV2Run,
       ) {
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-        const providerId = run.modelSelection.instanceId;
-        const projectProviders =
-          settings.projectSettingsOverrides[projection.thread.projectId]?.providerInstances;
-        const machineInstance = Object.hasOwn(settings.providerInstances, providerId)
-          ? settings.providerInstances[providerId]
-          : undefined;
-        return (
-          projectProviders?.[providerId]?.enabled ??
-          (machineInstance === undefined || resolveProviderInstanceEnabled(machineInstance))
+        return resolveProjectProviderInstanceEnabled(
+          settings,
+          projection.thread.projectId,
+          run.modelSelection.instanceId,
         );
       }),
       hold: (runs, now) => writeSystemEvents(queueHoldEvents(runs, now)),

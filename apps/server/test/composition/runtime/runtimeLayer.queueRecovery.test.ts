@@ -18,6 +18,7 @@ import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execu
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
+import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
 
 import { limitRecoveryCommand } from "../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
@@ -962,95 +963,100 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   );
 });
 
-it.layer(layerQueueResumeDisabledInstanceTest)(
-  "queue.resume on a project-disabled instance",
-  (it) => {
-    it.effect(
-      "holds a queued run instead of starting it on an instance the project turned off",
-      () =>
-        Effect.gen(function* () {
-          const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
-          const events = yield* EventSink.EventSinkV2;
-          const threadId = ThreadId.make("queue-resume-disabled-instance-thread");
-          const queuedModelSelection = {
-            instanceId: alternateInstanceId,
-            model: "gpt-5.5",
-          } satisfies ModelSelection;
+it.effect.each(["project-disabled", "removed"] as const)(
+  "queue.resume holds a queued run when the Pi instance is %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* InternalCommandWrites;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+      const events = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`queue-resume-${reason}-instance-thread`);
+      const queuedModelSelection = {
+        instanceId: alternateInstanceId,
+        model: "gpt-5.5",
+      } satisfies ModelSelection;
 
-          yield* orchestrator({
-            type: "thread.create",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`${threadId}:create`),
-            threadId,
-            projectId: queueResumeDisabledInstanceProjectId,
-            title: "Queue resume disabled instance",
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-          });
-          yield* orchestrator({
-            type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`${threadId}:message:active`),
-            threadId,
-            messageId: MessageId.make(`${threadId}:message:active`),
-            text: "Active",
-            attachments: [],
-            dispatchMode: { type: "defer_start" },
-          });
-          yield* orchestrator({
-            type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`${threadId}:message:queued`),
-            threadId,
-            messageId: MessageId.make(`${threadId}:message:queued`),
-            text: "Queued",
-            attachments: [],
-            modelSelection: queuedModelSelection,
-            dispatchMode: { type: "queue_after_active" },
-          });
+      yield* orchestrator({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId:
+          reason === "project-disabled"
+            ? queueResumeDisabledInstanceProjectId
+            : ProjectId.make("other-project"),
+        title: "Queue resume disabled instance",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message:active`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message:active`),
+        text: "Active",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+      });
+      yield* orchestrator({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message:queued`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message:queued`),
+        text: "Queued",
+        attachments: [],
+        modelSelection: queuedModelSelection,
+        dispatchMode: { type: "queue_after_active" },
+      });
 
-          const before = yield* projectionReads.getThreadProjection(threadId);
-          const activeRun = before.runs.find((run) => run.status !== "queued")!;
-          const queuedRun = before.runs.find((run) => run.status === "queued")!;
-          const now = yield* DateTime.now;
-          yield* events.write({
-            events: [
-              {
-                id: EventId.make(`${threadId}:active-completed`),
-                type: "run.updated",
-                threadId,
-                runId: activeRun.id,
-                occurredAt: now,
-                payload: { ...activeRun, status: "completed", completedAt: now },
-              },
-            ],
-          });
-
-          yield* orchestrator({
-            type: "queue.resume",
-            commandId: CommandId.make(`${threadId}:resume`),
+      const before = yield* projectionReads.getThreadProjection(threadId);
+      const activeRun = before.runs.find((run) => run.status !== "queued")!;
+      const queuedRun = before.runs.find((run) => run.status === "queued")!;
+      if (reason === "removed") {
+        const settings = yield* ServerSettingsService;
+        yield* settings.updateProviderInstance({
+          operation: "remove",
+          instanceId: alternateInstanceId,
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:active-completed`),
+            type: "run.updated",
             threadId,
-          });
+            runId: activeRun.id,
+            occurredAt: now,
+            payload: { ...activeRun, status: "completed", completedAt: now },
+          },
+        ],
+      });
 
-          const resumed = yield* projectionReads.getThreadProjection(threadId);
-          const resumedQueuedRun = resumed.runs.find((run) => run.id === queuedRun.id);
-          assert.equal(
-            resumedQueuedRun?.status,
-            "queued",
-            "a disabled instance must not start the queued run",
-          );
-          assert.isTrue(
-            resumedQueuedRun?.queueHeld,
-            "a refused resume re-holds the queue instead of leaving it looking resumable",
-          );
-        }),
-    );
-  },
+      yield* orchestrator({
+        type: "queue.resume",
+        commandId: CommandId.make(`${threadId}:resume`),
+        threadId,
+      });
+
+      const resumed = yield* projectionReads.getThreadProjection(threadId);
+      const resumedQueuedRun = resumed.runs.find((run) => run.id === queuedRun.id);
+      assert.equal(
+        resumedQueuedRun?.status,
+        "queued",
+        "a disabled instance must not start the queued run",
+      );
+      assert.isTrue(
+        resumedQueuedRun?.queueHeld,
+        "a refused resume re-holds the queue instead of leaving it looking resumable",
+      );
+    }).pipe(Effect.provide(layerQueueResumeDisabledInstanceTest)),
 );

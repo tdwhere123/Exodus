@@ -880,6 +880,7 @@ try {
         databasePath,
         endpoint,
         markStage,
+        waitForProjection,
         withTimeout,
         async reopen() {
           await app.context.close();

@@ -128,6 +128,10 @@ const alternateProviderInstance = {
   runtimeDriver: makeTestRuntimeDriver(alternateInstanceId),
 } satisfies ProviderInstance;
 
+const configuredInstances = {
+  [alternateInstanceId]: { driver: "pi", enabled: true },
+} as const;
+
 const layerTestProviderInstanceRegistry = Layer.merge(
   ModelManifest.layerTest,
   Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -217,7 +221,7 @@ export const layerTest = Layer.mergeAll(
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(ServerSettings.layerTest({ providerInstances: configuredInstances })),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -388,11 +392,9 @@ export const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(
+  Layer.provideMerge(
     ServerSettings.layerTest({
-      providerInstances: {
-        [alternateInstanceId]: { driver: "pi", enabled: true },
-      },
+      providerInstances: configuredInstances,
       projectSettingsOverrides: {
         [queueResumeDisabledInstanceProjectId]: {
           providerInstances: { [alternateInstanceId]: { enabled: false } },

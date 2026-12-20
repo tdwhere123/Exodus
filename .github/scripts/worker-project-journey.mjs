@@ -201,15 +201,28 @@ function workerRows(databasePath, bot) {
   return withDatabase(databasePath, (db) =>
     db
       .prepare(
-        `SELECT w.work_item_id AS id, w.project_id AS project, w.title,
+        `SELECT w.work_item_id AS id, origin.thread_id AS origin, w.project_id AS project, w.title,
        a.attempt_id AS attempt, a.child_thread_id AS child, a.phase, a.terminal_outcome AS outcome,
        a.result_source_id AS source, a.target_environment_id AS environment,
        b.kind, b.cwd, b.status, b.invalidation_reason AS reason
      FROM exodus_work_items w JOIN exodus_work_attempts a ON a.work_item_id=w.work_item_id
      JOIN exodus_execution_bindings b ON b.binding_id=a.binding_id
+     LEFT JOIN exodus_execution_bindings origin ON origin.binding_id=w.origin_binding_id
      WHERE w.origin_conversation_id=? AND w.responsible_bot_id=? ORDER BY w.title, a.attempt_id`,
       )
       .all(bot.conversation, bot.id),
+  );
+}
+
+function replyCount(databasePath, thread, text) {
+  return withDatabase(
+    databasePath,
+    (db) =>
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM exodus_messages WHERE thread_id=? AND role='assistant' AND streaming=0 AND json_extract(payload_json, '$.text')=?",
+        )
+        .get(thread, text).n,
   );
 }
 
@@ -220,6 +233,7 @@ export async function exerciseWorkerProject({
   endpoint,
   reopen,
   markStage,
+  waitForProjection,
   withTimeout,
 }) {
   let { page } = app;
@@ -343,11 +357,27 @@ export async function exerciseWorkerProject({
     NodeAssert.equal(await pending.count(), 0);
     markStage(`worker-project-${job.phase}-back-to-origin`);
     await button(view.locator('[data-slot="worker-view-header"]'), "Back to origin").click();
+    markStage(`worker-project-${job.phase}-main-commit`);
+    const origin = workerRows(databasePath, bot).find((item) => item.title === job.title)?.origin;
+    NodeAssert.ok(origin);
+    await waitForProjection(() => replyCount(databasePath, origin, job.returned));
     markStage(`worker-project-${job.phase}-main-reply`);
-    await page
+    const response = page
       .locator('[data-slot="conversation-timeline-message"]')
-      .getByText(job.returned, { exact: true })
-      .waitFor();
+      .getByText(job.returned, { exact: true });
+    // A restored viewport can finish following the reply while the button is animating out.
+    const latest = button(page, "Return to latest").and(page.locator("button:enabled"));
+    await response.or(latest).first().waitFor();
+    if (!(await response.isVisible())) {
+      markStage(`worker-project-${job.phase}-return-to-latest`);
+      try {
+        await latest.click({ timeout: 3_000 });
+        markStage(`worker-project-${job.phase}-latest-reply`);
+      } catch (error) {
+        if (!(await response.isVisible())) throw error;
+      }
+    }
+    await response.waitFor();
     markStage(`worker-project-${job.phase}-evidence`);
     NodeAssert.equal(job.toolRequests.length, 2);
     const [initial, followup] = job.toolRequests;
@@ -381,6 +411,7 @@ export async function exerciseWorkerProject({
     NodeAssert.equal(rows.length, index + 1, "No duplicate or replayed attempts");
     const row = rows.find((candidate) => candidate.title === job.title);
     NodeAssert.ok(row);
+    NodeAssert.equal(row.origin, origin);
     NodeAssert.equal(row.project, index < 3 ? projectId : null);
     NodeAssert.equal(row.kind, "ephemeral_worker");
     NodeAssert.equal(row.phase, "result_committed");
@@ -420,27 +451,8 @@ export async function exerciseWorkerProject({
         "Denied absolute probes must not write scratch either",
       );
     }
-    withDatabase(databasePath, (db) => {
-      for (const [thread, text] of [
-        [row.child, job.workerText],
-        [
-          db
-            .prepare(
-              "SELECT thread_id AS id FROM exodus_execution_bindings WHERE binding_id=(SELECT origin_binding_id FROM exodus_work_items WHERE work_item_id=?)",
-            )
-            .get(row.id).id,
-          job.returned,
-        ],
-      ])
-        NodeAssert.equal(
-          db
-            .prepare(
-              "SELECT COUNT(*) AS n FROM exodus_messages WHERE thread_id=? AND role='assistant' AND streaming=0 AND json_extract(payload_json, '$.text')=?",
-            )
-            .get(thread, text).n,
-          1,
-        );
-    });
+    NodeAssert.equal(replyCount(databasePath, row.child, job.workerText), 1);
+    NodeAssert.equal(replyCount(databasePath, row.origin, job.returned), 1);
     for (const phase of [
       "discover-dispatch",
       "dispatch",
