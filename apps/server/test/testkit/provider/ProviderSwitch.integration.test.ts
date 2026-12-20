@@ -82,7 +82,6 @@ interface CapturedTurn {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly nativeThreadId?: string | null;
   readonly providerTurnOrdinal?: number;
-  readonly nativeThreadHasTurns?: boolean;
 }
 
 function unimplemented(driver: ProviderDriverKind, detail: string) {
@@ -284,9 +283,6 @@ function makeTestAdapter(input: {
                   attachments: turnInput.message.attachments,
                   nativeThreadId: turnInput.providerThread.nativeThreadRef?.nativeId ?? null,
                   providerTurnOrdinal: turnInput.providerTurnOrdinal,
-                  ...(turnInput.nativeThreadHasTurns === undefined
-                    ? {}
-                    : { nativeThreadHasTurns: turnInput.nativeThreadHasTurns }),
                 },
               ]);
               const providerTurnId = ProviderTurnId.make(
@@ -1422,19 +1418,22 @@ describe("orchestration v2 provider switching", () => {
           const turns = yield* Ref.get(capturedTurns);
           assert.equal(turns.length, 3);
           assert.equal(yield* Ref.get(generation), 2);
-          assert.notEqual(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
+          const replacementId = `${PI_DRIVER}:${threadId}:1`;
+          assert.deepEqual(
+            turns.map((turn) => turn.nativeThreadId),
+            [`${PI_DRIVER}:${threadId}:0`, replacementId, replacementId],
+          );
           assert.isAbove(turns[1]?.providerTurnOrdinal ?? 0, 1);
-          assert.isFalse(turns[1]?.nativeThreadHasTurns);
-          assert.equal(turns[2]?.nativeThreadId, turns[1]?.nativeThreadId);
-          assert.isTrue(turns[2]?.nativeThreadHasTurns);
-          assert.notInclude(turns[2]!.text, "Request 1");
-          assert.notInclude(turns[2]!.text, "Request 2");
+          assert.include(turns[1]!.text, "Request 1");
+          assert.include(turns[1]!.text, "Request 2");
+          assert.equal(turns[2]!.text, "Request 3");
 
           const projection = yield* projectionReads.getThreadProjection(threadId);
           const run2 = projection.runs[1]!;
           const handoff = projection.contextHandoffs.find(
             (candidate) => candidate.targetRunId === run2.id,
           );
+          assert.equal(handoff?.delivery?.nativeThreadId, replacementId);
           assert.deepEqual(
             projection.turnItems
               .filter((item) => item.runId === run2.id)

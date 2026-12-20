@@ -93,13 +93,6 @@ export function makeThreadListings(deps: {
     Effect.mapError(shellSnapshotReadError),
   );
 
-  const countThreads = Effect.fn("ProjectionStore.countThreads")(function* () {
-    const rows = yield* sql<{ readonly count: number }>`
-        SELECT COUNT(*) AS count FROM exodus_threads WHERE deleted_at IS NULL
-      `;
-    return rows[0]?.count ?? 0;
-  }, Effect.mapError(shellSnapshotReadError));
-
   // Migration 98 indexes these exact expressions, so the read takes them from the index instead
   // of parsing every active thread's payload. Changing one here needs a matching index change.
   const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
@@ -317,7 +310,6 @@ export function makeThreadListings(deps: {
   return {
     getAgentAwarenessSnapshot,
     listActiveSubagentThreadIds,
-    countThreads,
     listActiveShellIndex,
     listActiveThreads,
     listOlderSettledThreads,

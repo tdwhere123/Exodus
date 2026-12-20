@@ -266,13 +266,10 @@ export const makeHandoffContextForThread =
       contextUsage: handoffUsage,
     };
     return {
-      sameNativeThread,
       handoffUsage,
       deliveredItemIds,
       coveredItemIds,
       acceptedAttempts,
-      nativeInputRunIds,
-      legacyInputRunIds,
       missedRuns,
       missedRunIds,
       budget: Effect.gen(function* () {

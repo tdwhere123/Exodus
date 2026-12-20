@@ -50,6 +50,7 @@ import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning
 import type { AdmittedMessage } from "../dispatch/messageAdmission.ts";
 import { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
 import { makeMessageDirectStart } from "./messageDirectStart.ts";
+import { userTurnItemForRun } from "../../../kernel/queue/queueClaim.ts";
 
 export function makeMessageRunStart(
   dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
@@ -348,34 +349,18 @@ export function makeMessageRunStart(
       ...(notification === undefined ? {} : { notification }),
     };
     const turnItem: OrchestrationV2TurnItem = {
-      createdBy: command.createdBy,
-      creationSource: command.creationSource,
-      ...(command.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: command.scheduledTaskId }),
-      ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
-      ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
-      ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
-      id: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
-      threadId: command.threadId,
-      runId,
-      nodeId: rootNodeId,
-      providerThreadId,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: start.kind === "direct" ? yield* nextTurnItemOrdinal(projection) : ordinal * 100,
-      status: "completed",
-      title: null,
-      startedAt: now,
-      completedAt: now,
-      updatedAt: now,
-      type: "user_message",
-      messageId: command.messageId,
-      inputIntent: "turn_start",
-      text: dispatchText,
-      ...(command.context ? { context: command.context } : {}),
-      attachments: command.attachments,
+      ...userTurnItemForRun(
+        message,
+        {
+          id: idAllocator.derive.userTurnItem({ messageId: message.id }),
+          runId,
+          nodeId: rootNodeId,
+          providerThreadId,
+          ordinal: start.kind === "direct" ? yield* nextTurnItemOrdinal(projection) : ordinal * 100,
+          inputIntent: "turn_start",
+        },
+        now,
+      ),
       ...(freshContext ? { freshContext: true } : {}),
       ...(run.contextHandoffId === null
         ? modelSwitchSince(

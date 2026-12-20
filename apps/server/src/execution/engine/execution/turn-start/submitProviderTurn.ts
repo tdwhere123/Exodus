@@ -51,11 +51,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
   userText,
   noteContinuation,
   restartNote,
-  sameNativeThread,
   deliveredItemIds,
-  acceptedAttempts,
-  nativeInputRunIds,
-  legacyInputRunIds,
   budget,
   retryHandoff,
   carriesPendingContext,
@@ -100,11 +96,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
   > &
   Pick<
     NonNullable<Effect.Success<ReturnType<typeof commitTurnStart>>>,
-    | "sameNativeThread"
     | "deliveredItemIds"
-    | "acceptedAttempts"
-    | "nativeInputRunIds"
-    | "legacyInputRunIds"
     | "budget"
     | "retryHandoff"
     | "carriesPendingContext"
@@ -306,11 +298,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
             .map((turn) => turn.ordinal),
         ) + 1,
       resume: manualResume && unsentResumeMessage === undefined,
-      nativeThreadHasTurns:
-        nativeInputRunIds.size > 0 ||
-        (legacyInputRunIds.size > 0 &&
-          sameNativeThread &&
-          !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
       shouldStartProviderTurn: runControls.shouldStartProviderTurn,
       shouldFinalizeRun: runControls.shouldFinalizeRun,
       hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,

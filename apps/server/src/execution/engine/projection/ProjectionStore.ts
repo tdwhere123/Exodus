@@ -232,8 +232,6 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
   >;
-  /** Threads that are not deleted, archived ones included. */
-  readonly countThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
   /** Every active thread, in shell order. */
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
@@ -571,7 +569,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getShellSnapshot: readOnReader(shellQueries.getShellSnapshot),
       getPullRequestSnapshot: readOnReader(threadSnapshots.getPullRequestSnapshot),
       listActiveSubagentThreadIds: readOnReader(threadListings.listActiveSubagentThreadIds),
-      countThreads: readOnReader(threadListings.countThreads),
       listActiveShellIndex: readOnReader(threadListings.listActiveShellIndex),
       listActiveThreads: readOnReader(threadListings.listActiveThreads),
       readShellSnapshot: readOnReader(shellQueries.readShellSnapshot),

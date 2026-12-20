@@ -79,7 +79,6 @@ export interface RunExecutionServiceV2StartRootRunInput {
   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
   readonly baseline?: Effect.Effect<void>;
   readonly providerTurnOrdinal: number;
-  readonly nativeThreadHasTurns?: boolean;
   readonly resume?: boolean;
   readonly loadInheritedBackgroundTurnItems?: () => Effect.Effect<
     ReadonlyArray<InheritedBackgroundTurnItemRoute>,
@@ -127,9 +126,6 @@ export const rootProviderTurnInput = (
   runId: input.run.id,
   runOrdinal: input.run.ordinal,
   providerTurnOrdinal: input.providerTurnOrdinal,
-  ...(input.nativeThreadHasTurns === undefined
-    ? {}
-    : { nativeThreadHasTurns: input.nativeThreadHasTurns }),
   ...(input.run.restartContinuationOfRunId === undefined
     ? {}
     : { restartContinuationOfRunId: input.run.restartContinuationOfRunId }),

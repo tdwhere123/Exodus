@@ -7,11 +7,9 @@ import type {
   OrchestrationV2ContextTransfer,
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
   OrchestrationV2ServerCommand,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
@@ -27,6 +25,7 @@ import * as Option from "effect/Option";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { type CommandPolicyCapabilityUnsupportedError } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
+import { type readQueuedRunClaim, userTurnItemForRun } from "../../../kernel/queue/queueClaim.ts";
 import type { ExecutionOutbox, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
@@ -54,17 +53,9 @@ export type WriteQueueEvents = (
   effects?: ReadonlyArray<PendingExecutionEffect>,
 ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
 
-export interface QueuedRunClaim {
+export interface QueuedRunClaim extends NonNullable<ReturnType<typeof readQueuedRunClaim>> {
   readonly projection: OrchestrationV2ThreadProjection;
   readonly queuedRun: OrchestrationV2Run;
-  readonly queuedMessage: OrchestrationV2ConversationMessage;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly attempt: OrchestrationV2RunAttempt;
-  readonly legacyQueuedTurnItem:
-    | Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }>
-    | undefined;
-  readonly storedProviderThread: OrchestrationV2ProviderThread;
-  readonly storedCheckpointScope: OrchestrationV2CheckpointScope | undefined;
   readonly queuedProviderThread: OrchestrationV2ProviderThread;
   readonly sessionsToDetach: ReadonlyArray<OrchestrationV2ProviderSession>;
   readonly supersededForkTransfer: OrchestrationV2ContextTransfer | undefined;
@@ -74,8 +65,6 @@ export interface QueuedRunClaim {
   readonly freshContext: boolean;
   readonly contextBoundary: number;
   readonly endedRunId: RunId | undefined;
-  readonly ordinal: number;
-  readonly commandId: CommandId;
   readonly now: DateTime.Utc;
   readonly targetAdapter: Pick<ProviderRuntimeEntry, "getCapabilities">;
 }
@@ -149,7 +138,7 @@ export function makeQueuedRunRecovery({
       queuedMessage,
       rootNode,
       attempt,
-      legacyQueuedTurnItem,
+      queuedTurnItem,
       queuedProviderThread,
       sessionsToDetach,
       supersededForkTransfer,
@@ -228,31 +217,19 @@ export function makeQueuedRunRecovery({
       updatedAt: now,
     };
     const userTurnItem: OrchestrationV2TurnItem = {
-      ...(legacyQueuedTurnItem ?? {
-        id: idAllocator.derive.userTurnItem({ messageId: queuedMessage.id }),
-        ...itemScope,
-        ordinal: ordinal * 100,
-        title: null,
-        type: "user_message",
-        messageId: queuedMessage.id,
-        text: queuedMessage.text,
-        attachments: queuedMessage.attachments,
-        ...(queuedMessage.context ? { context: queuedMessage.context } : {}),
-        createdBy: queuedMessage.createdBy,
-        creationSource: queuedMessage.creationSource,
-        ...(queuedMessage.scheduledTaskId === undefined
-          ? {}
-          : { scheduledTaskId: queuedMessage.scheduledTaskId }),
-        ...(queuedMessage.senderThreadId === undefined
-          ? {}
-          : { senderThreadId: queuedMessage.senderThreadId }),
-        ...(queuedMessage.linkedSender === undefined
-          ? {}
-          : { linkedSender: queuedMessage.linkedSender }),
-        ...(queuedMessage.idleCompaction === undefined
-          ? {}
-          : { idleCompaction: queuedMessage.idleCompaction }),
-      }),
+      ...(queuedTurnItem ??
+        userTurnItemForRun(
+          queuedMessage,
+          {
+            id: idAllocator.derive.userTurnItem({ messageId: queuedMessage.id }),
+            runId: queuedRun.id,
+            nodeId: rootNodeId,
+            providerThreadId: queuedProviderThread.id,
+            ordinal: ordinal * 100,
+            inputIntent: "queued_turn",
+          },
+          now,
+        )),
       ...(freshContext ? { freshContext: true } : {}),
       providerThreadId: queuedProviderThread.id,
       inputIntent: "queued_turn",

@@ -100,15 +100,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
   >) {
   const now = yield* DateTime.now;
   const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
-  const {
-    sameNativeThread,
-    handoffUsage,
-    deliveredItemIds,
-    acceptedAttempts,
-    nativeInputRunIds,
-    legacyInputRunIds,
-    budget,
-  } = handoffContext;
+  const { handoffUsage, deliveredItemIds, budget } = handoffContext;
   const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
   const carriesPendingContext =
     effectiveHandoffs.length > 0 ||
@@ -289,11 +281,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     return;
   }
   return {
-    sameNativeThread,
     deliveredItemIds,
-    acceptedAttempts,
-    nativeInputRunIds,
-    legacyInputRunIds,
     budget,
     retryHandoff,
     carriesPendingContext,
