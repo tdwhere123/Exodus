@@ -4,8 +4,8 @@ import * as HostProcess from "../../../../packages/shared/src/host/process/HostP
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
-import * as NodeURL from "node:url";
 import * as NodePath from "node:path";
 
 const platform = HostProcess.Platform.defaultValue();
@@ -140,9 +140,9 @@ function privateEnv() {
   return env;
 }
 
-function runFixture(vp, args, env) {
+function runFixture(runner, args, env) {
   return new Promise((accept, reject) => {
-    const proc = NodeChildProcess.spawn(process.execPath, [vp, ...args], {
+    const proc = NodeChildProcess.spawn(process.execPath, [runner, ...args], {
       cwd: NodePath.resolve(root, web ? "apps/web" : "apps/server"),
       env,
       detached: true,
@@ -213,11 +213,13 @@ function runFixture(vp, args, env) {
 try {
   const env = privateEnv();
   failure = "Fixture runner failed; inspect the named local test separately.";
-  const vp = NodeURL.fileURLToPath(import.meta.resolve("vite-plus/bin"));
+  // Resolve Vite+'s own Vitest without starting the package manager in a fresh HOME.
+  const fromCli = NodeModule.createRequire(import.meta.resolve("vite-plus/bin"));
+  const manifest = fromCli.resolve("vitest/package.json");
+  const runner = NodePath.resolve(NodePath.dirname(manifest), fromCli(manifest).bin.vitest);
   const log = await runFixture(
-    vp,
+    runner,
     [
-      "test",
       "run",
       ...(web ? ["--project", "browser"] : []),
       ...fixture,

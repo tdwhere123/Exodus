@@ -10,7 +10,7 @@ import * as NodeEvents from "node:events";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeURL from "node:url";
 import * as NodeTimersPromises from "node:timers/promises";
-import * as NodeUtil from "node:util";
+import * as NodeReadline from "node:readline";
 import * as NodeSqlite from "node:sqlite";
 import { chromium } from "playwright-core";
 import { measureFirstLoad } from "./bench-first-load.mjs";
@@ -18,7 +18,6 @@ import { profileDatabaseIncompatibility } from "../../../../apps/server/src/plat
 
 const root = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
 const cli = NodePath.join(root, "apps/server/src/composition/startup/bin.ts");
-const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const fixtureCheck = process.argv[2] === "--fixture-check";
 const repetitions = Number(process.argv[2] ?? 5);
 const dist = NodePath.join(root, "apps/web/dist");
@@ -124,8 +123,16 @@ async function main() {
         String(port),
         "--no-browser",
       ],
-      { cwd: tmp, env, stdio: "ignore" },
+      { cwd: tmp, env, stdio: ["ignore", "pipe", "ignore"] },
     );
+    // A default CLI pairing is read-only. Use the disposable Host's own one-use
+    // startup link, as in the production Main journey. Never log the stream.
+    const startup = Promise.withResolvers();
+    const lines = NodeReadline.createInterface({ input: host.stdout });
+    lines.on("line", (line) => {
+      const link = /(?:Pairing URL|pairingUrl):\s*(\S+)/i.exec(line)?.[1];
+      if (link) startup.resolve(link);
+    });
     hostDone = NodeEvents.once(host, "exit");
     let ready = false;
     for (let i = 0; i < 150; i++) {
@@ -143,15 +150,20 @@ async function main() {
       await NodeTimersPromises.setTimeout(200);
     }
     if (!ready) throw Error("Disposable source Host did not become ready");
-    phase = "issuing a one-use link for the fixture";
-    const { stdout } = await run(
-      process.execPath,
-      [cli, "auth", "pairing", "create", "--json", "--base-url", origin],
-      { cwd: tmp, env, timeout: 30000 },
-    );
-    const { pairUrl } = JSON.parse(stdout);
-    if (new URL(pairUrl).origin !== origin)
-      throw Error("Pairing credential is not for the local fixture");
+    phase = "waiting for the Host startup link";
+    const pairUrl = await Promise.race([
+      startup.promise,
+      hostDone.then(() => null),
+      NodeTimersPromises.setTimeout(30000, null, { ref: false }),
+    ]);
+    if (!pairUrl) throw Error("Missing Host startup link");
+    const link = new URL(pairUrl);
+    if (
+      link.origin !== origin ||
+      link.pathname !== "/pair" ||
+      !new URLSearchParams(link.hash.slice(1)).has("token")
+    )
+      throw Error("Invalid local startup link");
     if (fixtureCheck) {
       console.log(
         JSON.stringify({
