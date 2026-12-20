@@ -63,7 +63,8 @@ import * as ServerActivation from "../../../../../src/platform/lifecycle/serverA
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../../src/execution/reactions/PullRequestSyncReactor.ts";
+import { pullRequestPorts } from "../../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as PullRequestSyncReactor from "../../../../../src/workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -317,7 +318,10 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
     stackCalls,
     domainEvents,
     stateChanges,
-    layer: PullRequestSyncReactor.layer.pipe(Layer.provide(layerDependencies)),
+    layer: PullRequestSyncReactor.layer.pipe(
+      Layer.provide(pullRequestPorts),
+      Layer.provide(layerDependencies),
+    ),
   };
 });
 

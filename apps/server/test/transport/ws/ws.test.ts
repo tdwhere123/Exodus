@@ -145,7 +145,7 @@ import * as IssueService from "../../../src/workspace/source-control/issue/Issue
 import * as ThreadIssueService from "../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "../../../src/workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as PullRequestSyncReactor from "../../../src/execution/reactions/PullRequestSyncReactor.ts";
+import * as PullRequestSyncReactor from "../../../src/workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts";
 import * as RemoteOpenTargets from "../../../src/host/connection/endpoints/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "../../../src/host/perception/telemetry/ResourceTelemetry.ts";

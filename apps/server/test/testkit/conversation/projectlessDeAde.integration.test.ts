@@ -56,7 +56,8 @@ import * as RunFinalizationService from "../../../src/execution/runs/RunFinaliza
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { NON_REPOSITORY_LOCAL_STATUS } from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../src/execution/reactions/PullRequestSyncReactor.ts";
+import { pullRequestPorts } from "../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as PullRequestSyncReactor from "../../../src/workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import { layerWorkspaceThreadRecords } from "../../../src/composition/runtime/runtimePorts.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
@@ -439,7 +440,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
         ),
       ),
     ),
-    PullRequestSyncReactor.layer,
+    PullRequestSyncReactor.layer.pipe(Layer.provide(pullRequestPorts)),
     layerResourceTelemetry,
   ).pipe(Layer.provideMerge(layerRuntimeServices));
 

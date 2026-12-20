@@ -9,7 +9,8 @@ import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
-import * as ThreadIssueService from "../../../../src/execution/threads/ThreadIssueService.ts";
+import { sourceControlThreadPortLayer } from "../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as ThreadIssueService from "../../../../src/workspace/source-control/issue/ThreadIssueService.ts";
 
 const THREAD_ID = ThreadId.make("thread-1");
 
@@ -32,6 +33,7 @@ describe("ThreadIssueService", () => {
     }).pipe(
       Effect.provide(
         ThreadIssueService.layer.pipe(
+          Layer.provide(sourceControlThreadPortLayer),
           Layer.provide(
             Layer.mergeAll(
               SqlitePersistence.layerMemory,

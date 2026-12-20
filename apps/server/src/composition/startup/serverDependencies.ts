@@ -26,16 +26,20 @@ import * as CheckpointStore from "../../workspace/source-control/git/checkpoint/
 import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as RunFinalizationService from "../../execution/runs/RunFinalizationService.ts";
 import * as DelegatedTaskQuestionReactor from "../../execution/reactions/DelegatedTaskQuestionReactor.ts";
-import * as PullRequestSyncReactor from "../../execution/reactions/PullRequestSyncReactor.ts";
+import * as PullRequestSyncReactor from "../../workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts";
 import * as MilestoneHub from "../../workflow/observation/MilestoneHub.ts";
 import * as EventRetention from "../../platform/sqlite/EventRetention.ts";
 import * as ProjectionStoreV2 from "../../execution/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/sessions/ProviderAdapterRegistry.ts";
 import * as PeerThreadReadPort from "../../execution/threads/PeerThreadReadPort.ts";
-import * as ThreadIssueService from "../../execution/threads/ThreadIssueService.ts";
+import {
+  sourceControlThreadPortLayer,
+  pullRequestPorts,
+} from "../../execution/threads/sourceControlThreadPortLive.ts";
+import * as ThreadIssueService from "../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as ThreadSearch from "../../execution/streams/ThreadSearch.ts";
 import * as IdleCompactionService from "../../execution/reactions/IdleCompactionService.ts";
-import * as ThreadPullRequestService from "../../execution/threads/ThreadPullRequestService.ts";
+import * as ThreadPullRequestService from "../../workspace/source-control/pull-request/sync/ThreadPullRequestService.ts";
 import * as ThreadSettlementService from "../../execution/reactions/ThreadSettlementService.ts";
 import * as ModelManifest from "../../execution/provider/catalog/ModelManifest.ts";
 import * as ProviderHostLive from "../../execution/provider/host/ProviderHostLive.ts";
@@ -161,6 +165,11 @@ import {
   layerSpeechTextGeneration,
   layerWorkspaceTextGeneration,
 } from "./startupPorts.ts";
+
+const threadIssueLayer = ThreadIssueService.layer.pipe(
+  Layer.provideMerge(sourceControlThreadPortLayer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
 
 export const layerPersistence = SqlitePersistence.layerConfig.pipe(
   Layer.provideMerge(
@@ -358,7 +367,10 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
-  ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
+  ThreadPullRequestService.make.pipe(
+    Effect.provide(pullRequestPorts),
+    Effect.flatMap((service) => service.start()),
+  ),
 ).pipe(Layer.provide(layerBuiltInApps), Layer.provide(ProjectionStoreV2.layer));
 
 export const makeRuntimeDependencies = (input: {
@@ -425,7 +437,7 @@ export const makeRuntimeDependencies = (input: {
         yield* service.start();
       }),
     ).pipe(
-      Layer.provideMerge(PullRequestSyncReactor.layer),
+      Layer.provideMerge(PullRequestSyncReactor.layer.pipe(Layer.provide(pullRequestPorts))),
       Layer.provide(layerBuiltInApps),
       Layer.provide(ProjectionStoreV2.layer),
     ),
@@ -570,7 +582,7 @@ export const makeServerRoutes = () =>
     McpHttpServer.layer.pipe(
       Layer.provide(WorkerTaskQuery.layer),
       Layer.provide(PullRequestMcpService.layer),
-      Layer.provide(ThreadIssueService.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+      Layer.provide(threadIssueLayer),
       Layer.provide(RuntimeLayer.layerPersonaDocuments),
       Layer.provide(RuntimeLayer.layerSourceAuthorization),
       Layer.provide(AccessHostPorts.layerMcpObservationRuleAuthorizer),
@@ -598,7 +610,7 @@ export const makeServerRoutes = () =>
     Layer.provide(
       PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
     ),
-    Layer.provide(ThreadIssueService.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+    Layer.provide(threadIssueLayer),
     Layer.provide(layerSpeechTextGeneration),
     Layer.provide(layerWorkspaceTextGeneration),
     Layer.provide(layerHtmlProjectFiles),

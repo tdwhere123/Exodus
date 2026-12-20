@@ -38,7 +38,10 @@ import * as ProjectionStore from "../../../../../src/execution/projection/Projec
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
-import * as ThreadPullRequestService from "../../../../../src/execution/threads/ThreadPullRequestService.ts";
+import { pullRequestPorts } from "../../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as ThreadPullRequestService from "../../../../../src/workspace/source-control/pull-request/sync/ThreadPullRequestService.ts";
+
+const makeService = ThreadPullRequestService.make.pipe(Effect.provide(pullRequestPorts));
 
 const mockDiscovery = ({
   streamDomainEvents,
@@ -178,7 +181,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
 
@@ -253,7 +256,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
 
         yield* Queue.offerAll(domainEvents, [linked("a"), linked("b"), activity("a", 1)]);
@@ -392,7 +395,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
         yield* Deferred.await(followUpQueued);
@@ -525,7 +528,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           Path.layer,
         );
         yield* Effect.gen(function* () {
-          const service = yield* ThreadPullRequestService.make;
+          const service = yield* makeService;
           yield* service.start();
           yield* Deferred.succeed(activation, undefined);
           yield* Deferred.await(sweepStarted);
@@ -647,7 +650,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             Path.layer,
           );
           yield* Effect.gen(function* () {
-            const service = yield* ThreadPullRequestService.make;
+            const service = yield* makeService;
             yield* service.start();
             yield* Deferred.succeed(activation, undefined);
             // The startup sweep asks no repository.
@@ -793,7 +796,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
 
@@ -929,7 +932,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           Path.layer,
         );
         yield* Effect.gen(function* () {
-          const service = yield* ThreadPullRequestService.make;
+          const service = yield* makeService;
           yield* service.start();
           yield* Deferred.succeed(activation, undefined);
           yield* Deferred.await(sweepStarted);
@@ -1072,7 +1075,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           Path.layer,
         );
         yield* Effect.gen(function* () {
-          const service = yield* ThreadPullRequestService.make;
+          const service = yield* makeService;
           yield* service.start();
           yield* Deferred.succeed(activation, undefined);
           yield* Deferred.await(sweepStarted);
@@ -1201,7 +1204,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
         yield* Queue.take(sweeps);
@@ -1326,7 +1329,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         Path.layer,
       );
       yield* Effect.gen(function* () {
-        const service = yield* ThreadPullRequestService.make;
+        const service = yield* makeService;
         yield* service.start();
         yield* Deferred.succeed(activation, undefined);
         yield* Queue.take(sweeps);

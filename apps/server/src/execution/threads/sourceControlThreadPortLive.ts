@@ -12,7 +12,6 @@ import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import { awaitStartupRecovery } from "../recovery/startupBarriers.ts";
 
-/** Consumers: ThreadIssue/PR adapters and MCP toolkit. Remove when thread reads and writes leave the engine. */
 export const sourceControlThreadPortLayer = Layer.effect(
   SourceControlThreadPort,
   Effect.gen(function* () {
@@ -30,7 +29,7 @@ export const sourceControlThreadPortLayer = Layer.effect(
   }),
 );
 
-export const sourceControlDomainEventPortLayer = Layer.effect(
+const sourceControlDomainEventPortLayer = Layer.effect(
   SourceControlDomainEventPort,
   Effect.gen(function* () {
     const eventSink = yield* EventSinkV2;
@@ -39,4 +38,9 @@ export const sourceControlDomainEventPortLayer = Layer.effect(
       awaitReady: awaitStartupRecovery,
     });
   }),
+);
+
+export const pullRequestPorts = Layer.merge(
+  sourceControlThreadPortLayer,
+  sourceControlDomainEventPortLayer,
 );

@@ -32,7 +32,10 @@ import * as GitManager from "../../../../../src/workspace/source-control/git/wor
 import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
-import * as ThreadPullRequestService from "../../../../../src/execution/threads/ThreadPullRequestService.ts";
+import { pullRequestPorts } from "../../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as ThreadPullRequestService from "../../../../../src/workspace/source-control/pull-request/sync/ThreadPullRequestService.ts";
+
+const makeService = ThreadPullRequestService.make.pipe(Effect.provide(pullRequestPorts));
 
 const NOW = "2026-09-01T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("pr-idle-project");
@@ -202,7 +205,7 @@ describe("ThreadPullRequestService idle scheduling", () => {
           });
 
           yield* Effect.gen(function* () {
-            const service = yield* ThreadPullRequestService.make;
+            const service = yield* makeService;
             yield* service.start();
             yield* Deferred.succeed(harness.activation, undefined);
             yield* TestClock.adjust("1 millis");
@@ -234,7 +237,7 @@ describe("ThreadPullRequestService idle scheduling", () => {
           });
 
           yield* Effect.gen(function* () {
-            const service = yield* ThreadPullRequestService.make;
+            const service = yield* makeService;
             yield* service.start();
             yield* Deferred.succeed(harness.activation, undefined);
             yield* TestClock.adjust("1 millis");

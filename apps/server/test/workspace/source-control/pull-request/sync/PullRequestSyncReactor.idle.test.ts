@@ -37,7 +37,8 @@ import {
 } from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import { ThreadLinkWrites } from "../../../../../src/execution/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../../src/execution/projection/ProjectionStore.ts";
-import * as PullRequestSyncReactor from "../../../../../src/execution/reactions/PullRequestSyncReactor.ts";
+import { pullRequestPorts } from "../../../../../src/execution/threads/sourceControlThreadPortLive.ts";
+import * as PullRequestSyncReactor from "../../../../../src/workspace/source-control/pull-request/sync/PullRequestSyncReactor.ts";
 import { type PullRequestTestThread } from "../../../../testkit/execution/pullRequestFixtures.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";
@@ -197,8 +198,12 @@ const makeIdleHarness = Effect.fn("makePullRequestSyncIdleHarness")(function* (i
   );
 
   const reactorLayer = input.withScheduler
-    ? PullRequestSyncReactor.layer.pipe(Layer.provide(baseDeps), Layer.provide(Scheduler.layer))
-    : PullRequestSyncReactor.layer.pipe(Layer.provide(baseDeps));
+    ? PullRequestSyncReactor.layer.pipe(
+        Layer.provide(pullRequestPorts),
+        Layer.provide(baseDeps),
+        Layer.provide(Scheduler.layer),
+      )
+    : PullRequestSyncReactor.layer.pipe(Layer.provide(pullRequestPorts), Layer.provide(baseDeps));
 
   return {
     activation,
