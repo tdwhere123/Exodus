@@ -1,11 +1,6 @@
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
-import type {
-  ProviderSessionId,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { ProviderSessionId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 export type SessionIdleClass = "interactive" | "background_worker" | "observation_rule";
 
@@ -69,18 +64,16 @@ export interface IdleSessionCandidate {
   readonly compactionInFlight: boolean;
   readonly lastIdleAtMs: number;
   readonly idleSeq?: number;
-  readonly pinned?: boolean;
 }
 
 export interface IdleSessionEntryLike {
   readonly runtime: { readonly providerSessionId: ProviderSessionId };
   readonly busyTurns: { readonly size: number };
-  readonly idleClassByThread: ReadonlyMap<ThreadId, SessionIdleClass>;
+  readonly idleClass: SessionIdleClass;
   readonly compactionPending: boolean;
   readonly compactionInFlight: boolean;
   readonly lastIdleAtMs: number;
   readonly idleSeq: number;
-  readonly pinnedSinceMs: number | null;
 }
 
 export interface IdleSessionEvictionPlanItem {
@@ -103,14 +96,13 @@ export interface CompactionStatePatch {
 export interface IdleSessionEntryState {
   readonly idleSeq: number;
   readonly lastIdleAtMs: number;
-  readonly idleClassByThread: ReadonlyMap<ThreadId, SessionIdleClass>;
-  readonly explicitIdleClassByThread: ReadonlyMap<ThreadId, SessionIdleClass>;
+  readonly idleClass: SessionIdleClass;
+  readonly explicitIdleClass: boolean;
   readonly compactionPending: boolean;
   readonly compactionInFlight: boolean;
 }
 
 export function createIdleSessionEntryState(
-  threadId: ThreadId,
   idleClass: SessionIdleClass,
   explicit: boolean,
   nowMs: number,
@@ -119,8 +111,8 @@ export function createIdleSessionEntryState(
   return {
     idleSeq,
     lastIdleAtMs: nowMs,
-    idleClassByThread: new Map([[threadId, idleClass]]),
-    explicitIdleClassByThread: explicit ? new Map([[threadId, idleClass]]) : new Map(),
+    idleClass,
+    explicitIdleClass: explicit,
     compactionPending: false,
     compactionInFlight: false,
   };
@@ -133,134 +125,32 @@ export function createInitialSessionEntryFields(input: {
   readonly nowMs: number;
   readonly idleSeq: number;
   readonly mcpCredentialId: string | undefined;
-  readonly supportsMultipleProviderThreads: boolean;
 }) {
   return {
     ...createIdleSessionEntryState(
-      input.threadId,
       input.idleClass,
       input.explicitIdleClass,
       input.nowMs,
       input.idleSeq,
     ),
-    attachedThreadIds: new Set([input.threadId]),
-    loadedProviderThreadKeyByThread: new Map<ThreadId, string>(),
-    linkedEnvironmentsByThread: new Map<ThreadId, boolean | null>(),
-    mcpCredentialIdByThread:
-      input.mcpCredentialId === undefined
-        ? new Map<ThreadId, string>()
-        : new Map<ThreadId, string>([[input.threadId, input.mcpCredentialId]]),
-    supportsMultipleProviderThreads: input.supportsMultipleProviderThreads,
+    threadId: input.threadId,
+    loadedProviderThreadKey: undefined as string | undefined,
+    mcpCredentialId: input.mcpCredentialId,
     idleGeneration: 0,
     busyTurns: new Set<string>(),
     idleFiber: null,
-    pinnedSinceMs: null,
-    idleThreadUnloads: new Map(),
   };
 }
 
-export function withThreadIdleClass<State extends IdleSessionEntryState>(
+export function withIdleClass<State extends IdleSessionEntryState>(
   state: State,
-  threadId: ThreadId,
   idleClass: SessionIdleClass,
   explicit: boolean,
 ): State {
-  const current = state.idleClassByThread.get(threadId);
-  const currentExplicit = state.explicitIdleClassByThread.get(threadId);
-  if (!explicit && currentExplicit !== undefined) return state;
-  if (!explicit && current === "background_worker") return state;
-  if (current === idleClass && (!explicit || currentExplicit === idleClass)) return state;
-  const idleClassByThread = new Map(state.idleClassByThread);
-  idleClassByThread.set(threadId, idleClass);
-  const explicitIdleClassByThread = new Map(state.explicitIdleClassByThread);
-  if (explicit) explicitIdleClassByThread.set(threadId, idleClass);
-  return { ...state, idleClassByThread, explicitIdleClassByThread };
-}
-
-export function withoutThreadIdleClass<State extends IdleSessionEntryState>(
-  state: State,
-  threadId: ThreadId,
-): State {
-  if (!state.idleClassByThread.has(threadId) && !state.explicitIdleClassByThread.has(threadId)) {
+  if (!explicit && (state.explicitIdleClass || state.idleClass === "background_worker"))
     return state;
-  }
-  const idleClassByThread = new Map(state.idleClassByThread);
-  idleClassByThread.delete(threadId);
-  const explicitIdleClassByThread = new Map(state.explicitIdleClassByThread);
-  explicitIdleClassByThread.delete(threadId);
-  return { ...state, idleClassByThread, explicitIdleClassByThread };
-}
-
-export type IdleUnloadFiberOf<
-  State extends {
-    readonly idleThreadUnloads: ReadonlyMap<
-      ProviderThreadId,
-      { readonly threadId: ThreadId; readonly fiber: unknown }
-    >;
-  },
-> = NonNullable<
-  State["idleThreadUnloads"] extends ReadonlyMap<ProviderThreadId, { readonly fiber: infer F }>
-    ? F
-    : never
->;
-
-export function detachThreadEntryState<
-  State extends IdleSessionEntryState & {
-    readonly attachedThreadIds: ReadonlySet<ThreadId>;
-    readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
-    readonly linkedEnvironmentsByThread: ReadonlyMap<ThreadId, boolean | null>;
-    readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
-    readonly idleThreadUnloads: ReadonlyMap<
-      ProviderThreadId,
-      { readonly threadId: ThreadId; readonly fiber: unknown }
-    >;
-  },
->(
-  entry: State,
-  threadId: ThreadId,
-  options?: { readonly revokeMcpCredential?: boolean; readonly clearIdleUnloads?: boolean },
-): {
-  readonly entry: State;
-  readonly idleUnloadFibers: ReadonlyArray<IdleUnloadFiberOf<State>>;
-} {
-  const attachedThreadIds = new Set(entry.attachedThreadIds);
-  attachedThreadIds.delete(threadId);
-  const loadedProviderThreadKeyByThread = new Map(entry.loadedProviderThreadKeyByThread);
-  loadedProviderThreadKeyByThread.delete(threadId);
-  const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
-  linkedEnvironmentsByThread.delete(threadId);
-  const mcpCredentialIdByThread = options?.revokeMcpCredential
-    ? (() => {
-        const next = new Map(entry.mcpCredentialIdByThread);
-        next.delete(threadId);
-        return next;
-      })()
-    : entry.mcpCredentialIdByThread;
-  const idleThreadUnloads = new Map(entry.idleThreadUnloads);
-  const idleUnloadFibers: Array<IdleUnloadFiberOf<State>> = [];
-  if (options?.clearIdleUnloads) {
-    for (const [ptid, pending] of entry.idleThreadUnloads) {
-      if (pending.threadId !== threadId) continue;
-      idleThreadUnloads.delete(ptid);
-      if (pending.fiber !== null) {
-        idleUnloadFibers.push(pending.fiber as IdleUnloadFiberOf<State>);
-      }
-    }
-  }
-  return {
-    entry: withoutThreadIdleClass(
-      {
-        ...entry,
-        attachedThreadIds,
-        loadedProviderThreadKeyByThread,
-        linkedEnvironmentsByThread,
-        mcpCredentialIdByThread,
-        idleThreadUnloads,
-      },
-      threadId,
-    ),
-    idleUnloadFibers,
-  };
+  if (state.idleClass === idleClass && (!explicit || state.explicitIdleClass)) return state;
+  return { ...state, idleClass, explicitIdleClass: explicit || state.explicitIdleClass };
 }
 
 export function applyCompactionStatePatch<State extends IdleSessionEntryState>(
@@ -280,13 +170,9 @@ export function applyCompactionStatePatch<State extends IdleSessionEntryState>(
 
 export function markEntryBusyState<State extends IdleSessionEntryState>(
   state: State,
-  threadId?: ThreadId,
   idleClass?: SessionIdleClass,
 ): State {
-  const nextClassState =
-    threadId !== undefined && idleClass !== undefined
-      ? withThreadIdleClass(state, threadId, idleClass, false)
-      : state;
+  const nextClassState = idleClass !== undefined ? withIdleClass(state, idleClass, false) : state;
   return applyCompactionStatePatch(nextClassState, { compactionPending: false });
 }
 
@@ -482,20 +368,6 @@ export function classifyThreadIdleClass(input: ThreadIdleClassificationInput): S
   return "interactive";
 }
 
-/** Derives a session's aggregate idle class across all attached threads, keeping interactive priority. */
-export function resolveSessionIdleClass(classes: Iterable<SessionIdleClass>): SessionIdleClass {
-  let hasObservationRule = false;
-  let hasBackgroundWorker = false;
-  for (const idleClass of classes) {
-    if (idleClass === "interactive") return "interactive";
-    if (idleClass === "observation_rule") hasObservationRule = true;
-    else hasBackgroundWorker = true;
-  }
-  if (hasObservationRule) return "observation_rule";
-  if (hasBackgroundWorker) return "background_worker";
-  return "interactive";
-}
-
 /** Returns the idle unload TTL in milliseconds for a single idle class. */
 export function idleTimeoutForClass(
   idleClass: SessionIdleClass,
@@ -514,46 +386,14 @@ export function idleTimeoutForClass(
   }
 }
 
-/** Returns the longest matching idle TTL across attached threads on a session. */
-export function idleTimeoutForClasses(
-  classes: Iterable<SessionIdleClass>,
-  policy: Pick<
-    ResolvedIdleSessionPoolPolicy,
-    "interactiveIdleTimeoutMs" | "workerIdleTimeoutMs" | "observationRuleIdleTimeoutMs"
-  >,
-): number {
-  let timeoutMs: number | undefined;
-  for (const idleClass of classes) {
-    const next = idleTimeoutForClass(idleClass, policy);
-    timeoutMs = timeoutMs === undefined ? next : Math.max(timeoutMs, next);
-  }
-  return timeoutMs ?? policy.interactiveIdleTimeoutMs;
-}
-
-/** Resolves the session-wide idle unload TTL from the entry's attached thread classes. */
 export function resolveEntryIdleTimeout(
-  state: Pick<IdleSessionEntryState, "idleClassByThread">,
+  state: Pick<IdleSessionEntryState, "idleClass">,
   policy: Pick<
     ResolvedIdleSessionPoolPolicy,
     "interactiveIdleTimeoutMs" | "workerIdleTimeoutMs" | "observationRuleIdleTimeoutMs"
   >,
 ): number {
-  return idleTimeoutForClasses(state.idleClassByThread.values(), policy);
-}
-
-/** Resolves the thread-specific idle unload TTL, falling back to the session TTL if unrecorded. */
-export function resolveThreadEntryIdleTimeout(
-  state: Pick<IdleSessionEntryState, "idleClassByThread">,
-  threadId: ThreadId,
-  policy: Pick<
-    ResolvedIdleSessionPoolPolicy,
-    "interactiveIdleTimeoutMs" | "workerIdleTimeoutMs" | "observationRuleIdleTimeoutMs"
-  >,
-): number {
-  const idleClass = state.idleClassByThread.get(threadId);
-  return idleClass === undefined
-    ? resolveEntryIdleTimeout(state, policy)
-    : idleTimeoutForClass(idleClass, policy);
+  return idleTimeoutForClass(state.idleClass, policy);
 }
 
 /** Computes effective moderate and critical low-memory byte watermarks for the given host total memory. */
@@ -650,13 +490,12 @@ export function buildIdleSessionCandidates(
   for (const entry of entries) {
     candidates.push({
       providerSessionId: entry.runtime.providerSessionId,
-      sessionIdleClass: resolveSessionIdleClass(entry.idleClassByThread.values()),
+      sessionIdleClass: entry.idleClass,
       busyTurns: entry.busyTurns.size,
       compactionPending: entry.compactionPending,
       compactionInFlight: entry.compactionInFlight,
       lastIdleAtMs: entry.lastIdleAtMs,
       idleSeq: entry.idleSeq,
-      pinned: entry.pinnedSinceMs !== null,
     });
   }
   return candidates;
@@ -715,7 +554,6 @@ export function planIdleSessionEvictions(
       .toSorted(
         (left, right) =>
           Number(left.compactionPending) - Number(right.compactionPending) ||
-          Number(Boolean(left.pinned)) - Number(Boolean(right.pinned)) ||
           compareLruCandidates(left, right),
       );
     for (const candidate of poolCapCandidates.slice(0, excess)) {

@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
 import { checkManagedSkillGrants } from "../../../execution/binding/skillResolution.ts";
+import { checkNativeToolWorkLocation } from "../../../workspace/location/nativeToolWorkLocation.ts";
 import {
   authorizeEditorDisclosure,
   EditorTranslation,
@@ -74,12 +75,19 @@ const permitBody = Schema.Union([
   Schema.Struct({
     phase: Schema.Literal("resource"),
     action: Schema.Literal("filesystem"),
-    tool: Schema.Literals(["read", "find", "ls", "grep", "write", "edit"]),
+    tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+    path: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
   }),
   Schema.Struct({ phase: Schema.Literal("authorize") }),
   Schema.Struct({
     phase: Schema.Literal("resource"),
     action: Schema.Literals(["reserve", "launch", "confirm", "renew", "finish"]),
+    shell: Schema.optionalKey(
+      Schema.Struct({
+        toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+        command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16384)),
+      }),
+    ),
     operationId: Schema.String.check(Schema.isUUID(4)),
     epoch: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
     pid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
@@ -313,11 +321,31 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           Effect.succeed(false)
       );
       if (!active) return forbidden;
-      if (body.action === "filesystem") return HttpServerResponse.jsonUnsafe({ status: 200 });
-      const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
+      if (body.action !== "filesystem") {
+        const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
+      }
+      const locationAllowed = yield* checkNativeToolWorkLocation(run.execution, {
+        tool,
+        ...(body.action !== "filesystem" && body.shell
+          ? {
+              shell: {
+                ...body.shell,
+                phase: body.action,
+                resourceId: body.operationId,
+                cwd: body.cwd,
+              },
+            }
+          : {}),
+        ...(body.action === "filesystem" && body.path !== undefined ? { path: body.path } : {}),
+      }).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
       );
-      if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
+      if (!locationAllowed) return forbidden;
+      if (body.action === "filesystem") return HttpServerResponse.jsonUnsafe({ status: 200 });
     }
     const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
     if (admission === undefined) return internalFailure;

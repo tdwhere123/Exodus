@@ -1,4 +1,3 @@
-import { providerThreadTitleEffect } from "../title/threadTitle.ts";
 import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2AppThread,
@@ -88,7 +87,6 @@ export const sessionHasBackgroundWork = Effect.fn("Orchestrator.sessionHasBackgr
     if (Option.isNone(session)) return false;
     const runtime = session.value;
     const probes =
-      !detaching.capabilities.sessions.supportsMultipleProviderThreadsPerSession &&
       runtime.hasPendingBackgroundWork !== undefined
         ? [runtime.hasPendingBackgroundWork]
         : providerThreads.flatMap((providerThread) =>
@@ -574,13 +572,6 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
       providerSwitchPlan.releaseProviderSessionIds.length === 0
     ) {
       yield* enqueueInSessionModelSelection(command, effects);
-    }
-
-    if (command.type === "thread.metadata.update" && updatedThread.title !== thread.title) {
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        providerThreadTitleEffect(command, updatedThread.title),
-      ]);
     }
 
     if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {

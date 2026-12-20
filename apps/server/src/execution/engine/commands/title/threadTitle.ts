@@ -9,7 +9,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
 import type {
@@ -33,17 +32,6 @@ export class ThreadTitleWrites extends Context.Service<
     command: CompleteThreadTitleCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
 >()("@exodus/server/execution/engine/commands/title/threadTitle/ThreadTitleWrites") {}
-
-// Deliver even without a live session: a turn may still be publishing it.
-export const providerThreadTitleEffect = (
-  command: Pick<CompleteThreadTitleCommand, "commandId" | "threadId">,
-  title: string,
-): PendingExecutionEffect => ({
-  id: `effect:${command.commandId}:provider-session.apply-thread-title`,
-  commandId: command.commandId,
-  threadId: command.threadId,
-  request: { type: "provider-session.apply-thread-title", title },
-});
 
 function completeTitle(
   thread: OrchestrationV2AppThread,
@@ -108,8 +96,7 @@ export function makeThreadTitleWrites({
     });
     return {
       events: [event],
-      effects:
-        updated.title === thread.title ? [] : [providerThreadTitleEffect(command, updated.title)],
+      effects: [],
     } satisfies CommandDispatchPlan;
   });
 

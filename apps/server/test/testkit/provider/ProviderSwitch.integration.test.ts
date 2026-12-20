@@ -125,7 +125,6 @@ function makeTestAdapter(input: {
     readonly id: TurnItemId;
     readonly toolName: string;
   };
-  readonly backgroundTasksEndWithProcess?: true;
   readonly backgroundWork?: Ref.Ref<boolean>;
   readonly closedSessions?: Ref.Ref<ReadonlyArray<string>>;
   /** Like ACP: opening resumes the initial native id, and forcing a new thread restarts the runtime. */
@@ -177,9 +176,6 @@ function makeTestAdapter(input: {
           providerSessionId: sessionInput.providerSessionId,
           providerSession,
           events: Stream.fromPubSub(events),
-          ...(input.backgroundTasksEndWithProcess === undefined
-            ? {}
-            : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
           ...(input.pendingBackgroundWork === undefined
             ? {}
             : {
@@ -2441,7 +2437,6 @@ describe("orchestration v2 provider switching", () => {
             id: toolCallId,
             toolName: "mcp__exodus__exodus_worktree_handoff",
           },
-          backgroundTasksEndWithProcess: true,
         }),
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,

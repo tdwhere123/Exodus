@@ -19,9 +19,8 @@ import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { makeSessionMcpCredentials } from "./sessionMcpCredentials.ts";
 import type { makeSessionSubscribers } from "./sessionSubscribers.ts";
 import type { makeProviderSessionRelease } from "./providerSessionRelease.ts";
-import type { makeIdleThreadUnload } from "./idleThreadUnload.ts";
+import type { makeLinkedEnvironmentSession } from "./linkedEnvironmentSession.ts";
 import type { makeProviderSessionReclamation } from "./providerSessionReclamation.ts";
-import type { makeProviderThreadAttachment } from "./providerThreadAttachment.ts";
 import type { makeProviderSessionRuntime } from "./providerSessionRuntime.ts";
 import type { makeProviderSessionEventPump } from "./providerSessionEventPump.ts";
 import type {
@@ -48,7 +47,7 @@ function makeCommandOutputAdmission(
         !shutdownSignal.received &&
         active !== undefined &&
         active.runtime === openedRuntime &&
-        active.attachedThreadIds.has(output.threadId) &&
+        active.threadId === output.threadId &&
         isCurrentTurn()
       );
     });
@@ -118,7 +117,6 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   touchActivity,
   withActivityError,
   scheduleIdleRelease,
-  ensureThreadAttached,
   makeMcpReservationDropper,
   decorateRuntime,
   startEventPump,
@@ -143,21 +141,17 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
 > &
   Pick<
     Effect.Success<ReturnType<typeof makeSessionMcpCredentials>>,
-    "prepareMcpSession" | "clearMcpSession"
+    "prepareMcpSession" | "clearMcpSession" | "makeMcpReservationDropper"
   > &
   Pick<ReturnType<typeof makeSessionSubscribers>, "recordServices"> &
   Pick<
     ReturnType<typeof makeProviderSessionRelease>,
     "closeScopeWithin" | "releaseEntry" | "logReleaseFailure"
   > &
-  Pick<ReturnType<typeof makeIdleThreadUnload>, "releaseForLinkedEnvironments"> &
+  Pick<ReturnType<typeof makeLinkedEnvironmentSession>, "releaseForLinkedEnvironments"> &
   Pick<
     Effect.Success<ReturnType<typeof makeProviderSessionReclamation>>,
     "reclaimIdleSessions" | "touchActivity" | "withActivityError" | "scheduleIdleRelease"
-  > &
-  Pick<
-    ReturnType<typeof makeProviderThreadAttachment>,
-    "ensureThreadAttached" | "makeMcpReservationDropper"
   > &
   Pick<ReturnType<typeof makeProviderSessionRuntime>, "decorateRuntime"> &
   Pick<ReturnType<typeof makeProviderSessionEventPump>, "startEventPump"> & {
@@ -173,6 +167,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         releaseEntry({
           providerSessionId: entry.runtime.providerSessionId,
           reason: "server_shutdown",
+          onlyRuntime: entry.runtime,
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("orchestration-v2.driver-session.shutdown-release-failed", {
@@ -193,29 +188,10 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
       existing: LiveSessionEntry,
       input: Parameters<ProviderSessionManagerV2Shape["open"]>[0],
     ) {
-      const attached = existing.attachedThreadIds.has(input.threadId);
-      if (!attached && !existing.supportsMultipleProviderThreads) {
-        return yield* openSessionError(
-          input.modelSelection.instanceId,
-          input.providerSessionId,
-          `Provider ${existing.runtime.driver} does not support attaching multiple app threads to one session.`,
-        );
-      }
-      if (!attached) yield* agentScope.clear(input.threadId);
-      yield* ensureThreadAttached({
-        providerSessionId: input.providerSessionId,
-        threadId: input.threadId,
-        providerInstanceId: existing.runtime.instanceId,
-      });
-      if (input.sessionIdleClass !== undefined || !existing.idleClassByThread.has(input.threadId)) {
+      if (input.sessionIdleClass !== undefined) {
         const resolvedClass = yield* resolveThreadIdleClass(input.threadId, input.sessionIdleClass);
         yield* updateSessionEntry(input.providerSessionId, (c) =>
-          Pool.withThreadIdleClass(
-            c,
-            input.threadId,
-            resolvedClass,
-            input.sessionIdleClass !== undefined,
-          ),
+          Pool.withIdleClass(c, resolvedClass, input.sessionIdleClass !== undefined),
         );
       }
       yield* clearSkippedCompaction([input.threadId]);
@@ -264,6 +240,11 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         }
         const key = sessionKey(input.providerSessionId);
         const live = (yield* Ref.get(sessions)).get(key);
+        if (live !== undefined && live.threadId !== input.threadId) {
+          return yield* openError(
+            "The provider session is exclusively bound to another app thread.",
+          );
+        }
         if (live !== undefined && !matchesExecution(live, input.execution)) {
           if (live.busyTurns.size > 0)
             return yield* openError("An active turn still owns this provider session.");
@@ -342,7 +323,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         const eventSubscribers = yield* Ref.make<ReadonlyMap<number, ProviderSessionEventQueue>>(
           new Map(),
         );
-        const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
+        const exposedRuntime = decorateRuntime(runtime, eventSubscribers, input.threadId);
         const entry: LiveSessionEntry = {
           ...Pool.createInitialSessionEntryFields({
             threadId: input.threadId,
@@ -351,9 +332,6 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
             nowMs,
             idleSeq: nextIdleSeq(),
             mcpCredentialId,
-            supportsMultipleProviderThreads:
-              runtime.providerSession.capabilities.sessions
-                .supportsMultipleProviderThreadsPerSession,
           }),
           ...(execution === undefined ? {} : { execution }),
           executionSkills: input.execution?.skills.map(({ name, path }) => ({ name, path })) ?? [],
@@ -370,7 +348,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
           input.providerSessionId,
           writeProviderSessionEvents(recordServices, {
             runtime,
-            threadIds: [input.threadId],
+            threadId: input.threadId,
             type: "provider-session.attached",
             payload: runtime.providerSession,
           }),

@@ -1,4 +1,3 @@
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
 import { ProviderSessionId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +15,7 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import type * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as Pool from "./idleSessionPool.ts";
-import { cancelIdleFiber, sessionKey } from "./IdleCompactionSession.ts";
+import { sessionKey } from "./IdleCompactionSession.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { providerThreadLoadKey } from "./liveSessionEntry.ts";
 import {
@@ -25,13 +24,12 @@ import {
   ProviderSessionLookupError,
   mapCloseError,
   mapReleaseError,
-  withoutMapKey,
 } from "./runtime/providerSessionTypes.ts";
 import { captureProviderSessionState } from "./runtime/providerSessionState.ts";
 import { makeSessionMcpCredentials } from "./runtime/sessionMcpCredentials.ts";
 import { makeSessionSubscribers } from "./runtime/sessionSubscribers.ts";
 import { makeProviderSessionRelease } from "./runtime/providerSessionRelease.ts";
-import { makeIdleThreadUnload } from "./runtime/idleThreadUnload.ts";
+import { makeLinkedEnvironmentSession } from "./runtime/linkedEnvironmentSession.ts";
 import { makeProviderSessionReclamation } from "./runtime/providerSessionReclamation.ts";
 import { makeProviderThreadAttachment } from "./runtime/providerThreadAttachment.ts";
 import { makeProviderSessionRuntime } from "./runtime/providerSessionRuntime.ts";
@@ -80,26 +78,27 @@ export const layerWithOptions = (
       const credentials = yield* makeSessionMcpCredentials({ ...state, options });
       const subscribers = makeSessionSubscribers(state);
       const releases = makeProviderSessionRelease({ ...state, ...credentials, ...subscribers });
-      const idleThreads = makeIdleThreadUnload({ ...state, ...releases });
       const reclamation = yield* makeProviderSessionReclamation({
         ...state,
         ...credentials,
         ...releases,
-        ...idleThreads,
         options,
+      });
+      const linkedEnvironments = makeLinkedEnvironmentSession({
+        ...state,
+        ...releases,
+        ...reclamation,
       });
       const attachments = makeProviderThreadAttachment({
         ...state,
         ...credentials,
         ...subscribers,
         ...releases,
-        ...idleThreads,
         ...reclamation,
       });
       const runtime = makeProviderSessionRuntime({
         ...state,
         ...subscribers,
-        ...idleThreads,
         ...reclamation,
         ...attachments,
       });
@@ -115,29 +114,21 @@ export const layerWithOptions = (
         ...credentials,
         ...subscribers,
         ...releases,
-        ...idleThreads,
+        ...linkedEnvironments,
         ...reclamation,
         ...attachments,
         ...runtime,
         ...events,
         options,
       });
-      const {
-        sessions,
-        projectionStore,
-        threadAttachment,
-        threadAttachmentKey,
-        updateSessionEntry,
-      } = state;
-      const { clearMcpSession } = credentials;
+      const { sessions, updateSessionEntry } = state;
       const { releaseEntry } = releases;
-      const { unloadWithTimeout } = idleThreads;
+      const { clearMcpSession } = credentials;
       const {
         reclaimIdleSessions,
         compactIdleThread,
         setCompactionState,
         touchActivity,
-        scheduleIdleRelease,
         scheduleIdleReleaseInternal,
       } = reclamation;
 
@@ -147,7 +138,7 @@ export const layerWithOptions = (
         setCompactionState,
         setSessionIdleClass: (input) =>
           updateSessionEntry(input.providerSessionId, (c) =>
-            Pool.withThreadIdleClass(c, input.threadId, input.sessionIdleClass, true),
+            c.threadId === input.threadId ? Pool.withIdleClass(c, input.sessionIdleClass, true) : c,
           ).pipe(
             Effect.andThen(
               scheduleIdleReleaseInternal(input.providerSessionId).pipe(Effect.ignore),
@@ -163,7 +154,7 @@ export const layerWithOptions = (
           function* (providerSessionId) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
             if (entry === undefined) return Option.none();
-            yield* touchActivity(providerSessionId);
+            yield* touchActivity(providerSessionId, entry.runtime);
             return Option.some(entry.exposedRuntime);
           },
           (effect, providerSessionId) =>
@@ -188,6 +179,7 @@ export const layerWithOptions = (
                 releaseEntry({
                   providerSessionId: entry.runtime.providerSessionId,
                   reason: "manual_shutdown",
+                  onlyRuntime: entry.runtime,
                   detail: `Provider instance ${instanceId} logged out.`,
                 }).pipe(Effect.exit),
               { concurrency: "unbounded" },
@@ -207,128 +199,28 @@ export const layerWithOptions = (
         release: releaseEntry,
         detach: Effect.fn("ProviderSessionManager.detach")(
           function* (input) {
-            const key = sessionKey(input.providerSessionId);
-            const currentEntry = (yield* Ref.get(sessions)).get(key);
-            let detachedProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread> = [];
-            if (currentEntry?.supportsMultipleProviderThreads === true) {
-              const projection = yield* Effect.option(
-                projectionStore.getThreadRecords(input.threadId, [
-                  "providerThreads",
-                  "providerTurns",
-                ]),
-              );
-              if (Option.isSome(projection)) {
-                const providerThreads = new Map(
-                  projection.value.providerThreads
-                    .filter((thread) => thread.providerSessionId === input.providerSessionId)
-                    .map((thread) => [thread.id, thread] as const),
-                );
-                detachedProviderThreads = [...providerThreads.values()];
-                const activeTurns = projection.value.providerTurns.filter(
-                  (turn) => turn.status === "running" && providerThreads.has(turn.providerThreadId),
-                );
-                yield* Effect.forEach(
-                  activeTurns,
-                  (turn) =>
-                    currentEntry.exposedRuntime
-                      .interruptTurn({
-                        providerThread: providerThreads.get(turn.providerThreadId)!,
-                        providerTurnId: turn.id,
-                      })
-                      .pipe(
-                        Effect.catchCause((cause) =>
-                          Effect.logWarning(
-                            "orchestration-v2.driver-session.detach-interrupt-failed",
-                            {
-                              providerSessionId: input.providerSessionId,
-                              threadId: input.threadId,
-                              providerTurnId: turn.id,
-                              cause,
-                            },
-                          ),
-                        ),
-                      ),
-                  { concurrency: 1, discard: true },
-                );
-              }
-            }
-            const detachResult = yield* Ref.modify(sessions, (current) => {
-              const entry = current.get(key);
-              if (entry === undefined || !entry.attachedThreadIds.has(input.threadId)) {
-                return [undefined, current] as const;
-              }
-              const next = Pool.detachThreadEntryState(entry, input.threadId, {
-                revokeMcpCredential: input.revokeMcpCredential === true,
-                clearIdleUnloads: true,
-              });
-              return [next, new Map(current).set(key, next.entry)] as const;
-            });
-            if (detachResult !== undefined) {
-              yield* Effect.forEach(detachResult.idleUnloadFibers, cancelIdleFiber, {
-                discard: true,
-              });
-            }
-            const detached = detachResult?.entry;
-            // Plain detaches preserve credentials held by live shared providers across workspace handoffs.
-            if (input.revokeMcpCredential === true) yield* clearMcpSession(input.threadId);
-            if (detached === undefined) return;
-            if (
-              detached.attachedThreadIds.size === 0 &&
-              !detached.supportsMultipleProviderThreads
-            ) {
-              yield* releaseEntry({
-                providerSessionId: input.providerSessionId,
-                reason: "manual_shutdown",
-                ...(input.detail === undefined ? {} : { detail: input.detail }),
-                detachedThreadId: input.threadId,
-              });
-              return;
-            }
-            const unloadThread = detached.exposedRuntime.unloadThread;
-            if (detached.supportsMultipleProviderThreads && unloadThread !== undefined) {
-              // Lock each owner so an attached thread stays loaded and later attaches wait.
-              for (const providerThread of detachedProviderThreads) {
-                if (providerThread.nativeThreadRef === null) continue;
-                const ownerThreadId = providerThread.appThreadId ?? input.threadId;
-                yield* threadAttachment.withLock(
-                  threadAttachmentKey({
-                    providerSessionId: input.providerSessionId,
-                    threadId: ownerThreadId,
-                  }),
-                  Effect.gen(function* () {
-                    const entry = (yield* Ref.get(sessions)).get(key);
-                    if (
-                      entry?.runtime !== detached.runtime ||
-                      entry.attachedThreadIds.has(ownerThreadId)
-                    )
-                      return;
-                    yield* unloadWithTimeout(unloadThread, {
-                      providerSessionId: input.providerSessionId,
-                      threadId: ownerThreadId,
-                      providerThread,
-                      logEvent: "orchestration-v2.driver-session.detach-unload-failed",
-                    });
-                  }),
-                );
-              }
-            }
-            yield* scheduleIdleRelease(input.providerSessionId);
+            const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+            if (entry !== undefined && entry.threadId !== input.threadId) return;
+            const revoke =
+              input.revokeMcpCredential === true ? clearMcpSession(input.threadId) : Effect.void;
+            if (entry === undefined) return yield* revoke;
+            yield* releaseEntry({
+              providerSessionId: input.providerSessionId,
+              reason: "manual_shutdown",
+              ...(input.detail === undefined ? {} : { detail: input.detail }),
+              detachedThreadId: input.threadId,
+              onlyRuntime: entry.runtime,
+            }).pipe(Effect.ensuring(revoke));
           },
           (effect, input) =>
             effect.pipe(mapReleaseError(input.providerSessionId, "manual_shutdown")),
         ),
         forgetLoadedProviderThread: (input) =>
           updateSessionEntry(input.providerSessionId, (entry) =>
-            entry.loadedProviderThreadKeyByThread.get(input.threadId) !==
-            providerThreadLoadKey({ ...input, runtime: entry.runtime })
+            entry.threadId !== input.threadId ||
+            entry.loadedProviderThreadKey !== providerThreadLoadKey(input)
               ? entry
-              : {
-                  ...entry,
-                  loadedProviderThreadKeyByThread: withoutMapKey(
-                    entry.loadedProviderThreadKeyByThread,
-                    input.threadId,
-                  ),
-                },
+              : { ...entry, loadedProviderThreadKey: undefined },
           ),
       } satisfies ProviderSessionManagerV2Shape);
     }),

@@ -62,7 +62,8 @@ export const observeSessionActivity = <E>(
 interface LiveMaintenanceSession {
   readonly runtime: Pick<ProviderAdapterV2SessionRuntime, "compactIdle">;
   readonly execution?: ExecutionRunIdentity;
-  readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
+  readonly threadId: ThreadId;
+  readonly mcpCredentialId: string | undefined;
   readonly busyTurns: { readonly size: number };
 }
 
@@ -210,7 +211,7 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
             );
           }
           const compactIdle = entry.runtime.compactIdle;
-          const credentialId = entry.mcpCredentialIdByThread.get(threadId);
+          const credentialId = entry.threadId === threadId ? entry.mcpCredentialId : undefined;
           const { armMaintenance, revokeMaintenance } = deps.mcpSessionRegistry;
           if (
             compactIdle === undefined ||

@@ -3,8 +3,6 @@ import {
   type OrchestrationV2SubscribeThreadInput,
   type OrchestrationV2ThreadStreamItem,
 } from "@exodus/contracts/execution";
-import { omitLocalVisibleTurnItems } from "@exodus/shared/orchestrationV2BoundedSnapshot";
-import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
@@ -26,20 +24,10 @@ import { ProjectionStoreV2 } from "../../../execution/engine/projection/Projecti
 import {
   makeLiveBodyDeduper,
   projectDomainEventForWire,
-  projectThreadProjectionForWire,
   threadStreamEventItem,
 } from "../../../execution/engine/history/WireProjection.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
-
-function threadSnapshotWindow(input: OrchestrationV2SubscribeThreadInput) {
-  if (input.acceptBoundedSnapshot !== true) return undefined;
-  return {
-    rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-    deferWork: input.acceptDeferredWork === true,
-    userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
-  };
-}
 
 // Replay negotiation runs inside the ws.orchestrationV2.subscribeThread span.
 const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
@@ -227,43 +215,29 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     const completionMarker = Stream.make({ kind: "synchronized" as const });
 
     const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
-      const snapshotWindow = threadSnapshotWindow(input);
-      const snapshot = yield* (
-        snapshotWindow === undefined
-          ? projections.getThreadSnapshot(input.threadId)
-          : projections.getThreadSnapshotWindow(input.threadId, snapshotWindow)
-      ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to load orchestration V2 thread ${input.threadId}`,
-              cause,
-            }),
-        ),
-      );
+      const snapshot = yield* projections
+        .getThreadSnapshotWindow(input.threadId, {
+          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+          deferWork: true,
+          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestrationV2GetThreadProjectionError({
+                threadId: input.threadId,
+                message: `Failed to load orchestration V2 thread ${input.threadId}`,
+                cause,
+              }),
+          ),
+        );
       const { snapshotSequence } = snapshot;
-      const snapshotItem =
-        snapshotWindow !== undefined
-          ? buildBoundedThreadStreamSnapshot({
-              ...snapshot,
-              compactTurnItems: true,
-              dedupeBodies: true,
-              compactIds: true,
-            })
-          : (() => {
-              const projection = dedupeSnapshotBodies(
-                projectThreadProjectionForWire(snapshot.projection),
-              );
-              const compact = omitLocalVisibleTurnItems(projection);
-              return {
-                kind: "snapshot" as const,
-                snapshotSequence,
-                projection: compact ?? projection,
-                ...(compact === null ? {} : { turnItemsOmitLocalVisible: true as const }),
-                idTable: true as const,
-              };
-            })();
+      const snapshotItem = buildBoundedThreadStreamSnapshot({
+        ...snapshot,
+        compactTurnItems: true,
+        dedupeBodies: true,
+        compactIds: true,
+      });
       return rpcInitialItems([snapshotItem]).pipe(
         Stream.concat(completionMarker),
         Stream.concat(eventStreamFrom(snapshotSequence)),

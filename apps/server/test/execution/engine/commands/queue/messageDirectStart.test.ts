@@ -37,6 +37,7 @@ describe("direct message run start", () => {
       let prepared = 0;
       const prepareDirectStart = makeMessageDirectStart({
         idAllocator: {
+          allocate: { providerSession: () => Effect.succeed("session:direct" as never) },
           derive: {
             providerThread: ({ nativeThreadId }: { nativeThreadId: string }) =>
               `provider-thread:${nativeThreadId}` as never,
@@ -50,7 +51,6 @@ describe("direct message run start", () => {
               driver: "pi",
             }),
         } as never,
-        providerSessionIdFor: () => Effect.succeed("session:direct" as never),
         runtimePolicy: {
           resolve: () => Effect.succeed({ cwd: "/tmp" }),
         } as never,

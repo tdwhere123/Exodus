@@ -3666,8 +3666,8 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
       assert.isUndefined(row.history);
       assert.isUndefined(row.delivery);
     }
-    const full = yield* store.getThreadSnapshot(threadId);
-    assert.deepEqual(full.projection.contextHandoffs, handoffs);
+    const full = yield* store.getThreadProjection(threadId);
+    assert.deepEqual(full.contextHandoffs, handoffs);
     assert.deepEqual(
       buildBoundedThreadStreamSnapshot(window),
       buildBoundedThreadStreamSnapshot({
@@ -6071,7 +6071,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               statement,
             ) && !/\bLIMIT\b/.test(statement),
         ).length;
-      const snapshot = yield* projectionStore.getThreadSnapshot(threadId);
+      const snapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, { rowLimit: 1 });
 
       const history = traceSqlStatements();
       let cursor: string | null = encodeThreadHistoryCursor({

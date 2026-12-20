@@ -9,12 +9,14 @@ describe("provider test environment filter", () => {
     vi.stubEnv("EXODUS_DEV_AUTH_TOKEN", "must-not-survive");
     vi.stubEnv("EXODUS_MCP_BEARER_TOKEN", "must-not-survive");
     vi.stubEnv("EXODUS_TEST_HEADLESS_SHELL", "1");
+    vi.stubEnv("EXODUS_TEST_DOCUMENT_EXPORT", "1");
 
     vi.resetModules();
     await import("./providerEnv.ts");
 
     expect(process.env.EXODUS_TEST_PI_EXECUTABLE).toBe("/tmp/pinned-pi");
     expect(process.env.EXODUS_TEST_HEADLESS_SHELL).toBe("1");
+    expect(process.env.EXODUS_TEST_DOCUMENT_EXPORT).toBe("1");
     expect(process.env).not.toHaveProperty("EXODUS_DEV_AUTH_TOKEN");
     expect(process.env).not.toHaveProperty("EXODUS_MCP_BEARER_TOKEN");
   });

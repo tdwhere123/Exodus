@@ -131,6 +131,19 @@ const create = Effect.fn("WorkerCausalityTest.create")(function* (
   );
 });
 
+it.effect("rechecks the conversation lock before reserving an admitted Worker", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* setup();
+    const worker = yield* create("locked-after-admission");
+    yield* sql`UPDATE exodus_work_location_policies SET locked = 1, version = 2,
+      environment_id = 'local', canonical_cwd = '/locked' WHERE conversation_id = ${conversationId}`;
+    const blocked = yield* reserveWorkerCausalityInTx(worker.workItem, worker.attempt, now);
+    expect(blocked.value).toContain("no longer allows");
+    expect(blocked.changes).toEqual([]);
+  }).pipe(Effect.provide(sqlite)),
+);
+
 it.effect("inherits root and depth from the actual parent wake and stops at the depth bound", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

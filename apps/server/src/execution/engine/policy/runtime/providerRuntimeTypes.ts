@@ -204,15 +204,11 @@ export interface ProviderAdapterV2SessionRuntime {
     providerThread: OrchestrationV2ProviderThread,
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
-  /** Process release clears the task roster and interrupts open tool calls when all work ends with it. */
-  readonly backgroundTasksEndWithProcess?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,
   ) => number | undefined;
   readonly canReuseContextUsage?: (previous: ModelSelection, next: ModelSelection) => boolean;
-  /** Excludes turn-scoped options from native thread load matching. */
-  readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
   readonly ensureThread: (
     input: ProviderAdapterV2EnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
@@ -247,19 +243,9 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
-  /** Renames the provider's native session while its process is running. */
-  readonly applyThreadTitle?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly title: string;
-  }) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
   ) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderAdapterV2Error>;
-  readonly unloadThread?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    /** Also hide it from native clients where supported; resuming it must restore it. */
-    readonly archive?: boolean;
-  }) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly respondToRuntimeRequest: (
     input: ProviderAdapterV2RuntimeRequestResponseInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

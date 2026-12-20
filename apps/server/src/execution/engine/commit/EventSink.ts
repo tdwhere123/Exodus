@@ -1,4 +1,3 @@
-import type { CommandJournal } from "../../kernel/commandJournal.ts";
 import {
   CommandId,
   RunAttemptId,
@@ -25,17 +24,18 @@ import { makeEventSinkConditionalWrite } from "./EventSinkConditionalWrite.ts";
 import { makeEventSinkLive } from "./EventSinkLive.ts";
 import { makeEventSinkProviderBatch } from "./EventSinkProviderBatch.ts";
 import {
+  type CommandJournal,
   EventSinkStreamError,
   EventSinkV2Error,
   EventSinkWriteError,
-} from "../../kernel/commandJournalErrors.ts";
+} from "../../kernel/commandJournal.ts";
 import { makeEventSinkWrite } from "./EventSinkWrite.ts";
 
 export {
   EventSinkStreamError,
   EventSinkV2Error,
   EventSinkWriteError,
-} from "../../kernel/commandJournalErrors.ts";
+} from "../../kernel/commandJournal.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { recordRunOutcomes, type RunOutcome } from "../../../platform/observability/Metrics.ts";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";

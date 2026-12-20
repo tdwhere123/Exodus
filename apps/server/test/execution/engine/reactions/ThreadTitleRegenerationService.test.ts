@@ -704,15 +704,7 @@ describe("ThreadTitleRegenerationService", () => {
           const titleEffects = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
             completionId,
           );
-          assert.deepEqual(
-            titleEffects.map((effect) => [effect.id, effect.request]),
-            [
-              [
-                `effect:${completionId}:provider-session.apply-thread-title`,
-                { type: "provider-session.apply-thread-title", title: "Fresh title" },
-              ],
-            ],
-          );
+          assert.deepEqual(titleEffects, []);
           assert.isNotOk(projection.thread.titleRegeneration);
           assert.deepInclude(projection.thread.lastTitleRegeneration, {
             requestId,

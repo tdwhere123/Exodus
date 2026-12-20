@@ -122,9 +122,6 @@ export interface IdAllocatorV2Allocate {
 }
 
 export interface IdAllocatorV2Derive {
-  readonly providerSession: (input: {
-    readonly providerInstanceId: ProviderInstanceId;
-  }) => ProviderSessionId;
   readonly delegatedTaskNode: (input: { readonly commandId: CommandId }) => NodeId;
   readonly delegatedTaskThread: (input: { readonly commandId: CommandId }) => ThreadId;
   readonly delegatedTaskMessage: (input: { readonly commandId: CommandId }) => MessageId;
@@ -252,10 +249,6 @@ export const isDelegatedTaskThread = (threadId: ThreadId): boolean =>
   threadId.startsWith(DELEGATED_TASK_THREAD_PREFIX);
 
 export const derive: IdAllocatorV2Derive = {
-  providerSession: (input) =>
-    ProviderSessionId.make(
-      joinId("provider-session", "provider-instance", input.providerInstanceId, "shared"),
-    ),
   delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
   delegatedTaskThread: (input) =>
     ThreadId.make(`${DELEGATED_TASK_THREAD_PREFIX}${encodePart(input.commandId)}`),

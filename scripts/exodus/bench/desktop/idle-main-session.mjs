@@ -77,7 +77,6 @@ export function committedBarrier({ Effect: E, Stream, Option, client }, threadId
       while (true) {
         const done = yield* client["orchestration.subscribeThread"]({
           threadId,
-          acceptBoundedSnapshot: true,
         }).pipe(
           Stream.map((frame) => {
             if (frame.kind === "snapshot") return committedSnapshot(frame, threadId, messageId);

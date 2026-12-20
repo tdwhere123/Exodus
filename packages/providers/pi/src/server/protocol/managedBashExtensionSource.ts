@@ -35,7 +35,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         exitCode: 1, cancelled: false, truncated: false },
     }));
     if (allows("bash") && guard && !guard.isMaintenanceSession?.()) {
-      const managedBash = (onLaunch?: (cwd: string) => void) => createBashToolDefinition(process.cwd(), {
+      const managedBash = (toolCallId?: string, onLaunch?: (cwd: string) => void) => createBashToolDefinition(process.cwd(), {
         operations: {
           async exec(command, cwd, options) {
             let operationId: string = NodeCrypto.randomUUID();
@@ -47,13 +47,20 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             if (timeout) signals.push(timeout);
             const signal = AbortSignal.any(signals);
             let epoch: string | undefined;
+            // Only bounded commands can match an exact location confirmation. Larger
+            // operations remain usable unlocked without expanding the permit body limit.
+            const shell = toolCallId && toolCallId.length <= 512 && command &&
+              Buffer.byteLength(JSON.stringify(["bash", command])) <= 16384 ? { toolCallId, command } : undefined;
             const send = (action: string, extra: Record<string, unknown> = {}) =>
-              guard.resource({ action, operationId, cwd, epoch, ...extra }, action === "finish" ? undefined : signal);
+              guard.resource({ action, operationId, cwd, epoch, shell: action === "finish" ? undefined : shell,
+                ...extra }, action === "finish" ? undefined : signal);
             let child: ReturnType<typeof NodeChild.spawn> | undefined;
             let heartbeat: Promise<void> | undefined;
             let closed: Promise<void> | undefined;
             let exitSignal: "SIGKILL" | undefined;
             try {
+              // The host checks the conversation location lock on reserve, launch and
+              // confirm. cwd is a launch location, never a bound on shell effects.
               let permit = await send("reserve");
               if (!permit.operationId) throw new Error("Missing operation identity");
               operationId = permit.operationId;
@@ -137,7 +144,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         ...definition,
         async execute(...args: Parameters<typeof definition.execute>) {
           let directory: string | undefined;
-          const result = await managedBash((cwd) => { directory = cwd; }).execute(...args);
+          const result = await managedBash(args[0], (cwd) => { directory = cwd; }).execute(...args);
           if (!directory) return result;
           return { ...result, details: {
             ...result.details,

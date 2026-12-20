@@ -297,8 +297,6 @@ export type OrchestrationV2GetOlderSettledThreadsInput =
 export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   threadId: ThreadId,
   afterSequence: Schema.optionalKey(NonNegativeInt),
-  acceptBoundedSnapshot: Schema.optionalKey(Schema.Boolean),
-  acceptDeferredWork: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
 

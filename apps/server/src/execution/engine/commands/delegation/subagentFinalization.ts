@@ -254,13 +254,7 @@ export function makeSubagentFinalization({
             "providerSessions",
           ]);
           for (const session of providerSessions) {
-            // Shared processes unload their threads themselves; only a per-thread process lingers.
-            if (
-              session.status === "stopped" ||
-              session.status === "error" ||
-              session.capabilities.sessions.supportsMultipleProviderThreadsPerSession
-            )
-              continue;
+            if (session.status === "stopped" || session.status === "error") continue;
             yield* dispatchWithReceiptEffect({
               type: "provider-session.detach",
               commandId: CommandId.make(

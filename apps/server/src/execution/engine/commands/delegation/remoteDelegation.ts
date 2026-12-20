@@ -25,16 +25,6 @@ import {
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
 import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
 
-export type RemoteTaskMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
-  {
-    readonly type:
-      | "delegated_task.remote.request"
-      | "delegated_task.remote.complete"
-      | "delegated_task.remote.stop";
-  }
->;
-
 const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 

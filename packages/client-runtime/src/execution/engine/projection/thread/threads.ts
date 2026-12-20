@@ -7,6 +7,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { HttpClient } from "effect/http";
 import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../../../host/connection/supervisor/registry.ts";
@@ -23,6 +24,7 @@ import {
   cachedThreadState,
   type ThreadResumeCache,
 } from "./threadStateHelpers.ts";
+import type * as ThreadHistoryController from "./threadHistoryController.ts";
 import { makeEnvironmentThreadState } from "./threadStateLive.ts";
 
 const THREAD_ERRORS: ReadonlySet<string> = new Set([
@@ -61,6 +63,8 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     | EnvironmentRegistry.EnvironmentRegistry
     | Persistence.EnvironmentCacheStore
     | ThreadSnapshotLoader.ThreadSnapshotLoader
+    | HttpClient.HttpClient
+    | ThreadHistoryController.ThreadHistoryController
     | R,
     E
   >,

@@ -283,7 +283,9 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const allows = (name: string) => (!bridgeOnly || (allowedToolIds !== undefined && HOST_CONVERSATION_TOOLS.has(name))) &&
     (allowedToolIds === undefined || isToolAllowed(allowedToolIds, name));
 ${MANAGED_BASH_EXTENSION_SOURCE}
-  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows);
+  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool) => {
+    await guard!.resource({ action: "filesystem", tool, path });
+  });
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
       event.action === "warm" &&
@@ -422,6 +424,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const readOnlyMcpTools = new Set<string>();
   const registeredPersonaTools = new Set<string>();
   const registeredBridgeSearch = new Set<string>();
+  const registeredBridgeTools = new Set<string>();
   const registeredConversationTools = new Set<string>();
   const isRegisteredBridgeTool = (name: string, registered: ReadonlySet<string>) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
@@ -429,7 +432,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     // A user extension may own the same name. Only our registered HTTP bridge
     // may inherit the canonical Exodus server's read-only annotation.
     const matches = pi.getAllTools().filter((tool) => tool.name === name);
-    if (bridgeOnly && matches.length !== 1) return false;
+    if (matches.length !== 1) return false;
     return matches.some((tool) => tool.name === name &&
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
@@ -491,11 +494,20 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       };
     }
     const checkProjectFile = async () => {
-      if (!requiresGuard || !(READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))) return;
+      // Unknown native/extension tools have no trusted effect classification. The host
+      // refuses them under a location lock; MCP tools retain their own domain admission.
+      if (!requiresGuard || event.toolName === "bash" ||
+          isRegisteredBridgeTool(event.toolName, registeredBridgeTools) ||
+          (event.toolName === "tool_search" && hasTrustedToolSearch())) return;
       try {
-        await guard!.resource({ action: "filesystem", tool: event.toolName }, ctx.signal);
+        const input = event.input as { path?: unknown };
+        const path = FILE_CHANGE_TOOLS.has(event.toolName) && typeof input.path === "string"
+          ? assertNotProtectedHostPath(resolveNativeInput(input.path, ctx.cwd || process.cwd()),
+              ctx.cwd || process.cwd(), event.toolName) : undefined;
+        await guard!.resource({ action: "filesystem", tool: event.toolName,
+          ...(path === undefined ? {} : { path }) }, ctx.signal);
       } catch {
-        return { block: true, reason: "Project file access was denied by Exodus." };
+        return checkNativePath() ?? { block: true, reason: "Project file access was denied by Exodus." };
       }
       return checkNativePath();
     };
@@ -603,6 +615,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   };
 
   const registerTools = () => {
+    registeredBridgeTools.clear();
     readOnlyMcpTools.clear();
     registeredPersonaTools.clear();
     registeredConversationTools.clear();
@@ -611,6 +624,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       const exposure = toolExposureFor(name, discoveryEnabled);
       if (!supportsExposure && exposure !== "direct") continue;
       const toolName = \`\${TOOL_PREFIX}\${name}\`;
+      registeredBridgeTools.add(toolName);
       if (bridgeOnly && HOST_CONVERSATION_TOOLS.has(toolName)) registeredConversationTools.add(toolName);
       if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
       if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);

@@ -18,15 +18,15 @@ import type { ThreadCommandExecutor } from "../../../../kernel/ThreadCommandExec
 import type { PendingExecutionEffect } from "../../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../../projection/ProjectionStore.ts";
 import {
-  createCommandDispatchContext,
   emitCommandEvent,
-  finalizeCommandDispatchPlan,
   getProjectionWithPendingCommandEvents,
   loadCommandProjection,
 } from "../../router/context.ts";
-import type {
-  CommandDispatchPlan,
-  OrchestratorV2DispatchResult,
+import {
+  createCommandDispatchContext,
+  finalizeCommandDispatchPlan,
+  type CommandDispatchPlan,
+  type OrchestratorV2DispatchResult,
 } from "../../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,

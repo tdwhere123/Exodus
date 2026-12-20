@@ -227,7 +227,6 @@ export const OrchestrationV2ContextTransfer = Schema.Struct({
 export type OrchestrationV2ContextTransfer = typeof OrchestrationV2ContextTransfer.Type;
 
 export const OrchestrationV2SessionCapabilities = Schema.Struct({
-  supportsMultipleProviderThreadsPerSession: Schema.Boolean,
   supportsModelSwitchInSession: Schema.Boolean,
   supportsProviderSwitchingViaHandoff: Schema.Boolean,
   supportsRuntimeModeSwitchInSession: Schema.Boolean,

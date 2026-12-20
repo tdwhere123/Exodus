@@ -1,3 +1,4 @@
+import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import {
   PositiveInt,
   ProjectId,
@@ -248,18 +249,12 @@ export function resolveWorkerAudience(
 
 export const verifyWorkerExplicitSources = Effect.fn("WorkerAdmission.verifyExplicitSources")(
   function* (resolvedAudience: WorkOrigin["audience"], payload: StartWorkerPayload) {
-    if (
-      (resolvedAudience.kind === "room" || resolvedAudience.kind === "project") &&
-      (payload.explicitSources?.length ?? 0) > 0
-    ) {
-      for (const ref of payload.explicitSources!) {
-        const source = yield* lookupFormalSource(ref.sourceId).pipe(
-          Effect.catchTags({ SchemaError: () => Effect.undefined }),
-        );
-        if (source?.owner.kind === "user_private") {
-          return yield* Effect.fail(denied);
-        }
-      }
+    if (resolvedAudience.kind !== "room" && resolvedAudience.kind !== "project") return;
+    for (const ref of payload.explicitSources ?? []) {
+      const source = yield* lookupFormalSource(ref.sourceId).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.undefined }),
+      );
+      if (source?.owner.kind === "user_private") return yield* Effect.fail(denied);
     }
   },
 );
@@ -301,6 +296,8 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     origin: OriginContext | null,
     parent: ParentContext,
   ) {
+    if (!(yield* allowsAutonomousWorkerInTx(payload.origin.conversationId)))
+      return yield* Effect.fail(denied);
     yield* verifyWorkerExplicitSources(resolveWorkerAudience(origin, payload), payload);
     const botParticipant = yield* WorkBotParticipant;
     const bot = yield* botParticipant.readBotById(
@@ -610,6 +607,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   input: PreparedWorkerAdmissionInput,
 ) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
+  if (!(yield* allowsAutonomousWorkerInTx(payload.origin.conversationId)))
+    return yield* Effect.fail(denied);
   const automation =
     actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
   yield* verifyWorkflowStepRunningInTx(actor);

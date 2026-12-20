@@ -156,7 +156,7 @@ describe("boundedThreadSnapshotLoader", () => {
         "older-dependency",
       ]);
       expect("turnItemsOmitLocalVisible" in result.snapshot).toBe(false);
-      expect(result.history).toEqual({
+      expect(result.snapshot).toMatchObject({
         historyCursor: "bounded-cursor",
         hasMoreHistory: true,
         latestLocalTurnOrdinal: 2,

@@ -114,28 +114,29 @@ export const writeProviderSessionEvents = Effect.fn(
   services: SessionRecordServices,
   input: {
     readonly runtime: ProviderAdapterV2SessionRuntime;
-    readonly threadIds: Iterable<ThreadId>;
+    readonly threadId: ThreadId;
     readonly type: "provider-session.attached" | "provider-session.updated";
     readonly payload: OrchestrationV2ProviderSession;
   },
 ) {
   const now = yield* DateTime.now;
-  const events = yield* Effect.forEach(input.threadIds, (threadId) =>
-    services.idAllocator.allocate
-      .event({ threadId, providerSessionId: input.runtime.providerSessionId })
-      .pipe(
-        Effect.map((id): OrchestrationV2DomainEvent => ({
-          id,
-          type: input.type,
-          threadId,
-          driver: input.runtime.driver,
-          providerInstanceId: input.runtime.instanceId,
-          occurredAt: now,
-          payload: input.payload,
-        })),
-      ),
-  );
-  if (events.length > 0) yield* services.eventSink.write({ events });
+  const id = yield* services.idAllocator.allocate.event({
+    threadId: input.threadId,
+    providerSessionId: input.runtime.providerSessionId,
+  });
+  yield* services.eventSink.write({
+    events: [
+      {
+        id,
+        type: input.type,
+        threadId: input.threadId,
+        driver: input.runtime.driver,
+        providerInstanceId: input.runtime.instanceId,
+        occurredAt: now,
+        payload: input.payload,
+      },
+    ],
+  });
 });
 
 const writeReleasedSessionEvents = Effect.fn("ProviderSessionManager.writeReleasedSessionEvents")(
@@ -150,7 +151,7 @@ const writeReleasedSessionEvents = Effect.fn("ProviderSessionManager.writeReleas
     const now = yield* DateTime.now;
     yield* writeProviderSessionEvents(services, {
       runtime: input.entry.runtime,
-      threadIds: input.entry.attachedThreadIds,
+      threadId: input.entry.threadId,
       type: "provider-session.updated",
       payload: {
         ...input.entry.runtime.providerSession,
@@ -166,16 +167,6 @@ const writeReleasedSessionEvents = Effect.fn("ProviderSessionManager.writeReleas
   },
 );
 
-// A detach removes its thread before releasing, but that thread's records still need releasing.
-const releasedThreadIds = (input: {
-  readonly entry: LiveSessionEntry;
-  readonly detachedThreadId?: ThreadId;
-}) => {
-  const threadIds = new Set(input.entry.attachedThreadIds);
-  if (input.detachedThreadId !== undefined) threadIds.add(input.detachedThreadId);
-  return threadIds;
-};
-
 const writeReleasedRuntimeRequestEvents = Effect.fn(
   "ProviderSessionManager.writeReleasedRuntimeRequestEvents",
 )(function* (
@@ -184,7 +175,6 @@ const writeReleasedRuntimeRequestEvents = Effect.fn(
     readonly entry: LiveSessionEntry;
     readonly reason: ProviderSessionReleaseReason;
     readonly releasedAt: DateTime.Utc;
-    readonly detachedThreadId?: ThreadId;
   },
 ) {
   const providerSessionId = input.entry.runtime.providerSessionId;
@@ -196,63 +186,62 @@ const writeReleasedRuntimeRequestEvents = Effect.fn(
       : "Provider session was closed before this runtime request was resolved.";
 
   const events: Array<OrchestrationV2DomainEvent> = [];
-  for (const threadId of releasedThreadIds(input)) {
-    const { runtimeRequests } = yield* services.projectionStore.getThreadRecords(
-      threadId,
-      ["runtimeRequests"],
-      { runtimeRequestStatuses: ["pending"] },
-    );
-    const releasedRequests = runtimeRequests.filter(
-      (r) =>
-        r.status === "pending" &&
-        r.responseCapability.type === "live" &&
-        r.responseCapability.providerSessionId === providerSessionId &&
-        DateTime.isLessThanOrEqualTo(r.createdAt, input.releasedAt) &&
-        // Shutdown reconciliation decides which questions can survive the lost callback.
-        !(input.reason === "server_shutdown" && r.kind === "user_input"),
-    );
-    if (releasedRequests.length === 0) continue;
-    const records = yield* services.projectionStore.getThreadRecords(
-      threadId,
-      ["nodes", "turnItems"],
-      {
-        nodeIds: releasedRequests.map((r) => r.nodeId),
-        turnItemRequestIds: releasedRequests.map((r) => r.id),
-        turnItemTypes: ["approval_request", "user_input_request"],
+  const threadId = input.entry.threadId;
+  const { runtimeRequests } = yield* services.projectionStore.getThreadRecords(
+    threadId,
+    ["runtimeRequests"],
+    { runtimeRequestStatuses: ["pending"] },
+  );
+  const releasedRequests = runtimeRequests.filter(
+    (r) =>
+      r.status === "pending" &&
+      r.responseCapability.type === "live" &&
+      r.responseCapability.providerSessionId === providerSessionId &&
+      DateTime.isLessThanOrEqualTo(r.createdAt, input.releasedAt) &&
+      // Shutdown reconciliation decides which questions can survive the lost callback.
+      !(input.reason === "server_shutdown" && r.kind === "user_input"),
+  );
+  if (releasedRequests.length === 0) return;
+  const records = yield* services.projectionStore.getThreadRecords(
+    threadId,
+    ["nodes", "turnItems"],
+    {
+      nodeIds: releasedRequests.map((r) => r.nodeId),
+      turnItemRequestIds: releasedRequests.map((r) => r.id),
+      turnItemTypes: ["approval_request", "user_input_request"],
+    },
+  );
+  const base = { threadId, driver: input.entry.runtime.driver, occurredAt: now } as const;
+  const nextId = () => services.idAllocator.allocate.event({ threadId, providerSessionId });
+  const terminal = releasedRuntimeStatus(input.reason);
+  for (const request of releasedRequests) {
+    events.push({
+      ...base,
+      id: yield* nextId(),
+      type: "runtime-request.updated",
+      nodeId: request.nodeId,
+      payload: {
+        ...request,
+        status,
+        responseCapability: { type: "not_resumable", reason },
+        resolvedAt: now,
       },
+    });
+    const node = records.nodes.find((n) => n.id === request.nodeId);
+    if (node !== undefined) events.push(releasedNodeEvent(yield* nextId(), base, node, terminal));
+    const item = records.turnItems.find(
+      (t) =>
+        (t.type === "approval_request" || t.type === "user_input_request") &&
+        t.requestId === request.id,
     );
-    const base = { threadId, driver: input.entry.runtime.driver, occurredAt: now } as const;
-    const nextId = () => services.idAllocator.allocate.event({ threadId, providerSessionId });
-    const terminal = releasedRuntimeStatus(input.reason);
-    for (const request of releasedRequests) {
-      events.push({
-        ...base,
-        id: yield* nextId(),
-        type: "runtime-request.updated",
-        nodeId: request.nodeId,
-        payload: {
-          ...request,
-          status,
-          responseCapability: { type: "not_resumable", reason },
-          resolvedAt: now,
-        },
-      });
-      const node = records.nodes.find((n) => n.id === request.nodeId);
-      if (node !== undefined) events.push(releasedNodeEvent(yield* nextId(), base, node, terminal));
-      const item = records.turnItems.find(
-        (t) =>
-          (t.type === "approval_request" || t.type === "user_input_request") &&
-          t.requestId === request.id,
-      );
-      if (item !== undefined)
-        events.push(releasedTurnItemEvent(yield* nextId(), base, item, terminal));
-    }
+    if (item !== undefined)
+      events.push(releasedTurnItemEvent(yield* nextId(), base, item, terminal));
   }
   if (events.length > 0) yield* services.eventSink.write({ events });
 });
 
 // Read the session's provider threads as soon as it leaves the live map, before a
-// replacement reports its own tasks. Remote work can outlive the session.
+// replacement reports its own tasks. Pi tasks end with the session process.
 export const readReleasedProviderThreads = Effect.fn(
   "ProviderSessionManager.readReleasedProviderThreads",
 )(
@@ -261,45 +250,38 @@ export const readReleasedProviderThreads = Effect.fn(
     input: {
       readonly entry: LiveSessionEntry;
       readonly reason: ProviderSessionReleaseReason;
-      readonly detachedThreadId?: ThreadId;
     },
   ) {
-    if (
-      input.reason === "server_shutdown" ||
-      input.entry.runtime.backgroundTasksEndWithProcess !== true
-    ) {
+    if (input.reason === "server_shutdown") {
       return [];
     }
     const providerSessionId = input.entry.runtime.providerSessionId;
     const released = [];
-    for (const threadId of releasedThreadIds(input)) {
-      const { providerThreads } = yield* services.projectionStore.getThreadRecords(threadId, [
-        "providerThreads",
-      ]);
-      const sessionThreads = providerThreads.filter(
-        (p) => p.providerSessionId === providerSessionId,
-      );
-      // Read before subscribers fail: a run's consumer may end this work first.
-      const openItems =
-        input.reason === "runtime_error" && sessionThreads.length > 0
-          ? (yield* services.projectionStore.getThreadRecords(threadId, ["turnItems"], {
-              turnItemTypes: processBoundToolCallTypes,
-              turnItemStatuses: activeTurnItemStatuses,
-            })).turnItems
-          : [];
-      for (const pt of sessionThreads) {
-        const noteLost = input.reason === "runtime_error" && pt.ownerNodeId === null;
-        const tasks = pt.pendingBackgroundTasks ?? [];
-        released.push({
-          threadId,
-          providerSessionId,
-          providerThreadId: pt.id,
-          driver: pt.driver,
-          taskIds: new Set(tasks.map((t) => t.taskId)),
-          lostTasks: noteLost ? tasks : [],
-          lostItems: noteLost ? openItems.filter((item) => item.providerThreadId === pt.id) : [],
-        });
-      }
+    const threadId = input.entry.threadId;
+    const { providerThreads } = yield* services.projectionStore.getThreadRecords(threadId, [
+      "providerThreads",
+    ]);
+    const sessionThreads = providerThreads.filter((p) => p.providerSessionId === providerSessionId);
+    // Read before subscribers fail: a run's consumer may end this work first.
+    const openItems =
+      input.reason === "runtime_error" && sessionThreads.length > 0
+        ? (yield* services.projectionStore.getThreadRecords(threadId, ["turnItems"], {
+            turnItemTypes: processBoundToolCallTypes,
+            turnItemStatuses: activeTurnItemStatuses,
+          })).turnItems
+        : [];
+    for (const pt of sessionThreads) {
+      const noteLost = input.reason === "runtime_error" && pt.ownerNodeId === null;
+      const tasks = pt.pendingBackgroundTasks ?? [];
+      released.push({
+        threadId,
+        providerSessionId,
+        providerThreadId: pt.id,
+        driver: pt.driver,
+        taskIds: new Set(tasks.map((t) => t.taskId)),
+        lostTasks: noteLost ? tasks : [],
+        lostItems: noteLost ? openItems.filter((item) => item.providerThreadId === pt.id) : [],
+      });
     }
     return released;
   },
@@ -502,7 +484,6 @@ export const writeReleaseRecords = (
     readonly detail?: string;
     readonly releasedProviderThreads: ReadonlyArray<ReleasedProviderThread>;
     readonly releasedAt: DateTime.Utc;
-    readonly detachedThreadId?: ThreadId;
     readonly replaced: boolean;
   },
 ) =>

@@ -4,12 +4,12 @@ import type { KeyedLock, KeyedRunner } from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { RunControlCommand } from "../commandPlan.ts";
+import type { PlannedWriteCommand } from "../commandPlan.ts";
 import type { OrchestratorV2Error } from "../commandErrors.ts";
 import { queuedRunsInDeliveryOrder } from "./queueOrder.ts";
 
 export type CommitDeferredSteer = (
-  command: Extract<RunControlCommand, { readonly type: "queued-message.promote-to-steer" }>,
+  command: Extract<PlannedWriteCommand, { readonly type: "queued-message.promote-to-steer" }>,
 ) => Effect.Effect<unknown, OrchestratorV2Error>;
 
 // The committed running turn is available before the driver ACK. Keep this on the shared

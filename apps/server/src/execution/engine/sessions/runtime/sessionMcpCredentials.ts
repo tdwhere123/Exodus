@@ -8,6 +8,37 @@ import { delegatedTaskWillWake } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { PreparedMcpCredential } from "./providerSessionTypes.ts";
 
+// Protect a credential from concurrent release while Pi opens, until publication or cancellation.
+function makeCredentialReservations() {
+  const mcpCredentialReservations = new Map<string, number>();
+  const adjustMcpReservation = (threadId: ThreadId, mcpCredentialId: string, delta: 1 | -1) => {
+    const key = `${threadId}\0${mcpCredentialId}`;
+    const next = (mcpCredentialReservations.get(key) ?? 0) + delta;
+    if (next <= 0) mcpCredentialReservations.delete(key);
+    else mcpCredentialReservations.set(key, next);
+  };
+  const reserveMcpCredential = (t: ThreadId, id: string) => adjustMcpReservation(t, id, 1);
+  const dropMcpCredentialReservation = (t: ThreadId, id: string) => adjustMcpReservation(t, id, -1);
+  const makeMcpReservationDropper = (threadId: ThreadId, getId: () => string | undefined) => {
+    let dropped = false;
+    return () => {
+      const credentialId = getId();
+      if (dropped || credentialId === undefined) return;
+      dropped = true;
+      dropMcpCredentialReservation(threadId, credentialId);
+    };
+  };
+  const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
+    (mcpCredentialReservations.get(`${threadId}\0${mcpCredentialId}`) ?? 0) > 0;
+  return {
+    reserveMcpCredential,
+    dropMcpCredentialReservation,
+    makeMcpReservationDropper,
+    isMcpCredentialReserved,
+  };
+}
+
+// Construct the session-local lock once alongside the reservation ledger.
 export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
   mcpCredentials,
   mcpSessions,
@@ -18,18 +49,12 @@ export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   "mcpCredentials" | "mcpSessions" | "projectionStore" | "agentAccessSettings"
 > & { readonly options: ProviderSessionManagerV2LayerOptions }) {
-  /** ACP and OpenCode consume credentials during openSession; reserve them against revocation until publication. */
-  const mcpCredentialReservations = new Map<string, number>();
-  const adjustMcpReservation = (threadId: ThreadId, mcpCredentialId: string, delta: 1 | -1) => {
-    const key = `${threadId}\0${mcpCredentialId}`;
-    const next = (mcpCredentialReservations.get(key) ?? 0) + delta;
-    if (next <= 0) mcpCredentialReservations.delete(key);
-    else mcpCredentialReservations.set(key, next);
-  };
-  const reserveMcpCredential = (t: ThreadId, id: string) => adjustMcpReservation(t, id, 1);
-  const dropMcpCredentialReservation = (t: ThreadId, id: string) => adjustMcpReservation(t, id, -1);
-  const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
-    (mcpCredentialReservations.get(`${threadId}\0${mcpCredentialId}`) ?? 0) > 0;
+  const {
+    reserveMcpCredential,
+    dropMcpCredentialReservation,
+    makeMcpReservationDropper,
+    isMcpCredentialReserved,
+  } = makeCredentialReservations();
   const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
   /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
   const prepareMcpSession = (
@@ -121,7 +146,7 @@ export const makeSessionMcpCredentials = Effect.fnUntraced(function* ({
         );
 
   return {
-    dropMcpCredentialReservation,
+    makeMcpReservationDropper,
     isMcpCredentialReserved,
     prepareMcpSession,
     clearMcpSession,

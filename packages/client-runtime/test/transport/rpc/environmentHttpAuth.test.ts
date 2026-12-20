@@ -433,12 +433,7 @@ describe("authenticated environment HTTP requests", () => {
       const result = yield* loader.load(PREPARED, THREAD.projection.thread.id);
       expect(result).toEqual({
         _tag: "present",
-        snapshot: { ...THREAD, latestLocalTurnOrdinal: BOUNDED_THREAD.latestLocalTurnOrdinal },
-        history: {
-          historyCursor: BOUNDED_THREAD.historyCursor,
-          hasMoreHistory: true,
-          latestLocalTurnOrdinal: BOUNDED_THREAD.latestLocalTurnOrdinal,
-        },
+        snapshot: BOUNDED_THREAD,
       });
       expect(harness.calls).toHaveLength(2);
       expect(new Headers(harness.calls[1]!.init.headers).get("authorization")).toBe(

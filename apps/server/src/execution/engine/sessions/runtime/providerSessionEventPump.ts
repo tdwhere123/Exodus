@@ -23,6 +23,37 @@ import type { makeProviderSessionRelease } from "./providerSessionRelease.ts";
 import type { makeProviderSessionReclamation } from "./providerSessionReclamation.ts";
 import type { makeProviderThreadAttachment } from "./providerThreadAttachment.ts";
 
+const persistProviderSessionUpdate = Effect.fn(
+  "ProviderSessionManager.persistProviderSessionUpdate",
+)(
+  function* (
+    sessions: Effect.Success<ReturnType<typeof captureProviderSessionState>>["sessions"],
+    recordServices: ReturnType<typeof makeSessionSubscribers>["recordServices"],
+    entry: LiveSessionEntry,
+    event: Extract<RuntimeSessionEvent, { readonly type: "session.status" }>,
+  ) {
+    const current = (yield* Ref.get(sessions)).get(sessionKey(entry.runtime.providerSessionId));
+    if (current?.runtime !== entry.runtime) {
+      return;
+    }
+    yield* writeProviderSessionEvents(recordServices, {
+      runtime: entry.runtime,
+      threadId: current.threadId,
+      type: "provider-session.updated",
+      payload: applySessionStatus(entry.runtime.providerSession, event),
+    });
+  },
+  (effect, _sessions, _services, entry) =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("orchestration-v2.driver-session.status-persist-failed", {
+          providerSessionId: entry.runtime.providerSessionId,
+          cause,
+        }),
+      ),
+    ),
+);
+
 export const makeProviderSessionEventPump = ({
   commandOutput,
   providerEventIngestor,
@@ -47,36 +78,8 @@ export const makeProviderSessionEventPump = ({
     ReturnType<typeof makeProviderThreadAttachment>,
     "forgetProviderThreadLoaded" | "markIdle"
   >) => {
-  const persistProviderSessionUpdate = Effect.fn(
-    "ProviderSessionManager.persistProviderSessionUpdate",
-  )(
-    function* (
-      entry: LiveSessionEntry,
-      event: Extract<RuntimeSessionEvent, { readonly type: "session.status" }>,
-    ) {
-      const current = (yield* Ref.get(sessions)).get(sessionKey(entry.runtime.providerSessionId));
-      if (current?.runtime !== entry.runtime) {
-        return;
-      }
-      yield* writeProviderSessionEvents(recordServices, {
-        runtime: entry.runtime,
-        threadIds: current.attachedThreadIds,
-        type: "provider-session.updated",
-        payload: applySessionStatus(entry.runtime.providerSession, event),
-      });
-    },
-    (effect, entry, _event) =>
-      effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.driver-session.status-persist-failed", {
-            providerSessionId: entry.runtime.providerSessionId,
-            cause,
-          }),
-        ),
-      ),
-  );
-
   const startEventPump = (entry: LiveSessionEntry, sessionClosed: Deferred.Deferred<void>) => {
+    const { providerSessionId } = entry.runtime;
     let stoppedByProvider = false;
     let lastSessionStatus = entry.runtime.providerSession.status;
     return entry.runtime.events.pipe(
@@ -92,17 +95,20 @@ export const makeProviderSessionEventPump = ({
           lastSessionStatus = event.status;
           if (lastSessionStatus === "stopped") stoppedByProvider = true;
         }
+        const live = Ref.getUnsafe(sessions).get(sessionKey(providerSessionId));
         return observeActivity(
-          entry.runtime.providerSessionId,
-          event.type === "turn.settled"
-            ? markIdle(entry.runtime.providerSessionId, event.providerThreadId, event.runOrdinal)
-            : metadataOnly
-              ? Effect.void
-              : touchActivity(entry.runtime.providerSessionId, { providerActivity: true }),
+          providerSessionId,
+          live?.runtime !== entry.runtime
+            ? Effect.void
+            : event.type === "turn.settled"
+              ? markIdle(providerSessionId, event.providerThreadId, event.runOrdinal, entry.runtime)
+              : metadataOnly
+                ? Effect.void
+                : touchActivity(providerSessionId, entry.runtime),
         ).pipe(
           Effect.andThen(
             event.type === "session.status"
-              ? persistProviderSessionUpdate(entry, event)
+              ? persistProviderSessionUpdate(sessions, recordServices, entry, event)
               : Effect.void,
           ),
           Effect.andThen(
@@ -114,7 +120,7 @@ export const makeProviderSessionEventPump = ({
                 event.providerThread.appThreadId !== null
               ) {
                 yield* forgetProviderThreadLoaded({
-                  providerSessionId: entry.runtime.providerSessionId,
+                  providerSessionId,
                   threadId: event.providerThread.appThreadId,
                   runtime: entry.runtime,
                 });
@@ -123,23 +129,18 @@ export const makeProviderSessionEventPump = ({
               if (isSessionInteraction(event)) {
                 const threadId = event.threadId;
                 yield* Effect.gen(function* () {
-                  const current = (yield* Ref.get(sessions)).get(
-                    sessionKey(entry.runtime.providerSessionId),
-                  );
-                  if (current?.runtime !== entry.runtime) return;
+                  const current = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+                  if (current?.runtime !== entry.runtime || current.threadId !== threadId) return;
                   yield* providerEventIngestor
                     .ingestNormalized({
-                      providerSessionId: entry.runtime.providerSessionId,
+                      providerSessionId,
                       providerInstanceId: entry.runtime.instanceId,
                       threadId,
                       event,
                     })
                     .pipe(Effect.mapError((cause) => eventStreamError(entry.runtime, cause)));
                 }).pipe(entry.requestEventPermit.withPermits(1));
-                yield* releaseLiveOutput;
-                return;
-              }
-              yield* publishToSubscribers(entry.eventSubscribers, event);
+              } else yield* publishToSubscribers(entry.eventSubscribers, event);
               yield* releaseLiveOutput;
             }),
           ),
@@ -149,18 +150,17 @@ export const makeProviderSessionEventPump = ({
       Effect.flatMap((exit) =>
         Effect.gen(function* () {
           if (shutdownSignal.received) return;
-          const current = (yield* Ref.get(sessions)).get(
-            sessionKey(entry.runtime.providerSessionId),
-          );
+          const current = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
           if (current?.runtime !== entry.runtime) {
             return;
           }
           if (stoppedByProvider && Exit.isSuccess(exit)) {
             yield* releaseEntry({
-              providerSessionId: entry.runtime.providerSessionId,
+              providerSessionId,
               reason: "manual_shutdown",
+              onlyRuntime: entry.runtime,
               gracefulSubscribers: true,
-            }).pipe(logReleaseFailure(entry.runtime.providerSessionId));
+            }).pipe(logReleaseFailure(providerSessionId));
             return;
           }
           // Subscribers read an interrupt as server shutdown, so keep it for that.
@@ -173,15 +173,16 @@ export const makeProviderSessionEventPump = ({
           // lastError is the thread banner, so it gets the same bounded
           // message as a failed turn; the raw cause survives only in the log.
           yield* Effect.logWarning("orchestration-v2.provider-session-runtime-failed", {
-            providerSessionId: entry.runtime.providerSessionId,
+            providerSessionId,
             cause,
           });
           yield* releaseEntry({
-            providerSessionId: entry.runtime.providerSessionId,
+            providerSessionId,
             reason: "runtime_error",
+            onlyRuntime: entry.runtime,
             detail: makeProviderFailure({ cause }).message,
             eventStreamCause: cause,
-          }).pipe(logReleaseFailure(entry.runtime.providerSessionId));
+          }).pipe(logReleaseFailure(providerSessionId));
         }),
       ),
       Effect.forkIn(layerScope),

@@ -33,11 +33,8 @@ import {
   queueDispositionBlockReason,
   pendingUnreadSteer,
 } from "../../../kernel/queue/queuePolicy.ts";
-import {
-  type CommandDispatchContext,
-  emitCommandEvent,
-  loadCommandProjection,
-} from "../router/context.ts";
+import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import { mergeBackReleaseEvents } from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,

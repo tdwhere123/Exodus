@@ -72,7 +72,10 @@ async function loadExtension(
     cwd?: string;
     home?: string;
     context?: (route: string, body: string | undefined) => Response;
-    resource?: (request: { action: string }, signal?: AbortSignal) => Promise<unknown>;
+    resource?: (
+      request: { action: string; tool?: string; path?: string; cwd?: string },
+      signal?: AbortSignal,
+    ) => Promise<unknown>;
   } = {},
 ) {
   const active: string[] = [];
@@ -185,6 +188,98 @@ const allowFixtureFilesystem = ({ action }: { action: string }) => {
 };
 
 describe("protected Pi filesystem paths", () => {
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "rechecks actual native write targets after hook approval and retains read access when locked",
+    async () => {
+      const temporary = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-location-lock-"));
+      try {
+        const root = await NodeFSP.realpath(temporary);
+        const cwd = NodePath.join(root, "workspace");
+        const locked = NodePath.join(cwd, "locked");
+        const outside = NodePath.join(cwd, "outside");
+        await NodeFSP.mkdir(locked, { recursive: true });
+        await NodeFSP.mkdir(outside);
+        await NodeFSP.writeFile(NodePath.join(outside, "note"), "original");
+        const alias = NodePath.join(cwd, "alias");
+        await NodeFSP.symlink(locked, alias);
+        let activeLock = false;
+        const { handlers, nativeTools, bash } = await loadExtension(
+          {
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+          },
+          {
+            cwd,
+            mcp: true,
+            context: () => new Response(null, { status: 204 }),
+            resource: async ({ action, tool, path }) => {
+              if (!activeLock) return;
+              if (
+                action !== "filesystem" ||
+                (tool !== "write" && tool !== "edit") ||
+                !path ||
+                !(path === locked || path.startsWith(locked + NodePath.sep))
+              ) {
+                throw new Error("Location lock denied the effect.");
+              }
+            },
+          },
+        );
+        const write = nativeTools.get("write")!;
+        await write("unlocked", { path: "outside/unlocked", content: "allowed" });
+        activeLock = true;
+        await write("inside", { path: "locked/note", content: "scoped" });
+        const hook = handlers.get("tool_call") as ToolCallHook;
+        const input = { path: "alias/note", content: "overwritten" };
+        expect(
+          await hook(
+            { toolName: "write", input },
+            {
+              cwd,
+              ui: { confirm: async () => true },
+            },
+          ),
+        ).toBeUndefined();
+        await NodeFSP.unlink(alias);
+        await NodeFSP.symlink(outside, alias);
+        await expect(write("retargeted", input)).rejects.toThrow("Location lock denied");
+        await expect(
+          write("mkdir-denied", {
+            path: "outside/new-directory/note",
+            content: "blocked",
+          }),
+        ).rejects.toThrow("Location lock denied");
+        await expect(
+          nativeTools.get("edit")!("edit-denied", {
+            path: "outside/note",
+            edits: [{ oldText: "original", newText: "overwritten" }],
+          }),
+        ).rejects.toThrow("Location lock denied");
+        expect(await NodeFSP.readFile(NodePath.join(outside, "note"), "utf8")).toBe("original");
+        expect(NodeFS.existsSync(NodePath.join(outside, "new-directory"))).toBe(false);
+        expect(
+          await nativeTools.get("read")!("read-outside", { path: "outside/note" }),
+        ).toMatchObject({ content: [{ type: "text", text: "original" }] });
+        expect(
+          await hook(
+            { toolName: "custom-tool", input: {} },
+            {
+              cwd,
+              ui: { confirm: async () => true },
+            },
+          ),
+        ).toMatchObject({ block: true });
+        // Denial happens at reserve, before a bootstrap or command process can spawn.
+        await expect(bash!("touch outside/command-output", locked, {})).rejects.toThrow(
+          "Location lock denied",
+        );
+        expect(NodeFS.existsSync(NodePath.join(outside, "command-output"))).toBe(false);
+      } finally {
+        await NodeFSP.rm(temporary, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "blocks approval and native file operations after an alias is retargeted into protected home",
     async () => {

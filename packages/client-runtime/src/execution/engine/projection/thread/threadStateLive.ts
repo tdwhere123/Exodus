@@ -35,7 +35,7 @@ import { type EnvironmentThreadState } from "../threadState.ts";
 import {
   cachedThreadState,
   hasMissingPendingQuestionCard,
-  historyMetaFromCachedSnapshot,
+  historyMetaFromSnapshot,
   matchesThreadSnapshot,
   shouldPersistThread,
   snapshotToPersist,
@@ -55,10 +55,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
   const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
-  const historyController = yield* Effect.serviceOption(
-    ThreadHistoryController.ThreadHistoryController,
-  );
-  const httpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
+  const historyController = yield* ThreadHistoryController.ThreadHistoryController;
+  const httpClient = yield* HttpClient.HttpClient;
   const dpopSigner = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const remoteAuthorization = yield* Effect.serviceOption(
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
@@ -108,16 +106,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         error: Option.none(),
         history: Option.match(cached, {
           onNone: () => EMPTY_THREAD_HISTORY_META,
-          onSome: historyMetaFromCachedSnapshot,
+          onSome: historyMetaFromSnapshot,
         }),
         sequence: initialSequence,
       };
   const state = yield* SubscriptionRef.make(initialState);
-  const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
     persisted: retained?.persisted ?? Option.isSome(cached),
-    acceptsBoundedSnapshots: canLoadHistory,
   };
   if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   const awaitingCompletion = yield* Ref.make(false);
@@ -137,7 +133,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       announceRequests(current.data.value.runtimeRequests);
     committed = {
       state: current,
-      acceptsBoundedSnapshots: canLoadHistory,
       persisted:
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
@@ -164,7 +159,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         committed,
         snapshot.projection,
         snapshot.snapshotSequence,
-        historyMetaFromCachedSnapshot(snapshot),
+        historyMetaFromSnapshot(snapshot),
       )
     )
       return;
@@ -177,7 +172,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               committed,
               snapshot.projection,
               snapshot.snapshotSequence,
-              historyMetaFromCachedSnapshot(snapshot),
+              historyMetaFromSnapshot(snapshot),
             )
           )
             return;
@@ -204,14 +199,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         onNone: () => Effect.void,
         onSome: (projection) =>
           !current.history.expanded
-            ? persist(
-                snapshotToPersist(
-                  current.sequence,
-                  projection,
-                  current.history,
-                  committed.acceptsBoundedSnapshots === true,
-                ),
-              )
+            ? persist(snapshotToPersist(current.sequence, projection, current.history))
             : // The consumer may still be waiting out its delay; an expanded thread queues
               // only cache repairs, which must survive leaving the thread.
               queuedSnapshot !== undefined && queuedSnapshot !== savedSnapshot
@@ -266,23 +254,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const setThread = Effect.fn("EnvironmentThreadState.setThread")(function* (
     thread: OrchestrationV2ThreadProjection,
-    options?: {
-      readonly resetHistory?: boolean;
-      readonly history?: ThreadHistoryMeta;
-      readonly sequence?: number;
-    },
+    snapshot?: OrchestrationV2ThreadDetailSnapshot,
   ) {
     const waiting = yield* Ref.get(awaitingCompletion);
     // Atomic with concurrent history meta updates: never get-then-set the whole
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
     const next = yield* SubscriptionRef.updateAndGet(state, (previous) => {
-      const history =
-        options?.history !== undefined
-          ? options.history
-          : options?.resetHistory === true
-            ? EMPTY_THREAD_HISTORY_META
-            : previous.history;
+      const history = snapshot ? historyMetaFromSnapshot(snapshot) : previous.history;
       return {
         ...previous,
         data: Option.some(thread),
@@ -293,14 +272,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             : ("live" as const),
         error: previous.error,
         history,
-        sequence: options?.sequence ?? previous.sequence,
+        sequence: snapshot?.snapshotSequence ?? previous.sequence,
       };
     });
     // Active projections can update many times per second and retain large tool
     // payloads. Persist once the run settles so cache encoding stays off the
     // streaming path. Progressive meta rides along when the window is incomplete.
     if (shouldPersistThread(thread, next.history)) {
-      yield* queuePersist(snapshotToPersist(next.sequence, thread, next.history, canLoadHistory));
+      yield* queuePersist(snapshotToPersist(next.sequence, thread, next.history));
     }
   });
 
@@ -472,9 +451,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return;
     }
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
-      yield* queuePersist(
-        snapshotToPersist(sequence, result.projection, result.history, canLoadHistory),
-      );
+      yield* queuePersist(snapshotToPersist(sequence, result.projection, result.history));
     }
   });
 
@@ -497,26 +474,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
     if (item.kind === "snapshot") {
       yield* Ref.set(forceSnapshot, false);
-      const hasProgressiveHistory =
-        item.historyCursor !== undefined ||
-        item.hasMoreHistory !== undefined ||
-        item.latestLocalTurnOrdinal !== undefined;
-      yield* setThread(
-        boundedSnapshotProjection(item),
-        hasProgressiveHistory
-          ? {
-              history: {
-                historyCursor: item.historyCursor ?? null,
-                hasMoreHistory: item.hasMoreHistory ?? false,
-                loading: false,
-                error: null,
-                expanded: false,
-                latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null,
-              },
-              sequence: item.snapshotSequence,
-            }
-          : { resetHistory: true, sequence: item.snapshotSequence },
-      );
+      yield* setThread(boundedSnapshotProjection(item), item);
       return;
     }
 
@@ -600,23 +558,21 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     getQueuedSnapshot: () => queuedSnapshot,
   });
 
-  if (Option.isSome(historyController)) {
-    const scope = yield* Scope.Scope;
-    const registration = yield* historyController.value.register(environmentId, threadId, {
-      loadEarlier: (throughEntryId, workAnchorId) =>
-        loadEarlier(throughEntryId, workAnchorId).pipe(
-          Effect.forkIn(scope),
-          Effect.flatMap(Fiber.join),
-        ),
-      reconcilePendingWork: () =>
-        reconcilePendingWork().pipe(
-          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-          Effect.forkIn(scope),
-          Effect.flatMap(Fiber.join),
-        ),
-    });
-    yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
-  }
+  const scope = yield* Scope.Scope;
+  const registration = yield* historyController.register(environmentId, threadId, {
+    loadEarlier: (throughEntryId, workAnchorId) =>
+      loadEarlier(throughEntryId, workAnchorId).pipe(
+        Effect.forkIn(scope),
+        Effect.flatMap(Fiber.join),
+      ),
+    reconcilePendingWork: () =>
+      reconcilePendingWork().pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkIn(scope),
+        Effect.flatMap(Fiber.join),
+      ),
+  });
+  yield* Effect.addFinalizer(() => historyController.unregister(registration));
 
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((connectionState) => {
@@ -640,7 +596,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     state,
     awaitingCompletion,
     applyLock,
-    canLoadHistory,
     resumeCache,
     owner,
     forceSnapshot,

@@ -64,12 +64,10 @@ const modelSwitches = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) =>
     item.type === "user_message" && item.modelSwitch !== undefined ? [item.modelSwitch] : [],
   );
-const pooledCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2;
 const exclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
   ...CodexProviderCapabilitiesV2,
   sessions: {
     ...CodexProviderCapabilitiesV2.sessions,
-    supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: false,
   },
 };
@@ -91,7 +89,7 @@ interface RestartAdapterState {
 
 function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
-  sessionCapabilities: OrchestrationV2ProviderCapabilities = pooledCapabilities,
+  sessionCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2,
   providerInstanceId = initialSelection.instanceId,
   handoffToolId?: TurnItemId,
 ): ProviderRuntimeEntry {
@@ -458,8 +456,8 @@ it.live("stops the active run and retries the queued model's failed session open
 );
 
 // regression: #22971 an exclusive session closes on detach; that failed the run and held the queue
-it.live.each(["pooled", "exclusive"] as const)(
-  "a workspace handoff on a %s session completes its run and starts the queued continuation",
+it.live.each(["turn", "tool"] as const)(
+  "a workspace handoff during a running %s completes its run and starts the queued continuation",
   (mode) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace(`workspace-handoff-${mode}`);
@@ -475,9 +473,9 @@ it.live.each(["pooled", "exclusive"] as const)(
       const handoffToolId = TurnItemId.make(`turn-item:workspace-handoff:${mode}:tool`);
       const adapter = makeRestartAdapter(
         state,
-        mode === "pooled" ? pooledCapabilities : exclusiveCapabilities,
+        exclusiveCapabilities,
         initialSelection.instanceId,
-        mode === "exclusive" ? handoffToolId : undefined,
+        mode === "tool" ? handoffToolId : undefined,
       );
       const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([adapter]);
 
@@ -509,7 +507,7 @@ it.live.each(["pooled", "exclusive"] as const)(
           .pipe(
             Stream.map((stored) => stored.event),
             Stream.filter((event) =>
-              mode === "exclusive"
+              mode === "tool"
                 ? event.type === "turn-item.updated" && event.payload.id === handoffToolId
                 : event.type === "provider-turn.updated" && event.payload.status === "running",
             ),
@@ -607,7 +605,7 @@ it.live.each(["pooled", "exclusive"] as const)(
         ),
         "an intentional workspace handoff must not project an interrupt result or a failure",
       );
-      if (mode === "exclusive") {
+      if (mode === "tool") {
         // regression: #39410 the handoff's tool call stayed running after its session closed.
         assert.equal(
           projection.turnItems.find((item) => item.id === handoffToolId)?.status,
@@ -789,7 +787,6 @@ const accountSwitchModes = [
   "active",
   "idle",
   "selection-command",
-  "pooled",
   "separate-home",
   "active-separate-home",
 ] as const;
@@ -816,9 +813,8 @@ it.live.each(accountSwitchModes)(
         nativeId: string | null | undefined;
       }> = [];
       const messages: string[] = [];
-      const capabilities = mode === "pooled" ? pooledCapabilities : exclusiveCapabilities;
       const adapters = [providerInstanceId, targetId].map((instanceId) => {
-        const base = makeRestartAdapter(state, capabilities, instanceId);
+        const base = makeRestartAdapter(state, exclusiveCapabilities, instanceId);
         return {
           ...base,
           openSession: (input, ids) =>
@@ -957,14 +953,7 @@ it.live.each(accountSwitchModes)(
           { instanceId: targetId, nativeId: originalThread.nativeThreadRef?.nativeId },
         ]);
         assert.deepEqual(messages, ["first", "second"]);
-        assert.equal((yield* Ref.get(state)).closedSessionCount, mode === "pooled" ? 0 : 1);
-        if (mode === "pooled") {
-          assert.isFalse(
-            second.providerSessions.some(
-              (session) => session.id === originalThread.providerSessionId,
-            ),
-          );
-        }
+        assert.equal((yield* Ref.get(state)).closedSessionCount, 1);
         const third = yield* dispatch("third", { ...selection, model: "complete" });
         const returnedThread = third.providerThreads.find(
           (thread) => thread.id === third.thread.activeProviderThreadId,

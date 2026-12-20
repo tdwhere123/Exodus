@@ -9,7 +9,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
 
-import { type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
+import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 import { type EnvironmentThreadState, type EnvironmentThreadStatus } from "../threadState.ts";
 
 export function statusWithoutLiveData(
@@ -46,17 +46,13 @@ export function startsTurn(item: OrchestrationV2TurnItem): boolean {
   );
 }
 
-export function historyMetaFromCachedSnapshot(
+export function historyMetaFromSnapshot(
   snapshot: OrchestrationV2ThreadDetailSnapshot,
 ): ThreadHistoryMeta {
-  const historyCursor = snapshot.historyCursor ?? null;
-  const hasMoreHistory = snapshot.hasMoreHistory ?? false;
   return {
-    historyCursor,
-    hasMoreHistory,
-    loading: false,
-    error: null,
-    expanded: false,
+    ...EMPTY_THREAD_HISTORY_META,
+    historyCursor: snapshot.historyCursor ?? null,
+    hasMoreHistory: snapshot.hasMoreHistory ?? false,
     latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
   };
 }
@@ -65,20 +61,14 @@ export function snapshotToPersist(
   snapshotSequence: number,
   projection: OrchestrationV2ThreadProjection,
   history: ThreadHistoryMeta,
-  acceptsBoundedSnapshots: boolean,
 ): OrchestrationV2ThreadDetailSnapshot {
-  // A complete bounded snapshot still proves paging support. Retain that evidence
-  // so a thread that grows while closed can resume with a bounded fallback.
-  if (acceptsBoundedSnapshots || history.hasMoreHistory || history.historyCursor !== null) {
-    return {
-      snapshotSequence,
-      projection,
-      historyCursor: history.historyCursor,
-      hasMoreHistory: history.hasMoreHistory,
-      latestLocalTurnOrdinal: history.latestLocalTurnOrdinal,
-    };
-  }
-  return { snapshotSequence, projection };
+  return {
+    snapshotSequence,
+    projection,
+    historyCursor: history.historyCursor,
+    hasMoreHistory: history.hasMoreHistory,
+    latestLocalTurnOrdinal: history.latestLocalTurnOrdinal,
+  };
 }
 
 export function shouldPersistThread(
@@ -121,7 +111,6 @@ export function settleTurnItems(
 export interface ThreadResumeSnapshot {
   readonly state: EnvironmentThreadState;
   readonly persisted: boolean;
-  readonly acceptsBoundedSnapshots?: boolean;
 }
 
 export interface ThreadResumeCache {

@@ -17,7 +17,7 @@ export function seedFour(
 ) {
   return Effect.gen(function* () {
     const readSnapshot = (threadId, minimumSequence) =>
-      client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
+      client["orchestration.subscribeThread"]({ threadId }).pipe(
         Stream.filter((frame) => frame.kind === "snapshot"),
         Stream.runHead,
         Effect.timeout("5 seconds"),

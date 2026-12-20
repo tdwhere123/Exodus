@@ -18,7 +18,7 @@ import type { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts
 export const makeMessageDirectStart = (
   dependencies: Pick<
     Parameters<typeof makeMessageHandoffStart>[0],
-    "idAllocator" | "providerAdapters" | "providerSessionIdFor" | "runtimePolicy"
+    "idAllocator" | "providerAdapters" | "runtimePolicy"
   > & {
     readonly prepareRootRunScope?: (
       input: Parameters<typeof prepareRootRunScope>[1],
@@ -28,7 +28,6 @@ export const makeMessageDirectStart = (
   const {
     idAllocator,
     providerAdapters,
-    providerSessionIdFor,
     runtimePolicy,
     prepareRootRunScope: allocateScope = (input) => prepareRootRunScope(idAllocator, input),
   } = dependencies;
@@ -68,8 +67,7 @@ export const makeMessageDirectStart = (
     const providerSessionId =
       reusableProviderThread?.providerSessionId ??
       (yield* mapDispatchError(command)(
-        providerSessionIdFor({
-          adapter,
+        idAllocator.allocate.providerSession({
           providerInstanceId: modelSelection.instanceId,
           threadId: command.threadId,
         }),

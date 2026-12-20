@@ -245,9 +245,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
 
   const command = Effect.map(uuid, CommandId.make);
   const projections = (threadId: ThreadId) =>
-    client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
-      threadProjections,
-    );
+    client["orchestration.subscribeThread"]({ threadId }).pipe(threadProjections);
 
   const create = Effect.fn("environment.create")(function* (
     title: string,

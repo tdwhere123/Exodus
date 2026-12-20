@@ -11,8 +11,10 @@ import type {
   OrchestratorV2DispatchResult,
 } from "../../../kernel/commandPlan.ts";
 import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
-import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
-import type { makeAccessRequestWriter } from "../thread/recordCommands.ts";
+import type {
+  RemoteTaskMutationCommand,
+  AccessRequestRecordCommand,
+} from "../../../kernel/commandPlanning.ts";
 
 // Internal commands still pass binding grants, mode checks, receipts and the kernel lock.
 // Dedicated writers below keep their own command families out of this capability.
@@ -40,7 +42,9 @@ export class RemoteTaskWrites extends Context.Service<
 
 export class AccessRequestWrites extends Context.Service<
   AccessRequestWrites,
-  ReturnType<typeof makeAccessRequestWriter>
+  (
+    command: AccessRequestRecordCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
 >()("@exodus/server/execution/engine/commands/router/commandWrites/AccessRequestWrites") {}
 
 export class QueueRecoveryWrites extends Context.Service<

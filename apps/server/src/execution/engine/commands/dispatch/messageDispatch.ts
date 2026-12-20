@@ -25,8 +25,11 @@ import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/C
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import { bindingQueueBarrier, hasUserStopHold } from "../../../kernel/queue/queuePolicy.ts";
 import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
-import type { CancelUnsettledEffectsSpec } from "../../../kernel/commandPlan.ts";
+import { emitCommandEvent } from "../router/context.ts";
+import type {
+  CommandDispatchContext,
+  CancelUnsettledEffectsSpec,
+} from "../../../kernel/commandPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "../../../kernel/commandErrors.ts";
 import { pendingThreadTitleGenerationEffect } from "../thread/threadMetadata.ts";
 import {

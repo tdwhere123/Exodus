@@ -2,7 +2,7 @@
 export const MANAGED_FILESYSTEM_EXTENSION_SOURCE = String.raw`
 type NativeFileHandle = Awaited<ReturnType<typeof NodeFSP.open>>;
 
-function managedFilesystemOperations(cwd: string) {
+function managedFilesystemOperations(cwd: string, authorizeWrite: (path: string, tool: "write" | "edit") => Promise<void>) {
   const { O_RDONLY, O_WRONLY, O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
   const linux = process.platform === "linux";
   const checked = (path: string, tool: string) => assertNotProtectedHostPath(path, cwd, tool);
@@ -53,11 +53,16 @@ function managedFilesystemOperations(cwd: string) {
 
   async function writeFile(path: string, content: string, tool: "write" | "edit") {
     const canonical = checked(path, tool);
+    await authorizeWrite(canonical, tool);
     await withVerifiedHandle(NodePath.dirname(canonical), tool, O_RDONLY | (O_DIRECTORY ?? 0),
       async (_parent, anchor) => {
         const target = NodePath.join(anchor, NodePath.basename(canonical));
         if (checked(target, tool) !== canonical) throw new Error("Pi could not verify the write path.");
-        await withVerifiedHandle(target, tool, O_WRONLY | (tool === "write" ? O_CREAT : 0), async (file) => {
+        await withVerifiedHandle(target, tool, O_WRONLY | (tool === "write" ? O_CREAT : 0), async (file, fileAnchor) => {
+          // Recheck after opening the verified target, before truncation or content mutation.
+          await authorizeWrite(canonical, tool);
+          if (checked(fileAnchor, tool) !== canonical || checked(target, tool) !== canonical)
+            throw new Error("Pi could not verify the admitted write path.");
           await file.truncate(0);
           await file.writeFile(content, "utf8");
         }, canonical);
@@ -69,11 +74,14 @@ function managedFilesystemOperations(cwd: string) {
     const existing = NodeFS.lstatSync(canonical, { throwIfNoEntry: false });
     if (existing?.isDirectory()) return;
     if (existing) throw new Error("Pi could not verify the directory path.");
+    await authorizeWrite(canonical, "write");
     const parent = NodePath.dirname(canonical);
     await mkdir(parent);
     await withVerifiedHandle(parent, "write", O_RDONLY | (O_DIRECTORY ?? 0), async (_parent, anchor) => {
       const child = NodePath.join(anchor, NodePath.basename(canonical));
       if (checked(child, "write") !== canonical) throw new Error("Pi could not verify the directory path.");
+      await authorizeWrite(canonical, "write");
+      if (checked(child, "write") !== canonical) throw new Error("Pi could not verify the admitted directory path.");
       try {
         await NodeFSP.mkdir(child);
       } catch (error) {
@@ -86,10 +94,11 @@ function managedFilesystemOperations(cwd: string) {
   return { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile };
 }
 
-function registerManagedFilesystemTools(pi: ExtensionAPI, allows: (name: string) => boolean) {
+function registerManagedFilesystemTools(pi: ExtensionAPI, allows: (name: string) => boolean,
+  authorizeWrite: (path: string, tool: "write" | "edit") => Promise<void>) {
   const cwd = process.cwd();
   const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
-  const operations = managedFilesystemOperations(cwd);
+  const operations = managedFilesystemOperations(cwd, authorizeWrite);
   const { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile } = operations;
   if (allows("read")) pi.registerTool(createReadToolDefinition(cwd, {
     operations: {

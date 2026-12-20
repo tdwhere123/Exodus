@@ -22,11 +22,8 @@ import * as Ref from "effect/Ref";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
-import {
-  type CommandDispatchContext,
-  emitCommandEvent,
-  type nextTurnItemOrdinalForProjection,
-} from "../router/context.ts";
+import { emitCommandEvent, type nextTurnItemOrdinalForProjection } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   OrchestratorCommandRejectedError,

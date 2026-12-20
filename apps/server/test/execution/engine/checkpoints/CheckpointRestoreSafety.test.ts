@@ -31,162 +31,146 @@ import { ProviderSessionManagerV2 } from "../../../../src/execution/engine/sessi
 import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
 import { layerNoTaskFolders } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
 
-it.effect.each([
-  "nested",
-  "ancestor",
-  "provider",
-  "sibling",
-  "shared-provider",
-  "conversation",
-] as const)("preserves overlapping workspace files, owner=%s", (owner) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-restore-" });
-    const cwd = path.join(parent, "worktree");
-    const nested = path.join(cwd, "nested");
-    const sibling = path.join(parent, "worktree2");
-    yield* fs.makeDirectory(nested, { recursive: true });
-    yield* fs.makeDirectory(sibling);
-    const otherFile = path.join(nested, "other-thread.txt");
-    yield* fs.writeFileString(otherFile, "other thread's uncommitted work");
-    const threadId = ThreadId.make("restore-current");
-    const otherId = ThreadId.make("restore-other");
-    const projectId = ProjectId.make("restore-project");
-    const providerThreadId = ProviderThreadId.make("restore-provider");
-    const providerSessionId = ProviderSessionId.make("restore-session");
-    const instanceId = ProviderInstanceId.make("restore-instance");
-    const checkpointId = CheckpointId.make("restore-checkpoint");
-    const scopeId = CheckpointScopeId.make("restore-scope");
-    const calls: string[] = [];
-    const providerThread = {
-      id: providerThreadId,
-      providerSessionId,
-      providerInstanceId: instanceId,
-    };
-    const otherThread = {
-      id: otherId,
-      projectId,
-      deletedAt: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: otherId },
-      worktreePath:
-        owner === "ancestor" || owner === "conversation"
-          ? parent
-          : owner === "nested"
-            ? nested
-            : sibling,
-    };
-    const projection = {
-      thread: {
-        id: threadId,
+it.effect.each(["nested", "ancestor", "provider", "sibling", "conversation"] as const)(
+  "preserves overlapping workspace files, owner=%s",
+  (owner) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-restore-" });
+      const cwd = path.join(parent, "worktree");
+      const nested = path.join(cwd, "nested");
+      const sibling = path.join(parent, "worktree2");
+      yield* fs.makeDirectory(nested, { recursive: true });
+      yield* fs.makeDirectory(sibling);
+      const otherFile = path.join(nested, "other-thread.txt");
+      yield* fs.writeFileString(otherFile, "other thread's uncommitted work");
+      const threadId = ThreadId.make("restore-current");
+      const otherId = ThreadId.make("restore-other");
+      const projectId = ProjectId.make("restore-project");
+      const providerThreadId = ProviderThreadId.make("restore-provider");
+      const providerSessionId = ProviderSessionId.make("restore-session");
+      const instanceId = ProviderInstanceId.make("restore-instance");
+      const checkpointId = CheckpointId.make("restore-checkpoint");
+      const scopeId = CheckpointScopeId.make("restore-scope");
+      const calls: string[] = [];
+      const providerThread = {
+        id: providerThreadId,
+        providerSessionId,
+        providerInstanceId: instanceId,
+      };
+      const otherThread = {
+        id: otherId,
         projectId,
-        worktreePath: cwd,
-        activeProviderThreadId: providerThreadId,
-        modelSelection: { instanceId, model: "test" },
         deletedAt: null,
-      },
-      providerThread,
-      providerSession: undefined,
-      providerTurns: [],
-      rootNodes: [],
-      targetAttempt: undefined,
-      rolledBackAttemptIds: [],
-      staleCheckpoints: [],
-      checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
-      scope: { id: scopeId, cwd },
-      runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
-    } as unknown as ProjectionCheckpointRollbackContext;
-    const layerTest = CheckpointRollbackService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          NodeServices.layer,
-          Layer.mock(ServerConfig.ServerConfig)({ worktreesDir: "/synthetic-worktrees" } as never),
-          ServerSettings.layerTest(),
-          ThreadCommandExecutor.layer,
-          IdAllocator.layer,
-          layerNoTaskFolders,
-          Layer.mock(GitWorkflowService.GitWorkflowService)({}),
-          Layer.mock(ProjectStore.ProjectStoreV2)({
-            get: () => Effect.succeedSome({ workspaceRoot: parent } as never),
-          }),
-          Layer.mock(ProjectionStoreV2)({
-            getThread: () => Effect.succeed(projection.thread),
-            getCheckpointRollbackContext: () => Effect.succeed(projection),
-            getShellSnapshot: () =>
-              Effect.succeed({
-                schemaVersion: 1,
-                snapshotSequence: 0,
-                threads: [otherThread] as never,
-                archivedThreads: [],
-              }),
-            getCheckpointContext: () =>
-              Effect.succeed({
-                runs: [],
-                checkpoints: [],
-                checkpointScopes: [],
-              }),
-            getThreadProviderContext: () =>
-              Effect.succeed({
-                thread: otherThread as never,
-                providerThreads: [],
-                providerSessions:
-                  owner === "provider" || owner === "shared-provider"
-                    ? ([
-                        {
-                          cwd: owner === "shared-provider" ? cwd : nested,
-                          status: "running",
-                          capabilities: {
-                            sessions: {
-                              supportsMultipleProviderThreadsPerSession:
-                                owner === "shared-provider",
-                            },
-                          },
-                        },
-                      ] as never)
-                    : [],
-              }),
-          }),
-          Layer.mock(GitTurnCheckpointService)({
-            discardScopeSnapshots: () => Effect.void,
-            restore: () =>
-              Effect.gen(function* () {
-                calls.push("files");
-                yield* fs.remove(otherFile).pipe(Effect.orDie);
-              }),
-          }),
-          Layer.mock(EventSinkV2)({ write: () => Effect.succeed([]) }),
-          Layer.mock(ProviderSessionManagerV2)({
-            open: () =>
-              Effect.succeed({
-                rollbackThread: () =>
-                  Effect.sync(() => {
-                    calls.push("provider");
-                    return { providerThread };
-                  }),
-              } as never),
-          }),
-          Layer.mock(ExecutionPolicy)({ resolve: () => Effect.succeed({} as never) }),
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: otherId },
+        worktreePath:
+          owner === "ancestor" || owner === "conversation"
+            ? parent
+            : owner === "nested"
+              ? nested
+              : sibling,
+      };
+      const projection = {
+        thread: {
+          id: threadId,
+          projectId,
+          worktreePath: cwd,
+          activeProviderThreadId: providerThreadId,
+          modelSelection: { instanceId, model: "test" },
+          deletedAt: null,
+        },
+        providerThread,
+        providerSession: undefined,
+        providerTurns: [],
+        rootNodes: [],
+        targetAttempt: undefined,
+        rolledBackAttemptIds: [],
+        staleCheckpoints: [],
+        checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
+        scope: { id: scopeId, cwd },
+        runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
+      } as unknown as ProjectionCheckpointRollbackContext;
+      const layerTest = CheckpointRollbackService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            Layer.mock(ServerConfig.ServerConfig)({
+              worktreesDir: "/synthetic-worktrees",
+            } as never),
+            ServerSettings.layerTest(),
+            ThreadCommandExecutor.layer,
+            IdAllocator.layer,
+            layerNoTaskFolders,
+            Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+            Layer.mock(ProjectStore.ProjectStoreV2)({
+              get: () => Effect.succeedSome({ workspaceRoot: parent } as never),
+            }),
+            Layer.mock(ProjectionStoreV2)({
+              getThread: () => Effect.succeed(projection.thread),
+              getCheckpointRollbackContext: () => Effect.succeed(projection),
+              getShellSnapshot: () =>
+                Effect.succeed({
+                  schemaVersion: 1,
+                  snapshotSequence: 0,
+                  threads: [otherThread] as never,
+                  archivedThreads: [],
+                }),
+              getCheckpointContext: () =>
+                Effect.succeed({
+                  runs: [],
+                  checkpoints: [],
+                  checkpointScopes: [],
+                }),
+              getThreadProviderContext: () =>
+                Effect.succeed({
+                  thread: otherThread as never,
+                  providerThreads: [],
+                  providerSessions:
+                    owner === "provider" ? ([{ cwd: nested, status: "running" }] as never) : [],
+                }),
+            }),
+            Layer.mock(GitTurnCheckpointService)({
+              discardScopeSnapshots: () => Effect.void,
+              restore: () =>
+                Effect.gen(function* () {
+                  calls.push("files");
+                  yield* fs.remove(otherFile).pipe(Effect.orDie);
+                }),
+            }),
+            Layer.mock(EventSinkV2)({ write: () => Effect.succeed([]) }),
+            Layer.mock(ProviderSessionManagerV2)({
+              open: () =>
+                Effect.succeed({
+                  rollbackThread: () =>
+                    Effect.sync(() => {
+                      calls.push("provider");
+                      return { providerThread };
+                    }),
+                } as never),
+            }),
+            Layer.mock(ExecutionPolicy)({ resolve: () => Effect.succeed({} as never) }),
+          ),
         ),
-      ),
-    );
-    const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2.pipe(
-      Effect.provide(layerTest),
-    );
-    const restoreFiles = owner !== "conversation";
-    const rejected = !["sibling", "shared-provider", "conversation"].includes(owner);
-    if (rejected) {
-      const error = yield* service
-        .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles })
-        .pipe(Effect.flip);
-      assert.equal(error.reason, "shared-workspace");
-      assert.deepEqual(calls, []);
-      assert.equal(yield* fs.readFileString(otherFile), "other thread's uncommitted work");
-    } else {
-      yield* service.execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles });
-      assert.deepEqual(calls, restoreFiles ? ["provider", "files"] : ["provider"]);
-      assert.equal(yield* fs.exists(otherFile), !restoreFiles);
-    }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      );
+      const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2.pipe(
+        Effect.provide(layerTest),
+      );
+      const restoreFiles = owner !== "conversation";
+      const rejected = !["sibling", "conversation"].includes(owner);
+      if (rejected) {
+        const error = yield* service
+          .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles })
+          .pipe(Effect.flip);
+        assert.equal(error.reason, "shared-workspace");
+        assert.deepEqual(calls, []);
+        assert.equal(yield* fs.readFileString(otherFile), "other thread's uncommitted work");
+      } else {
+        yield* service.execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles });
+        assert.deepEqual(calls, restoreFiles ? ["provider", "files"] : ["provider"]);
+        assert.equal(yield* fs.exists(otherFile), !restoreFiles);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("lets rollback recreate a worktree storage cleanup removed", () =>

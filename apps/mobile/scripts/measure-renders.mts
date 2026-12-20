@@ -210,9 +210,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     initialMessage: { text: STREAM_PROMPT, attachments: [] },
   });
   const projections = () =>
-    client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
-      threadProjections,
-    );
+    client["orchestration.subscribeThread"]({ threadId }).pipe(threadProjections);
   const snapshot = projections().pipe(
     Stream.runHead,
     Effect.timeout("10 seconds"),

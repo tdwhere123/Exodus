@@ -27,14 +27,13 @@ import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import {
   createCommandDispatchContext,
-  emitCommandEvent,
   finalizeCommandDispatchPlan,
-  nextTurnItemOrdinalForProjection,
-} from "../router/context.ts";
+  delegationTargetScope,
+} from "../../../kernel/commandPlan.ts";
 import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
-import { delegationTargetScope } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,

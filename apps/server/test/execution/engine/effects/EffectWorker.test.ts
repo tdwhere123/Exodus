@@ -94,7 +94,6 @@ function layerExecutorFor(input: {
         interrupt: input.interrupt ?? (() => Effect.void),
         steer: input.steer ?? (() => Effect.void),
         applyModelSelection: () => Effect.void,
-        applyThreadTitle: () => Effect.void,
       }),
     ),
     Layer.succeed(

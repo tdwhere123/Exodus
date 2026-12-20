@@ -22,10 +22,7 @@ import {
   readInheritedHandoffItems,
 } from "../../continuity/ContextHandoffService.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type {
-  ProviderAdapterRegistryV2,
-  ProviderRuntimeEntry,
-} from "../../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import {
   appendContextHandoffId,
@@ -93,28 +90,6 @@ const makeGoalDriverFor = (providerAdapters: ProviderAdapterRegistryV2["Service"
     return capabilities.turns.supportsNativeGoals === true ? driver : undefined;
   });
 
-const makeProviderSessionIdFor =
-  (idAllocator: IdAllocatorV2["Service"]) =>
-  (input: {
-    readonly adapter: ProviderRuntimeEntry;
-    readonly providerInstanceId: ProviderInstanceId;
-    readonly threadId: ThreadId;
-  }) =>
-    input.adapter.getCapabilities().pipe(
-      Effect.flatMap((capabilities) =>
-        capabilities.sessions.supportsMultipleProviderThreadsPerSession
-          ? Effect.succeed(
-              idAllocator.derive.providerSession({
-                providerInstanceId: input.providerInstanceId,
-              }),
-            )
-          : idAllocator.allocate.providerSession({
-              providerInstanceId: input.providerInstanceId,
-              threadId: input.threadId,
-            }),
-      ),
-    );
-
 // Command reads omit settled tasks, but a completion notice counts its whole cohort.
 const makeNotificationTasksReader =
   (projectionStore: ProjectionStoreV2["Service"]) =>
@@ -171,7 +146,6 @@ export function makeQueuedRunContext({
   readonly runtimePolicy: ExecutionPolicy["Service"];
 }) {
   const goalDriverFor = makeGoalDriverFor(providerAdapters);
-  const providerSessionIdFor = makeProviderSessionIdFor(idAllocator);
   const notificationTasks = makeNotificationTasksReader(projectionStore);
   const { readHandoffItems, readInheritedItems } = makeHandoffItemReaders(projectionStore);
 
@@ -304,16 +278,9 @@ export function makeQueuedRunContext({
       !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
         ? queuedProviderThread.providerSessionId
         : null) ??
-      (yield* providerAdapters.get(queuedRun.providerInstanceId).pipe(
-        Effect.flatMap((adapter) =>
-          providerSessionIdFor({
-            adapter,
-            providerInstanceId: queuedRun.providerInstanceId,
-            threadId,
-          }),
-        ),
-        mapStartError,
-      ));
+      (yield* idAllocator.allocate
+        .providerSession({ providerInstanceId: queuedRun.providerInstanceId, threadId })
+        .pipe(mapStartError));
     const { handoffIds } = queuedProviderThread;
     const providerThread: OrchestrationV2ProviderThread = {
       ...queuedProviderThread,
@@ -382,7 +349,6 @@ export function makeQueuedRunContext({
     nextRunOrdinal,
     wakeWorkStartedAt,
     goalDriverFor,
-    providerSessionIdFor,
     notificationTasks,
     readHandoffItems,
     readInheritedItems,

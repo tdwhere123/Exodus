@@ -1,3 +1,4 @@
+import { layerWorkLocationRoute } from "../../transport/http/routes/workLocationHttp.ts";
 import * as WorkerTaskQuery from "../../work/item/workerTaskQuery.ts";
 import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
@@ -557,6 +558,7 @@ export const makeServerRoutes = () =>
       ServerHttp.layerOtlpTracesProxyRoute,
       ServerHttp.layerAssetRoute,
       ServerHttp.layerAttachmentUploadRoute,
+      layerWorkLocationRoute,
       LinkThreadHttp.layer,
       DeviceHubProxy.layer,
       ServerBrowserStream.routeLayer,

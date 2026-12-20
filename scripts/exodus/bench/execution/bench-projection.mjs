@@ -201,8 +201,6 @@ try {
   const measured = Effect.gen(function* () {
     const base = {
       threadId: thread,
-      acceptBoundedSnapshot: true,
-      acceptDeferredWork: true,
     };
     // The WS handler owns resume negotiation, real SQLite reader window, wire projection and
     // stored-event replay. Stop at synchronized; a subsequently polled live tail is out of scope.

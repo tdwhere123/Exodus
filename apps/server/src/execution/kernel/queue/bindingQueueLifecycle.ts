@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
 
 import type { CommandJournal } from "../commandJournal.ts";
-import type { EventSinkV2Error } from "../commandJournalErrors.ts";
+import type { EventSinkV2Error } from "../commandJournal.ts";
 import { startDeferredSteerWake, type CommitDeferredSteer } from "./deferredSteerWake.ts";
 import type { makeBindingQueue } from "./queueProgress.ts";
 import { isActiveRun } from "./queueOrder.ts";

@@ -10,12 +10,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type {
-  ProviderInstanceId,
-  ProviderSessionId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { type CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
@@ -26,15 +21,12 @@ import {
   visibleConversationItems,
   visibleDeltaRunOrdinals,
 } from "../../continuity/ContextHandoffService.ts";
-import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type {
-  ProviderAdapterRegistryV2,
-  ProviderRuntimeEntry,
-} from "../../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
-import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
-import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
+import { emitCommandEvent } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -62,7 +54,6 @@ export function makeMessageHandoffStart({
   commandPolicy,
   readHandoffItems,
   readInheritedItems,
-  providerSessionIdFor,
 }: {
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
@@ -84,11 +75,6 @@ export function makeMessageHandoffStart({
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
-  readonly providerSessionIdFor: (input: {
-    readonly adapter: ProviderRuntimeEntry;
-    readonly providerInstanceId: ProviderInstanceId;
-    readonly threadId: ThreadId;
-  }) => Effect.Effect<ProviderSessionId, IdAllocatorV2Error | ProviderAdapterV2Error>;
 }) {
   const readTransferSource = (transfer: OrchestrationV2ContextTransfer) =>
     projectionStore
@@ -191,8 +177,7 @@ export function makeMessageHandoffStart({
     const providerSessionId =
       (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
       (yield* mapDispatchError(command)(
-        providerSessionIdFor({
-          adapter,
+        idAllocator.allocate.providerSession({
           providerInstanceId: modelSelection.instanceId,
           threadId: command.threadId,
         }),

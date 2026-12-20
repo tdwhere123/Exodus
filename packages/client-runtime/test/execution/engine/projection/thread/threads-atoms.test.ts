@@ -197,19 +197,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
           load: () =>
             Effect.sync(() => {
               httpLoads += 1;
-              return {
-                _tag: "present" as const,
-                snapshot,
-                ...(snapshot.historyCursor === undefined
-                  ? {}
-                  : {
-                      history: {
-                        historyCursor: snapshot.historyCursor,
-                        hasMoreHistory: snapshot.hasMoreHistory ?? false,
-                        latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
-                      },
-                    }),
-              };
+              return { _tag: "present" as const, snapshot };
             }),
         }),
       ),

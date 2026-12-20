@@ -1,3 +1,4 @@
+import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import { EventId, type IsoDateTime } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { RemoteRunLocator, WorkAttempt, WorkItem } from "@exodus/contracts/work";
@@ -129,7 +130,9 @@ export const reserveRemoteDispatch = Effect.fn("RemoteWorker.reserveDispatch")(f
       if (
         !current ||
         current.version !== prior.version ||
-        work?.currentAttemptId !== prior.attemptId ||
+        !work ||
+        !(yield* allowsAutonomousWorkerInTx(work.origin.conversationId)) ||
+        work.currentAttemptId !== prior.attemptId ||
         (work.status !== "running" && work.status !== "open")
       )
         return { value: undefined, changes: [] };

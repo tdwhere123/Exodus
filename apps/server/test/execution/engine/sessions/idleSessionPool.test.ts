@@ -1,10 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProviderSessionId,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { ProviderSessionId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 import {
   DEFAULT_CRITICAL_MEMORY_THRESHOLD_BYTES,
@@ -20,12 +15,10 @@ import {
   classifyThreadIdleClass,
   createIdleSessionEntryState,
   createInitialSessionEntryFields,
-  detachThreadEntryState,
   evictionDetailForReason,
   finishIdleCompactionEntry,
   hasEvictableIdleCandidate,
   idleTimeoutForClass,
-  idleTimeoutForClasses,
   isEntryIdleEvictable,
   markEntryBusyState,
   markEntryIdleState,
@@ -34,14 +27,10 @@ import {
   resolveEntryIdleTimeout,
   resolveIdleSessionPoolPolicy,
   resolveMemoryWatermarks,
-  resolveSessionIdleClass,
-  resolveThreadEntryIdleTimeout,
   shouldSkipMemoryCompaction,
   shouldStopCriticalEviction,
-  withThreadIdleClass,
-  withoutThreadIdleClass,
+  withIdleClass,
   type IdleSessionCandidate,
-  type SessionIdleClass,
 } from "../../../../src/execution/engine/sessions/idleSessionPool.ts";
 
 const GiB = 1024 * 1024 * 1024;
@@ -88,9 +77,6 @@ describe("idleSessionPool", () => {
     assert.equal(idleTimeoutForClass("background_worker", explicit), 250);
     assert.equal(idleTimeoutForClass("observation_rule", explicit), 300);
     assert.equal(explicit.maxWarmIdleSessions, 2);
-    assert.equal(idleTimeoutForClasses(["background_worker", "interactive"], explicit), 1_000);
-    assert.equal(idleTimeoutForClasses(["background_worker", "observation_rule"], explicit), 300);
-    assert.equal(idleTimeoutForClasses([], explicit), 1_000);
   });
 
   it("classifies worker, observation-rule, and interactive threads accurately", () => {
@@ -136,12 +122,6 @@ describe("idleSessionPool", () => {
       }),
       "observation_rule",
     );
-    assert.equal(resolveSessionIdleClass(["background_worker", "interactive"]), "interactive");
-    assert.equal(
-      resolveSessionIdleClass(["background_worker", "observation_rule"]),
-      "observation_rule",
-    );
-    assert.equal(resolveSessionIdleClass(["background_worker"]), "background_worker");
   });
 
   it("computes memory watermarks respecting both fixed caps and percentage ratios", () => {
@@ -339,31 +319,24 @@ describe("idleSessionPool", () => {
   });
 
   it("builds candidates from live session entries and provides distinct eviction details", () => {
-    const threadA = ThreadId.make("thread-a");
-    const threadB = ThreadId.make("thread-b");
     const candidates = buildIdleSessionCandidates([
       {
         runtime: { providerSessionId: sid("s-worker") },
         busyTurns: new Set(),
-        idleClassByThread: new Map<ThreadId, SessionIdleClass>([[threadA, "background_worker"]]),
+        idleClass: "background_worker",
         compactionPending: false,
         compactionInFlight: false,
         lastIdleAtMs: 500,
         idleSeq: 7,
-        pinnedSinceMs: null,
       },
       {
         runtime: { providerSessionId: sid("s-mixed") },
         busyTurns: new Set(["turn-1"]),
-        idleClassByThread: new Map<ThreadId, SessionIdleClass>([
-          [threadA, "observation_rule"],
-          [threadB, "interactive"],
-        ]),
+        idleClass: "interactive",
         compactionPending: true,
         compactionInFlight: true,
         lastIdleAtMs: 600,
         idleSeq: 8,
-        pinnedSinceMs: 550,
       },
     ]);
 
@@ -376,7 +349,6 @@ describe("idleSessionPool", () => {
         compactionInFlight: false,
         lastIdleAtMs: 500,
         idleSeq: 7,
-        pinned: false,
       },
       {
         providerSessionId: sid("s-mixed"),
@@ -386,7 +358,6 @@ describe("idleSessionPool", () => {
         compactionInFlight: true,
         lastIdleAtMs: 600,
         idleSeq: 8,
-        pinned: true,
       },
     ]);
     assert.include(evictionDetailForReason("pool_cap"), "capacity");
@@ -394,130 +365,48 @@ describe("idleSessionPool", () => {
     assert.include(evictionDetailForReason("critical_memory_skip_compaction"), "critical");
   });
 
-  it("tracks per-thread explicit and sticky idle class overrides in entry state helpers", () => {
-    const threadA = ThreadId.make("thread-a");
-    const threadB = ThreadId.make("thread-b");
-    const initial = createIdleSessionEntryState(threadA, "background_worker", false, 1_000, 1);
-
-    assert.equal(initial.idleSeq, 1);
-    assert.equal(initial.lastIdleAtMs, 1_000);
-    assert.equal(initial.compactionPending, false);
-    assert.equal(initial.compactionInFlight, false);
-    assert.equal(initial.idleClassByThread.get(threadA), "background_worker");
-    assert.isUndefined(initial.explicitIdleClassByThread.get(threadA));
-
-    // Inferred interactive never overwrites a sticky inferred background_worker.
-    const unchangedSticky = withThreadIdleClass(initial, threadA, "interactive", false);
-    assert.strictEqual(unchangedSticky, initial);
-
-    // Explicit interactive overrides sticky inferred background_worker.
-    const explicitOverride = withThreadIdleClass(initial, threadA, "interactive", true);
-    assert.equal(explicitOverride.idleClassByThread.get(threadA), "interactive");
-    assert.equal(explicitOverride.explicitIdleClassByThread.get(threadA), "interactive");
-
-    // Inferred classification cannot clobber an explicit override.
-    const protectedExplicit = withThreadIdleClass(
+  it("preserves explicit and inferred worker idle classes for the session", () => {
+    const initial = createIdleSessionEntryState("background_worker", false, 1_000, 1);
+    assert.strictEqual(withIdleClass(initial, "interactive", false), initial);
+    const explicitOverride = withIdleClass(initial, "interactive", true);
+    assert.equal(explicitOverride.idleClass, "interactive");
+    assert.isTrue(explicitOverride.explicitIdleClass);
+    assert.strictEqual(
+      withIdleClass(explicitOverride, "observation_rule", false),
       explicitOverride,
-      threadA,
-      "observation_rule",
-      false,
     );
-    assert.strictEqual(protectedExplicit, explicitOverride);
-
-    // Adding and removing a second thread preserves reference equality when absent.
-    const withSecond = withThreadIdleClass(explicitOverride, threadB, "observation_rule", false);
-    assert.equal(withSecond.idleClassByThread.get(threadB), "observation_rule");
-    const removedSecond = withoutThreadIdleClass(withSecond, threadB);
-    assert.isUndefined(removedSecond.idleClassByThread.get(threadB));
-    assert.strictEqual(withoutThreadIdleClass(removedSecond, threadB), removedSecond);
-
-    const policy = resolveIdleSessionPoolPolicy({
-      idleTimeoutMs: 1_000,
-      workerIdleTimeoutMs: 120,
-      observationRuleIdleTimeoutMs: 240,
-    });
-    assert.equal(resolveEntryIdleTimeout(withSecond, policy), 1_000);
-    assert.equal(resolveThreadEntryIdleTimeout(withSecond, threadB, policy), 240);
-    assert.equal(
-      resolveThreadEntryIdleTimeout(removedSecond, ThreadId.make("missing"), policy),
-      1_000,
-    );
-
-    const patched = applyCompactionStatePatch(withSecond, {
+    const policy = resolveIdleSessionPoolPolicy({ idleTimeoutMs: 1_000, workerIdleTimeoutMs: 120 });
+    assert.equal(resolveEntryIdleTimeout(initial, policy), 120);
+    assert.equal(resolveEntryIdleTimeout(explicitOverride, policy), 1_000);
+    const patched = applyCompactionStatePatch(explicitOverride, {
       compactionPending: true,
       compactionInFlight: true,
     });
-    assert.isTrue(patched.compactionPending);
-    assert.isTrue(patched.compactionInFlight);
     assert.strictEqual(applyCompactionStatePatch(patched, {}), patched);
-
-    const busy = markEntryBusyState(patched, threadB, "observation_rule");
+    const busy = markEntryBusyState(patched, "observation_rule");
     assert.isFalse(busy.compactionPending);
     assert.isTrue(busy.compactionInFlight);
-
+    assert.equal(busy.idleClass, "interactive");
     const idled = markEntryIdleState(busy, 2_500, 9);
     assert.equal(idled.lastIdleAtMs, 2_500);
     assert.equal(idled.idleSeq, 9);
   });
 
-  it("initializes session entries and detaches per-thread state and unload fibers cleanly", () => {
-    const threadA = ThreadId.make("thread-a");
-    const threadB = ThreadId.make("thread-b");
-    const ptA = ProviderThreadId.make("pt-a");
-    const ptB = ProviderThreadId.make("pt-b");
+  it("initializes one binding and one credential without per-thread registries", () => {
+    const threadId = ThreadId.make("thread-a");
     const initial = createInitialSessionEntryFields({
-      threadId: threadA,
+      threadId,
       idleClass: "background_worker",
       explicitIdleClass: true,
       nowMs: 1_500,
       idleSeq: 3,
       mcpCredentialId: "cred-a",
-      supportsMultipleProviderThreads: true,
     });
-    assert.isTrue(initial.attachedThreadIds.has(threadA));
-    assert.equal(initial.mcpCredentialIdByThread.get(threadA), "cred-a");
+    assert.equal(initial.threadId, threadId);
+    assert.equal(initial.mcpCredentialId, "cred-a");
+    assert.isUndefined(initial.loadedProviderThreadKey);
     assert.isFalse(initial.compactionPending);
     assert.isFalse(initial.compactionInFlight);
-
-    const populated = {
-      ...initial,
-      attachedThreadIds: new Set([threadA, threadB]),
-      loadedProviderThreadKeyByThread: new Map([
-        [threadA, "k-a"],
-        [threadB, "k-b"],
-      ]),
-      linkedEnvironmentsByThread: new Map<ThreadId, boolean | null>([
-        [threadA, true],
-        [threadB, false],
-      ]),
-      mcpCredentialIdByThread: new Map([
-        [threadA, "cred-a"],
-        [threadB, "cred-b"],
-      ]),
-      idleThreadUnloads: new Map([
-        [ptA, { threadId: threadA, fiber: "fiber-a" as const }],
-        [ptB, { threadId: threadB, fiber: "fiber-b" as const }],
-      ]),
-    };
-
-    const softDetach = detachThreadEntryState(populated, threadA);
-    assert.isFalse(softDetach.entry.attachedThreadIds.has(threadA));
-    assert.isTrue(softDetach.entry.attachedThreadIds.has(threadB));
-    assert.isUndefined(softDetach.entry.loadedProviderThreadKeyByThread.get(threadA));
-    assert.isUndefined(softDetach.entry.linkedEnvironmentsByThread.get(threadA));
-    assert.equal(softDetach.entry.mcpCredentialIdByThread.get(threadA), "cred-a");
-    assert.isTrue(softDetach.entry.idleThreadUnloads.has(ptA));
-    assert.deepEqual(softDetach.idleUnloadFibers, []);
-
-    const fullDetach = detachThreadEntryState(populated, threadA, {
-      revokeMcpCredential: true,
-      clearIdleUnloads: true,
-    });
-    assert.isUndefined(fullDetach.entry.mcpCredentialIdByThread.get(threadA));
-    assert.equal(fullDetach.entry.mcpCredentialIdByThread.get(threadB), "cred-b");
-    assert.isFalse(fullDetach.entry.idleThreadUnloads.has(ptA));
-    assert.isTrue(fullDetach.entry.idleThreadUnloads.has(ptB));
-    assert.deepEqual(fullDetach.idleUnloadFibers, ["fiber-a"]);
   });
 
   it("tracks compaction transitions, skipped compaction records, and critical eviction stop checks", () => {
@@ -527,7 +416,7 @@ describe("idleSessionPool", () => {
     const s1 = sid("session-1");
     const runtime1 = { providerSessionId: s1 };
     const baseEntry = {
-      ...createIdleSessionEntryState(threadA, "interactive", false, 100, 1),
+      ...createIdleSessionEntryState("interactive", false, 100, 1),
       runtime: runtime1,
       busyTurns: new Set<string>(),
       compactionPending: true,

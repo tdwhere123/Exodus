@@ -294,7 +294,6 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       get providerSession() {
         return state.sessionEntity;
       },
-      backgroundTasksEndWithProcess: true,
       events: Stream.fromQueue(events),
       getModelContextWindow: (selection) =>
         state.currentRuntime?.session.getModelContextWindow?.(selection),

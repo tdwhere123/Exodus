@@ -433,12 +433,21 @@ export function layerWithRegistry<Error>(
   const layerProvidedRegistry = registryLayer.pipe(
     Layer.provide(Layer.merge(layerContinuationRequests, layerMcpSessions)),
   );
-  const layerServerSettings = ServerSettings.layerTest({
-    responseStreamingMode: "turn",
-    ...(options.continueThreadsAfterServerUpdate === undefined
-      ? {}
-      : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
-  }).pipe(Layer.orDie);
+  const layerServerSettings = Layer.unwrap(
+    Effect.gen(function* () {
+      const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const instances = yield* registry.list();
+      return ServerSettings.layerTest({
+        providerInstances: Object.fromEntries(
+          instances.map((id) => [id, { driver: "pi", enabled: true }]),
+        ),
+        responseStreamingMode: "turn",
+        ...(options.continueThreadsAfterServerUpdate === undefined
+          ? {}
+          : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
+      }).pipe(Layer.orDie);
+    }),
+  ).pipe(Layer.provide(layerProvidedRegistry));
   const layerEffectOutboxProvided = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
   const wrapProjectionStore = options.wrapProjectionStore;
   const layerProjectionStore =
@@ -768,7 +777,7 @@ export function layerWithRegistry<Error>(
   // Build recovery before runtime so it commits before the effect worker claims work.
   const layerStartupRecovery: Layer.Layer<
     never,
-    MigrationError | PlatformError.PlatformError | SqlError
+    Error | MigrationError | PlatformError.PlatformError | SqlError
   > =
     options.recoverOnStartup === true
       ? Layer.effectDiscard(

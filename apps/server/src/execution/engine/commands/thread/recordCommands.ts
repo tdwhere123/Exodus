@@ -11,20 +11,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
-import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type {
-  CommandDispatchPlan,
-  OrchestratorV2DispatchResult,
-} from "../../../kernel/commandPlan.ts";
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import {
-  createCommandDispatchContext,
-  emitCommandEvent,
-  finalizeCommandDispatchPlan,
-  nextTurnItemOrdinalForProjection,
-} from "../router/context.ts";
+import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import { providerTurnForRun } from "./contextTransferState.ts";
 import {
   mapDispatchError,
@@ -32,41 +22,6 @@ import {
   OrchestratorDispatchError,
   type OrchestratorV2Error,
 } from "../../../kernel/commandErrors.ts";
-
-export type AccessRequestRecordCommand = Extract<
-  OrchestrationV2InternalCommand,
-  { readonly type: "secret_request.record" | "link_request.record" }
->;
-
-export function makeAccessRequestWriter(
-  threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">,
-  commit: (
-    command: AccessRequestRecordCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>,
-) {
-  return (command: AccessRequestRecordCommand) =>
-    threadDispatch.withLock(command.threadId, commit(command));
-}
-
-export function makeAccessRequestPlanner({
-  dispatchSecretRequestRecord,
-  dispatchLinkRequestRecord,
-}: Pick<
-  ReturnType<typeof makeRecordCommands>,
-  "dispatchSecretRequestRecord" | "dispatchLinkRequestRecord"
->) {
-  return Effect.fnUntraced(function* (
-    command: AccessRequestRecordCommand,
-  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
-    const context = yield* createCommandDispatchContext();
-    if (command.type === "secret_request.record") {
-      yield* dispatchSecretRequestRecord(command, context.events);
-    } else {
-      yield* dispatchLinkRequestRecord(command, context.events, context.effects);
-    }
-    return yield* finalizeCommandDispatchPlan(context);
-  });
-}
 
 function askedForLinkedMachine(
   card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,

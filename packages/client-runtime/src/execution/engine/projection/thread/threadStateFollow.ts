@@ -1,5 +1,6 @@
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
 } from "@exodus/contracts/execution";
@@ -24,7 +25,6 @@ import {
   subscribeDynamicWithInput,
   subscriptionRetryDelay,
 } from "../../../../transport/rpc/client.ts";
-import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "../threadSnapshotHttp.ts";
 import { type EnvironmentThreadState } from "../threadState.ts";
 import {
@@ -43,7 +43,6 @@ export interface ThreadFollowContext {
   readonly state: SubscriptionRef.SubscriptionRef<EnvironmentThreadState>;
   readonly awaitingCompletion: Ref.Ref<boolean>;
   readonly applyLock: Semaphore.Semaphore;
-  readonly canLoadHistory: boolean;
   readonly resumeCache: ThreadResumeCache | undefined;
   readonly owner: object;
   readonly forceSnapshot: Ref.Ref<boolean>;
@@ -58,11 +57,7 @@ export interface ThreadFollowContext {
   ) => Effect.Effect<unknown>;
   readonly setThread: (
     thread: OrchestrationV2ThreadProjection,
-    options?: {
-      readonly resetHistory?: boolean;
-      readonly history?: ThreadHistoryMeta;
-      readonly sequence?: number;
-    },
+    snapshot: OrchestrationV2ThreadDetailSnapshot,
   ) => Effect.Effect<unknown>;
   readonly setAbsent: Effect.Effect<unknown>;
   readonly remember: Effect.Effect<void>;
@@ -80,7 +75,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
     state,
     awaitingCompletion,
     applyLock,
-    canLoadHistory,
     resumeCache,
     owner,
     forceSnapshot,
@@ -117,7 +111,7 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
   // A stream defect parks the subscription until something resubscribes it.
   const resubscribes = yield* Queue.unbounded<void>();
   // A resumed replay that dies (an event this client cannot decode) dies the same
-  // way from the same cursor, so later attempts reload the full snapshot until one applies.
+  // way from the same cursor, so later attempts reload the snapshot until one applies.
   const resuming = yield* Ref.make(false);
   const markSynchronizing = Effect.gen(function* () {
     if (yield* Ref.get(resumingLive)) return;
@@ -161,7 +155,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
         // socket, so a cold open can skip the HTTP round trip.
         const socketOnly =
           Option.isNone(current.data) &&
-          canLoadHistory &&
           Option.exists(config, (value) => value.threadSnapshotPagination === true) &&
           !(yield* Ref.getAndSet(socketOpenTried, true));
         yield* Ref.set(socketOnlyOpen, socketOnly);
@@ -186,26 +179,9 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
-              // Atomic projection + progressive meta so a settled bounded window
-              // never persists as a complete full-timeline cache entry. Socket
-              // snapshots still go through applyItem (resetHistory).
               yield* applyLock.withPermits(1)(
                 Effect.gen(function* () {
-                  const history: ThreadHistoryMeta =
-                    httpResult.history !== undefined
-                      ? {
-                          historyCursor: httpResult.history.historyCursor,
-                          hasMoreHistory: httpResult.history.hasMoreHistory,
-                          loading: false,
-                          error: null,
-                          expanded: false,
-                          latestLocalTurnOrdinal: httpResult.history.latestLocalTurnOrdinal ?? null,
-                        }
-                      : EMPTY_THREAD_HISTORY_META;
-                  yield* setThread(httpResult.snapshot.projection, {
-                    history,
-                    sequence: httpResult.snapshot.snapshotSequence,
-                  });
+                  yield* setThread(httpResult.snapshot.projection, httpResult.snapshot);
                   yield* remember;
                 }),
               );
@@ -234,12 +210,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
         const input = {
           threadId,
           ...(canResume ? { afterSequence: sequence } : {}),
-          ...(canLoadHistory
-            ? {
-                acceptBoundedSnapshot: true as const,
-                acceptDeferredWork: true as const,
-              }
-            : {}),
         };
         streamAttempt.current = input;
         return input;

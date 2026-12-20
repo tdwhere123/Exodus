@@ -1723,6 +1723,18 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_work_location_confirmations_1",
+    "tbl_name": "exodus_work_location_confirmations",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_work_location_policies_1",
+    "tbl_name": "exodus_work_location_policies",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_workbench_documents_1",
     "tbl_name": "exodus_workbench_documents",
     "sql": null
@@ -2521,6 +2533,18 @@
   },
   {
     "type": "table",
+    "name": "exodus_work_location_confirmations",
+    "tbl_name": "exodus_work_location_confirmations",
+    "sql": "CREATE TABLE exodus_work_location_confirmations (\n    confirmation_id TEXT PRIMARY KEY,\n    conversation_id TEXT NOT NULL REFERENCES exodus_work_location_policies(conversation_id),\n    lock_version INTEGER NOT NULL,\n    binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n    binding_version INTEGER NOT NULL,\n    grant_revision INTEGER,\n    environment_id TEXT NOT NULL, canonical_cwd TEXT NOT NULL,\n    action TEXT NOT NULL CHECK(action IN ('write','execute','worker')),\n    operation_id TEXT NOT NULL,\n    operation TEXT NOT NULL,\n    expires_at TEXT NOT NULL,\n    consumed_at TEXT, resource_id TEXT,\n    approved_by TEXT NOT NULL\n  ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "exodus_work_location_policies",
+    "tbl_name": "exodus_work_location_policies",
+    "sql": "CREATE TABLE exodus_work_location_policies (\n    conversation_id TEXT PRIMARY KEY REFERENCES exodus_conversations(conversation_id),\n    version INTEGER NOT NULL CHECK(version >= 1),\n    locked INTEGER NOT NULL CHECK(locked IN (0,1)),\n    environment_id TEXT, canonical_cwd TEXT,\n    CHECK ((locked = 0 AND environment_id IS NULL AND canonical_cwd IS NULL)\n      OR (locked = 1 AND environment_id IS NOT NULL AND canonical_cwd IS NOT NULL AND length(environment_id) > 0 AND length(canonical_cwd) > 0))\n  ) STRICT"
+  },
+  {
+    "type": "table",
     "name": "exodus_work_origin_confirmations",
     "tbl_name": "exodus_work_origin_confirmations",
     "sql": "CREATE TABLE exodus_work_origin_confirmations (\n      attempt_id TEXT PRIMARY KEY REFERENCES exodus_work_attempts(attempt_id) ON DELETE CASCADE,\n      kind TEXT NOT NULL CHECK (kind IN ('unconfirmed', 'confirmed')),\n      owed_at TEXT NOT NULL\n    ) STRICT, WITHOUT ROWID\n  "
@@ -2944,5 +2968,11 @@
     "name": "exodus_work_items_preserve_invariants",
     "tbl_name": "exodus_work_items",
     "sql": "CREATE TRIGGER exodus_work_items_preserve_invariants\n    BEFORE UPDATE ON exodus_work_items\n    WHEN NEW.work_item_id <> OLD.work_item_id\n      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id\n      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id\n      OR NEW.origin_message_id IS NOT OLD.origin_message_id\n      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind\n      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id\n      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id\n      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id\n      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name\n      OR NEW.origin_audience_json <> OLD.origin_audience_json\n      OR NEW.causal_depth <> OLD.causal_depth\n      OR (OLD.causal_root_id IS NOT NULL AND NEW.causal_root_id IS NOT OLD.causal_root_id)\n      OR NEW.target_environment_id <> OLD.target_environment_id\n      OR NEW.remote_project_id IS NOT OLD.remote_project_id\n      OR NEW.workspace_strategy <> OLD.workspace_strategy\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.status IN ('cancelled', 'rejected') AND NEW.status <> OLD.status)\n    BEGIN\n      SELECT RAISE(ABORT, 'WorkItem origin, placement, causal lineage, and terminal states are immutable');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_work_location_policy_initialize",
+    "tbl_name": "exodus_conversations",
+    "sql": "CREATE TRIGGER exodus_work_location_policy_initialize AFTER INSERT ON exodus_conversations\n    BEGIN INSERT INTO exodus_work_location_policies VALUES (NEW.conversation_id, 1, 0, NULL, NULL); END"
   }
 ]

@@ -41,6 +41,7 @@ import {
 import { readBotById } from "../../../bot/identity/botStore.ts";
 import { hasActiveProjectGrantInTx } from "../../main/mainStore.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";
+import { checkWorkLocationSwitchInTx } from "../../../workspace/location/workLocationPolicy.ts";
 
 type RoomMemberBinding = ExecutionBindingProjection & { readonly cwd: string };
 
@@ -180,6 +181,7 @@ export const establishRoomMemberBinding = Effect.fn("RoomMemberBindings.establis
     )
   `;
   const version = EntityVersion.make((pointer?.pointerVersion ?? 0) + 1);
+  yield* checkWorkLocationSwitchInTx(room.conversationId, bindingId);
   yield* sql`
     INSERT INTO exodus_current_bindings
       (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)

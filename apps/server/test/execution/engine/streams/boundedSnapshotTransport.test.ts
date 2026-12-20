@@ -521,7 +521,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
 
     it.effect("WS: bounded snapshots always use the ID table and restore local turn items", () =>
       Effect.gen(function* () {
-        const table = yield* firstSnapshot({ threadId, acceptBoundedSnapshot: true });
+        const table = yield* firstSnapshot({ threadId });
         const http = yield* withHttp(async (get) =>
           decodeBounded(
             await (
@@ -535,32 +535,9 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
         assert.deepStrictEqual(boundedSnapshotProjection(table.decoded), http.projection);
         assert.strictEqual(table.decoded.historyCursor, http.historyCursor);
         assert.strictEqual(table.decoded.hasMoreHistory, http.hasMoreHistory);
-      }),
-    );
-
-    it.effect("WS: clients without history loaders retain the full timeline", () =>
-      Effect.gen(function* () {
-        const bounded = yield* firstSnapshot({ threadId, acceptBoundedSnapshot: true });
-        const full = yield* firstSnapshot({ threadId });
-
-        assert.property(encodeStreamItem(full.raw), "ids");
-        assert.isUndefined(full.decoded.historyCursor);
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const stored = yield* projections.getThreadSnapshot(threadId);
-        assert.deepStrictEqual(
-          boundedSnapshotProjection(full.decoded),
-          projectThreadProjectionForWire(stored.projection),
-        );
-        assert.isAtMost(
-          boundedSnapshotProjection(bounded.decoded).visibleTurnItems.length,
-          boundedSnapshotProjection(full.decoded).visibleTurnItems.length,
-        );
         if (threadId === LONG) {
-          assert.isTrue(bounded.decoded.hasMoreHistory);
-          assert.isBelow(
-            boundedSnapshotProjection(bounded.decoded).visibleTurnItems.length,
-            boundedSnapshotProjection(full.decoded).visibleTurnItems.length,
-          );
+          assert.isTrue(table.decoded.hasMoreHistory);
+          assert.isNotNull(table.decoded.historyCursor);
         }
       }),
     );
@@ -598,45 +575,38 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
         }),
     );
 
-    it.effect(
-      "WS: bounded and full snapshots restore, and the live tail sends each body once",
-      () =>
-        Effect.gen(function* () {
-          const subscribe = (
-            input: Partial<Parameters<typeof subscribeOrchestrationV2Thread>[0]>,
-          ) =>
-            subscribeOrchestrationV2Thread({ threadId: BODIES, ...input }).pipe(
-              Effect.flatMap(Stream.runCollect),
-              Effect.map((items) =>
-                Array.from(items, (item) =>
-                  decodeStreamItem(JSON.parse(JSON.stringify(encodeStreamItem(item)))),
-                ),
-              ),
-            );
-          const bounded = { acceptBoundedSnapshot: true };
-          const projections = yield* ProjectionStore.ProjectionStoreV2;
-          const stored = yield* projections.getThreadSnapshot(BODIES);
-          for (const mode of [bounded, {}]) {
-            const [dedupedSnapshot, marker, ...dedupedTail] = yield* subscribe(mode);
-            if (dedupedSnapshot?.kind !== "snapshot") {
-              throw new Error("No snapshot");
-            }
-            assert.deepStrictEqual(marker, { kind: "synchronized" });
-            const restored = boundedSnapshotProjection(dedupedSnapshot);
-            assert.deepStrictEqual(restored, projectThreadProjectionForWire(stored.projection));
-            const payloads = dedupedTail.map((item) =>
-              item.kind === "event" ? item.event.payload : null,
-            );
-            assert.deepInclude(payloads[1], { text: "", textOmitted: true });
-            // The snapshot delivered this subagent's record, so its unchanged bodies repeat.
-            assert.deepInclude(payloads[2], {
-              prompt: "",
-              promptOmitted: true,
-              result: null,
-              resultOmitted: true,
-            });
-          }
-        }),
+    it.effect("WS: the initial window restores, and the live tail sends each body once", () =>
+      Effect.gen(function* () {
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const stored = yield* projections.getThreadProjection(BODIES);
+        const [dedupedSnapshot, marker, ...dedupedTail] = yield* subscribeOrchestrationV2Thread({
+          threadId: BODIES,
+        }).pipe(
+          Effect.flatMap(Stream.runCollect),
+          Effect.map((items) =>
+            Array.from(items, (item) =>
+              decodeStreamItem(JSON.parse(JSON.stringify(encodeStreamItem(item)))),
+            ),
+          ),
+        );
+        if (dedupedSnapshot?.kind !== "snapshot") {
+          throw new Error("No snapshot");
+        }
+        assert.deepStrictEqual(marker, { kind: "synchronized" });
+        const restored = boundedSnapshotProjection(dedupedSnapshot);
+        assert.deepStrictEqual(restored, projectThreadProjectionForWire(stored));
+        const payloads = dedupedTail.map((item) =>
+          item.kind === "event" ? item.event.payload : null,
+        );
+        assert.deepInclude(payloads[1], { text: "", textOmitted: true });
+        // The snapshot delivered this subagent's record, so its unchanged bodies repeat.
+        assert.deepInclude(payloads[2], {
+          prompt: "",
+          promptOmitted: true,
+          result: null,
+          resultOmitted: true,
+        });
+      }),
     );
   });
 });

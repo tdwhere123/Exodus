@@ -63,10 +63,6 @@ export const ExecutionEffectRequest = Schema.Union([
     modelSelection: ModelSelection,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-session.apply-thread-title"),
-    title: Schema.String,
-  }),
-  Schema.Struct({
     type: Schema.Literal("provider-turn.start"),
     runId: RunId,
   }),
@@ -141,7 +137,6 @@ export const EFFECT_RECOVERY_CLASS = {
   "provider-runtime.continue": "replay_safe",
   "provider-session.detach": "replay_safe",
   "provider-session.apply-model-selection": "process_bound",
-  "provider-session.apply-thread-title": "process_bound",
   "provider-turn.start": "process_bound",
   "provider-turn.interrupt": "process_bound",
   "provider-turn.steer": "process_bound",

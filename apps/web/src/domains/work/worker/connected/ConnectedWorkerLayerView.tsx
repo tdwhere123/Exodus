@@ -1,4 +1,6 @@
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
+import { ThreadHistoryController } from "@exodus/client-runtime/execution";
+import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
 import { makeMilestoneDeepLinkOpenRequest } from "@exodus/client-runtime/protocol/resource-ref";
 import type { ArtifactResourceRef, ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
@@ -8,14 +10,17 @@ import type {
   EnvironmentId,
   RequestId,
   RuntimeRequestId,
+  ThreadId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import { isRemotePlacement, resolveWorkPlacement } from "@exodus/contracts/work";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import {
   defaultInteractionTargetStore,
@@ -421,6 +426,22 @@ export interface ConnectedWorkerLayerViewProps {
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
 }
 
+const restoreWorkerTrace = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:worker:restore-trace",
+  execute: (input: {
+    environmentId: EnvironmentId;
+    threadId: ThreadId;
+    anchors: readonly string[];
+  }) =>
+    ThreadHistoryController.ThreadHistoryController.pipe(
+      Effect.flatMap((history) =>
+        Effect.forEach(input.anchors, (anchor) =>
+          history.loadEarlier(input.environmentId, input.threadId, undefined, anchor),
+        ),
+      ),
+    ),
+});
+
 export function useWorkerThreadDetail(
   environmentId: EnvironmentId | null,
   state: DomainProjectionState,
@@ -433,16 +454,44 @@ export function useWorkerThreadDetail(
       ? currentAttempt.childThreadId
       : null;
   const childThreadState = useEnvironmentThread(environmentId, localThreadId);
-  const childThreadProjection = Option.getOrNull(childThreadState.data);
+  const projection = Option.getOrNull(childThreadState.data);
+  const childThreadProjection = projection?.thread.id === localThreadId ? projection : null;
+  const restore = useAtomCommand(restoreWorkerTrace, { reportFailure: false });
+  const anchors =
+    childThreadState.status === "live"
+      ? (childThreadProjection?.visibleTurnItems.flatMap((row) =>
+          row.visibility === "local" &&
+          row.sourceThreadId === localThreadId &&
+          row.item.deferredWork
+            ? [row.sourceItemId]
+            : [],
+        ) ?? [])
+      : [];
+  const hasDeferredWork = anchors.length > 0;
+  // Snapshot only the open detail's anchors. The controller advances each cursor
+  // itself, so intermediate page merges must not restart the request.
+  const restoreVisible = useEffectEvent(
+    (host: EnvironmentId, threadId: ThreadId, signal: AbortSignal) => {
+      void restore({ environmentId: host, threadId, anchors }, { signal });
+    },
+  );
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- bind outstanding history requests to the open Worker and abort them when it changes or closes.
+  useEffect(() => {
+    if (!hasDeferredWork || !environmentId || !localThreadId) return;
+    const controller = new AbortController();
+    restoreVisible(environmentId, localThreadId, controller.signal);
+    return () => controller.abort();
+  }, [environmentId, localThreadId, hasDeferredWork]);
 
-  if (!childThreadProjection || childThreadProjection.thread.id !== localThreadId) return null;
+  if (!childThreadProjection) return null;
   const { thread, runs, messages, turnItems, runtimeRequests } = childThreadProjection;
   return {
     threadId: thread.id,
     detail: {
       runs,
       messages,
-      turnItems,
+      // History merges append recovered items to the local item map.
+      turnItems: turnItems.toSorted((a, b) => a.ordinal - b.ordinal),
       runtimeRequests,
       model: thread.modelSelection.model,
       branch: thread.branch,

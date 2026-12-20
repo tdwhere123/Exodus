@@ -22,11 +22,11 @@ import type {
 } from "../../projection/ProjectionStore.ts";
 import type { ExecutionPolicy } from "../../../binding/executionStart.ts";
 import {
-  type CommandDispatchContext,
   emitCommandEvent,
   loadCommandProjection,
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "../../../kernel/commandErrors.ts";
 import { withoutPreparationResult } from "./queueMutations.ts";
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";

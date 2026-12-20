@@ -389,7 +389,7 @@ describe("V2 history materialization", () => {
           },
         ]).flat();
         yield* putItems(items);
-        const snapshot = yield* projection.getThreadSnapshot(threadId);
+        const snapshot = yield* projection.getThreadSnapshotWindow(threadId, { rowLimit: 1 });
         const cursor = encodeThreadHistoryCursor({
           snapshotSequence: snapshot.snapshotSequence,
           sourceThreadId: threadId,
@@ -454,7 +454,9 @@ describe("V2 history materialization", () => {
         ),
       ]).flat();
       yield* putItems(items);
-      const snapshot = yield* projection.getThreadSnapshot(threadId);
+      const snapshot = yield* projection.getThreadSnapshotWindow(threadId, {
+        rowLimit: items.length,
+      });
       const rows = snapshot.projection.visibleTurnItems.map((row) => ({
         ...row,
         item: projectTurnItemForWire(row.item),
@@ -503,7 +505,7 @@ describe("V2 history materialization", () => {
           item(`row:${ordinal}`, ordinal, ordinal < 78 ? "small" : "large ".repeat(200_000)),
         ),
       );
-      const snapshot = yield* projection.getThreadSnapshot(threadId);
+      const snapshot = yield* projection.getThreadSnapshotWindow(threadId, { rowLimit: 80 });
       const rows = snapshot.projection.visibleTurnItems.map((row) => ({
         ...row,
         item: projectTurnItemForWire(row.item),

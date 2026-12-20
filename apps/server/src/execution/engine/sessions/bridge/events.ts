@@ -266,10 +266,6 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     if (!turn) return;
     const thread = turn.providerThread;
     switch (event.type) {
-      case "turn.started":
-        // Admission already established ownership before dispatch; the native
-        // acknowledgement has no further state transition to publish.
-        return;
       case "content.delta":
       case "content.completed": {
         // Share first-appearance order with tools without accumulating content in the session.
@@ -322,8 +318,6 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
                   ? "cancelled"
                   : "pending",
           });
-        return;
-      case "retry.updated":
         return;
       case "turn.settled":
         return yield* translateTurnSettled(

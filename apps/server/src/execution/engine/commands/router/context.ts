@@ -7,14 +7,13 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
-import type { ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { DispatchModeLimit, exceededDispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
-import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -22,10 +21,6 @@ import {
   type ProjectionRecordFilter,
   type ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import {
-  type CancelUnsettledEffectsSpec,
-  type CommandDispatchPlan,
-} from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -37,38 +32,6 @@ export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
   "@exodus/server/execution/engine/commands/router/context/DispatchTargetProject",
   { defaultValue: () => undefined },
 );
-
-export interface CommandDispatchContext {
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
-}
-
-/** Per-dispatch accumulator setup; the enclosing dispatch operation owns the span. */
-export const createCommandDispatchContext = Effect.fnUntraced(function* () {
-  const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-  const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
-  return { events, effects } satisfies CommandDispatchContext;
-});
-
-/** Collects accumulated Refs into a plan; the enclosing dispatch operation owns the span. */
-export const finalizeCommandDispatchPlan = Effect.fnUntraced(function* (
-  context: CommandDispatchContext,
-  options?: {
-    readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec | undefined;
-    readonly updateDelegatedCompletionOnlyRunId?: RunId | undefined;
-  },
-) {
-  return {
-    events: yield* Ref.get(context.events),
-    effects: yield* Ref.get(context.effects),
-    ...(options?.cancelUnsettledEffects === undefined
-      ? {}
-      : { cancelUnsettledEffects: options.cancelUnsettledEffects }),
-    ...(options?.updateDelegatedCompletionOnlyRunId === undefined
-      ? {}
-      : { updateDelegatedCompletionOnlyRunId: options.updateDelegatedCompletionOnlyRunId }),
-  } satisfies CommandDispatchPlan;
-});
 
 export const makeCommandEvent =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */

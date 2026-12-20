@@ -20,24 +20,26 @@ function resources(document: PortableDocument) {
 }
 
 // Static output is derived only from portable values, never from a live view or a host path.
-function staticMarkdown(document: PortableDocument) {
+function staticContent(document: PortableDocument, html: boolean) {
   return [
-    document.markdown,
+    html ? markdownToHtml(document.markdown) : document.markdown,
     ...document.views.map(({ kind, values }) => {
-      if (kind === "table")
+      if (kind === "table") {
+        if (html) {
+          const rows = values.map((value, i) => `<tr><td>${i + 1}</td><td>${value}</td></tr>`);
+          return `<table><thead><tr><th>#</th><th>Value</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+        }
         return [
           "| # | Value |",
           "| --- | ---: |",
           ...values.map((value, i) => `| ${i + 1} | ${value} |`),
         ].join("\n");
+      }
       const scale = Math.max(1, ...values.map(Math.abs));
-      return [
-        "~~~text",
-        ...values.map(
-          (value) => `${"█".repeat(Math.round((Math.abs(value) / scale) * 24))} ${value}`,
-        ),
-        "~~~",
-      ].join("\n");
+      const bars = values
+        .map((value) => `${"█".repeat(Math.round((Math.abs(value) / scale) * 24))} ${value}`)
+        .join("\n");
+      return html ? `<pre>${bars}</pre>` : `~~~text\n${bars}\n~~~`;
     }),
   ].join("\n\n");
 }
@@ -72,19 +74,18 @@ const transfer = Effect.fn("DocumentTransfer.transfer")(function* (input: Docume
   const report = { missing: [...missing], degraded, required };
   if (input.action === "preflight" || required.length || missing.size)
     return { kind: "preflight", ...report } as const;
-  const markdown = staticMarkdown(document);
   let body: Buffer;
   let name: string;
   if (format === "package") {
     body = Buffer.from(json);
     name = "document.exodus.json";
   } else if (format === "markdown") {
-    body = Buffer.from(markdown);
+    body = Buffer.from(staticContent(document, false));
     name = "document.md";
   } else {
     // Pandoc receives escaped, static HTML. Raw Markdown can request arbitrary local includes.
     const html = Buffer.from(
-      `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><body>${markdownToHtml(markdown)}</body>`,
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><body>${staticContent(document, true)}</body>`,
     );
     body =
       format === "html"

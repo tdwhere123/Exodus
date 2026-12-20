@@ -74,6 +74,19 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
+const recordObservation = Effect.fn("WorkReconciler.recordObservation")(function* (
+  delivery: WorkDeliveryProjection,
+  runId: RunId,
+  value: string,
+) {
+  if (delivery.observedByRunId !== null) return { value, changes: [] };
+  const { changes } = yield* recordDeliveryObservedByRunInTx({
+    deliveryId: delivery.deliveryId,
+    runId,
+  });
+  return { value, changes };
+});
+
 function observableWorkerDelivery(
   deliveries: ReadonlyArray<WorkDeliveryProjection>,
   attemptId: WorkAttempt["attemptId"],
@@ -245,7 +258,7 @@ const make = Effect.gen(function* () {
   ) {
     const [child] = yield* sql<{ threadId: ThreadId }>`
       SELECT attempt.child_thread_id AS threadId FROM exodus_work_attempts attempt
-      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id AND work.current_attempt_id = attempt.attempt_id
       JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
       JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id AND parent.thread_id = binding.thread_id
       WHERE attempt.delegated_task_id = ${taskId} AND binding.binding_id = ${bindingId} AND binding.thread_id = ${threadId}
@@ -272,18 +285,21 @@ const make = Effect.gen(function* () {
           }
           const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
           if (attempt === undefined) return denied;
+          const work = yield* readWorkItemInTx(attempt.workItemId);
+          if (
+            work === undefined ||
+            work.currentAttemptId !== attempt.attemptId ||
+            work.origin.bindingId !== bindingId ||
+            attempt.childThreadId !== child
+          )
+            return denied;
           const delivery = observableWorkerDelivery(
             yield* listWorkDeliveriesForItemInTx(attempt.workItemId),
             attempt.attemptId,
             bindingId,
           );
           if (delivery?.kind === "waiting_notice" && attempt.phase === "dispatch_unknown") {
-            const work = yield* readWorkItemInTx(attempt.workItemId);
-            if (
-              attempt.phase !== "dispatch_unknown" ||
-              work?.status !== "waiting" ||
-              work.waitingReason !== "unknown_outcome"
-            ) {
+            if (work.status !== "waiting" || work.waitingReason !== "unknown_outcome") {
               return denied;
             }
             const blocker = attempt.failureReason ?? "Worker dispatch was not confirmed.";
@@ -294,12 +310,7 @@ const make = Effect.gen(function* () {
               blocker,
               text: `${blocker} Retry is disabled until reconciliation.`,
             });
-            if (delivery.observedByRunId !== null) return { value, changes: [] };
-            const { changes } = yield* recordDeliveryObservedByRunInTx({
-              deliveryId: delivery.deliveryId,
-              runId,
-            });
-            return { value, changes };
+            return yield* recordObservation(delivery, runId, value);
           }
           if (
             delivery !== undefined &&
@@ -309,16 +320,15 @@ const make = Effect.gen(function* () {
                 attempt.terminalOutcome !== null &&
                 attempt.terminalOutcome !== "completed"))
           ) {
-            const work = yield* readWorkItemInTx(attempt.workItemId);
             const outcome = attempt.terminalOutcome ?? "failed";
             const text = confirmedWorkerFollowUpText({
               outcome,
               failureReason: attempt.failureReason,
               resultText: null,
-              cancelled: work?.status === "cancelled" || delivery.kind === "cancelled_notice",
+              cancelled: work.status === "cancelled" || delivery.kind === "cancelled_notice",
             });
             const value = yield* encodeWorkerDeliveryJson({
-              status: work?.status === "cancelled" ? "cancelled" : "failed",
+              status: work.status === "cancelled" ? "cancelled" : "failed",
               author: null,
               outcome,
               blocker: attempt.failureReason,
@@ -327,12 +337,7 @@ const make = Effect.gen(function* () {
             // The result is read by the authorized destination binding. Do not queue
             // a second terminal notice or retry the legacy path after a real tool read.
             yield* settleObservedOriginNoticeInTx(attempt.attemptId);
-            if (delivery.observedByRunId !== null) return { value, changes: [] };
-            const { changes } = yield* recordDeliveryObservedByRunInTx({
-              deliveryId: delivery.deliveryId,
-              runId,
-            });
-            return { value, changes };
+            return yield* recordObservation(delivery, runId, value);
           }
           if (
             resultRunId === null ||
@@ -365,12 +370,7 @@ const make = Effect.gen(function* () {
             blocker: attempt.failureReason,
             text: published.text,
           });
-          if (delivery.observedByRunId !== null) return { value, changes: [] };
-          const { changes } = yield* recordDeliveryObservedByRunInTx({
-            deliveryId: delivery.deliveryId,
-            runId,
-          });
-          return { value, changes };
+          return yield* recordObservation(delivery, runId, value);
         }),
       );
     },

@@ -67,7 +67,6 @@ import { ThreadTitleWrites } from "../title/threadTitle.ts";
 import { ThreadRetentionWrites } from "../thread/retention/ThreadRetention.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
-import { makeAccessRequestWriter } from "../thread/recordCommands.ts";
 import { DelegationRecovery } from "../../../recovery/DelegationRecovery.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
@@ -311,7 +310,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       offerChildTaskDeliveries: router.offerChildTaskDeliveries,
       finalizeDelegatedCompletionDelivery: router.finalizeDelegatedCompletionDelivery,
     }),
-    commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
+    commitSteer: (command) => dispatchWithReceiptEffect(command),
   });
 
   const { reconcileWorkerCompletion, ...recovery } = makeDelegationRecovery({
@@ -320,16 +319,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadDispatch,
     router,
   });
-  const mutateRemoteTask: RemoteTaskWrites["Service"] = Effect.fn("RemoteTaskWrites.mutate")(
-    (command) =>
-      threadDispatch.withLock(
-        command.parentThreadId,
-        commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
-      ),
-  );
-  const recordAccessRequest = makeAccessRequestWriter(threadDispatch, (command) =>
-    commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
-  );
+  const commitRecord = (command: Parameters<typeof router.planRecord>[0]) =>
+    threadDispatch.withLock(
+      commandThreadId(command),
+      commitWithReceipt(command, () => router.planRecord(command)),
+    );
+  const mutateRemoteTask: RemoteTaskWrites["Service"] =
+    Effect.fn("RemoteTaskWrites.mutate")(commitRecord);
+  const recordAccessRequest: AccessRequestWrites["Service"] = commitRecord;
   const queueRecovery = QueueRecoveryWrites.of({
     reconcileSteerClear: Effect.fn("QueueRecovery.reconcileSteerClear")((input) =>
       writer.dispatch({

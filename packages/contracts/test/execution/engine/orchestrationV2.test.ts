@@ -276,7 +276,6 @@ describe("orchestration V2 contracts", () => {
   it("decodes persisted capability snapshots that predate runtimePolicy", () => {
     const legacyCapabilities = {
       sessions: {
-        supportsMultipleProviderThreadsPerSession: false,
         supportsModelSwitchInSession: false,
         supportsProviderSwitchingViaHandoff: true,
         supportsRuntimeModeSwitchInSession: false,

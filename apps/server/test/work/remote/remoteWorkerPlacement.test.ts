@@ -1,4 +1,6 @@
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { cancelWorkItemInTx } from "../../../src/work/item/workStore.ts";
+import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -20,6 +22,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
+import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
+import { toolkitRegistration } from "../../../src/transport/mcp/server/McpHttpServer.ts";
+import * as RemoteHostHandlers from "../../../src/transport/mcp/toolkits/environment/remoteHost/handlers.ts";
+import { RemoteHostToolkit } from "../../../src/transport/mcp/toolkits/environment/remoteHost/tools.ts";
+import {
+  descriptorOf,
+  layerLinkingEnvironment,
+  linkTo,
+  servePeer,
+} from "../../host/connection/peer/PeerLinks.testkit.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { WorkOriginNoticeWrites } from "../../../src/execution/kernel/BindingExecution.ts";
 import { flushOwedOriginConfirmations } from "../../../src/work/attempt/originConfirmation.ts";
@@ -166,7 +179,7 @@ const grantHost = (project: string | null) =>
     `;
   });
 
-const seedRemoteProject = Effect.gen(function* () {
+const seedReceivingProject = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;
   yield* runMigrations();
@@ -185,6 +198,10 @@ const seedRemoteProject = Effect.gen(function* () {
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES (${projectId}, 'Remote', ${workspaceRoot}, '[]', ${t1}, ${t1})
   `;
+});
+
+const seedRemoteProject = Effect.gen(function* () {
+  yield* seedReceivingProject;
   yield* insertReceivingGrant({
     sessionId: peerA.sessionId,
     projectId,
@@ -228,6 +245,34 @@ const admitNoticeWorker = Effect.gen(function* () {
   };
   return { attempt, lease };
 });
+
+it.effect("does not issue a remote accept when the conversation is locked after admission", () =>
+  Effect.gen(function* () {
+    const { attempt } = yield* admitNoticeWorker;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_work_location_policies SET locked = 1, version = 2,
+      environment_id = 'local', canonical_cwd = '/locked' WHERE conversation_id = ${origin.conversationId}`;
+    const blocked = yield* admitRemoteStartWorker({
+      actor: { kind: "bot", caller, runId: RunId.make("next-worker") },
+      payload,
+      origin,
+      responsibleBotId: botId,
+    }).pipe(Effect.flip);
+    assert.equal(blocked._tag, "permission_denied");
+    yield* driveRemoteAttempt(attempt.attemptId).pipe(
+      Effect.provideService(RemoteWorkerPeer, {
+        accept: () => Effect.die("locked worker dispatched"),
+        status: () => Effect.die("no prior dispatch"),
+        stop: () => Effect.die("no prior dispatch"),
+        inspect: () => Effect.die("unexpected inspection"),
+      }),
+    );
+    assert.equal((yield* readWorkAttemptInTx(attempt.attemptId))?.phase, "accepted");
+  }).pipe(
+    Effect.provideService(RemoteDispatchCapability, remoteExecution),
+    Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+  ),
+);
 
 it.effect.each(["denied", "unavailable"] as const)(
   "keeps an unknown dispatch unresolved when stop returns %s after revocation",
@@ -883,138 +928,205 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
   ),
 );
 
-it.effect("keeps an automation remote worker from waking Main", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* registerHost;
-    yield* grantHost(projectId);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      INSERT INTO exodus_observation_subscriptions (
-        subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-        owner_kind, owner_id, status, version, created_at, updated_at
-      ) VALUES (
-        'sub-remote', 'webhook', 'hook:remote', 'user:remote', 'all', 'user_private', 'user',
-        'active', 1, ${t1}, ${t1}
-      )
-    `;
-    yield* sql`
-      INSERT INTO exodus_observation_rules (
-        rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind, action_json,
-        status, version, created_at, updated_at
-      ) VALUES (
-        'rule-remote', 'sub-remote', 'bot_worker', ${botId}, 'user',
-        ${JSON.stringify({
-          schemaVersion: 1,
-          executorKind: "bot_worker",
-          subject: "Remote report",
-          params: {},
-          toolIds: [],
-          audience: { kind: "bot_private", botId },
-        })},
-        'active', 1, ${t1}, ${t1}
-      )
-    `;
-    yield* sql`
-      INSERT INTO exodus_observation_deliveries (
-        delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
-        event_ids_json, source_refs_json, status, created_at, updated_at
-      ) VALUES (
-        'del-remote', 'sub-remote', 'rule-remote', 1, 'worker_execution', 'del-remote',
-        '[]', '[]', 'admitted', ${t1}, ${t1}
-      )
-    `;
-    const deliveryId = ObservationDeliveryId.make("del-remote");
-    const automationOrigin = {
-      conversationId: null,
-      bindingId: null,
-      messageId: null,
-      initiator: { kind: "automation" as const, deliveryId },
-      audience: { kind: "bot_private" as const, botId },
-    };
-    const admitted = yield* admitRemoteStartWorker({
-      actor: { kind: "automation", deliveryId, authorize: () => Effect.die("unused") },
-      payload: { ...payload, origin: automationOrigin },
-      origin: automationOrigin,
-      responsibleBotId: botId,
-    });
-    if (!("attempt" in admitted.value)) return yield* Effect.die("automation was not admitted");
-    assert.equal(admitted.value.attempt.completionWake, "never");
-    const remoteFile = `/tmp/exodus-be13-remote-${process.pid}-auto.sqlite`;
-    const remoteLayer = NodeSqliteClient.layer({ filename: remoteFile });
-    yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
-    const receipts = new Map<string, ExecutorReceipt>();
-    const executor: RemoteWorkerExecutorShape = {
-      accept: (input) =>
-        Effect.sync(() => {
-          const receipt = runningReceipt(input.receiptKey);
-          receipts.set(input.receiptKey, receipt);
-          return receipt;
-        }),
-      read: (key) => Effect.sync(() => receipts.get(key) ?? null),
-      stop: () => Effect.fail("unknown" as const),
-    };
-    const runRemote = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provideService(RemoteWorkerExecutor, executor),
-        Effect.provide(remoteLayer),
+it.live.each(["completed", "cancelled"] as const)(
+  "reconciles a lost paired MCP accept once and keeps Main asleep when %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      yield* seed;
+      // Real pairing and MCP transport, with a controlled executor in place of Pi.
+      const starts: string[] = [];
+      const stops: string[] = [];
+      const receipts = new Map<string, ExecutorReceipt>();
+      const executor: RemoteWorkerExecutorShape = {
+        accept: (input) =>
+          Effect.sync(() => {
+            starts.push(input.receiptKey);
+            const receipt = runningReceipt(input.receiptKey);
+            receipts.set(input.receiptKey, receipt);
+            return receipt;
+          }),
+        read: (key) => Effect.sync(() => receipts.get(key) ?? null),
+        stop: (key) =>
+          Effect.gen(function* () {
+            stops.push(key);
+            const current = receipts.get(key);
+            if (!current) return yield* Effect.fail("unknown" as const);
+            const cancelled: ExecutorReceipt = { ...current, phase: "cancelled" };
+            receipts.set(key, cancelled);
+            return cancelled;
+          }),
+      };
+      const receiver = yield* servePeer(
+        descriptorOf(environmentId, "Worker"),
+        toolkitRegistration(RemoteHostToolkit, RemoteHostHandlers.layer).pipe(
+          Layer.provide(Layer.mock(ThreadManagementService)({})),
+          Layer.provide(SourceAuthorization.layer),
+          Layer.provide(Layer.succeed(RemoteWorkerExecutor, executor)),
+        ),
       );
-    const receiptKey = admitted.value.attempt.dispatchReceiptKey;
-    if (receiptKey === null || receiptKey === undefined)
-      return yield* Effect.die("missing receipt");
-    const peer: RemoteWorkerPeerShape = {
-      accept: (_environmentId, input) =>
-        runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(
-          Effect.mapError(() => "unreachable" as const),
+      yield* linkTo(yield* PeerLinks, receiver, "full-access");
+      const sql = yield* SqlClient.SqlClient;
+      assert.notEqual(sql, receiver.sql);
+      const [session] = yield* receiver.linkedSessions;
+      if (!session) return yield* Effect.die("missing paired session");
+      yield* seedReceivingProject.pipe(
+        Effect.andThen(
+          insertReceivingGrant({
+            sessionId: session.sessionId,
+            projectId,
+            capabilities: '["read","dispatch"]',
+          }),
         ),
-      status: (_environmentId, key) =>
-        runRemote(readRemoteWorkerLease(key, peerA)).pipe(
-          Effect.mapError(() => "unreachable" as const),
-        ),
-      stop: (_environmentId, key) =>
-        runRemote(stopRemoteWorkerLease(key, t1, peerA)).pipe(
-          Effect.mapError(() => "unreachable" as const),
-        ),
-      inspect: () => Effect.succeed({ text: "" }),
-    };
-    yield* driveRemoteAttempt(admitted.value.attempt.attemptId).pipe(
-      Effect.provideService(RemoteWorkerPeer, peer),
-    );
-    receipts.set(receiptKey, {
-      ...runningReceipt(receiptKey),
-      phase: "completed",
-      resultText: "Quiet conclusion",
-      returns: [{ returnId: "quiet", kind: "question", audience: "bot", prompt: "Which file?" }],
-      usage: { inputTokens: 3, outputTokens: 4, costUnits: null },
-    });
-    yield* driveRemoteAttempt(admitted.value.attempt.attemptId).pipe(
-      Effect.provideService(RemoteWorkerPeer, peer),
+        Effect.provideService(SqlClient.SqlClient, receiver.sql),
+      );
+      yield* grantHost(projectId);
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (
+          'sub-remote', 'webhook', 'hook:remote', 'user:remote', 'all', 'user_private', 'user',
+          'active', 1, ${t1}, ${t1}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_rules (
+          rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind, action_json,
+          status, version, created_at, updated_at
+        ) VALUES (
+          'rule-remote', 'sub-remote', 'bot_worker', ${botId}, 'user',
+          ${JSON.stringify({
+            schemaVersion: 1,
+            executorKind: "bot_worker",
+            subject: "Remote report",
+            params: {},
+            toolIds: [],
+            audience: { kind: "bot_private", botId },
+          })},
+          'active', 1, ${t1}, ${t1}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_deliveries (
+          delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
+          event_ids_json, source_refs_json, status, created_at, updated_at
+        ) VALUES (
+          'del-remote', 'sub-remote', 'rule-remote', 1, 'worker_execution', 'del-remote',
+          '[]', '[]', 'admitted', ${t1}, ${t1}
+        )
+      `;
+      const deliveryId = ObservationDeliveryId.make("del-remote");
+      const automationOrigin = {
+        conversationId: null,
+        bindingId: null,
+        messageId: null,
+        initiator: { kind: "automation" as const, deliveryId },
+        audience: { kind: "bot_private" as const, botId },
+      };
+      const admitted = yield* admitRemoteStartWorker({
+        actor: { kind: "automation", deliveryId, authorize: () => Effect.die("unused") },
+        payload: { ...payload, origin: automationOrigin },
+        origin: automationOrigin,
+        responsibleBotId: botId,
+      });
+      if (!("attempt" in admitted.value)) return yield* Effect.die("automation was not admitted");
+      assert.equal(admitted.value.attempt.completionWake, "never");
+      const { attemptId, dispatchReceiptKey: receiptKey } = admitted.value.attempt;
+      if (!receiptKey) return yield* Effect.die("missing receipt");
+      const peer = yield* RemoteWorkerPeer;
+      let dropped = false;
+      // Drop only the first successful response, after the receiver committed its lease.
+      yield* driveRemoteAttempt(attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, {
+          ...peer,
+          accept: (id, input) =>
+            Effect.gen(function* () {
+              const response = yield* peer.accept(id, input).pipe(Effect.orDie);
+              assert.equal(response.phase, "running");
+              dropped = true;
+              return yield* Effect.fail("unreachable" as const);
+            }),
+        }),
+      );
+      assert.isTrue(dropped);
+      assert.deepEqual(starts, [receiptKey]);
+      assert.equal((yield* readWorkAttemptInTx(attemptId))?.phase, "dispatch_unknown");
+      const leases = yield* receiver.sql<{ readonly completion_wake: string }>`
+        SELECT completion_wake FROM exodus_remote_worker_leases WHERE receipt_key = ${receiptKey}
+      `;
+      assert.deepEqual(
+        leases.map((row) => row.completion_wake),
+        ["never"],
+      );
+      assert.isTrue(yield* reconcileRemoteWorkers());
+      assert.equal((yield* readWorkAttemptInTx(attemptId))?.phase, "result_pending");
+      assert.deepEqual(starts, [receiptKey]);
+      if (outcome === "cancelled") {
+        yield* sql`
+          UPDATE exodus_bot_host_grants SET status = 'revoked', revoked_at = ${t1}, revision = 2
+          WHERE bot_id = ${botId} AND environment_id = ${environmentId}
+        `;
+      } else {
+        receipts.set(receiptKey, {
+          ...runningReceipt(receiptKey),
+          phase: "completed",
+          resultText: "Quiet conclusion",
+          diffRef: "diff:quiet",
+          returns: [
+            { returnId: "quiet", kind: "question", audience: "bot", prompt: "Which file?" },
+            { returnId: "approve", kind: "approval", audience: "bot", prompt: "Allow write?" },
+          ],
+          usage: { inputTokens: 3, outputTokens: 4, costUnits: null },
+        });
+      }
+      assert.isFalse(yield* reconcileRemoteWorkers());
+      assert.isFalse(yield* reconcileRemoteWorkers());
+      assert.deepEqual(starts, [receiptKey]);
+      assert.deepEqual(stops, outcome === "cancelled" ? [receiptKey] : []);
+      const settled = yield* readWorkAttemptInTx(attemptId);
+      assert.equal(settled?.terminalOutcome, outcome);
+      const returned = yield* sql<{ readonly kind: string; readonly audience: string }>`
+        SELECT kind, audience FROM exodus_remote_worker_returns
+        WHERE attempt_id = ${attemptId} ORDER BY kind
+      `;
+      assert.deepEqual(
+        returned.map((row) => [row.kind, row.audience]),
+        outcome === "cancelled"
+          ? []
+          : [
+              ["approval", "user"],
+              ["question", "user"],
+            ],
+      );
+      const [confirmation] = yield* sql<{ readonly attempt_id: string }>`
+        SELECT attempt_id FROM exodus_work_origin_confirmations
+        WHERE attempt_id = ${attemptId}
+      `;
+      assert.equal(confirmation, undefined);
+      if (outcome === "cancelled") return;
+      assert.equal(settled?.remoteRun?.resultText, "Quiet conclusion");
+      assert.equal(settled?.remoteRun?.diffRef, "diff:quiet");
+      const usage = yield* sql<{
+        readonly input_tokens: number | null;
+        readonly output_tokens: number | null;
+        readonly cost_state: string;
+      }>`
+        SELECT input_tokens, output_tokens, cost_state FROM exodus_usage_cost_ledger
+        WHERE attempt_id = ${attemptId}
+      `;
+      assert.equal(usage.length, 1);
+      assert.equal(usage[0]?.input_tokens, 3);
+      assert.equal(usage[0]?.output_tokens, 4);
+      assert.equal(usage[0]?.cost_state, "unknown");
+    }).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
       Effect.provideService(WorkOriginNoticeWrites, {
         deliver: () => Effect.die("quiet worker woke Main"),
       }),
-    );
-    const [quiet] = yield* sql<{ readonly audience: string }>`
-      SELECT audience FROM exodus_remote_worker_returns WHERE return_id = 'quiet'
-    `;
-    assert.equal(quiet?.audience, "user");
-    const [confirmation] = yield* sql<{ readonly attempt_id: string }>`
-      SELECT attempt_id FROM exodus_work_origin_confirmations
-      WHERE attempt_id = ${admitted.value.attempt.attemptId}
-    `;
-    assert.equal(confirmation, undefined);
-    const [usage] = yield* sql<{
-      readonly input_tokens: number | null;
-      readonly cost_state: string;
-    }>`
-      SELECT input_tokens, cost_state FROM exodus_usage_cost_ledger
-      WHERE attempt_id = ${admitted.value.attempt.attemptId}
-    `;
-    assert.equal(usage?.input_tokens, 3);
-    assert.equal(usage?.cost_state, "unknown");
-  }).pipe(
-    Effect.provideService(RemoteDispatchCapability, remoteExecution),
-    Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
-  ),
+      Effect.provide(layerLinkingEnvironment(descriptorOf("controller", "Controller"))),
+      Effect.scoped,
+      Effect.provide(NodeHttpServer.layerTest),
+    ),
 );
 
 it.effect("reports running only after the executor accepts, and cancels only from a receipt", () =>
@@ -1436,6 +1548,49 @@ const makeClaimExecutor = (
   read: (key) => Effect.succeed(runningReceipt(key)),
   stop: () => Effect.fail("unknown"),
 });
+
+it.effect("an unwired receiver rejects without consuming the receipt key before readiness", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        for (const workspaceStrategy of ["project_root", "worktree", "isolated_scratch"] as const) {
+          const refused = yield* acceptRemoteWorkerLease(
+            { ...claimInput, workspaceStrategy },
+            t1,
+            peerA,
+          ).pipe(Effect.result);
+          assert.equal(refused._tag, "Failure");
+          if (refused._tag === "Failure") assert.equal(refused.failure, "unavailable");
+        }
+        const [claims] = yield* sql<{ readonly count: number }>`
+          SELECT count(*) AS count FROM remote_worker_accept_claims
+        `;
+        const [leases] = yield* sql<{ readonly count: number }>`
+          SELECT count(*) AS count FROM exodus_remote_worker_leases
+        `;
+        assert.equal(claims?.count, 0);
+        assert.equal(leases?.count, 0);
+
+        let dispatches = 0;
+        const executor = makeClaimExecutor((input, scope) =>
+          Effect.gen(function* () {
+            yield* scope.assertCurrent;
+            dispatches += 1;
+            return runningReceipt(input.receiptKey);
+          }),
+        );
+        const receive = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+          Effect.provideService(RemoteWorkerExecutor, executor),
+        );
+        assert.equal((yield* receive).phase, "running");
+        assert.equal((yield* receive).reused, true);
+        assert.equal(dispatches, 1);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect("fences concurrent accepts across SQLite connections and rejects changed replays", () =>
   Effect.scoped(

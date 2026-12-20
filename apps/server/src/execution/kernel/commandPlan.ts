@@ -11,6 +11,7 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 
 import { runtimeResponseMessageId, workerOverrideMessageId } from "../binding/executionDispatch.ts";
 import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
@@ -37,37 +38,11 @@ const runControlTags = [
   "queued-run.cancel",
   "queued-message.promote-to-steer",
 ] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
-const runControlTagSet: ReadonlySet<OrchestrationV2ServerCommand["type"]> = new Set(runControlTags);
-
-export type RunControlCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { type: (typeof runControlTags)[number] }
->;
-
-export function isRunControlCommand(
-  command: OrchestrationV2ServerCommand,
-): command is RunControlCommand {
-  return runControlTagSet.has(command.type);
-}
-
 const runtimeRequestTags = [
   "runtime-request.respond",
   "thread.user-input.dismiss",
   "runtime-request.delivery.fail",
 ] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
-const runtimeRequestTagSet: ReadonlySet<string> = new Set(runtimeRequestTags);
-
-export type RuntimeRequestCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { type: (typeof runtimeRequestTags)[number] }
->;
-
-export function isRuntimeRequestCommand(
-  command: OrchestrationV2ServerCommand,
-): command is RuntimeRequestCommand {
-  return runtimeRequestTagSet.has(command.type);
-}
-
 // Only these commands use the shared planner. Dedicated writers supply their own plans
 // to the same kernel receipt transaction, without entering this command family.
 const plannedWriteTags = [
@@ -109,7 +84,7 @@ const plannedWriteTags = [
 ] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
 const plannedWriteTagSet: ReadonlySet<string> = new Set(plannedWriteTags);
 
-type PlannedWriteCommand = Extract<
+export type PlannedWriteCommand = Extract<
   OrchestrationV2ServerCommand,
   { type: (typeof plannedWriteTags)[number] }
 >;
@@ -159,6 +134,38 @@ export interface CommandDispatchPlan {
   readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec;
   readonly updateDelegatedCompletionOnlyRunId?: RunId;
 }
+
+export interface CommandDispatchContext {
+  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
+}
+
+/** Per-dispatch accumulator setup; the enclosing dispatch operation owns the span. */
+export const createCommandDispatchContext = Effect.fnUntraced(function* () {
+  const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+  const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
+  return { events, effects } satisfies CommandDispatchContext;
+});
+
+/** Collects accumulated Refs into a plan; the enclosing dispatch operation owns the span. */
+export const finalizeCommandDispatchPlan = Effect.fnUntraced(function* (
+  context: CommandDispatchContext,
+  options?: {
+    readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec | undefined;
+    readonly updateDelegatedCompletionOnlyRunId?: RunId | undefined;
+  },
+) {
+  return {
+    events: yield* Ref.get(context.events),
+    effects: yield* Ref.get(context.effects),
+    ...(options?.cancelUnsettledEffects === undefined
+      ? {}
+      : { cancelUnsettledEffects: options.cancelUnsettledEffects }),
+    ...(options?.updateDelegatedCompletionOnlyRunId === undefined
+      ? {}
+      : { updateDelegatedCompletionOnlyRunId: options.updateDelegatedCompletionOnlyRunId }),
+  } satisfies CommandDispatchPlan;
+});
 
 export interface ExecutionDispatchAttachment {
   readonly snapshotId?: ExecutionSnapshotId | undefined;

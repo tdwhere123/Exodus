@@ -652,7 +652,7 @@ const handleExtensionUiRecord = Effect.fn("PiRuntime.handleExtensionUi")(functio
   yield* emitEvent(ctx, built.event);
 });
 
-const handleCompactionOrRetryRecord = Effect.fn("PiRuntime.handleCompactionOrRetry")(function* (
+const handleCompactionRecord = Effect.fn("PiRuntime.handleCompaction")(function* (
   ctx: PiRuntimeSessionCtx,
   record: PiRpcRecord,
   turn: ActiveTurnState | null,
@@ -687,31 +687,6 @@ const handleCompactionOrRetryRecord = Effect.fn("PiRuntime.handleCompactionOrRet
       yield* settleActiveTurn(ctx, turn, now);
     }
     return;
-  }
-  if (type === "auto_retry_start") {
-    yield* emitEvent(ctx, {
-      type: "retry.updated",
-      ...(turn ? { turnId: turn.turnId } : {}),
-      timestamp: now,
-      status: "scheduled",
-      attempt: Number(record["attempt"] ?? 1),
-      maxAttempts: Number(record["maxAttempts"] ?? 1),
-      delayMs: Number(record["delayMs"] ?? 0),
-      ...(recordString(record, "errorMessage")
-        ? { errorMessage: recordString(record, "errorMessage") }
-        : {}),
-    });
-  } else if (type === "auto_retry_end") {
-    yield* emitEvent(ctx, {
-      type: "retry.updated",
-      ...(turn ? { turnId: turn.turnId } : {}),
-      timestamp: now,
-      status: record["success"] === true ? "succeeded" : "exhausted",
-      attempt: Number(record["attempt"] ?? 1),
-      ...(recordString(record, "finalError")
-        ? { errorMessage: recordString(record, "finalError") }
-        : {}),
-    });
   }
 });
 
@@ -757,23 +732,11 @@ export const dispatchRpcEvent = Effect.fn("PiRuntime.dispatchRpcEvent")(function
     return;
   }
   const turn = ctx.activeTurn;
-  if (
-    type === "compaction_start" ||
-    type === "compaction_end" ||
-    type === "auto_retry_start" ||
-    type === "auto_retry_end"
-  ) {
-    return yield* handleCompactionOrRetryRecord(ctx, record, turn, now);
+  if (type === "compaction_start" || type === "compaction_end") {
+    return yield* handleCompactionRecord(ctx, record, turn, now);
   }
   if (type === "agent_start") {
     if (turn) turn.sawAgentActivity = true;
-    yield* emitEvent(ctx, {
-      type: "turn.started",
-      turnId: turn?.turnId ?? "turn",
-      timestamp: now,
-      ...(ctx.nativeSessionFile ? { nativeSessionId: ctx.nativeSessionFile } : {}),
-      activeModel: ctx.activeModelSlug,
-    });
     return;
   }
   if ((type === "agent_end" && record["willRetry"] !== true) || type === "agent_settled") {

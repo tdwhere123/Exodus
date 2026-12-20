@@ -381,7 +381,6 @@ describe("commands/contextTransferState", () => {
     const session = {
       id: ProviderSessionId.make("session:1"),
       status: "ready",
-      capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
     } as unknown as OrchestrationV2ProviderSession;
     assert.equal(
       sessionsReleasedByFreshContext({ providerSessions: [session] }, ptFresh).length,

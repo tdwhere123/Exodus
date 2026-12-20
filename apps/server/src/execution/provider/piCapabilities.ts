@@ -32,7 +32,6 @@ export function turnScopedSelectionTransition(
 export const PI_PROVIDER_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
   runtimePolicy: { enforcement: "client-boundary" },
   sessions: {
-    supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: true,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: false,

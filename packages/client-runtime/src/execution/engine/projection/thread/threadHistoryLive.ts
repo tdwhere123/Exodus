@@ -48,7 +48,7 @@ export interface ThreadHistoryLiveContext {
   readonly threadId: ThreadIdType;
   readonly supervisor: Context.Service.Shape<typeof EnvironmentSupervisor.EnvironmentSupervisor>;
   readonly cache: Context.Service.Shape<typeof Persistence.EnvironmentCacheStore>;
-  readonly httpClient: Option.Option<HttpClient.HttpClient>;
+  readonly httpClient: HttpClient.HttpClient;
   readonly dpopSigner: Option.Option<
     Context.Service.Shape<typeof ManagedRelay.ManagedRelayDpopSigner>
   >;
@@ -62,13 +62,7 @@ export interface ThreadHistoryLiveContext {
   readonly patchHistoryMeta: (
     patch: (history: ThreadHistoryMeta) => ThreadHistoryMeta,
   ) => Effect.Effect<void>;
-  readonly setThread: (
-    thread: OrchestrationV2ThreadProjection,
-    options?: {
-      readonly resetHistory?: boolean;
-      readonly history?: ThreadHistoryMeta;
-    },
-  ) => Effect.Effect<unknown>;
+  readonly setThread: (thread: OrchestrationV2ThreadProjection) => Effect.Effect<unknown>;
   readonly queuePersist: (snapshot: OrchestrationV2ThreadDetailSnapshot) => Effect.Effect<unknown>;
   readonly getQueuedSnapshot: () => OrchestrationV2ThreadDetailSnapshot | undefined;
 }
@@ -154,8 +148,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
     const runLoad = Effect.gen(function* () {
       while (true) {
         const preparedOption = yield* SubscriptionRef.get(supervisor.prepared);
-        if (Option.isNone(preparedOption) || Option.isNone(httpClient))
-          return yield* failLoad("Environment is not connected.");
+        if (Option.isNone(preparedOption)) return yield* failLoad("Environment is not connected.");
         const views =
           workAnchorId !== undefined
             ? ["work" as const]
@@ -172,7 +165,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
             view,
             signer: dpopSigner,
             remoteAuthorization,
-          }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient.value), Effect.result);
+          }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
           if (Result.isFailure(pageResult))
             return yield* failLoad(formatHistoryError(pageResult.failure));
           const page = pageResult.success;

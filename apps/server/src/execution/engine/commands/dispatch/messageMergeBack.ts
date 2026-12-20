@@ -12,7 +12,8 @@ import * as Effect from "effect/Effect";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
+import { emitCommandEvent } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,

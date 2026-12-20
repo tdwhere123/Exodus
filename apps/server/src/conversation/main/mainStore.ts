@@ -13,6 +13,7 @@ import type { DomainProjectionChange } from "@exodus/contracts/protocol/projecti
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { checkWorkLocationSwitchInTx } from "../../workspace/location/workLocationPolicy.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -266,6 +267,7 @@ export const switchMainPointerInTx = Effect.fn("ExodusMainStore.switchPointer")(
 ) {
   const sql = yield* SqlClient.SqlClient;
   const version = decodeVersion((previous?.pointerVersion ?? 0) + 1);
+  yield* checkWorkLocationSwitchInTx(target.conversationId, target.bindingId);
   if (previous === undefined) {
     yield* sql`
       INSERT INTO exodus_current_bindings (

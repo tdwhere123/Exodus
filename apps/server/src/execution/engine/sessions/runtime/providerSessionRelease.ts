@@ -104,10 +104,14 @@ export const makeProviderSessionRelease = ({
     readonly onlyIfIdle?: boolean;
     readonly onlyIfIdleGeneration?: number;
     readonly keepIf?: Effect.Effect<boolean>;
+    readonly onlyRuntime?: ProviderAdapterV2SessionRuntime;
   }): Effect.fn.Return<readonly [Option.Option<LiveSessionEntry>, DateTime.Utc]> {
     const key = sessionKey(input.providerSessionId);
     const candidate = (yield* Ref.get(sessions)).get(key);
-    if (candidate === undefined) {
+    if (
+      candidate === undefined ||
+      (input.onlyRuntime !== undefined && candidate.runtime !== input.onlyRuntime)
+    ) {
       return [Option.none<LiveSessionEntry>(), yield* DateTime.now] as const;
     }
     const remove = (keepRequested: boolean) =>
@@ -193,9 +197,8 @@ export const makeProviderSessionRelease = ({
           Array.from(current.values()).some(
             (other) =>
               other.runtime !== input.excludeRuntime &&
-              (other.attachedThreadIds.has(input.threadId) ||
-                (mcpCredentialId !== undefined &&
-                  other.mcpCredentialIdByThread.get(input.threadId) === mcpCredentialId)),
+              other.threadId === input.threadId &&
+              other.mcpCredentialId === mcpCredentialId,
           );
         return heldElsewhere ? Effect.void : clearMcpSession(input.threadId, mcpCredentialId);
       }),
@@ -210,6 +213,7 @@ export const makeProviderSessionRelease = ({
     readonly onlyIfIdle?: boolean;
     readonly onlyIfIdleGeneration?: number;
     readonly keepIf?: Effect.Effect<boolean>;
+    readonly onlyRuntime?: ProviderAdapterV2SessionRuntime;
     readonly gracefulSubscribers?: boolean;
     readonly eventStreamCause?: Cause.Cause<ProviderAdapterV2Error>;
   }) =>
@@ -220,14 +224,9 @@ export const makeProviderSessionRelease = ({
           onNone: () => Effect.void,
           onSome: (entry) =>
             Effect.gen(function* () {
-              const detachedThread =
-                input.detachedThreadId === undefined
-                  ? {}
-                  : { detachedThreadId: input.detachedThreadId };
               const releasedProviderThreads = yield* readReleasedProviderThreads(recordServices, {
                 entry,
                 reason: input.reason,
-                ...detachedThread,
               });
               if (input.cancelIdleFiber !== false) {
                 yield* cancelIdleFiber(entry.idleFiber);
@@ -261,7 +260,6 @@ export const makeProviderSessionRelease = ({
                 ...(input.detail === undefined ? {} : { detail: input.detail }),
                 releasedProviderThreads,
                 releasedAt,
-                ...detachedThread,
               };
               const recorded = yield* Effect.exit(
                 writeReleaseRecords(recordServices, { ...records, replaced: false }),
@@ -289,18 +287,15 @@ export const makeProviderSessionRelease = ({
           onNone: () => Effect.void,
           onSome: (entry) =>
             // Revoke recorded credentials after process death, except those held by live replacements.
-            Effect.forEach(
-              entry.mcpCredentialIdByThread,
-              ([threadId, mcpCredentialId]) =>
-                revokeUnusedMcpCredential({
-                  threadId,
-                  mcpCredentialId,
+            entry.mcpCredentialId === undefined
+              ? Effect.void
+              : revokeUnusedMcpCredential({
+                  threadId: entry.threadId,
+                  mcpCredentialId: entry.mcpCredentialId,
                   excludeRuntime: entry.runtime,
                 }),
-              { discard: true },
-            ),
         }),
     ).pipe(mapReleaseError(input.providerSessionId, input.reason));
 
-  return { logReleaseFailure, closeScopeWithin, revokeUnusedMcpCredential, releaseEntry };
+  return { logReleaseFailure, closeScopeWithin, releaseEntry };
 };

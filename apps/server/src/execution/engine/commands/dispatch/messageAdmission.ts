@@ -41,7 +41,8 @@ import {
 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
-import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
+import { emitCommandEvent } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,

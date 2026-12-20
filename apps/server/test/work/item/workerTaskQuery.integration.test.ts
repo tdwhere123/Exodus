@@ -1,6 +1,9 @@
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import { workerDelegationCommandId } from "../../../src/protocol/command/DispatchEffect.ts";
+import {
+  workerDelegationCommandId,
+  workerSnapshotId,
+} from "../../../src/protocol/command/DispatchEffect.ts";
 import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
 import { assert, it } from "@effect/vitest";
@@ -12,6 +15,7 @@ import {
   Revision,
   RunId,
   SourceId,
+  TurnItemId,
   WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -19,7 +23,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { layer as reconcilerLayer } from "../../../src/work/attempt/workReconciler.ts";
+import {
+  WorkReconciler,
+  layer as reconcilerLayer,
+} from "../../../src/work/attempt/workReconciler.ts";
 import { makeWorkerTaskQuery } from "../../../src/work/item/workerTaskQuery.ts";
 import {
   createWorkItemWithInitialAttemptInTx,
@@ -43,6 +50,7 @@ import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { mockWorkThreadCommands } from "../../testkit/work/workThreadCommands.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
 const parentRunId = RunId.make("run:task-query-parent");
@@ -255,42 +263,144 @@ it.effect("keeps a finished Run waiting while the Worker still needs a message a
   }).pipe(Effect.provide(layer)),
 );
 
+const seedPublishedResult = Effect.gen(function* () {
+  yield* seed;
+  const sql = yield* SqlClient.SqlClient;
+  const messageId = MessageId.make("published-worker-message");
+  const sourceId = SourceId.make("worker-result:published-worker-message");
+  const revision = Revision.make(1);
+  const text = "Published Worker result";
+  yield* sql`UPDATE exodus_runs SET status = 'completed', completed_at = ${now},
+      payload_json = json_set(payload_json, '$.status', 'completed', '$.completedAt', ${now})
+      WHERE run_id = ${childRunId}`;
+  yield* sql`INSERT INTO exodus_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+      VALUES (${messageId}, ${workerCaller.threadId}, ${childRunId}, 'assistant', 0, ${now}, ${now}, ${JSON.stringify({ text })})`;
+  yield* createFormalSource({
+    sourceId,
+    revision,
+    digest: mainMessageDigest(text),
+    owner: { kind: "restricted_work", workItemId },
+    author: {
+      kind: "worker",
+      attemptId,
+      responsibleBotId: mainCaller.botId,
+      dispatchedByBotId: mainCaller.botId,
+    },
+    locator: { kind: "thread_message", threadId: workerCaller.threadId, messageId },
+    publicationStatus: "committed",
+    createdAt: now,
+  });
+  yield* recordAttemptTerminalInTx({
+    attemptId,
+    outcome: "completed",
+    result: { sourceId, revision },
+    now,
+  });
+  return { messageId, text };
+});
+
+it.effect(
+  "observes a published Worker result only with its complete stop notice and live authorization",
+  () =>
+    Effect.gen(function* () {
+      const { messageId } = yield* seedPublishedResult;
+      yield* Effect.gen(function* () {
+        const query = yield* makeWorkerTaskQuery;
+        const credential = scope.thread;
+        const empty = yield* query.observeReadPage({
+          threadId: workerCaller.threadId,
+          messageIds: new Set(),
+          itemIds: new Set(),
+          credential,
+        });
+        assert.isTrue(empty.owned);
+        assert.deepEqual(empty.acknowledged, []);
+        const before = yield* listWorkDeliveriesForItemInTx(workItemId);
+        assert.isTrue(before.every((delivery) => delivery.observedByRunId === null));
+        const page = {
+          threadId: workerCaller.threadId,
+          messageIds: new Set([messageId]),
+          itemIds: new Set<TurnItemId>(),
+          credential,
+        };
+        const sql = yield* SqlClient.SqlClient;
+        const stopId = derive.runSignalTurnItem({ runId: childRunId, signal: "interrupt-result" });
+        yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES (${stopId}, ${workerCaller.threadId}, ${JSON.stringify({
+            id: stopId,
+            runId: childRunId,
+            ordinal: 1,
+            type: "run_interrupt_result",
+            status: "completed",
+            updatedAt: now,
+          })})`;
+        assert.deepEqual((yield* query.observeReadPage(page)).acknowledged, []);
+        assert.deepEqual(yield* listWorkDeliveriesForItemInTx(workItemId), before);
+        page.itemIds.add(stopId);
+        assert.deepEqual((yield* query.observeReadPage(page)).acknowledged, [taskId]);
+        const observed = yield* listWorkDeliveriesForItemInTx(workItemId);
+        assert.equal(
+          observed.find((delivery) => delivery.kind === "result_published")?.observedByRunId,
+          parentRunId,
+        );
+        yield* query.observeReadPage(page);
+        assert.deepEqual(yield* listWorkDeliveriesForItemInTx(workItemId), observed);
+        yield* revokeProject("revoke-page-query");
+        assert.deepEqual((yield* query.observeReadPage(page)).acknowledged, []);
+        assert.deepEqual(yield* listWorkDeliveriesForItemInTx(workItemId), observed);
+      }).pipe(Effect.provide(workLayer));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "does not acknowledge a non-waking Worker or reconstruct a missing Attempt from legacy cards",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPublishedResult;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_work_attempts SET completion_wake = 'never' WHERE attempt_id = ${attemptId}`;
+      yield* Effect.gen(function* () {
+        const query = yield* makeWorkerTaskQuery;
+        const acknowledgements: string[] = [];
+        const status = makeStatus(query, acknowledgements);
+        assert.equal((yield* status.taskStatus(scope, taskId)).status, "completed");
+        assert.deepEqual(acknowledgements, []);
+        const missing = derive.delegatedTaskNode({
+          commandId: workerDelegationCommandId(workerSnapshotId("missing-worker")),
+        });
+        assert.equal(
+          (yield* status.taskStatus(scope, missing).pipe(Effect.flip)).code,
+          "task_not_found",
+        );
+      }).pipe(Effect.provide(workLayer));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("denies observation after the published Attempt loses current ownership", () =>
+  Effect.gen(function* () {
+    yield* seedPublishedResult;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_work_items SET current_attempt_id = NULL WHERE work_item_id = ${workItemId}`;
+    const before = yield* listWorkDeliveriesForItemInTx(workItemId);
+    yield* Effect.gen(function* () {
+      const reconciler = yield* WorkReconciler;
+      const authorization = yield* SourceAuthorization;
+      const observed = yield* reconciler.observe(
+        { taskId, resultRunId: childRunId, credential: scope.thread },
+        authorization,
+      );
+      assert.isNull(observed);
+      assert.deepEqual(yield* listWorkDeliveriesForItemInTx(workItemId), before);
+    }).pipe(Effect.provide(workLayer));
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "reads only the published source for the admitted lineage and rejects a mismatched child delegation",
   () =>
     Effect.gen(function* () {
-      yield* seed;
+      const { text } = yield* seedPublishedResult;
       const sql = yield* SqlClient.SqlClient;
-      const messageId = MessageId.make("published-worker-message");
-      const sourceId = SourceId.make("worker-result:published-worker-message");
-      const revision = Revision.make(1);
-      const text = "Published Worker result";
-      yield* sql`UPDATE exodus_runs SET status = 'completed', completed_at = ${now},
-      payload_json = json_set(payload_json, '$.status', 'completed', '$.completedAt', ${now})
-      WHERE run_id = ${childRunId}`;
-      yield* sql`INSERT INTO exodus_messages (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
-      VALUES (${messageId}, ${workerCaller.threadId}, ${childRunId}, 'assistant', 0, ${now}, ${now}, ${JSON.stringify({ text })})`;
-      yield* createFormalSource({
-        sourceId,
-        revision,
-        digest: mainMessageDigest(text),
-        owner: { kind: "restricted_work", workItemId },
-        author: {
-          kind: "worker",
-          attemptId,
-          responsibleBotId: mainCaller.botId,
-          dispatchedByBotId: mainCaller.botId,
-        },
-        locator: { kind: "thread_message", threadId: workerCaller.threadId, messageId },
-        publicationStatus: "committed",
-        createdAt: now,
-      });
-      yield* recordAttemptTerminalInTx({
-        attemptId,
-        outcome: "completed",
-        result: { sourceId, revision },
-        now,
-      });
       yield* Effect.gen(function* () {
         const query = yield* makeWorkerTaskQuery;
         const acknowledgements: string[] = [];

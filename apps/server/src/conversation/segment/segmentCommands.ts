@@ -48,6 +48,10 @@ import {
   switchMainPointerInTx,
 } from "../main/mainStore.ts";
 import { hasRestartConfirmationInTx, readSegmentProjectInTx } from "./segmentStore.ts";
+import {
+  canonicalLocalWorkLocation,
+  readWorkLocationPolicyInTx,
+} from "../../workspace/location/workLocationPolicy.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -111,6 +115,18 @@ const inspectDecodedSegmentCommand = Effect.fn("SegmentCommands.inspectDecoded")
       ? candidate
       : undefined;
   const existing = unsafe === undefined ? candidate : undefined;
+  const locationPolicy = yield* readWorkLocationPolicyInTx(conversationId);
+  if (locationPolicy.locked === 1) {
+    const cwd = existing?.cwd ?? project?.cwd;
+    // Refuse before scratch provisioning or opening a replacement thread. The pointer write
+    // repeats this check in its transaction, closing races with another window locking it.
+    if (
+      cwd === undefined ||
+      locationPolicy.environmentId !== "local" ||
+      (yield* canonicalLocalWorkLocation(cwd)) !== locationPolicy.canonicalCwd
+    )
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  }
   return { command, current, conversationId, botId, projectId, grant, project, existing, unsafe };
 });
 

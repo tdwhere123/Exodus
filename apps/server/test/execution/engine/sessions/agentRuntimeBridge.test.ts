@@ -277,7 +277,6 @@ describe("AgentRuntimeBridge", () => {
           const timestamp = DateTime.makeUnsafe(
             DateTime.toEpochMillis(runtime.providerSession.updatedAt) + 1,
           );
-          yield* Queue.offer(eventQueue, { type: "turn.started", turnId, timestamp });
           yield* Queue.offer(eventQueue, {
             type: "content.delta",
             turnId,
@@ -386,7 +385,6 @@ describe("AgentRuntimeBridge", () => {
           Effect.scoped(
             Effect.gen(function* () {
               const { runtime, eventQueue, startedTurns, responded } = yield* openBridge();
-              assert.isTrue(runtime.backgroundTasksEndWithProcess);
 
               const adapted: Array<RuntimeSessionEvent> = [];
               const sawPreReq = yield* Deferred.make<void>();
@@ -669,7 +667,6 @@ describe("AgentRuntimeBridge", () => {
             const a = ProviderTurnId.make(startedTurns[0]!.turnId);
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(second))));
             assert.strictEqual(startedTurns.length, 1);
-            yield* Queue.offer(eventQueue, { type: "turn.started", turnId: a, timestamp });
             yield* Queue.offer(eventQueue, {
               type: "turn.settled",
               turnId: a,
@@ -857,10 +854,6 @@ describe("AgentRuntimeBridge", () => {
             assert.deepEqual(
               adapted.flatMap((ev) => (ev.type === "turn.admitted" ? [ev.providerTurnId] : [])),
               [a, a, b],
-            );
-            assert.notInclude(
-              adapted.map((event) => event.type),
-              "turn.started",
             );
             assert.strictEqual(runtime.providerSession.status, "ready");
           }),
@@ -1170,7 +1163,6 @@ describe("AgentRuntimeBridge", () => {
               runOrdinal: 2,
             });
             const b = ProviderTurnId.make(startedTurns[1]!.turnId);
-            yield* Queue.offer(eventQueue, { type: "turn.started", turnId: a, timestamp });
             yield* Queue.offer(eventQueue, {
               type: "content.delta",
               turnId: b,
@@ -1227,10 +1219,6 @@ describe("AgentRuntimeBridge", () => {
               ],
             );
             assert.strictEqual(runtime.providerSession.status, "stopped");
-            assert.notInclude(
-              seen.map((event) => event.type),
-              "turn.started",
-            );
             assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(input))));
             assert.isTrue(
               Exit.isFailure(

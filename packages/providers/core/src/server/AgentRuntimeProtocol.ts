@@ -4,7 +4,6 @@ import type {
   ProviderAuthRespondInput,
   ProviderAuthState,
   ProviderInteractionMode,
-  ProviderOptionDescriptor,
   ProviderSetupError,
   ProviderUserInputAnswers,
   RuntimeMode,
@@ -422,7 +421,7 @@ export interface AgentRuntimeCompleteTextResult {
   readonly tokenUsage?: TurnTokenUsage | undefined;
 }
 
-// 9 Normalized Event Families (zero V2 orchestration types)
+// Runtime observations consumed by the host (zero V2 orchestration types).
 
 export type AgentRuntimeOutcome = "completed" | "interrupted" | "cancelled" | "failed";
 
@@ -441,15 +440,6 @@ export interface AgentRuntimeAskUserQuestion {
 }
 
 export type AgentRuntimeEvent =
-  | {
-      readonly type: "turn.started";
-      readonly turnId: string;
-      readonly timestamp: DateTime.Utc;
-      readonly nativeSessionId?: string | undefined;
-      readonly activeModel?: string | undefined;
-      readonly thinkingLevel?: string | undefined;
-      readonly optionDescriptors?: ReadonlyArray<ProviderOptionDescriptor> | undefined;
-    }
   | {
       readonly type: "content.delta";
       readonly turnId: string;
@@ -545,16 +535,6 @@ export type AgentRuntimeEvent =
       readonly tokensBefore?: number | undefined;
       readonly tokensAfter?: number | undefined;
       readonly firstKeptEntryId?: string | null | undefined;
-      readonly errorMessage?: string | undefined;
-    }
-  | {
-      readonly type: "retry.updated";
-      readonly turnId?: string | undefined;
-      readonly timestamp: DateTime.Utc;
-      readonly status: "scheduled" | "attempt_started" | "succeeded" | "exhausted";
-      readonly attempt: number;
-      readonly maxAttempts?: number | undefined;
-      readonly delayMs?: number | undefined;
       readonly errorMessage?: string | undefined;
     }
   | {

@@ -565,3 +565,29 @@ describe("migration 019 worker dispatch and automation reports", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 });
+
+it.effect(
+  "retires native title notifications without dropping generation work or its receipt",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 2 });
+      yield* sql`INSERT INTO exodus_command_receipts
+      (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
+      VALUES ('rename', 'thread', 'thread', ${now}, 1, 'accepted', 'thread.metadata.update')`;
+      for (const type of ["provider-session.apply-thread-title", "thread-title.generate"]) {
+        yield* sql`INSERT INTO exodus_effect_outbox
+        (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at)
+        VALUES (${type}, 'rename', 'thread', ${type}, '{}', 'pending', ${now}, ${now}, ${now})`;
+      }
+      yield* runMigrations();
+      assert.deepEqual(yield* sql`SELECT effect_type FROM exodus_effect_outbox`, [
+        { effect_type: "thread-title.generate" },
+      ]);
+      assert.deepEqual(
+        yield* sql`SELECT status FROM exodus_command_receipts WHERE command_id = 'rename'`,
+        [{ status: "accepted" }],
+      );
+      assert.deepEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(sqlite)),
+);

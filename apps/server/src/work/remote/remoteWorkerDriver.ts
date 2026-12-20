@@ -1,3 +1,4 @@
+import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import {
   BindingId,
   BotId,
@@ -313,6 +314,8 @@ const readRemoteWorkerPrompt = Effect.fn("RemoteWorker.readPrompt")(function* (
 export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* (
   input: RemoteWorkerAdmission,
 ) {
+  if (!(yield* allowsAutonomousWorkerInTx(input.origin.conversationId)))
+    return yield* Effect.fail(denied);
   const placement = yield* resolveStartPlacement(input.payload);
   if (!isRemotePlacement(placement)) {
     return yield* Effect.fail(invalidated);
@@ -635,6 +638,11 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
   if (row === undefined || row.status !== "pending") return yield* Effect.fail(invalidated);
   const now = yield* nowIso;
   if (input.decision === "reject") return yield* rejectHostGrantRequest(input.requestId, row, now);
+  const workItemId = WorkItemId.make(row.work_item_id);
+  const existingItem = yield* readWorkItemInTx(workItemId);
+  if (existingItem === undefined) return yield* Effect.fail(unavailable);
+  if (!(yield* allowsAutonomousWorkerInTx(existingItem.origin.conversationId)))
+    return yield* Effect.fail(denied);
   const execution = yield* RemoteDispatchCapability;
   if (!execution.allows(row.environment_id)) return yield* Effect.fail(unavailable);
   const grants = yield* Effect.serviceOption(BotHostGrants);
@@ -655,9 +663,6 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
   const pending = yield* decodePending(row.pending_payload_json).pipe(
     Effect.mapError(() => unavailable),
   );
-  const workItemId = WorkItemId.make(row.work_item_id);
-  const existingItem = yield* readWorkItemInTx(workItemId);
-  if (existingItem === undefined) return yield* Effect.fail(unavailable);
   const wake = completionWakeForInitiator(
     existingItem.origin.initiator.kind === "bot"
       ? "bot"

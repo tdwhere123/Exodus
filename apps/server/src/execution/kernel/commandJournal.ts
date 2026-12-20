@@ -1,5 +1,5 @@
-import type { EventSinkV2Error } from "./commandJournalErrors.ts";
-import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import * as Schema from "effect/Schema";
+import { CommandId, type RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionSnapshotId,
   OrchestrationV2DomainEvent,
@@ -10,6 +10,37 @@ import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { PendingExecutionEffect, ExecutionOutboxShape } from "../outbox/EffectOutbox.ts";
 import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
+
+export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
+  "EventSinkWriteError",
+  {
+    eventCount: Schema.Number,
+    commandId: Schema.optional(CommandId),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `Failed to write ${this.eventCount} orchestration V2 event(s).`;
+  }
+}
+
+export class EventSinkStreamError extends Schema.TaggedError<EventSinkStreamError>()(
+  "EventSinkStreamError",
+  {
+    threadId: Schema.optional(ThreadId),
+    afterSequence: Schema.optional(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.threadId === undefined
+      ? "Failed to stream orchestration V2 events."
+      : `Failed to stream orchestration V2 events for thread ${this.threadId}.`;
+  }
+}
+
+export const EventSinkV2Error = Schema.Union([EventSinkWriteError, EventSinkStreamError]);
+export type EventSinkV2Error = typeof EventSinkV2Error.Type;
 
 // The journal adapter commits events, effects and their receipt on one connection.
 // The kernel decides replay and advancement; the adapter owns atomic persistence.

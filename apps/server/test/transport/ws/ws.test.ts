@@ -225,8 +225,7 @@ import {
 
 const replaySnapshotProbe = (rejectReplay = false) =>
   Layer.mock(ProjectionStoreV2)({
-    getThreadSnapshot: () => Effect.die("snapshot"),
-    getThreadSnapshotWindow: () => Effect.die("unexpected window during replay"),
+    getThreadSnapshotWindow: () => Effect.die("snapshot"),
     getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
     listActiveShellIndex: () => Effect.die("snapshot"),
     readShellSnapshot: () => Effect.die("snapshot"),

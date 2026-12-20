@@ -571,7 +571,6 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             );
             const types = new Set(collected.map((e) => e.type));
             for (const expected of [
-              "turn.started",
               "content.delta",
               "content.completed",
               "tool.started",
@@ -704,10 +703,10 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             const session = yield* driver.openSession(baseOpenInput).pipe(Effect.provide(spawner));
             const settled =
               yield* Deferred.make<Extract<AgentRuntimeEvent, { type: "turn.settled" }>>();
-            const scheduled = yield* Deferred.make<void>();
+            const retryWindow = yield* Deferred.make<void>();
             yield* Stream.runForEach(session.events, (event) => {
-              if (event.type === "retry.updated" && event.status === "scheduled")
-                return Deferred.succeed(scheduled, undefined);
+              if (event.type === "interaction.requested" && event.message === "retry window")
+                return Deferred.succeed(retryWindow, undefined);
               if (event.type === "turn.settled") return Deferred.succeed(settled, event);
               return Effect.void;
             }).pipe(Effect.forkScoped);
@@ -730,7 +729,15 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             });
             yield* harness.pushEvent({ type: "agent_end", willRetry: true });
             yield* harness.pushEvent({ type: "auto_retry_start", attempt: 1, maxAttempts: 1 });
-            yield* Deferred.await(scheduled);
+            // A consumed native notice fences the retry records without exposing
+            // Pi's internal retry bookkeeping as a second host lifecycle.
+            yield* harness.pushEvent({
+              type: "extension_ui_request",
+              method: "notify",
+              notifyType: "info",
+              message: "retry window",
+            });
+            yield* Deferred.await(retryWindow);
             assert.isFalse(yield* Deferred.isDone(settled));
 
             if (outcome === "interrupted") {
@@ -798,7 +805,6 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
           const settled = yield* Deferred.make<void>();
           const sawCompactStart = yield* Deferred.make<void>();
           const sawConfirm = yield* Deferred.make<void>();
-          const sawRetryEnd = yield* Deferred.make<void>();
 
           yield* Stream.runForEach(session.events, (ev) =>
             Effect.sync(() => {
@@ -806,8 +812,6 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               if (ev.type === "compaction.started") Deferred.doneUnsafe(sawCompactStart, Exit.void);
               if (ev.type === "interaction.requested" && ev.requestId === "ui-1")
                 Deferred.doneUnsafe(sawConfirm, Exit.void);
-              if (ev.type === "retry.updated" && ev.status === "exhausted")
-                Deferred.doneUnsafe(sawRetryEnd, Exit.void);
               if (ev.type === "turn.settled") Deferred.doneUnsafe(settled, Exit.void);
             }),
           ).pipe(Effect.forkScoped);
@@ -872,7 +876,6 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             finalError: "aborted",
           });
           yield* Deferred.await(sawConfirm);
-          yield* Deferred.await(sawRetryEnd);
 
           yield* session.respondToInteraction({
             requestId: "ui-1",
@@ -904,8 +907,6 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
           );
           assert.isTrue(events.some((e) => e.type === "compaction.started"));
           assert.isTrue(events.some((e) => e.type === "compaction.completed"));
-          assert.isTrue(events.some((e) => e.type === "retry.updated" && e.status === "scheduled"));
-          assert.isTrue(events.some((e) => e.type === "retry.updated" && e.status === "exhausted"));
           const finalTurn = events.find(
             (e): e is Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }> =>
               e.type === "turn.settled",

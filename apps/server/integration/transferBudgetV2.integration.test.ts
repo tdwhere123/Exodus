@@ -118,10 +118,6 @@ const CLIENT_SHELL_OPT_INS = {
   omitIdleSubagents: "1",
   omitOlderSettled: "1",
 } satisfies Required<Omit<typeof EnvironmentOrchestrationShellSnapshotQuery.Type, "resumeFrom">>;
-const CLIENT_THREAD_SUBSCRIPTION = {
-  acceptBoundedSnapshot: true,
-  acceptDeferredWork: true,
-} satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
 type ShellResumeField = "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities";
 const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
@@ -255,7 +251,6 @@ function subscriptionStream(
   if ("thread" in subscription) {
     const { thread, ...resume } = subscription;
     return client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
-      ...CLIENT_THREAD_SUBSCRIPTION,
       ...resume,
       threadId: thread,
     });

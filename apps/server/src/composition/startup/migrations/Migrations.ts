@@ -18,12 +18,16 @@ import {
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExodusV010 from "./ExodusV010.ts";
+import WorkLocationPolicy from "./WorkLocationPolicy.ts";
+import RetireProviderTitleEffects from "./RetireProviderTitleEffects.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
 export const BUILD_MIGRATION_HEAD = migrationManifest.at(-1)![0];
 const loader = Migrator.fromRecord({
   [releaseMigrationManifest[0].join("_")]: ExodusV010,
+  [releaseMigrationManifest[1].join("_")]: WorkLocationPolicy,
+  [releaseMigrationManifest[2].join("_")]: RetireProviderTitleEffects,
 });
 const migrate = Migrator.make({});
 

@@ -9,7 +9,6 @@ export { PI_PROVIDER_CAPABILITIES as PiProviderCapabilitiesV2 } from "../../../s
 // Non-production profiles exercise session and handoff policies absent from Pi.
 export const CodexProviderCapabilitiesV2 = {
   sessions: {
-    supportsMultipleProviderThreadsPerSession: true,
     supportsModelSwitchInSession: true,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: true,
@@ -51,7 +50,6 @@ export const CodexProviderCapabilitiesV2 = {
 
 export const ClaudeProviderCapabilitiesV2 = {
   sessions: {
-    supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: true,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: false,
@@ -93,7 +91,6 @@ export const ClaudeProviderCapabilitiesV2 = {
 
 export const CursorProviderCapabilitiesV2 = {
   sessions: {
-    supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: true,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: false,
@@ -135,7 +132,6 @@ export const CursorProviderCapabilitiesV2 = {
 
 export const AcpProviderCapabilitiesV2 = {
   sessions: {
-    supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: false,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: false,
@@ -191,12 +187,6 @@ export const GrokProviderCapabilitiesV2 = {
     activeSteeringInterruptsTools: false,
   },
 } satisfies OrchestrationV2ProviderCapabilities;
-
-export function normalizeCodexThreadLoadModelSelection(selection: ModelSelection): ModelSelection {
-  const { options, ...rest } = selection;
-  const loadOptions = options?.filter((option) => option.id !== "reasoningEffort");
-  return { ...rest, ...(loadOptions?.length ? { options: loadOptions } : {}) };
-}
 
 export function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelection): boolean {
   return modelSelectionsEqual(

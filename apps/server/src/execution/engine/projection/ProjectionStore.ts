@@ -461,14 +461,6 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
   >;
-  readonly getThreadSnapshot: (threadId: ThreadId) => Effect.Effect<
-    {
-      readonly schemaVersion: number;
-      readonly snapshotSequence: number;
-      readonly projection: OrchestrationV2ThreadProjection;
-    },
-    ProjectionStoreV2Error
-  >;
   /** Context handoffs come without `history` and `delivery`; no window reader uses them. */
   readonly getThreadSnapshotWindow: (
     threadId: ThreadId,
@@ -622,7 +614,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getLimitRecoveryWakeAt: readOnReader(recoveryQueries.getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(recoveryQueries.getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(checkpointQueries.getUnreadableThreadIds),
-      getThreadSnapshot: readOnReader(threadSnapshots.getThreadSnapshot),
       getThreadSnapshotWindow: readOnReader(threadSnapshots.getThreadSnapshotWindow),
       getTimelinePage: readOnReader(localTimeline.getTimelinePage),
       getThreadHistoryPage: readOnReader(historyWindow.getThreadHistoryPage),

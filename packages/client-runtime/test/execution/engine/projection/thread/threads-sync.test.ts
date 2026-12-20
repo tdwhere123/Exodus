@@ -139,7 +139,6 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   readonly resumeCache?: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]>;
   readonly loadCached?: ReturnType<Persistence.EnvironmentCacheStore["Service"]["loadThread"]>;
   readonly saveThread?: Persistence.EnvironmentCacheStore["Service"]["saveThread"];
-  readonly historyPaging?: "enabled" | "no-http" | "no-controller";
   readonly socketSnapshots?: true;
   readonly initialConfig?: Effect.Effect<object>;
   readonly historyHttpClient?: HttpClient.HttpClient;
@@ -157,7 +156,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const subscriptionCount = yield* SubscriptionRef.make(0);
   const loaderCalls = yield* Ref.make(0);
   const lastSubscribeAfterSequence = yield* Ref.make<number | undefined>(undefined);
-  const lastAcceptBoundedSnapshot = yield* Ref.make<true | undefined>(undefined);
+  const lastSubscriptionKeys = yield* Ref.make<readonly string[]>([]);
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
   const savedThreads = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
   const removedThreads = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
@@ -175,14 +174,11 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
       ),
     );
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: {
-      readonly afterSequence?: number;
-      readonly acceptBoundedSnapshot?: true;
-    }) =>
+    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
       Stream.unwrap(
         Effect.all([
           Ref.set(lastSubscribeAfterSequence, input.afterSequence),
-          Ref.set(lastAcceptBoundedSnapshot, input.acceptBoundedSnapshot),
+          Ref.set(lastSubscriptionKeys, Object.keys(input).sort()),
         ]).pipe(
           Effect.andThen(SubscriptionRef.updateAndGet(subscriptionCount, (count) => count + 1)),
           Effect.map(
@@ -265,7 +261,10 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     clearVcsRefs: () => Effect.void,
     clear: () => Effect.void,
   });
-  let makeThreadState = makeEnvironmentThreadState(THREAD_ID, options?.resumeCache).pipe(
+  const historyController = yield* ThreadHistoryController.ThreadHistoryController.pipe(
+    Effect.provide(ThreadHistoryController.layer),
+  );
+  const threadState = yield* makeEnvironmentThreadState(THREAD_ID, options?.resumeCache).pipe(
     Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
     Effect.provideService(Persistence.EnvironmentCacheStore, cache),
     Effect.provideService(ThreadSnapshotLoader.ThreadSnapshotLoader, snapshotLoader),
@@ -273,25 +272,13 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
       ConnectionWakeups.ConnectionWakeups,
       ConnectionWakeups.ConnectionWakeups.of({ changes: Stream.fromQueue(wakeups) }),
     ),
+    Effect.provideService(
+      HttpClient.HttpClient,
+      options?.historyHttpClient ??
+        HttpClient.make(() => Effect.die("Unexpected history HTTP request")),
+    ),
+    Effect.provideService(ThreadHistoryController.ThreadHistoryController, historyController),
   );
-  if (options?.historyPaging !== "no-http") {
-    makeThreadState = makeThreadState.pipe(
-      Effect.provideService(
-        HttpClient.HttpClient,
-        options?.historyHttpClient ??
-          HttpClient.make(() => Effect.die("Unexpected history HTTP request")),
-      ),
-    );
-  }
-  const historyController = yield* ThreadHistoryController.ThreadHistoryController.pipe(
-    Effect.provide(ThreadHistoryController.layer),
-  );
-  if (options?.historyPaging !== "no-controller") {
-    makeThreadState = makeThreadState.pipe(
-      Effect.provideService(ThreadHistoryController.ThreadHistoryController, historyController),
-    );
-  }
-  const threadState = yield* makeThreadState;
   yield* SubscriptionRef.changes(threadState).pipe(
     Stream.runForEach((state) =>
       Ref.set(latest, state).pipe(Effect.andThen(Queue.offer(observed, state))),
@@ -313,7 +300,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     subscriptionCount,
     loaderCalls,
     lastSubscribeAfterSequence,
-    lastAcceptBoundedSnapshot,
+    lastSubscriptionKeys,
     supervisorState,
     supervisorSession,
     savedThreads,
@@ -529,8 +516,12 @@ describe("EnvironmentThreads", () => {
         ),
         httpSnapshot: {
           _tag: "present",
-          snapshot: { snapshotSequence: CACHED_SNAPSHOT_SEQUENCE, projection: BASE_PROJECTION },
-          history: { historyCursor: "fresh-bounded-cursor", hasMoreHistory: true },
+          snapshot: {
+            snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+            projection: BASE_PROJECTION,
+            historyCursor: "fresh-bounded-cursor",
+            hasMoreHistory: true,
+          },
         },
       });
       const state = yield* awaitThreadState(h.observed, (value) => value.status === "live");
@@ -894,7 +885,6 @@ describe("EnvironmentThreads", () => {
           Stream.filter((count) => count === 1),
           Stream.runHead,
         );
-        expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBe(true);
         expect(yield* Ref.get(harness.loaderCalls)).toBe(before);
 
         yield* Queue.offer(harness.inputs, failure);
@@ -1807,7 +1797,7 @@ describe("EnvironmentThreads", () => {
         latestLocalTurnOrdinal: 47,
       });
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
-      expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBe(true);
+      expect(yield* Ref.get(harness.lastSubscriptionKeys)).toEqual(["threadId"]);
 
       yield* TestClock.adjust("500 millis");
       yield* Effect.yieldNow;
@@ -2044,7 +2034,6 @@ describe("EnvironmentThreads", () => {
         (value) => value.history.historyCursor === "compact-cursor",
       );
       expect(Option.getOrThrow(seeded.data).turnItems).toEqual([...local, retainedRequest]);
-      expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBe(true);
 
       const updated = { ...local[1]!, output: "updated", ordinal: 2 };
       yield* Queue.offer(harness.inputs, {
@@ -2092,8 +2081,9 @@ describe("EnvironmentThreads", () => {
       const harness = yield* makeHarness({
         httpSnapshot: {
           _tag: "present",
-          snapshot: { snapshotSequence: 11, projection: httpProjection },
-          history: {
+          snapshot: {
+            snapshotSequence: 11,
+            projection: httpProjection,
             historyCursor: "opaque-cursor",
             hasMoreHistory: true,
           },
@@ -2118,7 +2108,6 @@ describe("EnvironmentThreads", () => {
         expanded: false,
       });
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(11);
-      expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBe(true);
       expect(Option.getOrThrow(state.data).thread.title).toBe("Live after bounded");
     }),
   );
@@ -2133,7 +2122,6 @@ describe("EnvironmentThreads", () => {
         expanded: false,
       });
       expect(yield* Ref.get(harness.loaderCalls)).toBe(0);
-      expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBeUndefined();
     }),
   );
 
@@ -2151,8 +2139,9 @@ describe("EnvironmentThreads", () => {
               resumeCache,
               httpSnapshot: {
                 _tag: "present",
-                snapshot: { snapshotSequence: 4, projection: BASE_PROJECTION },
-                history: {
+                snapshot: {
+                  snapshotSequence: 4,
+                  projection: BASE_PROJECTION,
                   historyCursor: null,
                   hasMoreHistory: false,
                   latestLocalTurnOrdinal: null,
@@ -2191,7 +2180,7 @@ describe("EnvironmentThreads", () => {
         );
         expect(yield* Ref.get(warm.loaderCalls)).toBe(0);
         expect(yield* Ref.get(warm.lastSubscribeAfterSequence)).toBe(5);
-        expect(yield* Ref.get(warm.lastAcceptBoundedSnapshot)).toBe(true);
+        expect(yield* Ref.get(warm.lastSubscriptionKeys)).toEqual(["afterSequence", "threadId"]);
       }),
   );
 
@@ -2257,9 +2246,6 @@ describe("EnvironmentThreads", () => {
               ...BASE_PROJECTION,
               thread: { ...BASE_PROJECTION.thread, title: "Watermark seed" },
             },
-            latestLocalTurnOrdinal: 15,
-          },
-          history: {
             historyCursor: "wm-cursor",
             hasMoreHistory: true,
             latestLocalTurnOrdinal: 15,
@@ -2507,7 +2493,7 @@ describe("EnvironmentThreads", () => {
       }),
   );
 
-  it.effect("reloads the full snapshot after a resumed replay hits a defect", () =>
+  it.effect("reloads the snapshot after a resumed replay hits a defect", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ cached: BASE_PROJECTION, completionMarker: true });
       const awaitSubscriptions = (count: number) =>

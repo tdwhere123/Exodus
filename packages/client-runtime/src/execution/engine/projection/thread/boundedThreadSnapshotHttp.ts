@@ -83,18 +83,9 @@ export const layer: Layer.Layer<
           signer,
           remoteAuthorization,
         }).pipe(
-          Effect.map((bounded): ThreadSnapshotLoader.ThreadSnapshotLoadResult => ({
+          Effect.map((snapshot): ThreadSnapshotLoader.ThreadSnapshotLoadResult => ({
             _tag: "present",
-            snapshot: {
-              snapshotSequence: bounded.snapshotSequence,
-              projection: bounded.projection,
-              latestLocalTurnOrdinal: bounded.latestLocalTurnOrdinal,
-            },
-            history: {
-              historyCursor: bounded.historyCursor,
-              hasMoreHistory: bounded.hasMoreHistory,
-              latestLocalTurnOrdinal: bounded.latestLocalTurnOrdinal,
-            },
+            snapshot,
           })),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.catchTags({

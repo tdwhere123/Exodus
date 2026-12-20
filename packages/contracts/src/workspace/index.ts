@@ -1,4 +1,9 @@
 export {
+  WorkLocationAction,
+  WorkLocationTarget,
+  WorkLocationRequest,
+} from "./project/workLocation.ts";
+export {
   DeviceEasAccount,
   DeviceEasAccountError,
   DeviceEasAccountInput,

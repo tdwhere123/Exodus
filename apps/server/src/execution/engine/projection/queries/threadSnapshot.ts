@@ -269,27 +269,6 @@ export function makeThreadSnapshotQueries(deps: {
       Effect.mapError(controlReadError(threadId)),
     );
 
-  const getThreadSnapshot = (threadId: ThreadId) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const projection = yield* getThreadProjection(threadId);
-          const rows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-            SELECT MAX(sequence) AS snapshot_sequence
-            FROM exodus_domain_events
-            WHERE application_event_version = 2
-              AND aggregate_kind = 'thread'
-              AND stream_id = ${threadId}
-          `;
-          return {
-            schemaVersion,
-            snapshotSequence: rows[0]?.snapshot_sequence ?? 0,
-            projection,
-          };
-        }),
-      )
-      .pipe(Effect.mapError(snapshotReadError(threadId)));
-
   const getThreadSnapshotWindow = (
     threadId: ThreadId,
     options: RetainedWindowOptions & { readonly anchorThreadId?: ThreadId | undefined },
@@ -405,7 +384,6 @@ export function makeThreadSnapshotQueries(deps: {
     getThreadProjection,
     getThreadTranscript,
     getThreadRecords,
-    getThreadSnapshot,
     getThreadSnapshotWindow,
     getPullRequestSnapshot,
   } as const;

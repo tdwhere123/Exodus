@@ -1,7 +1,14 @@
 import { OrchestrationV2RunJson } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
+import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subagentProjection";
 import { workerDelegationCommandId } from "../../protocol/command/DispatchEffect.ts";
-import type { NodeId, RunId } from "@exodus/contracts/protocol/identity";
+import type {
+  MessageId,
+  NodeId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -116,9 +123,9 @@ export const makeWorkerTaskQuery = Effect.gen(function* () {
       const [result] =
         published?.result == null || admission.runId === null
           ? []
-          : yield* sql<{ runId: RunId }>`
+          : yield* sql<{ runId: RunId; messageId: MessageId }>`
         ${workerRunLineage(sql, attempt.childThreadId, { snapshotId: attempt.executionSnapshotId, runId: admission.runId })}
-        SELECT message.run_id AS runId FROM exodus_source_refs source
+        SELECT message.run_id AS runId, message.message_id AS messageId FROM exodus_source_refs source
         JOIN exodus_messages message ON source.native_id = message.message_id
           AND source.native_scope_id = message.thread_id
         JOIN owned ON owned.run_id = message.run_id
@@ -134,6 +141,7 @@ export const makeWorkerTaskQuery = Effect.gen(function* () {
         hasPendingQuestion: runs[0]?.pending === 1,
         notice,
         resultRunId: result?.runId,
+        resultMessageId: result?.messageId,
       } as const;
     },
     Effect.provideService(SqlClient.SqlClient, sql),
@@ -171,9 +179,58 @@ export const makeWorkerTaskQuery = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new Error("Unable to read product Worker task", { cause })),
   );
-  const observePage = (taskId: NodeId, resultRunId: RunId, credential: Credential) =>
-    reconciler.observe({ taskId, resultRunId, credential }, authorization);
-  return { read, observePage };
+  const observeReadPage = Effect.fn("WorkerTaskQuery.observeReadPage")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly messageIds: ReadonlySet<MessageId>;
+      readonly itemIds: ReadonlySet<TurnItemId>;
+      readonly credential: Credential;
+    }) {
+      const attempts = yield* sql<{ taskId: NodeId | null }>`
+        SELECT attempt.delegated_task_id AS taskId FROM exodus_work_attempts attempt
+        JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+          AND work.work_item_id = attempt.work_item_id
+        WHERE attempt.child_thread_id = ${input.threadId} AND attempt.target_environment_id = 'local'
+      `;
+      const acknowledged: NodeId[] = [];
+      for (const { taskId } of attempts) {
+        if (taskId === null) continue;
+        const identity = yield* readIdentity(taskId, input.credential);
+        if (
+          identity.kind !== "worker" ||
+          identity.resultRunId === undefined ||
+          identity.resultMessageId === undefined ||
+          !input.messageIds.has(identity.resultMessageId)
+        )
+          continue;
+        // Reading the assistant text alone does not observe a provider stop reason.
+        const stopIds = [
+          derive.runSignalTurnItem({
+            runId: identity.resultRunId,
+            signal: PROVIDER_STOP_REASON_SIGNAL,
+          }),
+          derive.runSignalTurnItem({ runId: identity.resultRunId, signal: "interrupt-result" }),
+        ];
+        const notices = yield* sql<{ id: TurnItemId }>`
+          SELECT turn_item_id AS id FROM exodus_timeline_items
+          WHERE thread_id = ${input.threadId} AND turn_item_id IN ${sql.in(stopIds)}
+            AND type IN ('system_notice', 'run_interrupt_result')
+        `;
+        if (notices.some((notice) => !input.itemIds.has(notice.id))) continue;
+        const observed = yield* reconciler.observe(
+          { taskId, resultRunId: identity.resultRunId, credential: input.credential },
+          authorization,
+        );
+        if (observed !== null && identity.attempt.completionWake !== "never") {
+          acknowledged.push(taskId);
+        }
+      }
+      return { owned: attempts.length > 0, acknowledged };
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError((cause) => new Error("Unable to observe product Worker page", { cause })),
+  );
+  return { read, observeReadPage };
 });
 
 export type WorkerTaskView = Extract<

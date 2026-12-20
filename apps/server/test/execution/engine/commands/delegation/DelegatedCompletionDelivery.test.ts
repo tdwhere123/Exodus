@@ -5594,13 +5594,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
                 status: "ready",
                 cwd: "/repo",
                 model: modelSelection.model,
-                capabilities: {
-                  ...PiProviderCapabilitiesV2,
-                  sessions: {
-                    ...PiProviderCapabilitiesV2.sessions,
-                    supportsMultipleProviderThreadsPerSession: false,
-                  },
-                },
+                capabilities: PiProviderCapabilitiesV2,
                 createdAt: now,
                 updatedAt: now,
                 lastError: null,

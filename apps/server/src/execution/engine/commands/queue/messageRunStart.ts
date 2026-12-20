@@ -23,11 +23,8 @@ import { prepareRootRunScope } from "../../../../workspace/source-control/git/ch
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import {
-  type CommandDispatchContext,
-  emitCommandEvent,
-  type nextTurnItemOrdinalForProjection,
-} from "../router/context.ts";
+import { emitCommandEvent, type nextTurnItemOrdinalForProjection } from "../router/context.ts";
+import type { CommandDispatchContext } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,

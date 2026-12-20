@@ -463,7 +463,7 @@ export function providerThreadPredatesBoundary(
   );
 }
 
-/** A provider that hosts one native thread per session keeps the old conversation alive otherwise. */
+/** Release the active session so a fresh context cannot retain the old conversation. */
 export function sessionsReleasedByFreshContext(
   projection: Pick<OrchestrationV2ThreadProjection, "providerSessions">,
   activeProviderThread: OrchestrationV2ProviderThread | undefined,
@@ -471,10 +471,7 @@ export function sessionsReleasedByFreshContext(
   const sessionId = activeProviderThread?.providerSessionId ?? null;
   return projection.providerSessions.filter(
     (session) =>
-      session.id === sessionId &&
-      session.status !== "stopped" &&
-      session.status !== "error" &&
-      !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession,
+      session.id === sessionId && session.status !== "stopped" && session.status !== "error",
   );
 }
 

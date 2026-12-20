@@ -18,7 +18,6 @@ const adapter = {
       runtimePolicy: { enforcement: "client-boundary" },
       turns: { supportsQueuedMessages: true },
       sessions: {
-        supportsMultipleProviderThreadsPerSession: false,
         supportsModelSwitchInSession: true,
         supportsProviderSwitchingViaHandoff: true,
         supportsRuntimeModeSwitchInSession: false,

@@ -675,6 +675,64 @@ it.effect("reopens an interrupted edit and protects external changes from stale 
   ),
 );
 
+it.effect("recovers a whole-version undo without letting an older editor overwrite it", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const contents = "first\r\nsecond\r\n";
+    const saved = yield* workbenchDocuments({ ...draft, contents });
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const { documentId } = saved.document;
+    // Ensure distinct generations even on filesystems with coarse timestamps.
+    yield* fs.utimes(file, 1, 1);
+    const original = yield* workbenchDocuments({ action: "read", documentId });
+    if (original.kind !== "read") return yield* Effect.die(original);
+    const edit = {
+      action: "edit",
+      documentId,
+      contents: "first\nsecond\n",
+      expectedDigest: original.digest,
+      expectedMtimeNs: original.mtimeNs,
+    } as const;
+    const changed = yield* workbenchDocuments(edit);
+    if (changed.kind !== "saved") return yield* Effect.die(changed);
+    const undo = {
+      action: "undo",
+      documentId,
+      beforeDigest: original.digest,
+      afterDigest: changed.digest,
+      expectedDigest: changed.digest,
+      expectedMtimeNs: changed.mtimeNs,
+      protectedLines: [],
+      mode: { kind: "commit", editor: "clean" },
+    } as const;
+    expect(
+      yield* workbenchDocuments({ ...undo, mode: { kind: "preview", draft: edit.contents } }),
+    ).toEqual({ kind: "preview", contents, conflicts: [] });
+    yield* sql`CREATE TEMP TRIGGER interrupt_undo BEFORE UPDATE ON main.exodus_workbench_documents
+      WHEN NEW.pending_digest IS NULL BEGIN SELECT RAISE(ABORT,'interrupted'); END`;
+    expect(yield* workbenchDocuments(undo)).toEqual({ kind: "failed" });
+    expect(yield* fs.readFileString(file)).toBe(contents);
+    yield* sql`DROP TRIGGER interrupt_undo`;
+    const restored = yield* workbenchDocuments({ action: "read", documentId });
+    if (restored.kind !== "read") return yield* Effect.die(restored);
+    expect(restored.digest).toBe(original.digest);
+    expect(restored.document).not.toHaveProperty("recoveryRequired");
+    expect(yield* workbenchDocuments(undo)).toEqual({
+      kind: "revised",
+      beforeDigest: changed.digest,
+      digest: original.digest,
+      mtimeNs: restored.mtimeNs,
+      conflicts: [],
+    });
+    expect(yield* workbenchDocuments(edit)).toEqual({ kind: "conflict" });
+    expect(
+      yield* workbenchDocuments({ action: "version", documentId, digest: changed.digest }),
+    ).toEqual({ kind: "version", digest: changed.digest, contents: edit.contents });
+    expect(yield* fs.readFileString(file)).toBe(contents);
+  }).pipe(Effect.provide(runtime())),
+);
+
 it.effect("keeps a durable revision intent and reconciles the exact on-disk revision", () =>
   Effect.gen(function* () {
     const { fs, file } = yield* setup();

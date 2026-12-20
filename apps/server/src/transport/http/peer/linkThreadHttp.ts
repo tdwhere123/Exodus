@@ -103,7 +103,6 @@ const streamRoute = HttpRouter.add(
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     const items = yield* subscribeOrchestrationV2Thread({
       threadId: admitted.threadId,
-      acceptBoundedSnapshot: true,
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(

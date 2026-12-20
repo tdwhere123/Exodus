@@ -1,3 +1,4 @@
+import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import { EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
@@ -31,6 +32,9 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
   now: string,
 ) {
   const changes: DomainProjectionChange[] = [];
+  if (!(yield* allowsAutonomousWorkerInTx(work.origin.conversationId))) {
+    return { value: "The conversation no longer allows autonomous Worker dispatch.", changes };
+  }
   if (work.origin.initiator.kind !== "bot") return { value: undefined, changes };
   const sql = yield* SqlClient.SqlClient;
   const current = yield* readWorkItemInTx(work.workItemId);
