@@ -33,6 +33,12 @@
 
 ## 工作卡
 
+**K6 适配器快照（接续 `5c184388b`）。** 删除适配器的节点、消息和时间线条目三类输入，保留提交后生成的领域事件。运行服务串行消费 Pi 内容、工具和交互，后台工具状态来自成功提交的条目。删除仅为旧快照排队的 `ProviderCommitBatch`、订阅者优先级计数和写入屏障。命令和 Fork 仍使用共享事务、保存点及提交后发布。源码 +255/−1057，测试 +506/−2003。
+
+- 扩大到 `accb1671f` 之后的关联测试时，首轮 1,138 项中 5 项失败。会话未挂接、确认没有调用提供方时允许原队列重试。调用结果未知仍保留待对账。重启用例改以实际动态工具模拟丢失的后台工作。精简说明后工具目录由 68,573 字节降至 68,528 字节，低于原上限 68,543。未用付费模型评估措辞。
+- 两个 Worker 共用唤醒消息的测试直接创建父回合与实际 WorkAttempt。清除额外的旧委派夹具和手工删表步骤，验证暂停时队列中唯一的唤醒消息 ID、两组任务的归属与清空结果。
+- Node 26.13.1、pnpm 12.14.0。本地串行 `VITEST_MAX_WORKERS=2 pnpm check:changed accb1671f --concurrency 1` 初次 1,271/1,272，修正夹具后 53 文件 1,272/1,272。Lint、两项 Knip、结构、类型与 React 编译通过。整条命令因本计划格式退出 1，修正后 `vp fmt --check --no-error-on-unmatched-pattern` 复核 123 文件通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6。
+
 **K6 运行时子线程与 K4 停止（接续 `accb1671f`）。** 运行时不再代建应用线程、发布子任务快照、保持无 Run 的子树，或接收面向原生子任务的停止。删除旧树遍历、失联回收、重启扫描和索引。宿主委派保留自主结算，Pi 进程退出只回收命令与动态工具。带已删除目标字段的中断在读取 Outbox 时拒绝，避免扩大为整回合停止。移动端移除旧停止按钮、子代理计时与脚本开场，保留只读保护、普通委派和工作流分组。
 
 - 源码 +514/−2901，测试与基线 +493/−5642。服务端 `pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 60000` 加本批改动的 23 个测试文件、`test/testkit/provider/PiReplayFixtures.integration.test.ts ReleaseBaseline.test releaseDatabaseFormat`，25 个匹配文件、704 项通过。含真实 SQLite，覆盖宿主委派隔离、中断拒绝、后台命令、审批及重启恢复。
@@ -99,7 +105,7 @@
 - `pnpm --dir packages/client-runtime exec vp test run --maxWorkers 2 threadDetail.test threadWorkflows.test` 56 项通过。服务端 `workerCompletionWake.integration workReconciler.idle WorkerDelegation workerDispatch workerCompletionEvidence ProviderEventIngestor.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test ProviderSessionManager.test ThreadCommandExecutor.test dispatchPlan.test Orchestrator.receipt-race` 11 文件 289 项通过。
 - 合入日志删改后，修复失效的结算函数导入、Worker 旧卡断言、本地解绑与远端拒绝竞态。服务端 `DelegatedCompletionDelivery.test RemoteDelegation.test PeerLinks.test ProviderEventIngestor.test FoundationPersistence.test EffectOutbox.test AttachmentClaims.test CommandReceiptStore.test TurnItemPositionStore.test ReleaseBaseline.test` 初次 273/275，通过订阅提交等待结果入库，并在测试中注入运行时共用的日志服务，复跑 `DelegatedCompletionDelivery.test` 75/75。各批有重叠，不合计。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false`、`pnpm lint`、`pnpm check:structure` 通过。同一最终候选全量验收仍为 NOT_VERIFIED。
 
-**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，已移除线程、回合与原生子代理快照事件，仍有节点、消息和时间线条目事件桥。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
+**本地主区进度。** K1b、K2、K3 和 K8 已集成。K4 已迁移业务写入口、队列和加锁决策，仍有旧命令规划和执行器。K5 的本地 Worker 已接入持久结果、通知与查询，仍有远端委派和子任务投影。K6 的会话桥不再构造时间线条目，已移除线程、回合、原生子代理、节点、消息和条目快照输入。宿主内部会话转换及旧领域记录仍需迁移。K7 的消息索引、快照装配和 Main、Fork、Room 队列已迁移，消息和审批等读取仍需旧线程流。K9 的目录删除及 S01–S37 重验尚未完成。
 
 `c7f6affd5` 复跑记录。Node 26.13.1、pnpm 12.14.0，远端构建机离线，本机串行执行。`pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 通过 37/37，`pnpm lint` 通过并有 16 条警告。`pnpm check:structure` 通过，7583 个源文件，918 条警告，0 条失效豁免。`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。`pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6/6，仍有包体、CSS 源映射与 Electron 打包警告。该构建上的 [25 项正式 Web 旅程](acceptance.md#本地正式-web-复跑) 全部通过。整包桌面、原生移动端、真实账号与跨机验收为 `NOT_VERIFIED`。
 

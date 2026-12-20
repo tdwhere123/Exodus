@@ -4213,177 +4213,88 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ProviderSessionManagerV2 persists session-scoped requests and recovered commands without a run",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const effect = Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        const projectId = yield* idAllocator.allocate.project({
-          fixtureName: "provider-session-manager-session-request",
-        });
-        const threadId = yield* idAllocator.allocate.thread({
-          fixtureName: "provider-session-manager-session-request",
-          projectId,
-        });
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        const providerThread = makeProviderThread({
-          idAllocator,
-          threadId,
-          providerSessionId,
-          now,
-        });
-
-        const otherThreadId = yield* idAllocator.allocate.thread({
-          fixtureName: "unattached-shell-owner",
-          projectId,
-        });
-        yield* eventSink.write({
-          events: [
-            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
-            yield* makeThreadCreatedEvent({ idAllocator, threadId: otherThreadId, now }),
-          ],
-        });
-        yield* manager.open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-        });
-        const pendingRequest = yield* makePendingRuntimeRequestEvents({
-          idAllocator,
-          threadId,
-          providerSessionId,
-          providerThread,
-          now,
-        });
-        const shellId = "sh_recovered";
-        const command = {
-          id: idAllocator.derive.turnItemFromProviderItem({
-            driver: CODEX_DRIVER,
-            nativeItemId: shellId,
-          }),
-          threadId,
-          runId: null,
-          nodeId: null,
-          providerThreadId: providerThread.id,
-          providerTurnId: null,
-          nativeItemRef: { driver: CODEX_DRIVER, nativeId: shellId, strength: "strong" as const },
-          parentItemId: null,
-          ordinal: 0,
-          status: "running" as const,
-          title: null,
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-          type: "command_execution" as const,
-          input: "echo retained",
-          output: "retained",
-        };
-        const anchored = {
-          ...command,
-          id: idAllocator.derive.turnItemFromProviderItem({
-            driver: CODEX_DRIVER,
-            nativeItemId: "sh_anchored",
-          }),
-          runId: idAllocator.derive.run({ threadId, ordinal: 1 }),
-        };
-        const commandEvents = [
-          {
-            type: "turn_item.updated" as const,
-            driver: CODEX_DRIVER,
-            turnItem: anchored,
-            sessionScoped: true,
-          },
-          {
-            type: "turn_item.updated" as const,
-            driver: CODEX_DRIVER,
-            turnItem: command,
-            sessionScoped: true,
-          },
-          {
-            type: "turn_item.updated" as const,
-            driver: CODEX_DRIVER,
-            sessionScoped: true,
-            turnItem: {
-              ...command,
-              status: "completed" as const,
-              output: "retained\nfinished",
-              completedAt: now,
-            },
-          },
-        ];
-        const afterSequence = yield* eventSink.latestSequence({ threadId });
-        const persistedFiber = yield* eventSink.stream({ threadId, afterSequence }).pipe(
-          Stream.filter(
-            (stored) =>
-              stored.event.type === "runtime-request.updated" ||
-              stored.event.type === "node.updated",
-          ),
-          Stream.take(2),
-          Stream.runCollect,
-          Effect.forkScoped,
-        );
-        const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
-        assert.isDefined(adapterEvents);
-        yield* Queue.offerAll(adapterEvents!, [
-          ...commandEvents,
-          {
-            type: "turn_item.updated",
-            driver: CODEX_DRIVER,
-            sessionScoped: true,
-            turnItem: { ...command, threadId: otherThreadId },
-          },
-          pendingRequest.providerEvent,
-        ]);
-        const persisted = Array.from(yield* Fiber.join(persistedFiber));
-
-        assert.sameMembers(
-          persisted.map((stored) => stored.event.type),
-          ["runtime-request.updated", "node.updated"],
-        );
-        const projection = yield* projectionStore.getThreadProjection(threadId);
-        const request = projection.runtimeRequests.find(
-          (candidate) => candidate.id === pendingRequest.requestId,
-        );
-        const node = projection.nodes.find((candidate) => candidate.id === pendingRequest.nodeId);
-        const turnItem = projection.turnItems.find(
-          (candidate) =>
-            candidate.type === "approval_request" &&
-            candidate.requestId === pendingRequest.requestId,
-        );
-        const recovered = projection.turnItems.find((item) => item.id === command.id);
-        assert.deepInclude(recovered, {
-          runId: null,
-          status: "completed",
-          output: "retained\nfinished",
-        });
-        assert.deepInclude(
-          projection.turnItems.find((item) => item.id === anchored.id),
-          { runId: anchored.runId, output: "retained" },
-        );
-        assert.isEmpty(projection.runs);
-        const unrelated = yield* projectionStore.getThreadProjection(otherThreadId);
-        assert.isEmpty(unrelated.turnItems);
-        assert.isEmpty(unrelated.providerThreads);
-        assert.equal(request?.status, "pending");
-        assert.equal(request?.providerTurnId, null);
-        assert.equal(node?.runId, null);
-        assert.equal(node?.status, "waiting");
-        // A session interaction has no Run or timeline position.
-        assert.isUndefined(turnItem);
+it.effect("ProviderSessionManagerV2 persists session-scoped requests without a run", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const projectId = yield* idAllocator.allocate.project({
+        fixtureName: "provider-session-manager-session-request",
+      });
+      const threadId = yield* idAllocator.allocate.thread({
+        fixtureName: "provider-session-manager-session-request",
+        projectId,
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
       });
 
-      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
-    }),
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const pendingRequest = yield* makePendingRuntimeRequestEvents({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        providerThread,
+        now,
+      });
+      const afterSequence = yield* eventSink.latestSequence({ threadId });
+      const persistedFiber = yield* eventSink.stream({ threadId, afterSequence }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "runtime-request.updated" || stored.event.type === "node.updated",
+        ),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+      assert.isDefined(adapterEvents);
+      yield* Queue.offer(adapterEvents!, pendingRequest.providerEvent);
+      const persisted = Array.from(yield* Fiber.join(persistedFiber));
+
+      assert.sameMembers(
+        persisted.map((stored) => stored.event.type),
+        ["runtime-request.updated", "node.updated"],
+      );
+      const projection = yield* projectionStore.getThreadProjection(threadId);
+      const request = projection.runtimeRequests.find(
+        (candidate) => candidate.id === pendingRequest.requestId,
+      );
+      const node = projection.nodes.find((candidate) => candidate.id === pendingRequest.nodeId);
+      const turnItem = projection.turnItems.find(
+        (candidate) =>
+          candidate.type === "approval_request" && candidate.requestId === pendingRequest.requestId,
+      );
+      assert.isEmpty(projection.runs);
+      assert.equal(request?.status, "pending");
+      assert.equal(request?.providerTurnId, null);
+      assert.equal(node?.runId, null);
+      assert.equal(node?.status, "waiting");
+      // A session interaction has no Run or timeline position.
+      assert.isUndefined(turnItem);
+    });
+
+    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
+  }),
 );
 
 it.effect.each([

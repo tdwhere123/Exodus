@@ -12,13 +12,11 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -43,28 +41,7 @@ import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts"
 import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 
-// Projecting `provider-thread.updated` also rewrites its app thread's row.
-const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
-  events.flatMap((event) =>
-    event.type === "provider-thread.updated" && event.payload.appThreadId !== null
-      ? [event.threadId, event.payload.appThreadId]
-      : [event.threadId],
-  );
-
 export interface EventSinkV2Shape {
-  /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
-  readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
-    source: Stream.Stream<A, E, R>,
-    process: (event: A) => Effect.Effect<void, E2, R2>,
-    after: Effect.Effect<boolean, E2, R2>,
-    canBatch: Effect.Effect<boolean, never, R2>,
-    priority?: ProviderCommitBatch.StreamPriority,
-  ) => Effect.Effect<
-    void,
-    E | E2 | ProviderCommitBatch.CommitBatchError | Schema.SchemaError,
-    R | R2
-  >;
-
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
   readonly withProviderBatch: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -192,8 +169,6 @@ export interface EventSinkV2Shape {
     readonly eventType?: OrchestrationV2DomainEvent["type"];
     /** RPC overflow fails; workers omit this and resync from last delivered sequence. */
     readonly bounded?: boolean;
-    /** Only client thread subscriptions affect commit scheduling. */
-    readonly viewer?: boolean;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
   readonly latestSequence: (input?: {
     readonly threadId?: ThreadId;
@@ -237,7 +212,7 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
-    const { publishLiveEvents, stream, isViewed } = yield* makeEventSinkLive({ eventStore });
+    const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -257,13 +232,10 @@ const layerBase: Layer.Layer<
       ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
     );
 
-    const { commitThenPublish, withProviderBatch, coordinator } = yield* makeEventSinkProviderBatch(
-      {
-        sql,
-        isViewed,
-        recordProjectedSequence,
-      },
-    );
+    const { commitThenPublish, withProviderBatch } = yield* makeEventSinkProviderBatch({
+      sql,
+      recordProjectedSequence,
+    });
 
     const {
       guardRuntimeClosures,
@@ -278,7 +250,6 @@ const layerBase: Layer.Layer<
       projectionStore,
       turnItemPositions,
       participants,
-      projectedThreadIds,
       commitThenPublish,
       recordProjectedSequence,
       publishStoredEvents,
@@ -292,7 +263,6 @@ const layerBase: Layer.Layer<
       sql,
       eventStore,
       effectOutbox,
-      projectedThreadIds,
       commitThenPublish,
       normalizeEvents,
       guardRuntimeClosures,
@@ -337,7 +307,6 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
     ) {
       const result = yield* commitThenPublish(
-        [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {
           const existing = yield* commandReceipts.lookupForCommit(input.commandId);
           if (existing !== undefined) {
@@ -510,7 +479,6 @@ const layerBase: Layer.Layer<
     const commitProjectCommandEffect = Effect.fn("orchestrationV2.EventSink.commitProjectCommand")(
       function* (input: Parameters<EventSinkV2Shape["commitProjectCommand"]>[0]) {
         const result = yield* commitThenPublish(
-          [],
           Effect.gen(function* () {
             const existing = yield* commandReceipts.lookupForCommit(input.commandId);
             if (existing !== undefined) {
@@ -589,7 +557,6 @@ const layerBase: Layer.Layer<
         });
 
     return EventSinkV2.of({
-      consumeProviderEvents: coordinator.consume,
       withProviderBatch,
       write: (input) =>
         writeEffect({ ...input, effects: [] }).pipe(

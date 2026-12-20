@@ -13,8 +13,6 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderRef,
@@ -268,23 +266,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     type: Schema.Literal("provider_session.updated"),
     driver: ProviderDriverKind,
     providerSession: OrchestrationV2ProviderSession,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("node.updated"),
-    driver: ProviderDriverKind,
-    node: OrchestrationV2ExecutionNode,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("message.updated"),
-    driver: ProviderDriverKind,
-    message: OrchestrationV2ConversationMessage,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("turn_item.updated"),
-    driver: ProviderDriverKind,
-    turnItem: OrchestrationV2TurnItem,
-    /** Persist recovered activity independently of a run subscription. */
-    sessionScoped: Schema.optional(Schema.Boolean),
   }),
   /** A steer queued stays `pending` until the agent reads it; `cancelled` if dropped unread. */
   Schema.Struct({

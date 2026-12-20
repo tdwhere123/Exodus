@@ -75,7 +75,7 @@ import type {
 import { ProviderMcpCredentialPort } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { McpSessionRegistry } from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderCommitBatch from "../../../../src/execution/engine/commit/ProviderCommitBatch.ts";
+import { buildToolTurnItem } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
@@ -99,15 +99,7 @@ const startFixtureRun = (
   );
 
 const mockEventSink = (implementation: Partial<EventSink.EventSinkV2["Service"]>) =>
-  Layer.mock(EventSink.EventSinkV2)({
-    consumeProviderEvents: (source, process, after) =>
-      source.pipe(
-        Stream.mapEffect((event) => process(event).pipe(Effect.andThen(after))),
-        Stream.takeUntil(Boolean),
-        Stream.runDrain,
-      ),
-    ...implementation,
-  });
+  Layer.mock(EventSink.EventSinkV2)(implementation);
 
 const driver = ProviderDriverKind.make("codex");
 const rootAppThread = (id: ThreadId) =>
@@ -171,22 +163,19 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       timestamp: now,
     };
     const messageEvent: ProviderAdapterV2Event = {
-      type: "message.updated",
+      type: "content.completed",
       driver,
-      message: {
-        createdBy: "agent",
-        creationSource: "provider",
-        id: MessageId.make("message:shared-runtime:first"),
-        threadId: first.threadId,
-        runId: first.runId,
-        nodeId: NodeId.make("node:shared-runtime:first"),
-        role: "assistant",
-        text: "first only",
-        attachments: [],
-        streaming: false,
-        createdAt: now,
-        updatedAt: now,
-      },
+      threadId: first.threadId,
+      runId: first.runId,
+      rootNodeId: NodeId.make("node:shared-runtime:first"),
+      providerThreadId: first.providerThreadId,
+      providerTurnId: firstTurnId,
+      contentIndex: 0,
+      ordinal: PositiveInt.make(1),
+      kind: "text",
+      text: "first only",
+      startedAt: now,
+      timestamp: now,
     };
     const terminalEvent: ProviderAdapterV2Event = {
       type: "turn.settled",
@@ -313,68 +302,47 @@ it("routes only exact same-thread background items inherited from settled runs",
     inheritedBackgroundTurnItems: [{ id: itemId, runId: priorRunId }],
     providerTurnId: null,
   });
+  const ids = backgroundScenarioIds("inherited-background-routing");
   const inheritedRunning = {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: itemId,
-      threadId,
-      runId: priorRunId,
-      providerTurnId: null,
-      ordinal: 1,
-      type: "command_execution",
-      status: "running",
-    },
-  } as Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }>;
-  const unrelatedRunItem = {
+    ...backgroundTurnItemEvent(ids, "command_execution", "running", 1),
+    threadId,
+    runId: priorRunId,
+    itemId,
+  };
+  const inheritedTerminal: ProviderAdapterV2Event = {
     ...inheritedRunning,
-    turnItem: {
-      ...inheritedRunning.turnItem,
-      runId: RunId.make("run:inherited-background-routing:unrelated"),
-    },
-  } as ProviderAdapterV2Event;
-  const unlistedPriorItem = {
-    ...inheritedRunning,
-    turnItem: {
-      ...inheritedRunning.turnItem,
-      id: TurnItemId.make("turn-item:inherited-background-routing:unrelated"),
-    },
-  } as ProviderAdapterV2Event;
-  const unrelatedThreadItem = {
-    ...inheritedRunning,
-    turnItem: { ...inheritedRunning.turnItem, threadId: otherThreadId },
-  } as ProviderAdapterV2Event;
-  const ordinaryItem = {
-    ...inheritedRunning,
-    turnItem: { ...inheritedRunning.turnItem, type: "reasoning" as const },
-  } as ProviderAdapterV2Event;
-  const inheritedTerminal = {
-    ...inheritedRunning,
-    turnItem: { ...inheritedRunning.turnItem, status: "completed" as const },
-  } as ProviderAdapterV2Event;
-
+    type: "tool.completed",
+    isError: false,
+  };
+  for (const event of [inheritedRunning, inheritedTerminal]) {
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...event, runId: RunId.make("run:inherited-background-routing:unrelated") },
+        identity,
+        initial,
+      )[0],
+    );
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...event, itemId: TurnItemId.make("turn-item:inherited-background-routing:unrelated") },
+        identity,
+        initial,
+      )[0],
+    );
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...event, threadId: otherThreadId },
+        identity,
+        initial,
+      )[0],
+    );
+  }
   const [runningAccepted, afterRunning] = RunExecutionService.routeProviderEvent(
     inheritedRunning,
     identity,
     initial,
   );
   assert.isTrue(runningAccepted);
-  const delegated = {
-    ...inheritedRunning,
-    turnItem: { ...inheritedRunning.turnItem, runId: currentRunId, type: "subagent" },
-  } as ProviderAdapterV2Event;
-  assert.isFalse(RunExecutionService.routeProviderEvent(delegated, identity, afterRunning)[0]);
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(unrelatedRunItem, identity, afterRunning)[0],
-  );
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(unlistedPriorItem, identity, afterRunning)[0],
-  );
-  assert.isFalse(
-    RunExecutionService.routeProviderEvent(unrelatedThreadItem, identity, afterRunning)[0],
-  );
-  assert.isFalse(RunExecutionService.routeProviderEvent(ordinaryItem, identity, afterRunning)[0]);
-
   const [terminalAccepted, afterTerminal] = RunExecutionService.routeProviderEvent(
     inheritedTerminal,
     identity,
@@ -385,61 +353,10 @@ it("routes only exact same-thread background items inherited from settled runs",
     RunExecutionService.routeProviderEvent(inheritedRunning, identity, afterTerminal)[0],
     "a nonterminal replay must not resurrect an inherited terminal",
   );
-});
-
-it("routes an earlier run's plan rows to this thread's active root turn only", () => {
-  const threadId = ThreadId.make("thread:earlier-plan-routing");
-  const priorRunId = RunId.make("run:earlier-plan-routing:prior");
-  const rootTurnId = ProviderTurnId.make("provider-turn:earlier-plan-routing:current");
-  const identity: RunExecutionService.ProviderEventRouteIdentity = {
-    threadId,
-    runId: RunId.make("run:earlier-plan-routing:current"),
-    attemptId: RunAttemptId.make("attempt:earlier-plan-routing:current"),
-    providerThreadId: ProviderThreadId.make("provider-thread:earlier-plan-routing"),
-  };
-  const active = RunExecutionService.makeProviderEventRoutingState({
-    identity,
-    providerTurnId: rootTurnId,
-  });
-  const planRow = {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: TurnItemId.make("turn-item:earlier-plan-routing"),
-      threadId,
-      runId: priorRunId,
-      type: "todo_list",
-    },
-  } as ProviderAdapterV2Event;
-  const ordinaryRow = {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: TurnItemId.make("turn-item:earlier-plan-routing:tool"),
-      threadId,
-      runId: priorRunId,
-      type: "reasoning",
-    },
-  } as ProviderAdapterV2Event;
-  const [, ended] = RunExecutionService.routeProviderEvent(
-    {
-      type: "turn.settled",
-      origin: "host" as const,
-      driver,
-      providerThreadId: identity.providerThreadId,
-      providerTurnId: rootTurnId,
-      runOrdinal: 2,
-      outcome: "completed",
-      failure: null,
-      threadDisposition: "reusable",
-    },
-    identity,
-    active,
+  assert.isFalse(
+    RunExecutionService.routeProviderEvent(inheritedTerminal, identity, afterTerminal)[0],
+    "a terminal replay must not re-enter an inherited item",
   );
-
-  assert.isTrue(RunExecutionService.routeProviderEvent(planRow, identity, active)[0]);
-  assert.isFalse(RunExecutionService.routeProviderEvent(ordinaryRow, identity, active)[0]);
-  assert.isFalse(RunExecutionService.routeProviderEvent(planRow, identity, ended)[0]);
 });
 
 it("selects only live background items from non-completed settled prior runs", () => {
@@ -1880,7 +1797,7 @@ it.effect("keeps a running root command open when a write fails under a live pro
           backgroundTurnItemEvent(ids, "command_execution", "running", 2, secondItemId),
         ),
       ingestNormalized: ({ event }) =>
-        event.type === "turn_item.updated" && event.turnItem.id === secondItemId
+        event.type === "tool.started" && event.itemId === secondItemId
           ? Effect.fail(
               new ProviderEventIngestor.ProviderEventPublishError({
                 providerSessionId: ProviderSessionId.make(`session:${key}`),
@@ -1888,7 +1805,7 @@ it.effect("keeps a running root command open when a write fails under a live pro
                 cause: new Error("SQLITE_FULL: database or disk is full"),
               }),
             )
-          : Effect.succeed([]),
+          : Effect.succeed(committedToolEvents(event)),
     });
     assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
     assert.isUndefined(written.find((item) => item.id === ids.itemId));
@@ -2261,10 +2178,12 @@ function captureRootRunTermination(input: {
     const stored = {
       turnItems: new Map<string, OrchestrationV2TurnItem>(),
     };
-    const store = (event: ProviderAdapterV2Event) =>
+    const store = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
       Effect.sync(() => {
-        if (event.type === "turn_item.updated")
-          stored.turnItems.set(event.turnItem.id, event.turnItem);
+        for (const { event } of events) {
+          if (event.type === "turn-item.updated")
+            stored.turnItems.set(event.payload.id, event.payload);
+        }
       });
     const loadUnsettledWork = (threadId: ThreadId) =>
       Effect.sync(() => ({
@@ -2344,8 +2263,11 @@ function captureRootRunTermination(input: {
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: (request) =>
               Effect.gen(function* () {
-                yield* store(request.event);
-                const result = yield* input.ingestNormalized?.(request) ?? Effect.succeed([]);
+                const result = yield* (
+                  input.ingestNormalized?.(request) ??
+                    Effect.succeed(committedToolEvents(request.event))
+                );
+                yield* store(result);
                 if (request.event.type !== "turn.admitted") return result;
                 const event = request.event;
                 return [
@@ -2511,37 +2433,77 @@ function backgroundScenarioIds(key: string): BackgroundScenarioIds {
 function backgroundTurnItemEvent(
   ids: BackgroundScenarioIds,
   type: "command_execution" | "dynamic_tool",
-  status: "running" | "completed" | "idle",
+  status: "running" | "completed",
   ordinal: number,
-  itemId?: TurnItemId,
-): ProviderAdapterV2Event {
-  return {
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: itemId ?? ids.itemId,
-      threadId: ids.threadId,
-      runId: ids.runId,
-      providerTurnId: ids.rootProviderTurnId,
-      ordinal,
-      type,
-      status,
+  itemId: TurnItemId = ids.itemId,
+): Extract<ProviderAdapterV2Event, { type: "tool.started" | "tool.completed" }> {
+  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
+  const owner = {
+    driver: ProviderDriverKind.make("pi"),
+    threadId: ids.threadId,
+    runId: ids.runId,
+    rootNodeId: ids.rootNodeId,
+    providerThreadId: ids.providerThreadId,
+    providerTurnId: ids.rootProviderTurnId,
+    turnId: ids.rootProviderTurnId,
+    itemId,
+    nodeId: NodeId.make(`${itemId}:node`),
+    parentItemId: null,
+    ordinal: PositiveInt.make(ordinal),
+    toolCallId: itemId,
+    toolName: type === "command_execution" ? "bash" : "read",
+    args: type === "command_execution" ? { command: "sleep 300" } : { path: "README.md" },
+    startedAt: now,
+    timestamp: now,
+    interrupted: false,
+  };
+  return status === "running"
+    ? { ...owner, type: "tool.started" }
+    : { ...owner, type: "tool.completed", isError: false };
+}
+
+function committedToolEvents(
+  event: ProviderAdapterV2Event,
+): ReadonlyArray<OrchestrationV2StoredEvent> {
+  if (event.type !== "tool.started" && event.type !== "tool.completed") return [];
+  const completed = event.type === "tool.completed";
+  const status = completed
+    ? event.isError
+      ? event.interrupted
+        ? "interrupted"
+        : "failed"
+      : "completed"
+    : "running";
+  return [
+    {
+      event: {
+        id: EventId.make(`event:${event.itemId}:${event.type}:${event.ordinal}`),
+        type: "turn-item.updated",
+        threadId: event.threadId,
+        runId: event.runId,
+        nodeId: event.nodeId,
+        occurredAt: event.timestamp,
+        payload: buildToolTurnItem({
+          ...event,
+          status,
+          completedAt: completed ? event.timestamp : null,
+          updatedAt: event.timestamp,
+        }),
+      },
+      sequence: event.ordinal,
+      commandId: null,
     },
-  } as ProviderAdapterV2Event;
+  ];
 }
 
 function backgroundTurnItemEventForRun(
   ids: BackgroundScenarioIds,
   runId: RunId,
   type: "command_execution" | "dynamic_tool",
-  status: "running" | "completed" | "idle",
+  status: "running" | "completed",
   ordinal: number,
 ): ProviderAdapterV2Event {
-  const event = backgroundTurnItemEvent(ids, type, status, ordinal);
-  if (event.type !== "turn_item.updated") {
-    return event;
-  }
-  return { ...event, turnItem: { ...event.turnItem, runId } };
+  return { ...backgroundTurnItemEvent(ids, type, status, ordinal), runId };
 }
 
 function rootAdmissionEvent(ids: BackgroundScenarioIds, now: DateTime.Utc) {
@@ -2645,12 +2607,7 @@ function runBackgroundItemScenario(
     ids: BackgroundScenarioIds,
   ) => ReadonlyArray<ProviderAdapterV2Event> | Stream.Stream<ProviderAdapterV2Event>,
   options?: {
-    readonly onIngest?: (
-      event: ProviderAdapterV2Event,
-      write: { readonly inSharedCommit: boolean },
-    ) => Effect.Effect<void>;
-    // Consumes through the real commit coordinator, as the event sink does.
-    readonly batched?: boolean;
+    readonly onIngest?: (event: ProviderAdapterV2Event) => Effect.Effect<void>;
     readonly onReserve?: (itemId: TurnItemId) => Effect.Effect<void>;
     readonly keepEventStreamOpen?: boolean;
     readonly hasPendingBackgroundWorkForThread?: (
@@ -2673,24 +2630,6 @@ function runBackgroundItemScenario(
     const previewActivity = yield* PreviewAgentActivity.PreviewAgentActivity.pipe(
       Effect.provide(PreviewAgentActivity.layer),
     );
-    let inSharedCommit = false;
-    const coordinator =
-      options?.batched === true
-        ? yield* ProviderCommitBatch.make(
-            (work) =>
-              Effect.suspend(() => {
-                inSharedCommit = true;
-                return work;
-              }).pipe(
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    inSharedCommit = false;
-                  }),
-                ),
-              ),
-            true,
-          )
-        : undefined;
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(ProviderMcpCredentialsTestkit.layer),
       Layer.provide(
@@ -2704,7 +2643,6 @@ function runBackgroundItemScenario(
               (options?.onReserve?.(input.turnItemId) ?? Effect.void).pipe(Effect.as(1)),
           }),
           mockEventSink({
-            ...(coordinator === undefined ? {} : { consumeProviderEvents: coordinator.consume }),
             write: () => Effect.succeed([]),
             writeIfRunCurrent: (input) =>
               Effect.gen(function* () {
@@ -2722,21 +2660,20 @@ function runBackgroundItemScenario(
           IdAllocator.layer,
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-            ingestNormalized: (input) => {
-              const write = Effect.gen(function* () {
-                const event = input.event;
-                yield* options?.onIngest?.(event, { inSharedCommit }) ?? Effect.void;
-                if (event.type === "turn_item.updated") {
-                  yield* Ref.update(observed, (current) => [
-                    ...current,
-                    `turn_item:${event.turnItem.status}`,
-                  ]);
+            ingestNormalized: (input) =>
+              Effect.gen(function* () {
+                yield* options?.onIngest?.(input.event) ?? Effect.void;
+                const committed = committedToolEvents(input.event);
+                for (const { event } of committed) {
+                  if (event.type === "turn-item.updated") {
+                    yield* Ref.update(observed, (current) => [
+                      ...current,
+                      `turn_item:${event.payload.status}`,
+                    ]);
+                  }
                 }
-                return [];
-              });
-              // A write outside a batch waits for queued snapshots, as the event sink's does.
-              return coordinator === undefined ? write : coordinator.barrier(write);
-            },
+                return committed;
+              }),
           }),
           ServerSettings.layerTest(),
         ),
@@ -2865,18 +2802,10 @@ it.effect.each([
 
     const blockerStarted = yield* Deferred.make<void>();
     const releaseBlocker = yield* Deferred.make<void>();
-    const blocker = streamedMessageEvent({
-      id: `message:${key}:blocker`,
-      threadId: ids.threadId,
-      runId: ids.runId,
-      role: "assistant",
-      text: "Other",
-      streaming: false,
-    });
+    const blocker = backgroundTurnItemEvent(ids, "command_execution", "completed", 2);
     const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(providerEvents), {
-      batched: true,
-      onIngest: (event, write) =>
-        event.type === "message.updated" && event.message.text === "Other"
+      onIngest: (event) =>
+        event.type === "tool.completed"
           ? Deferred.succeed(blockerStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseBlocker)),
             )
@@ -2884,9 +2813,7 @@ it.effect.each([
             ? Effect.gen(function* () {
                 yield* Ref.update(delivered, (current) => [
                   ...current,
-                  `content.snapshot:${event.streaming ? "streaming" : "final"}:${JSON.stringify(event.text)}${
-                    write.inSharedCommit ? " in commit" : ""
-                  }`,
+                  `content.snapshot:${event.streaming ? "streaming" : "final"}:${JSON.stringify(event.text)}`,
                 ]);
                 yield* Deferred.succeed(paragraphDelivered, undefined);
                 if (event.text === "First.\n\nWaiting on the build.\n\n")
@@ -2929,7 +2856,7 @@ it.effect.each([
       ...assistantText("First.\n\nWaiting on the build.\n\nRunning tests passed.", false),
     ]);
     yield* Deferred.await(blockerStarted);
-    // The appended text comes due while its final snapshots wait behind the blocked write.
+    // The appended text comes due while completion waits behind the blocked tool write.
     yield* TestClock.adjust("1 second");
     yield* Deferred.succeed(releaseBlocker, undefined);
     yield* Queue.offer(providerEvents, rootTerminalEvent(ids, "completed"));
@@ -2946,35 +2873,6 @@ it.effect.each([
     ]);
   }),
 );
-
-function streamedMessageEvent(input: {
-  readonly id: string;
-  readonly threadId: ThreadId;
-  readonly runId: RunId | null;
-  readonly role: "assistant" | "user";
-  readonly text: string;
-  readonly streaming: boolean;
-}): ProviderAdapterV2Event {
-  const now = DateTime.makeUnsafe("2026-07-21T12:00:00.000Z");
-  return {
-    type: "message.updated",
-    driver,
-    message: {
-      createdBy: input.role === "user" ? "user" : "agent",
-      creationSource: "provider",
-      id: MessageId.make(input.id),
-      threadId: input.threadId,
-      runId: input.runId,
-      nodeId: null,
-      role: input.role,
-      text: input.text,
-      attachments: [],
-      streaming: input.streaming,
-      createdAt: now,
-      updatedAt: now,
-    },
-  } as ProviderAdapterV2Event;
-}
 
 it.effect(
   "reserves held native content before later tools and rejects content from another run",
@@ -3008,28 +2906,7 @@ it.effect(
             },
             { ...content, type: "content.delta", delta: "Held", text: "Held" },
             { ...content, type: "content.delta", delta: " text", text: "Held text" },
-            {
-              type: "turn_item.updated",
-              driver,
-              turnItem: {
-                id: ids.itemId,
-                threadId: ids.threadId,
-                runId: ids.runId,
-                nodeId: ids.rootNodeId,
-                providerThreadId: ids.providerThreadId,
-                providerTurnId: ids.rootProviderTurnId,
-                nativeItemRef: null,
-                parentItemId: null,
-                ordinal: 2,
-                status: "completed",
-                title: "Working",
-                startedAt: now,
-                completedAt: now,
-                updatedAt: now,
-                type: "command_execution",
-                input: "sleep 300",
-              },
-            },
+            backgroundTurnItemEvent(ids, "command_execution", "completed", 2),
             { ...content, type: "content.completed", text: "Held text" },
             rootTerminalEvent(ids, "completed"),
           ];
@@ -3041,7 +2918,7 @@ it.effect(
             }),
           onIngest: (event) =>
             Effect.sync(() => {
-              if (event.type === "turn_item.updated") order.push("tool");
+              if (event.type === "tool.completed") order.push("tool");
               if (event.type === "content.snapshot") order.push(event.text);
             }),
         },

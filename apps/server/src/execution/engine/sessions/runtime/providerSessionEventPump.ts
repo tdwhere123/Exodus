@@ -118,20 +118,14 @@ export const makeProviderSessionEventPump = ({
                   runtime: entry.runtime,
                 });
               }
-              // Requests and recovered background commands can arrive before a run subscribes.
+              // Session interactions can arrive before a run subscribes.
               const threadId = sessionScopedArtifactThreadId(event);
               if (threadId !== undefined) {
                 yield* Effect.gen(function* () {
                   const current = (yield* Ref.get(sessions)).get(
                     sessionKey(entry.runtime.providerSessionId),
                   );
-                  if (
-                    current?.runtime !== entry.runtime ||
-                    (event.type === "turn_item.updated" &&
-                      event.turnItem.type === "command_execution" &&
-                      !current.attachedThreadIds.has(threadId))
-                  )
-                    return;
+                  if (current?.runtime !== entry.runtime) return;
                   yield* providerEventIngestor
                     .ingestNormalized({
                       providerSessionId: entry.runtime.providerSessionId,

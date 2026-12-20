@@ -237,13 +237,6 @@ export function finishedCommandOutput(event: ProviderAdapterV2Event) {
   if (event.type === "tool.completed") {
     return { threadId: event.threadId, itemId: event.itemId };
   }
-  if (
-    event.type === "turn_item.updated" &&
-    event.turnItem.type === "command_execution" &&
-    !isOrchestrationV2WorkActive(event.turnItem.status)
-  ) {
-    return { threadId: event.turnItem.threadId, itemId: event.turnItem.id };
-  }
   return undefined;
 }
 
@@ -252,19 +245,6 @@ export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): Th
     case "interaction.requested":
     case "interaction.resolved":
       return event.providerTurnId === null ? event.threadId : undefined;
-    case "node.updated":
-      return event.node.kind !== "subagent" &&
-        event.node.runId === null &&
-        event.node.runtimeRequestId !== null
-        ? event.node.threadId
-        : undefined;
-    case "turn_item.updated":
-      if (event.turnItem.type === "command_execution")
-        return event.sessionScoped === true ? event.turnItem.threadId : undefined;
-      return event.turnItem.runId === null &&
-        (event.turnItem.type === "approval_request" || event.turnItem.type === "user_input_request")
-        ? event.turnItem.threadId
-        : undefined;
     default:
       return undefined;
   }

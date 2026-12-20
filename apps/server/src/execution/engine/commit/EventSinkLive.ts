@@ -54,21 +54,9 @@ function replayAndResyncProjectedLiveEvents<
   });
 }
 
-const acquireViewer = (viewers: Map<string, number>, threadId: ThreadId) =>
-  Effect.acquireRelease(
-    Effect.sync(() => viewers.set(threadId, (viewers.get(threadId) ?? 0) + 1)),
-    () =>
-      Effect.sync(() => {
-        const remaining = viewers.get(threadId)! - 1;
-        if (remaining === 0) viewers.delete(threadId);
-        else viewers.set(threadId, remaining);
-      }),
-  );
-
 export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
   readonly eventStore: EventStore.OrchestrationEventStore["Service"];
 }) {
-  const viewers = new Map<string, number>();
   const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
   const liveEventsByType = new Map<
     OrchestrationV2DomainEvent["type"],
@@ -127,7 +115,6 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
     readonly afterSequence?: number;
     readonly eventType?: OrchestrationV2DomainEvent["type"];
     readonly bounded?: boolean;
-    readonly viewer?: boolean;
   }) => {
     const afterSequence = streamInput?.afterSequence ?? 0;
     const matches = (stored: OrchestrationV2StoredEvent) =>
@@ -142,9 +129,6 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
       }).pipe(Stream.filter(matches));
     return Stream.unwrap(
       Effect.gen(function* () {
-        if (streamInput?.viewer && streamInput.threadId !== undefined) {
-          yield* acquireViewer(viewers, streamInput.threadId);
-        }
         let pubsub = liveEvents;
         if (streamInput?.eventType !== undefined) {
           const existing = liveEventsByType.get(streamInput.eventType);
@@ -175,5 +159,5 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
     );
   };
 
-  return { publishLiveEvents, stream, isViewed: (threadId: string) => viewers.has(threadId) };
+  return { publishLiveEvents, stream };
 });

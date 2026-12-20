@@ -33,7 +33,6 @@ import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 
 export interface SubscribeOrchestrationV2ThreadInput {
   readonly threadId: ThreadId;
-  readonly viewer?: boolean;
   readonly afterSequence?: number | undefined;
   readonly requestCompletionMarker?: boolean | undefined;
   readonly acceptBoundedSnapshot?: boolean | undefined;
@@ -194,7 +193,6 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           threadId: input.threadId,
           afterSequence,
           bounded: true,
-          viewer: input.viewer === true,
         })
         .pipe(
           Stream.map(threadStreamEventItem),

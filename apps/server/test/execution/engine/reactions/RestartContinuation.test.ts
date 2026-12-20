@@ -343,23 +343,17 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
   }),
 );
 
-const backgroundSubagent = {
-  turnItem: {
-    id: "turn-item:background-subagent",
-    runId,
-    nodeId: null,
-    providerThreadId,
-    providerInstanceId: instanceId,
-    type: "subagent",
-    subagentId: "subagent:background",
-    title: "Background reviewer",
-    status: "running",
-  },
-  work: {
-    kind: "subagent" as const,
-    label: "Background reviewer",
-    id: "turn-item:background-subagent",
-  },
+const backgroundTool = {
+  id: "turn-item:background-tool",
+  runId,
+  nodeId: null,
+  providerThreadId,
+  type: "dynamic_tool",
+  toolName: "review",
+  title: "Background reviewer",
+  status: "running",
+  input: null,
+  output: null,
 };
 
 it("does not wake a settled run for work left by a session that already stopped", () => {
@@ -368,7 +362,7 @@ it("does not wake a settled run for work left by a session that already stopped"
     ...base,
     runs: [{ ...base.runs[0]!, status: "completed" }],
     providerThreads: [{ ...base.providerThreads[0]!, status: "idle" }],
-    turnItems: [backgroundSubagent.turnItem],
+    turnItems: [backgroundTool],
   } as unknown as OrchestrationV2ThreadProjection;
   assert.equal(restartContinuationRun(projection, now)?.id, runId);
   for (const status of ["stopped", "error"])
@@ -565,7 +559,7 @@ it.effect.each([
       providerTurns: [
         { ...base.providerTurns[0]!, status: status === "running" ? "running" : "completed" },
       ],
-      turnItems: status === "running" ? [] : [backgroundSubagent.turnItem],
+      turnItems: status === "running" ? [] : [backgroundTool],
     } as unknown as OrchestrationV2ThreadProjection;
     const commits: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0][] = [];
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(

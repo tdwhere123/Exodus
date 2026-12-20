@@ -113,17 +113,11 @@ export function splitBufferedAssistantText(text: string): { ready: string; rest:
 // long tool call or background wait does not look lost.
 const ASSISTANT_IDLE_FLUSH_MS = 800;
 
-type StreamedMessage = {
-  readonly id: string;
-  readonly text: string;
-  readonly streaming: boolean;
-};
-
 interface StreamTrack {
   readonly text: string;
   readonly at: number;
   // Latest snapshot whose text has not all been delivered yet.
-  readonly held: ProviderAdapterV2Event | null;
+  readonly held: ContentSnapshot | null;
   readonly dueAt: number;
   readonly scan: AssistantTextScan;
 }
@@ -131,29 +125,6 @@ interface StreamTrack {
 type ContentSnapshot = Extract<ProviderAdapterV2Event, { type: "content.snapshot" }>;
 const contentKey = (event: Pick<ContentSnapshot, "providerTurnId" | "contentIndex">) =>
   `${event.providerTurnId}:${event.contentIndex}`;
-
-function streamedMessage(event: ProviderAdapterV2Event): StreamedMessage | null {
-  if (event.type === "content.snapshot")
-    return { id: contentKey(event), text: event.text, streaming: event.streaming };
-  if (event.type === "message.updated" && event.message.role === "assistant") return event.message;
-  if (
-    event.type === "turn_item.updated" &&
-    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning")
-  )
-    return event.turnItem;
-  return null;
-}
-
-function withText(event: ProviderAdapterV2Event, text: string): ProviderAdapterV2Event {
-  if (event.type === "content.snapshot") return { ...event, text };
-  if (event.type === "message.updated") return { ...event, message: { ...event.message, text } };
-  if (
-    event.type === "turn_item.updated" &&
-    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning")
-  )
-    return { ...event, turnItem: { ...event.turnItem, text } };
-  return event;
-}
 
 /**
  * Paragraph mode delivers streamed text at Markdown boundaries, at most every 400ms. A snapshot
@@ -182,15 +153,9 @@ export function makeAssistantStreamingFilter(
           streaming: event.type === "content.delta",
         };
       }
-      if (
-        event.type === "node.updated" &&
-        event.node.kind === "assistant_message" &&
-        event.node.status === "running"
-      )
-        return null;
-      const message = streamedMessage(event);
-      if (!message) return event;
-      const key = `${event.type}:${message.id}`;
+      if (event.type !== "content.snapshot") return event;
+      const key = contentKey(event);
+      const message = event;
       if (!message.streaming) {
         tracks.delete(key);
         return event;
@@ -202,7 +167,7 @@ export function makeAssistantStreamingFilter(
         track(key, {
           text: delivered,
           at: previous?.at ?? Number.NEGATIVE_INFINITY,
-          held: message.text !== delivered ? event : null,
+          held: message.text !== delivered ? message : null,
           dueAt: now + idleFlushMs,
           scan,
         });
@@ -218,11 +183,11 @@ export function makeAssistantStreamingFilter(
       track(key, {
         text: ready,
         at: now,
-        held: ready !== message.text ? event : null,
+        held: ready !== message.text ? message : null,
         dueAt: now + idleFlushMs,
         scan,
       });
-      return withText(event, ready);
+      return { ...message, text: ready };
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
@@ -238,7 +203,7 @@ export function makeAssistantStreamingFilter(
         }
         due.push(event);
         tracks.set(key, {
-          text: streamedMessage(event)?.text ?? current.text,
+          text: event.text,
           at: now,
           held: null,
           dueAt: now,

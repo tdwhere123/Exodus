@@ -1,4 +1,3 @@
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -6,7 +5,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
-import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectionStoreModule from "../projection/ProjectionStore.ts";
 import { EventSinkWriteError } from "./EventSinkErrors.ts";
@@ -164,43 +162,13 @@ const makeWithProviderBatch = (
 
 export const makeEventSinkProviderBatch = Effect.fn("EventSink.providerBatch")(function* (input: {
   readonly sql: SqlClient.SqlClient;
-  readonly isViewed: (threadId: string) => boolean;
   readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown, SqlError.SqlError>;
 }) {
   const publishLane = yield* Semaphore.make(1);
   const commitThenPublishNow = makeCommitThenPublishNow(input.sql, publishLane);
   const withProviderBatch = makeWithProviderBatch(input, commitThenPublishNow);
 
-  const coordinator = yield* ProviderCommitBatch.make(
-    (work) =>
-      withProviderBatch(work).pipe(
-        Effect.mapError((cause) =>
-          ProviderCommitBatch.isCommitBatchError(cause)
-            ? cause
-            : new ProviderCommitBatch.CommitBatchError({ cause }),
-        ),
-      ),
-    yield* ProviderCommitBatch.enabled,
-    // Each snapshot owns a savepoint and its deferred publications within the shared commit.
-    Effect.fnUntraced(function* (work: Effect.Effect<void, ProviderCommitBatch.CommitBatchError>) {
-      const batch = yield* CurrentProviderBatch;
-      return yield* (
-        batch === undefined
-          ? input.sql.withTransaction(work)
-          : withBatchSavepoint(input.sql, batch, work)
-      ).pipe(
-        Effect.mapError((cause) =>
-          ProviderCommitBatch.isCommitBatchError(cause)
-            ? cause
-            : new ProviderCommitBatch.CommitBatchError({ cause }),
-        ),
-      );
-    }),
-    input.isViewed,
-  );
-
   const commitThenPublish = Effect.fn("commitThenPublish")(function* <A, E, R>(
-    threadIds: ReadonlyArray<ThreadId>,
     transaction: Effect.Effect<A, E, R>,
     publish: (committed: A) => Effect.Effect<void>,
   ) {
@@ -220,11 +188,8 @@ export const makeEventSinkProviderBatch = Effect.fn("EventSink.providerBatch")(f
         ),
       );
     }
-    const commit = commitThenPublishNow(transaction, publish);
-    return yield* Option.isSome(yield* Effect.serviceOption(input.sql.transactionService))
-      ? commit
-      : coordinator.barrier(commit, threadIds);
+    return yield* commitThenPublishNow(transaction, publish);
   });
 
-  return { commitThenPublish, withProviderBatch, coordinator };
+  return { commitThenPublish, withProviderBatch };
 });

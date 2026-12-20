@@ -41,7 +41,9 @@ export class RuntimeRequestResponseExecutionError extends Schema.TaggedError<Run
   }
 }
 
-const isRuntimeRequestResponseExecutionError = Schema.is(RuntimeRequestResponseExecutionError);
+export const isRuntimeRequestResponseExecutionError = Schema.is(
+  RuntimeRequestResponseExecutionError,
+);
 
 export interface RuntimeRequestServiceV2Shape {
   readonly respond: (input: {

@@ -9,7 +9,6 @@ import type {
   NodeId,
   RunId,
   RuntimeRequestId,
-  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -38,11 +37,7 @@ type EventSinkWriteInput<CE, PE> = {
       event: OrchestrationV2DomainEvent,
     ) => Effect.Effect<void, PE>;
   };
-  readonly projectedThreadIds: (
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => ReadonlyArray<ThreadId>;
   readonly commitThenPublish: <A, E, R>(
-    threadIds: ReadonlyArray<ThreadId>,
     transaction: Effect.Effect<A, E, R>,
     publish: (committed: A) => Effect.Effect<void>,
   ) => Effect.Effect<A, E | CE, R>;
@@ -203,7 +198,6 @@ const writeEvents = <CE, PE>(
 
     const batch = yield* CurrentProviderBatch;
     const { committed } = yield* input.commitThenPublish(
-      input.projectedThreadIds(writeInput.events),
       Effect.gen(function* () {
         if (batch !== undefined) batch.eventCount += writeInput.events.length;
         // Check ownership in the same transaction that claims the native session.

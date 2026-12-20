@@ -424,7 +424,6 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
                 threadId,
                 afterSequence: highWater!.sequence,
                 bounded: true,
-                viewer: false,
               });
               return store
                 .streamApplicationEvents({ afterSequence: input?.afterSequence ?? 0 })
@@ -503,7 +502,6 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     const [completed] = yield* insert(3, "Hello!", false);
     const items = yield* subscribeOrchestrationV2Thread({
       threadId,
-      viewer: true,
       afterSequence: 0,
       requestCompletionMarker: true,
     }).pipe(
@@ -512,8 +510,7 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
         Layer.merge(
           replaySnapshotProbe(),
           Layer.mock(EventSink.EventSinkV2)({
-            stream: (input) => {
-              assert.strictEqual(input?.viewer, true);
+            stream: () => {
               return Stream.unwrap(
                 insert(4, "Next", false).pipe(
                   Effect.map(() =>

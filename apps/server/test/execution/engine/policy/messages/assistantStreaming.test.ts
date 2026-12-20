@@ -1,4 +1,11 @@
-import { MessageId, ProviderDriverKind, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  NodeId,
+  ProviderDriverKind,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, it, vi } from "vite-plus/test";
@@ -45,27 +52,40 @@ type Step =
   | { readonly dueAt: number | null };
 
 const createdAt = DateTime.makeUnsafe(0);
-const snapshot = (id: string, text: string, streaming: boolean) =>
+const content = (id: string, text: string) =>
   ({
-    type: "message.updated",
-    driver: ProviderDriverKind.make("codex"),
-    message: {
-      createdBy: "agent",
-      creationSource: "provider",
-      id: MessageId.make(id),
-      threadId: ThreadId.make("thread"),
-      runId: null,
-      nodeId: null,
-      role: "assistant",
-      text,
-      attachments: [],
-      streaming,
-      createdAt,
-      updatedAt: createdAt,
-    },
-  }) satisfies ProviderAdapterV2Event;
+    driver: ProviderDriverKind.make("pi"),
+    threadId: ThreadId.make("thread"),
+    runId: RunId.make("run"),
+    rootNodeId: NodeId.make("root"),
+    providerThreadId: ProviderThreadId.make("provider-thread"),
+    providerTurnId: ProviderTurnId.make(id),
+    contentIndex: 0,
+    ordinal: 1,
+    kind: "text",
+    text,
+    startedAt: createdAt,
+    timestamp: createdAt,
+  }) as const;
+const snapshot = (id: string, text: string, streaming: boolean) =>
+  ({ ...content(id, text), type: "content.snapshot", streaming }) satisfies ProviderAdapterV2Event;
 const shown = (event: ProviderAdapterV2Event | null) =>
-  event?.type === "message.updated" ? event.message.text : null;
+  event?.type === "content.snapshot" ? event.text : null;
+
+it("completing one content block leaves the other block due for idle delivery", () => {
+  const filter = makeAssistantStreamingFilter("paragraph", 800);
+  const first = content("turn", "draft");
+  const second = { ...content("turn", "next"), contentIndex: 1, ordinal: 2 };
+  assert.isNull(filter.filter({ ...first, type: "content.delta", delta: "draft" }, 0));
+  assert.isNull(filter.filter({ ...second, type: "content.delta", delta: "next" }, 10));
+  assert.deepEqual(filter.filter({ ...first, type: "content.completed", text: "done" }, 800), {
+    ...first,
+    type: "content.snapshot",
+    text: "done",
+    streaming: false,
+  });
+  assert.deepEqual(filter.takeIdleFlushes(810).map(shown), ["next"]);
+});
 
 it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: ReadonlyArray<Step> }>([
   {

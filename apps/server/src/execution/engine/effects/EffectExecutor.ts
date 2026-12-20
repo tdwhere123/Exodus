@@ -54,18 +54,24 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
 ) {}
 
 export const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecutionError);
-const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unknown) =>
-  new OrchestrationEffectExecutionError({
+const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unknown) => {
+  const type = effect.request.type;
+  // A missing session is detected before dispatch. A failed provider call may have taken effect.
+  const waitingForSession =
+    type === "runtime-request.respond" &&
+    RuntimeRequestService.isRuntimeRequestResponseExecutionError(cause) &&
+    cause.reason === "provider-session-not-active";
+  const retryable =
+    waitingForSession ||
+    EFFECT_RECOVERY_CLASS[type] === "replay_safe" ||
+    type === "provider-turn.start";
+  return new OrchestrationEffectExecutionError({
     effectId: effect.id,
-    effectType: effect.request.type,
-    failureClass: isRejected(cause)
-      ? "denied"
-      : EFFECT_RECOVERY_CLASS[effect.request.type] === "replay_safe" ||
-          effect.request.type === "provider-turn.start"
-        ? "retryable"
-        : "unknown",
+    effectType: type,
+    failureClass: isRejected(cause) ? "denied" : retryable ? "retryable" : "unknown",
     cause,
   });
+};
 
 export const OUTBOX_EFFECT_TIMEOUT = Duration.seconds(30);
 

@@ -9,7 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
-import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
+import { routeProviderEvent } from "../providerEventRouting.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
@@ -118,21 +118,12 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       ) {
         yield* Ref.set(latestProviderThread, committed.payload);
       }
-    }
-    for (const { event: committed } of storedEvents) {
-      if (committed.type === "turn-item.updated") {
-        yield* trackBackgroundToolLifecycle({
-          type: "turn_item.updated",
-          driver: deliveredEvent.driver,
-          turnItem: committed.payload,
-        });
-      }
+      if (committed.type === "turn-item.updated")
+        yield* trackBackgroundToolLifecycle(committed.payload);
     }
     return storedEvents.length;
   });
-  // The timer only wakes ingestion. The flush runs as an ingestion step outside any provider
-  // batch, so it stays ordered with routing and snapshots, and a write has committed when
-  // it returns.
+  // The timer wakes the consumer so flushes remain ordered with runtime events.
   const idleFlushTicks = yield* Queue.dropping<{
     readonly type: "idle_flush";
     readonly at: number;
@@ -172,14 +163,11 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     // A wake due by now has fired; a later deadline needs a new one.
     if (idleFlushWake !== undefined && idleFlushWake.at <= now) idleFlushWake = undefined;
     if (streamState.idleFlushClosed) return;
-    const rootSettled = yield* Ref.get(rootRunFinalized);
+    if (yield* Ref.get(rootRunFinalized)) return;
     for (const event of assistantStreaming.takeIdleFlushes(now)) {
-      // Settling the root run closed its messages.
-      if (rootSettled && streamedThreadId(event) === input.run.threadId) continue;
       if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0]) continue;
       // A failed write fails ingestion like any provider write.
       yield* ingestDelivered(event, event);
-      yield* trackBackgroundToolLifecycle(event);
     }
     yield* scheduleIdleFlush;
   });
@@ -236,8 +224,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         reservedHeldTurnItemIds.add(held.turnItemId);
       }
     }
-    const ordered =
-      event.type === "turn_item.updated" ? event.turnItem : "ordinal" in event ? event : null;
+    const ordered = "ordinal" in event ? event : null;
     if (ordered && ordered.providerTurnId === (yield* Ref.get(eventRouting)).rootProviderTurnId) {
       yield* Ref.update(latestTurnItemOrdinal, (current) => Math.max(current, ordered.ordinal));
     }
@@ -246,8 +233,8 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     if (event.type === "turn.settled" && (event.origin === "host" || storedEventCount > 0)) {
       yield* Ref.set(terminalEvent, event);
       yield* finalizeRootRun(event);
+      yield* endPreviewActivity;
     }
-    yield* trackBackgroundToolLifecycle(event);
     yield* scheduleIdleFlush;
   });
   return {
@@ -270,14 +257,6 @@ function heldContentPosition(
       runId: event.runId,
       turnItemId: runtimeContentIdentity(idAllocator, event).itemId,
     };
-  }
-  if (
-    event.type === "turn_item.updated" &&
-    (event.turnItem.type === "assistant_message" || event.turnItem.type === "reasoning") &&
-    event.turnItem.streaming
-  ) {
-    const { threadId, runId, id: turnItemId } = event.turnItem;
-    return { threadId, runId, turnItemId };
   }
   return null;
 }

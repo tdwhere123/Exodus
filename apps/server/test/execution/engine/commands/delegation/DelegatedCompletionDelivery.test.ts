@@ -229,30 +229,10 @@ const layerContinuationWorkerTest = Layer.effectDiscard(
   ),
 );
 
-const seedParentWithTerminalTask = (input: {
-  readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
-  readonly runId: RunId;
-  readonly rootNodeId: NodeId;
-  readonly taskId: NodeId;
-  readonly deliveryState: "pending" | "delivered" | "claimed" | "acknowledged" | "disposed";
-  readonly completionWake?: "always" | "settled_only";
-  readonly deliveryTaskIds?: ReadonlyArray<NodeId>;
-  readonly parentRunStatus?: "running" | "completed";
-  readonly siblingTasks?: ReadonlyArray<{
-    readonly id: NodeId;
-    readonly deliveryState: "delivered" | "claimed";
-  }>;
-  readonly now: DateTime.Utc;
-}) =>
-  Effect.gen(function* () {
+const createDeliveryParent = Effect.fn("DelegatedCompletionTest.createDeliveryParent")(
+  function* (input: { readonly threadId: ThreadId; readonly projectId: ProjectId }) {
     const projects = yield* ProjectService.ProjectService;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const eventSink = yield* EventSink.EventSinkV2;
-    const providerThreadId = ProviderThreadId.make(
-      `provider-thread:${String(input.threadId).replace("thread:", "")}`,
-    );
-
     yield* projects.create({
       commandId: CommandId.make(`command:seed-project:${input.threadId}`),
       projectId: input.projectId,
@@ -274,6 +254,31 @@ const seedParentWithTerminalTask = (input: {
       branch: null,
       worktreePath: null,
     });
+  },
+);
+
+const seedParentWithTerminalTask = (input: {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly runId: RunId;
+  readonly rootNodeId: NodeId;
+  readonly taskId: NodeId;
+  readonly deliveryState: "pending" | "delivered" | "claimed" | "acknowledged" | "disposed";
+  readonly completionWake?: "always" | "settled_only";
+  readonly deliveryTaskIds?: ReadonlyArray<NodeId>;
+  readonly parentRunStatus?: "running" | "completed";
+  readonly siblingTasks?: ReadonlyArray<{
+    readonly id: NodeId;
+    readonly deliveryState: "delivered" | "claimed";
+  }>;
+  readonly now: DateTime.Utc;
+}) =>
+  Effect.gen(function* () {
+    yield* createDeliveryParent(input);
+    const eventSink = yield* EventSink.EventSinkV2;
+    const providerThreadId = ProviderThreadId.make(
+      `provider-thread:${String(input.threadId).replace("thread:", "")}`,
+    );
 
     yield* eventSink.write({
       commandId: CommandId.make(`command:seed-projection:${input.threadId}`),
@@ -410,7 +415,6 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("shares one paused FIFO wake between two Worker parents and clears both cohorts", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("shared-worker-parent");
@@ -422,44 +426,22 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         });
       const firstTaskId = workerTask("first");
       const secondTaskId = workerTask("second");
-      yield* seedParentWithTerminalTask({
-        threadId,
-        projectId: ProjectId.make("shared-worker-project"),
-        runId: firstRunId,
-        rootNodeId: NodeId.make("first-worker-parent-root"),
-        taskId: firstTaskId,
-        deliveryState: "claimed",
-        deliveryTaskIds: [firstTaskId],
-        completionWake: "always",
-        parentRunStatus: "completed",
-        now,
-      });
-      const initial = yield* projectionReads.getThreadProjection(threadId);
-      const first = {
-        ...initial.runs[0]!,
-        delegatedCompletion: { disposition: "open" as const, nextGeneration: 1, delivery: null },
-      };
-      const second = {
-        ...first,
-        id: secondRunId,
-        ordinal: 2,
-        userMessageId: MessageId.make("second-worker-parent-message"),
-      };
+      const projectId = ProjectId.make("shared-worker-project");
+      yield* createDeliveryParent({ threadId, projectId });
+      // Seed only the Worker owners. A terminal delegate would independently schedule a wake.
       yield* sink.write({
-        events: [
-          {
-            ...runEvent({ threadId, runId: firstRunId, ordinal: 1, status: "completed", now }),
-            id: EventId.make("seed-first-worker-parent"),
-            payload: first,
-          },
-          {
-            ...runEvent({ threadId, runId: secondRunId, ordinal: 2, status: "completed", now }),
-            payload: second,
-          },
-        ],
+        events: [firstRunId, secondRunId].map((runId, index) =>
+          runEvent({
+            threadId,
+            runId,
+            ordinal: index + 1,
+            status: "completed",
+            now,
+            delegatedCompletion: { disposition: "open", nextGeneration: 1, delivery: null },
+          }),
+        ),
       });
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DELETE FROM exodus_runtime_subagents WHERE thread_id = ${threadId}`;
       const botId = BotId.make("shared-worker-bot");
       const conversationId = ConversationId.make("shared-worker-conversation");
       const originBindingId = BindingId.make("shared-worker-origin");
@@ -531,7 +513,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           type: "thread.create",
           commandId: CommandId.make(`create-shared-worker:${name}`),
           threadId: childThreadId,
-          projectId: initial.thread.projectId!,
+          projectId,
           title: "Worker",
           modelSelection,
           runtimeMode: "full-access",
@@ -686,7 +668,10 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
       assert.deepEqual(queued.thread.queuePause, pause);
       const queuedWake = queued.messages.find((message) => message.id === delivery.messageId)!;
       assert.sameMembers([...queuedWake.delegatedCompletion!.taskIds], [firstTaskId, secondTaskId]);
-      assert.equal(queued.runs.filter((run) => run.status === "queued").length, 1);
+      assert.deepEqual(
+        queued.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+        [delivery.messageId],
+      );
       yield* orchestrator.dispatch({
         type: "queue.clear",
         commandId: CommandId.make("clear-shared-workers"),

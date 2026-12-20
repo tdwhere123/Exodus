@@ -69,13 +69,6 @@ export function selectInheritedBackgroundTurnItems(input: {
   );
 }
 
-export function streamedThreadId(event: ProviderAdapterV2Event): ThreadId | null {
-  if (event.type === "content.snapshot") return event.threadId;
-  if (event.type === "message.updated") return event.message.threadId;
-  if (event.type === "turn_item.updated") return event.turnItem.threadId;
-  return null;
-}
-
 export function makeProviderEventRoutingState(input: {
   readonly identity: ProviderEventRouteIdentity;
   readonly inheritedBackgroundTurnItems?: ReadonlyArray<InheritedBackgroundTurnItemRoute>;
@@ -92,10 +85,6 @@ export function makeProviderEventRoutingState(input: {
 
 function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEventRoutingState) {
   const ownsRun = (runId: string | null): boolean => runId === input.runId;
-  // ACP plan ids are session-scoped, so a turn can update a plan an earlier turn of this
-  // thread reported. Only an active root turn adopts those rows, never a lingering run.
-  const adoptsEarlierPlan = (threadId: ThreadId): boolean =>
-    threadId === input.threadId && !state.rootTurnEnded;
   const ownsInteraction = (
     event: Extract<
       ProviderAdapterV2Event,
@@ -107,37 +96,7 @@ function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEve
     event.providerTurnId !== null &&
     event.providerTurnId === state.rootProviderTurnId &&
     event.providerThreadId === input.providerThreadId;
-  return { ownsRun, adoptsEarlierPlan, ownsInteraction };
-}
-
-function routeTurnItemUpdate(
-  event: Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }>,
-  input: ProviderEventRouteIdentity,
-  state: ProviderEventRoutingState,
-  { ownsRun, adoptsEarlierPlan }: ReturnType<typeof runEventOwnership>,
-): readonly [boolean, ProviderEventRoutingState] {
-  if (
-    (event.turnItem.threadId === input.threadId && ownsRun(event.turnItem.runId)) ||
-    ((event.turnItem.type === "todo_list" || event.turnItem.type === "proposed_plan") &&
-      adoptsEarlierPlan(event.turnItem.threadId))
-  ) {
-    return [true, state];
-  }
-  const inheritedRunId = state.inheritedBackgroundTurnItems.get(event.turnItem.id);
-  const isInheritedBackgroundItem =
-    event.turnItem.threadId === input.threadId &&
-    event.turnItem.runId !== null &&
-    event.turnItem.runId === inheritedRunId &&
-    processBoundToolCallTypes.includes(event.turnItem.type);
-  if (!isInheritedBackgroundItem) {
-    return [false, state];
-  }
-  if (!isSettledTurnItemStatus(event.turnItem.status)) {
-    return [true, state];
-  }
-  const inheritedBackgroundTurnItems = new Map(state.inheritedBackgroundTurnItems);
-  inheritedBackgroundTurnItems.delete(event.turnItem.id);
-  return [true, { ...state, inheritedBackgroundTurnItems }];
+  return { ownsRun, ownsInteraction };
 }
 
 export function routeProviderEvent(
@@ -145,8 +104,7 @@ export function routeProviderEvent(
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
 ): readonly [boolean, ProviderEventRoutingState] {
-  const ownership = runEventOwnership(input, state);
-  const { ownsRun, adoptsEarlierPlan } = ownership;
+  const { ownsRun, ownsInteraction } = runEventOwnership(input, state);
   switch (event.type) {
     case "turn.started":
     case "turn.admitted": {
@@ -166,14 +124,6 @@ export function routeProviderEvent(
     }
     case "provider_session.updated":
       return [false, state];
-    case "node.updated": {
-      if (event.node.kind === "subagent") return [false, state];
-      const belongs =
-        (event.node.threadId === input.threadId && ownsRun(event.node.runId)) ||
-        ((event.node.kind === "todo_list" || event.node.kind === "plan") &&
-          adoptsEarlierPlan(event.node.threadId));
-      return [belongs, state];
-    }
     case "tool.started":
     case "tool.completed": {
       if (event.threadId === input.threadId && ownsRun(event.runId)) return [true, state];
@@ -189,20 +139,15 @@ export function routeProviderEvent(
     }
     case "interaction.requested":
     case "interaction.resolved":
-      return [ownership.ownsInteraction(event), state];
+      return [ownsInteraction(event), state];
     case "compaction.started":
     case "compaction.completed":
     case "content.delta":
     case "content.completed":
     case "content.snapshot":
       return [event.threadId === input.threadId && ownsRun(event.runId), state];
-    case "message.updated":
-      return [event.message.threadId === input.threadId && ownsRun(event.message.runId), state];
     case "steer.updated":
       return [ownsRun(event.runId), state];
-    case "turn_item.updated":
-      if (event.turnItem.type === "subagent") return [false, state];
-      return routeTurnItemUpdate(event, input, state, ownership);
     case "turn.settled":
       return !state.rootTurnEnded &&
         (event.origin === "host" ||

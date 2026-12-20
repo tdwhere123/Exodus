@@ -8,10 +8,7 @@ import * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import {
-  type ProviderAdapterV2Event,
-  processBoundToolCallTypes,
-} from "../../policy/runtime/providerRuntimeEvents.ts";
+import { processBoundToolCallTypes } from "../../policy/runtime/providerRuntimeEvents.ts";
 import {
   type ProviderEventRoutingState,
   type ProviderEventRouteIdentity,
@@ -190,9 +187,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       ),
   );
   // Root tool calls may continue producing updates after the turn settles.
-  const trackBackgroundToolLifecycle = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
-    if (event.type !== "turn_item.updated") return;
-    const item = event.turnItem;
+  const trackBackgroundToolLifecycle = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem) {
     if (item.threadId !== input.run.threadId) return;
     const belongsToRootRun = item.runId === input.run.id;
     const belongsToInheritedBackgroundItem =
@@ -211,9 +206,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     if (isSettledTurnItemStatus(item.status)) openRootToolCalls.delete(item.id);
     else openRootToolCalls.add(item.id);
   });
-  const agentTurnsSettled = Ref.get(terminalEvent).pipe(
-    Effect.map((terminal) => terminal !== null),
-  );
   // Only work on this thread may keep its subscription alive.
   const threadHasPendingBackgroundWork = Effect.gen(function* () {
     if (input.session.hasPendingBackgroundWorkForThread === undefined) {
@@ -252,7 +244,6 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     loadLostRootToolCalls,
     endWorkLostAfterRootRun,
     trackBackgroundToolLifecycle,
-    agentTurnsSettled,
     shouldStopProviderEventIngestion,
     streamState,
   };

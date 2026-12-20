@@ -549,38 +549,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
           payload: event.providerSession,
         }),
       ];
-    case "node.updated":
-      // Adapters send an unchanged node again with each text delta. Compare with the stored node.
-      if (yield* deps.projections.isNodeStored(event.node)) return [];
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "node.updated",
-          threadId: event.node.threadId,
-          payload: event.node,
-          runId: event.node.runId,
-          nodeId: event.node.id,
-        }),
-      ];
-    case "message.updated":
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "message.updated",
-          threadId: event.message.threadId,
-          payload: event.message,
-          runId: event.message.runId,
-          nodeId: event.message.nodeId,
-        }),
-      ];
-    case "turn_item.updated":
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "turn-item.updated",
-          threadId: event.turnItem.threadId,
-          payload: boundFileChangeForStorage(stripUnservedToolOutputImageBytes(event.turnItem)),
-          runId: event.turnItem.runId,
-          nodeId: event.turnItem.nodeId,
-        }),
-      ];
     case "steer.updated":
       return yield* normalizeSteerUpdated(deps, input, event);
     case "turn.settled":

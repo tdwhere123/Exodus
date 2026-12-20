@@ -466,7 +466,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
       Stream.unwrap(
         Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-          Effect.andThen(subscribeOrchestrationV2Thread({ ...input, viewer: true })),
+          Effect.andThen(subscribeOrchestrationV2Thread(input)),
         ),
       ),
     [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>

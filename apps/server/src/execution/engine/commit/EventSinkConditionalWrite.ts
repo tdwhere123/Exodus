@@ -18,11 +18,7 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
   readonly sql: SqlClient.SqlClient;
   readonly eventStore: EventStore.OrchestrationEventStore["Service"];
   readonly effectOutbox: EffectOutbox.ExecutionOutbox["Service"];
-  readonly projectedThreadIds: (
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => ReadonlyArray<ThreadId>;
   readonly commitThenPublish: <A, E, R>(
-    threadIds: ReadonlyArray<ThreadId>,
     transaction: Effect.Effect<A, E, R>,
     publish: (committed: A) => Effect.Effect<void>,
   ) => Effect.Effect<A, E | CE, R>;
@@ -88,7 +84,6 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
     });
 
     return yield* input.commitThenPublish(
-      [writeInput.threadId, ...input.projectedThreadIds(writeInput.events)],
       Effect.gen(function* () {
         const rows = yield* input.sql<{
           readonly status: string;
@@ -157,7 +152,6 @@ const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
 ) =>
   input.commitThenPublish(
-    input.projectedThreadIds(events),
     Effect.gen(function* () {
       const rows = yield* readStoredPayload;
       if (rows[0]?.payload_json !== expectedJson) {

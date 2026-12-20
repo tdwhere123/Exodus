@@ -35,6 +35,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Pi content and tool events now enter the run stream in order. The host
+derives nodes, messages and timeline items at commit. Removing the old
+adapter snapshots also retires their scheduling queue, viewer priority and
+write barriers. Commands and forks still use shared SQLite transactions,
+savepoints and publication after commit. An answer may be retried while
+its session is absent and no call was made. An uncertain provider result
+remains held for reconciliation.
+
 Only the host creates delegated threads and settles their tasks. Runtime
 events cannot create child threads or stop a separate agent tree. A Stop
 with an obsolete child target fails decoding before it can interrupt a

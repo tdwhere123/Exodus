@@ -1586,12 +1586,6 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
           }),
           Layer.mock(TurnItemPositionStore.TimelinePositions)({}),
           Layer.mock(EventSink.EventSinkV2)({
-            consumeProviderEvents: (source, process, after) =>
-              source.pipe(
-                Stream.mapEffect((event) => process(event).pipe(Effect.andThen(after))),
-                Stream.takeUntil(Boolean),
-                Stream.runDrain,
-              ),
             writeIfRunCurrent: harness.writeIfRunCurrent,
           }),
           IdAllocator.layer,
