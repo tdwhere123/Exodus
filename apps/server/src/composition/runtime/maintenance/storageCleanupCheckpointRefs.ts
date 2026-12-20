@@ -30,10 +30,10 @@ export const makeCleanCheckpointRefs = (input: {
       cwd: string | null;
     }>`
       WITH RECURSIVE retained_checkpoint_threads(thread_id) AS (
-        SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+        SELECT thread_id FROM exodus_threads WHERE deleted_at IS NULL
         UNION
         SELECT json_extract(t.payload_json, '$.forkedFrom.threadId')
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         JOIN retained_checkpoint_threads retained ON retained.thread_id = t.thread_id
         WHERE json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
       )
@@ -41,7 +41,7 @@ export const makeCleanCheckpointRefs = (input: {
         json_extract(t.payload_json, '$.worktreePath') AS "worktreePath",
         p.workspace_root AS "workspaceRoot", s.scope_id AS "scopeId",
         json_extract(s.payload_json, '$.cwd') AS cwd
-      FROM orchestration_v2_projection_threads t
+      FROM exodus_threads t
       LEFT JOIN exodus_projects p ON p.project_id = t.project_id
       LEFT JOIN exodus_checkpoint_scopes s ON s.thread_id = t.thread_id
       WHERE t.deleted_at IS NOT NULL

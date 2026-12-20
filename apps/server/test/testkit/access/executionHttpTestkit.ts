@@ -110,11 +110,18 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   }
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-      interaction_mode, created_at, updated_at, payload_json
-    ) VALUES (${threadId}, ${projectId}, 'Fixture', 'pi', ${modelSelection.instanceId},
-      'full-access', 'default', ${now}, ${now}, '{}')
+    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${threadId}, json_object(
+        'id', ${threadId},
+        'projectId', ${projectId},
+        'title', 'Fixture',
+        'providerInstanceId', ${modelSelection.instanceId},
+        'runtimeMode', 'full-access',
+        'interactionMode', 'default',
+        'createdAt', ${now},
+        'updatedAt', ${now}
+      )
+    )
   `;
   yield* sql`
     INSERT INTO exodus_runs (

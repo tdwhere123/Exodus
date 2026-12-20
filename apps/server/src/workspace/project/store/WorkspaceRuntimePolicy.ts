@@ -207,7 +207,7 @@ const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(f
     if (candidateProjectId === undefined) {
       const threadRows = yield* sql<{ readonly projectId: string }>`
           SELECT project_id AS projectId
-          FROM orchestration_v2_projection_threads
+          FROM exodus_threads
           WHERE thread_id = ${input.threadId}
           LIMIT 1
         `.pipe(Effect.orElseSucceed(() => []));

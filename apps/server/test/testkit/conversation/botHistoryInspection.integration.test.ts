@@ -223,13 +223,8 @@ const seedTurn = Effect.fn("BotHistoryPi.seedTurn")(function* (
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_turn_items (
-      turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-      parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-    ) VALUES (
-      ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr', NULL,
-      NULL, ${input.ordinal}, ${itemType}, 'completed', ${ts}, ${payload}, 0
-    )
+    INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+    VALUES (${input.turnItemId}, ${input.threadId}, ${payload})
   `;
   yield* sql`
     INSERT INTO exodus_messages (
@@ -409,7 +404,7 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       Stream.runCollect,
     );
     expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
-    return events.findLast((event) => event.type === "message.updated")?.message;
+    return events.findLast((event) => event.type === "content.completed");
   });
 
   return { harness, runTurn };
@@ -762,7 +757,7 @@ it.live("delivers the current dated decision and its exact historical source thr
       sourceRef: { sourceId: later.sourceId, revision: 1 },
     });
     expect(source().link).toBe(search().hits[0]?.link);
-    expect(answer).toMatchObject({ text: e2eText(), streaming: false });
+    expect(answer).toMatchObject({ kind: "text", text: e2eText(), type: "content.completed" });
     expect(answer?.text).toMatch(/^Use \*\*Silver Lantern\*\*\. /);
     expect(answer?.text).not.toContain("Amber Compass");
     expect(extractHistoryLinks(answer?.text ?? "")).toEqual([

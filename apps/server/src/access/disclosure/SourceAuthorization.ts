@@ -450,7 +450,7 @@ const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeSc
   ) {
     const sql = yield* SqlClient.SqlClient;
     const [thread] = yield* sql<{ projectId: ProjectId }>`
-      SELECT project_id AS projectId FROM orchestration_v2_projection_threads
+      SELECT project_id AS projectId FROM exodus_threads
       WHERE thread_id = ${threadId} AND deleted_at IS NULL
     `;
     return thread !== undefined &&
@@ -532,7 +532,7 @@ const authorizeProjectlessWorkerBinding = Effect.fn(
     SELECT json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwd') AS cwd,
            json_extract(thread.payload_json, '$.worktreePath') AS worktreePath
     FROM exodus_execution_snapshots AS snapshot
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = snapshot.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = snapshot.thread_id
     WHERE snapshot.binding_id = ${bindingId}
       AND snapshot.thread_id = ${threadId}
       AND thread.deleted_at IS NULL
@@ -580,7 +580,7 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
     SELECT run.run_id, json_extract(run.payload_json, '$.userMessageId') AS userMessageId
     FROM exodus_runs AS run
     JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = run.thread_id
     WHERE thread.deleted_at IS NULL AND thread.archived_at IS NULL
       AND snapshot.binding_id = ${execution.bindingId}
       AND snapshot.binding_generation = ${execution.bindingGeneration}

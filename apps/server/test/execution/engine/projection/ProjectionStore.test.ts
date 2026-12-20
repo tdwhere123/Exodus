@@ -84,6 +84,33 @@ const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = modelSelection.instanceId;
 const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
+// SQLite may omit COVERING for a generated column. A deferred seek is
+// index-only when no instruction reads the associated table cursor.
+const assertIndexOnly = Effect.fn("ProjectionStoreTest.assertIndexOnly")(function* (
+  query: string,
+  index: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [root] = yield* sql<{
+    rootpage: number;
+  }>`SELECT rootpage FROM sqlite_schema WHERE name = ${index}`;
+  assert.isDefined(root);
+  const ops = yield* sql.unsafe<{ opcode: string; p1: number; p2: number; p3: number }>(
+    `EXPLAIN ${query}`,
+  );
+  const indexes = ops
+    .filter((op) => op.opcode === "OpenRead" && op.p2 === root.rootpage)
+    .map((op) => op.p1);
+  assert.isNotEmpty(indexes, index);
+  const tables = ops
+    .filter((op) => op.opcode === "DeferredSeek" && indexes.includes(op.p1))
+    .map((op) => op.p3);
+  assert.isFalse(
+    ops.some((op) => (op.opcode === "Column" || op.opcode === "RowData") && tables.includes(op.p1)),
+    index,
+  );
+});
+
 const traceSqlStatements = () => {
   const statements: Array<string> = [];
   const queryTransactions: Array<string | null> = [];
@@ -348,12 +375,12 @@ it.effect("routes full projection reads to readers and retains uncommitted write
         sql.withTransaction(
           Effect.gen(function* () {
             yield* sql`
-          UPDATE orchestration_v2_projection_threads
+          UPDATE exodus_threads
           SET payload_json = json_set(payload_json, '$.title', 'Committed title')
           WHERE thread_id = ${threadId}
         `;
             yield* sql`
-          UPDATE orchestration_v2_projection_turn_items
+          UPDATE exodus_timeline_items
           SET payload_json = json_set(payload_json, '$.title', 'Committed command')
           WHERE thread_id = ${parentId}
         `;
@@ -366,7 +393,7 @@ it.effect("routes full projection reads to readers and retains uncommitted write
     const duringCommit = yield* store.getThreadProjection(threadId).pipe(
       Effect.provideService(Statement.CurrentTransformer, (statement) => {
         const [query] = statement.compile();
-        if (!commitInjected && query.includes("FROM orchestration_v2_projection_turn_items")) {
+        if (!commitInjected && query.includes("FROM exodus_timeline_items")) {
           commitInjected = true;
           return Deferred.succeed(commitRequested, undefined).pipe(
             Effect.andThen(Fiber.join(writer).pipe(Effect.orDie)),
@@ -387,7 +414,7 @@ it.effect("routes full projection reads to readers and retains uncommitted write
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* sql`
-        UPDATE orchestration_v2_projection_threads
+        UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.title', 'Uncommitted title')
         WHERE thread_id = ${threadId}
       `;
@@ -795,20 +822,14 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
     for (const [table, index] of [
       ...[
         "exodus_runs",
-        "orchestration_v2_projection_nodes",
-        "orchestration_v2_projection_subagents",
+        "exodus_execution_nodes",
+        "exodus_runtime_subagents",
         "exodus_messages",
         "exodus_run_attempts",
         "exodus_runtime_turns",
       ].map((name) => [name, `sqlite_autoindex_${name}_1`] as const),
-      [
-        "orchestration_v2_projection_subagents",
-        "orchestration_v2_projection_subagents_child_thread_idx",
-      ],
-      [
-        "orchestration_v2_projection_turn_items",
-        "orchestration_v2_projection_turn_items_node_ordinal_idx",
-      ],
+      ["exodus_runtime_subagents", "exodus_runtime_subagents_child_thread_idx"],
+      ["exodus_timeline_items", "exodus_timeline_items_node_ordinal_idx"],
     ] as const) {
       const plans = yield* Effect.forEach(
         byId.statements.filter((statement) => statement.includes(`FROM ${table}`)),
@@ -830,15 +851,9 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       })
       .pipe(Effect.withTracer(command.tracer));
     for (const [table, seeks] of [
-      [
-        "orchestration_v2_projection_turn_items",
-        ["turn_items_thread_type_idx (thread_id=? AND type=?)"],
-      ],
-      ["orchestration_v2_projection_nodes", ["nodes_settled_leaf_idx (thread_id=? AND <expr>=?)"]],
-      [
-        "orchestration_v2_projection_subagents",
-        ["USING COVERING INDEX orchestration_v2_projection_subagents_settled_idx"],
-      ],
+      ["exodus_timeline_items", ["timeline_items_thread_type_idx (thread_id=? AND type=?)"]],
+      ["exodus_execution_nodes", ["nodes_settled_leaf_idx (thread_id=? AND <expr>=?)"]],
+      ["exodus_runtime_subagents", ["INDEX exodus_runtime_subagents_settled_idx"]],
       [
         "exodus_handoff_evidence",
         [
@@ -853,6 +868,8 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         .map((row) => row.detail)
         .join("\n");
       for (const seek of seeks) assert.include(plan, seek);
+      if (table === "exodus_runtime_subagents")
+        yield* assertIndexOnly(query, "exodus_runtime_subagents_settled_idx");
     }
     assert.deepEqual(
       records.providerTurns.map((turn) => turn.id),
@@ -2546,7 +2563,7 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
   yield* sql`ANALYZE sqlite_schema`;
   for (const [table, seeks] of [
     [
-      "orchestration_v2_projection_nodes",
+      "exodus_execution_nodes",
       [
         "SEARCH node USING INTEGER PRIMARY KEY",
         "SEARCH settled USING COVERING INDEX",
@@ -2877,7 +2894,7 @@ const assertReadsThroughMessageOrdinalIndex = Effect.fn("assertReadsThroughMessa
   function* (statement: string | undefined, keys: ReadonlyArray<string>) {
     const plan = yield* queryPlan(statement);
     const search = plan.find((detail) =>
-      detail.includes("orchestration_v2_projection_turn_items_message_ordinal_idx"),
+      detail.includes("exodus_timeline_items_message_ordinal_idx"),
     );
     assert.isDefined(search, plan.join("\n"));
     for (const key of keys) assert.include(search, key);
@@ -3577,10 +3594,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
       plan[0],
       "SEARCH request USING INDEX exodus_runtime_interactions_thread_status_idx",
     );
-    assert.include(
-      plan[1],
-      "SEARCH item USING INDEX orchestration_v2_projection_turn_items_node_ordinal_idx",
-    );
+    assert.include(plan[1], "SEARCH item USING INDEX exodus_timeline_items_node_ordinal_idx");
     const bounded = buildBoundedThreadProjection({
       projection: snapshot.projection,
       snapshotSequence: snapshot.snapshotSequence,
@@ -3750,14 +3764,19 @@ it.effect("lists only active subagent IDs without loading shell data", () =>
       ["deleted-subagent", "subagent", null, createdAt],
     ] as const) {
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, archived_at, deleted_at, payload_json
-        ) VALUES (
-          ${id}, 'project:test', ${id}, 'codex', 'full-access', 'default',
-          ${createdAt}, ${createdAt}, ${archivedAt}, ${deletedAt},
-          ${JSON.stringify({ lineage: { relationshipToParent: relationship }, archivedAt })}
-        )
+        INSERT INTO exodus_threads (thread_id, payload_json)
+        VALUES (${id}, ${JSON.stringify({
+          id,
+          projectId: "project:test",
+          title: id,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdAt,
+          updatedAt: createdAt,
+          lineage: { relationshipToParent: relationship },
+          archivedAt,
+          deletedAt,
+        })})
       `;
     }
 
@@ -3808,7 +3827,7 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
     yield* sql`
       CREATE TEMP TABLE many_threads AS
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${threadCount - 1})
-      SELECT t.*, n.i AS clone_index FROM orchestration_v2_projection_threads t, n
+      SELECT t.thread_id, t.payload_json, n.i AS clone_index FROM exodus_threads t, n
       WHERE t.thread_id = ${templateId}
     `;
     yield* sql`
@@ -3821,7 +3840,8 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
         )
     `;
     yield* sql`ALTER TABLE many_threads DROP COLUMN clone_index`;
-    yield* sql`INSERT INTO orchestration_v2_projection_threads SELECT * FROM many_threads`;
+    yield* sql`INSERT INTO exodus_threads (thread_id, payload_json)
+      SELECT thread_id, payload_json FROM many_threads`;
 
     const [unscoped, active] = yield* Effect.all([
       store.getShellSnapshot(),
@@ -3914,7 +3934,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       assert.deepStrictEqual(
         yield* sql`
-          SELECT updated_at FROM orchestration_v2_projection_turn_items
+          SELECT updated_at FROM exodus_timeline_items
           WHERE turn_item_id = ${itemId}
         `,
         [{ updated_at: DateTime.formatIso(updatedAt) }],
@@ -4161,12 +4181,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, ${runId}, NULL, NULL, NULL, NULL, ${ordinal},
-            ${message ? "user_message" : "command_execution"}, 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               id,
               threadId,
@@ -4349,8 +4367,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       // With the newest user turn 1,000 rows back, the window pages from inside it.
       const setNewestTurnType = (type: "command_execution" | "user_message") => sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = ${type}, payload_json = json_set(payload_json, '$.type', ${type})
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', ${type})
         WHERE thread_id = ${threadId} AND ordinal = 1000
       `;
       yield* setNewestTurnType("command_execution");
@@ -4359,8 +4377,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       // Fewer than 75 rows still need a byte pass after materializing wire payloads.
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'assistant_message', payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
           '$.type', 'assistant_message', '$.text', ${"x".repeat(40_000)},
           '$.messageId', turn_item_id, '$.streaming', json('false'))
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 2 AND 70
@@ -4402,13 +4420,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ordinal: number,
         messageId: string | null | undefined,
       ) => sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${`turn-item:bounded-sql-history:ordinal-${suffix}`}, ${itemThreadId}, NULL, NULL, NULL,
-          NULL, NULL, ${ordinal}, 'user_message', 'completed', ${nowIso},
-          ${encodeUnknownJsonString({ messageId })}
+          ${`turn-item:bounded-sql-history:ordinal-${suffix}`}, ${itemThreadId},
+          ${encodeUnknownJsonString({
+            id: `turn-item:bounded-sql-history:ordinal-${suffix}`,
+            threadId: itemThreadId,
+            ordinal,
+            type: "user_message",
+            status: "completed",
+            updatedAt: nowIso,
+            messageId,
+          })}
         )
       `;
       yield* insertMessageItem("duplicate", threadId, 0, lastMessageId);
@@ -4425,7 +4449,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const selected = yield* projectionStore
         .getMessagesById(threadId, [firstMessageId, lastMessageId, firstMessageId, absentMessageId])
         .pipe(Effect.withTracer(messageReadTrace.tracer));
-      assert.isFalse(messageReadTrace.statements.some((query) => query.includes("turn_items")));
+      assert.isFalse(messageReadTrace.statements.some((query) => query.includes("timeline_items")));
       assert.equal(selected.size, 2);
       assert.equal(selected.get(firstMessageId)?.id, firstMessageId);
       assert.equal(selected.get(lastMessageId)?.id, lastMessageId);
@@ -4468,21 +4492,21 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.deepEqual(yield* readMessageIds({ messageIds: [] }), []);
       assert.deepEqual(yield* readMessageIds({ messageIds: [firstMessageId] }), [firstMessageId]);
       yield* sql`
-        DELETE FROM orchestration_v2_projection_turn_items
+        DELETE FROM exodus_timeline_items
         WHERE turn_item_id LIKE 'turn-item:bounded-sql-history:ordinal-%'
       `;
 
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'command_execution', payload_json = json_set(payload_json, '$.type', 'command_execution')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 2 AND 70
       `;
 
       // A targeted page that needs more than 20 human turns must still reach its target
       // after the byte pass re-bounds it.
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'user_message', payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
           '$.type', 'user_message', '$.createdBy', 'user', '$.creationSource', 'web',
           '$.inputIntent', 'turn_start', '$.messageId', turn_item_id, '$.text', 'Turn',
           '$.attachments', json('[]'))
@@ -4503,17 +4527,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         "turn-item:bounded-sql-history:600",
       );
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'command_execution', payload_json = json_set(payload_json, '$.type', 'command_execution')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 600 AND 624
       `;
 
       // A turn split by the row budget keeps an interrupt result's request on the same page.
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET run_id = 'run:bounded-sql-history:500',
-          type = CASE ordinal WHEN 500 THEN 'run_interrupt_request' ELSE 'run_interrupt_result' END,
-          payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
             '$.runId', 'run:bounded-sql-history:500', '$.message', 'Stop',
             '$.type', CASE ordinal WHEN 500 THEN 'run_interrupt_request' ELSE 'run_interrupt_result' END)
         WHERE thread_id = ${threadId} AND ordinal IN (500, 580)
@@ -4532,9 +4554,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.include(interruptIds, "turn-item:bounded-sql-history:500");
       assert.notInclude(interruptIds, "turn-item:bounded-sql-history:501");
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET run_id = 'run:bounded-sql-history:' || ordinal, type = 'command_execution',
-          payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
             '$.runId', 'run:bounded-sql-history:' || ordinal, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal IN (500, 580)
       `;
@@ -4542,8 +4563,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // A settled subagent of an old run is outside the window; its page carries its record.
       const subagentId = NodeId.make("node:bounded-sql-history:subagent");
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'subagent', payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
           '$.type', 'subagent', '$.subagentId', ${subagentId}, '$.origin', 'provider_native',
           '$.driver', ${driver}, '$.providerInstanceId', ${providerInstanceId},
           '$.childThreadId', json('null'), '$.prompt', 'Look', '$.result', 'Done')
@@ -4597,10 +4618,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         subagentPage.subagents?.map((agent) => [agent.id, agent.model]),
         [[subagentId, "claude-haiku-4-5-20251001"]],
       );
-      yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE subagent_id = ${subagentId}`;
+      yield* sql`DELETE FROM exodus_runtime_subagents WHERE subagent_id = ${subagentId}`;
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'command_execution', payload_json = json_set(payload_json, '$.type', 'command_execution')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal = 580
       `;
 
@@ -4691,10 +4712,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             .prepare(`EXPLAIN QUERY PLAN ${query}`)
             .all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>))
             .map((row) => String(row.detail))
-            .filter((detail) => detail.includes("orchestration_v2_projection_turn_items"));
+            .filter((detail) => detail.includes("exodus_timeline_items"));
+          // SQLite can omit the COVERING label for generated columns. Check the
+          // actual VM reads: a deferred table seek must never fetch a record.
+          assert.isNotEmpty(plan);
           assert.isTrue(
-            plan.every((detail) => detail.includes("COVERING INDEX")),
-            `${query}\n${plan.join("\n")}`,
+            plan.every((detail) => detail.includes("INDEX")),
+            plan.join("\n"),
+          );
+          const instructions = copy
+            .prepare(`EXPLAIN ${query}`)
+            .all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+          const tableCursors = instructions
+            .filter((op) => op.opcode === "OpenRead" && !String(op.p4).startsWith("k("))
+            .map((op) => op.p1);
+          assert.isFalse(
+            instructions.some(
+              (op) =>
+                (op.opcode === "Column" || op.opcode === "RowData") && tableCursors.includes(op.p1),
+            ),
+            query,
           );
         }
         const rowReads = pageStatements.filter((statement) => !countsPositions(statement));
@@ -4707,9 +4744,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             }, 0);
           const fullSteps = rowReadSteps();
           assert.isAbove(fullSteps, 0);
-          copy.exec(
-            "DELETE FROM orchestration_v2_projection_turn_items WHERE ordinal BETWEEN 2 AND 400",
-          );
+          copy.exec("DELETE FROM exodus_timeline_items WHERE ordinal BETWEEN 2 AND 400");
           assert.isAtMost(fullSteps, rowReadSteps() * 1.1);
         }
       }
@@ -4738,13 +4773,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         EXPLAIN QUERY PLAN
         WITH selected AS (
           SELECT run_id, type
-          FROM orchestration_v2_projection_turn_items
+          FROM exodus_timeline_items
           WHERE thread_id = ${threadId}
           ORDER BY ordinal DESC, turn_item_id DESC
           LIMIT 77
         )
         SELECT request.payload_json
-        FROM orchestration_v2_projection_turn_items AS request
+        FROM exodus_timeline_items AS request
         WHERE request.run_id IN (
             SELECT run_id FROM selected
             WHERE type = 'run_interrupt_result' AND run_id IS NOT NULL
@@ -4753,7 +4788,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       `;
       assert.isTrue(
         retainedRequestPlan.some((row) =>
-          row.detail.includes("orchestration_v2_projection_turn_items_run_ordinal_idx"),
+          row.detail.includes("exodus_timeline_items_run_ordinal_idx"),
         ),
       );
 
@@ -4820,13 +4855,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       yield* setNewestTurnType("command_execution");
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET run_id = 'run:bounded-sql-history:1',
-          payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:1')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:1')
         WHERE thread_id = ${threadId}
       `;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET ordinal = 1000,
-        payload_json = json_set(payload_json, '$.ordinal', 1000)
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.ordinal', 1000)
         WHERE thread_id = ${threadId} AND ordinal = 999`;
       const promptId = TurnItemId.make("turn-item:bounded-sql-history:1");
       const { statements: deferredStatements, tracer: deferredTracer } = traceSqlStatements();
@@ -4952,12 +4985,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.include(payloadScans[0], "item.run_id IS json_extract(wanted.value, '$.id')");
       }
       // Until its run is scanned, a cursor on inline output is hidden inside a work group.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
-        payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'exodus.delegate_task'),
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'exodus.delegate_task'),
         inline_work_output = 1 WHERE thread_id = ${threadId} AND ordinal = 4`;
       const sharedRunId = "run:bounded-sql-history:1";
       // A work page of rows that have no run leaves their inline output out too.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = NULL
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.runId', NULL)
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 3 AND 6`;
       const runlessWork = yield* historyPage(
         threadId,
@@ -4976,7 +5008,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         runlessWork.items.map((row) => row.item.ordinal),
         [3, 5, 6],
       );
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId}
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 3 AND 6`;
       // A stale position selects from the cursor row itself, or from more than a page after it
       // once the later rows are another run's and cannot fold.
@@ -4984,9 +5016,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [0, "completed", sharedRunId],
         [999, "running", "run:bounded-sql-history:300"],
       ] as const) {
-        yield* sql`UPDATE orchestration_v2_projection_turn_items SET status = ${laterStatus},
-          run_id = ${laterRun},
-          payload_json = json_set(payload_json, '$.status', ${laterStatus}, '$.runId', ${laterRun})
+        yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.status', ${laterStatus}, '$.runId', ${laterRun})
           WHERE thread_id = ${threadId} AND ordinal >= 300`;
         const beforeInlineOutput = yield* historyPage(
           threadId,
@@ -5007,15 +5037,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }
       // A cursor whose row is gone falls back to its position. Inline output between the page
       // and that position can belong to a run with no other row there.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items
-        SET status = CASE WHEN ordinal <= 700 THEN 'running' ELSE 'completed' END,
-          run_id = CASE WHEN ordinal <= 700 THEN 'run:bounded-sql-history:300' ELSE ${sharedRunId} END,
-          payload_json = json_set(payload_json,
+      yield* sql`UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
             '$.status', CASE WHEN ordinal <= 700 THEN 'running' ELSE 'completed' END,
             '$.runId', CASE WHEN ordinal <= 700 THEN 'run:bounded-sql-history:300' ELSE ${sharedRunId} END)
         WHERE thread_id = ${threadId} AND ordinal >= 100`;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
-        payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'exodus.delegate_task'),
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 'exodus.delegate_task'),
         inline_work_output = 1 WHERE thread_id = ${threadId} AND ordinal = 720`;
       const beforeMissingCursor = yield* historyPage(
         threadId,
@@ -5030,12 +5057,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         "deferred",
       );
       assert.strictEqual(beforeMissingCursor.items.at(-1)?.item.ordinal, 720);
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET status = 'completed',
-        run_id = ${sharedRunId},
-        payload_json = json_set(payload_json, '$.status', 'completed', '$.runId', ${sharedRunId})
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.status', 'completed', '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal >= 100`;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'command_execution',
-        payload_json = json_set(payload_json, '$.type', 'command_execution'), inline_work_output = 0
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'command_execution'),
+        inline_work_output = 0
         WHERE thread_id = ${threadId} AND ordinal IN (4, 720)`;
       yield* writeSecondItem({
         ...secondItem,
@@ -5065,9 +5090,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         yield* sql`INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
           VALUES (${attempt.id}, ${threadId}, ${encodeUnknownJsonString(attempt)})`;
       }
-      yield* sql`UPDATE orchestration_v2_projection_turn_items
-        SET node_id = CASE WHEN ordinal < 990 AND ordinal <> 10 THEN 'node:bounded-sql-history:attempt-1' ELSE 'node:bounded-sql-history:attempt-2' END,
-          payload_json = json_set(payload_json, '$.nodeId', CASE WHEN ordinal < 990 AND ordinal <> 10 THEN 'node:bounded-sql-history:attempt-1' ELSE 'node:bounded-sql-history:attempt-2' END)
+      yield* sql`UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.nodeId', CASE WHEN ordinal < 990 AND ordinal <> 10 THEN 'node:bounded-sql-history:attempt-1' ELSE 'node:bounded-sql-history:attempt-2' END)
         WHERE thread_id = ${threadId}`;
       for (const status of ["completed", "running"]) {
         yield* sql`UPDATE exodus_runs SET status = ${status},
@@ -5116,10 +5140,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`DELETE FROM exodus_run_attempts WHERE thread_id = ${threadId}`;
       yield* sql`UPDATE exodus_runs SET status = 'completed',
         payload_json = json_set(payload_json, '$.status', 'completed') WHERE run_id = ${sharedRunId}`;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET node_id = NULL,
-        payload_json = json_set(payload_json, '$.nodeId', NULL) WHERE thread_id = ${threadId}`;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = NULL,
-        payload_json = json_set(payload_json, '$.runId', NULL)
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.nodeId', NULL) WHERE thread_id = ${threadId}`;
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.runId', NULL)
         WHERE thread_id = ${threadId} AND ordinal > 1 AND ordinal < 851`;
       const inlineWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
         rowLimit: sqlPageLimit,
@@ -5127,8 +5149,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         deferWork: true,
       });
       assert.isFalse(inlineWindow.projection.visibleTurnItems.some((row) => row.item.deferredWork));
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId},
-        payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal = 850`;
       const deferredWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
         rowLimit: sqlPageLimit,
@@ -5140,17 +5161,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.item.deferredWork?.itemCount === 151,
         ),
       );
-      yield* sql`UPDATE orchestration_v2_projection_turn_items
-        SET run_id = 'run:bounded-sql-history:1',
-          payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:1')
+      yield* sql`UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:1')
         WHERE thread_id = ${threadId}`;
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET ordinal = 999,
-        payload_json = json_set(payload_json, '$.ordinal', 999)
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.ordinal', 999)
         WHERE turn_item_id = 'turn-item:bounded-sql-history:999'`;
       // Work folded below the newest 502 visible rows still counts its whole group, so the
       // 100 commands after the messages stay hidden in the 398-item group.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'assistant_message',
-        payload_json = json_set(payload_json, '$.type', 'assistant_message', '$.text', 'Working',
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'assistant_message', '$.text', 'Working',
           '$.messageId', turn_item_id, '$.streaming', json('false'))
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 300 AND 899`;
       const straddledWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
@@ -5168,8 +5186,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       // A run that starts with work (a wake) has no segment start, so the group begins at its first item.
       const moveFirstItemToRun = (runId: string) => sql`
-        UPDATE orchestration_v2_projection_turn_items SET run_id = ${runId},
-          payload_json = json_set(payload_json, '$.runId', ${runId})
+        UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.runId', ${runId})
         WHERE thread_id = ${threadId} AND ordinal = 1`;
       yield* moveFirstItemToRun("run:bounded-sql-history:2");
       const wakeWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
@@ -5182,11 +5199,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         straddledOrdinals,
       );
       yield* moveFirstItemToRun(sharedRunId);
-      // A failed error below the tail still blocks folding for its run. Only the SQL columns
-      // change; the row sits below the window, so its payload is never decoded.
+      // A failed error below the tail still blocks folding for its run. Only its indexed
+      // payload fields change; the incomplete row stays below the window and is never decoded.
       // A steer at 100 starts a later segment, so the error sits below the scan start too.
       const setItem = (ordinal: number, type: string, status: string) => sql`
-        UPDATE orchestration_v2_projection_turn_items SET type = ${type}, status = ${status}
+        UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', ${type}, '$.status', ${status})
         WHERE thread_id = ${threadId} AND ordinal = ${ordinal}`;
       yield* setItem(100, "user_message", "completed");
       yield* setItem(2, "error", "failed");
@@ -5204,15 +5221,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       yield* setItem(2, "command_execution", "completed");
       yield* setItem(100, "command_execution", "completed");
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'command_execution',
-        payload_json = json_set(payload_json, '$.type', 'command_execution')
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal BETWEEN 300 AND 899`;
 
       // Runless rows below a run that starts after the newest 502 visible rows stay in the window.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items
-        SET run_id = CASE WHEN ordinal > 990 THEN 'run:bounded-sql-history:991' END,
-          type = CASE WHEN ordinal = 991 THEN 'user_message' ELSE 'assistant_message' END,
-          payload_json = CASE WHEN ordinal = 991
+      yield* sql`UPDATE exodus_timeline_items
+        SET payload_json = CASE WHEN ordinal = 991
             THEN json_set(payload_json, '$.type', 'user_message', '$.runId', 'run:bounded-sql-history:991',
               '$.createdBy', 'user', '$.creationSource', 'web', '$.inputIntent', 'turn_start',
               '$.messageId', turn_item_id, '$.text', 'Turn 991', '$.attachments', json('[]'))
@@ -5250,9 +5264,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             }, 0);
           const fullSteps = windowSteps();
           assert.isAbove(fullSteps, 0);
-          copy.exec(
-            "DELETE FROM orchestration_v2_projection_turn_items WHERE ordinal BETWEEN 2 AND 498",
-          );
+          copy.exec("DELETE FROM exodus_timeline_items WHERE ordinal BETWEEN 2 AND 498");
           assert.isAtMost(fullSteps, windowSteps() * 1.1);
         }
       }
@@ -5272,17 +5284,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .getThreadSnapshotWindow(threadId, { rowLimit, userTurnLimit: 10, deferWork: true })
           .pipe(Effect.map((window) => window.projection.turnItems.length));
       assert.strictEqual(yield* windowOrdinalCount(502.5), THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT);
-      yield* sql`UPDATE orchestration_v2_projection_turn_items
+      yield* sql`UPDATE exodus_timeline_items
         SET payload_json = json_set(payload_json, '$.inputIntent', 'steer')
         WHERE thread_id = ${threadId} AND ordinal = 991`;
       assert.strictEqual(yield* windowOrdinalCount(-1), 1000);
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId},
-        type = 'command_execution',
-        payload_json = json_set(payload_json, '$.type', 'command_execution', '$.runId', ${sharedRunId})
+      yield* sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.type', 'command_execution', '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal > 1`;
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'command_execution', payload_json = json_set(payload_json, '$.type', 'command_execution')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', 'command_execution')
         WHERE thread_id = ${threadId} AND ordinal = 1
       `;
       const backgroundWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
@@ -5292,8 +5302,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       assert.lengthOf(backgroundWindow.projection.visibleTurnItems, sqlPageLimit);
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'user_message', payload_json = json_set(payload_json, '$.type', 'user_message')
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.type', 'user_message')
         WHERE thread_id = ${threadId} AND ordinal = 1
       `;
       // A running run folds nothing, so its newest rows are the window. Reading them must not
@@ -5306,13 +5316,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // Another thread's rows that carry this run's id must not count toward the tail.
       const foreignThreadId = "thread:bounded-sql-history:foreign";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         )
-        SELECT turn_item_id || ':foreign', ${foreignThreadId}, run_id, NULL, NULL, NULL,
-          NULL, ordinal + 5000, type, status, updated_at, payload_json
-        FROM orchestration_v2_projection_turn_items
+        SELECT turn_item_id || ':foreign', ${foreignThreadId},
+          json_set(payload_json,
+            '$.id', turn_item_id || ':foreign', '$.threadId', ${foreignThreadId},
+            '$.ordinal', ordinal + 5000, '$.nodeId', NULL, '$.providerThreadId', NULL,
+            '$.providerTurnId', NULL, '$.parentItemId', NULL)
+        FROM exodus_timeline_items
         WHERE thread_id = ${threadId} AND ordinal > 400`;
       const liveStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
       const liveWindow = yield* projectionStore
@@ -5343,9 +5355,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             return steps + (hasStat ? statement.stat("vmStep") : 0);
           }, 0);
         const deleteOrdinals = (from: number, to: number) =>
-          copy.exec(
-            `DELETE FROM orchestration_v2_projection_turn_items WHERE ordinal BETWEEN ${from} AND ${to}`,
-          );
+          copy.exec(`DELETE FROM exodus_timeline_items WHERE ordinal BETWEEN ${from} AND ${to}`);
         // Nothing below the newest 502 rows is read to find the tail.
         const fullSteps = liveSteps();
         if (hasStat) assert.isAbove(fullSteps, 0);
@@ -5365,7 +5375,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .all(...(tailSearch![1] as ReadonlyArray<NodeSqlite.SQLInputValue>))
           .map((row) => String(row.detail));
         assert.isTrue(
-          plan.some((detail) => detail.includes("turn_items_conversation_idx")),
+          plan.some((detail) => detail.includes("timeline_items_conversation_idx")),
           plan.join("\n"),
         );
       }
@@ -5380,13 +5390,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         olderLivePage.projection.turnItems.map((item) => item.ordinal),
         Array.from({ length: sqlPageLimit }, (_, index) => 601 - sqlPageLimit + index),
       );
-      yield* sql`DELETE FROM orchestration_v2_projection_turn_items
+      yield* sql`DELETE FROM exodus_timeline_items
         WHERE thread_id = ${foreignThreadId}`;
       yield* setSharedRunStatus("completed");
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET run_id = 'run:bounded-sql-history:' || ordinal,
-          payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:' || ordinal)
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:' || ordinal)
         WHERE thread_id = ${threadId}
       `;
       yield* setNewestTurnType("user_message");
@@ -5397,14 +5406,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       ];
       for (const id of tiedIds) {
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           )
-          SELECT ${id}, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, 2000, type, status, updated_at,
+          SELECT ${id}, thread_id,
             json_set(payload_json, '$.id', ${id}, '$.ordinal', 2000)
-          FROM orchestration_v2_projection_turn_items
+          FROM exodus_timeline_items
           WHERE turn_item_id = ${itemId}
         `;
       }
@@ -5414,7 +5421,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [TurnItemId.make("turn-item:bounded-sql-history:1000"), tiedIds[1], tiedIds[0]],
       );
       yield* sql`
-        DELETE FROM orchestration_v2_projection_turn_items
+        DELETE FROM exodus_timeline_items
         WHERE turn_item_id IN ${sql.in(tiedIds)}
       `;
 
@@ -5447,12 +5454,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 1_001; ordinal <= 1_100; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:hidden:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, ${hiddenRunId}, NULL, NULL, NULL, NULL, ${ordinal},
-            'command_execution', 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               id,
               threadId,
@@ -5538,12 +5543,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 1_101; ordinal <= 1_200; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:cancelled:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, ${cancelledRunId}, NULL, NULL, NULL, NULL, ${ordinal},
-            'user_message', 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               createdBy: "user",
               creationSource: "web",
@@ -5572,12 +5575,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }
       const runlessQueuedId = "turn-item:bounded-sql-history:runless-queued";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${runlessQueuedId}, ${threadId}, NULL, NULL, NULL, NULL, NULL, 1201,
-          'user_message', 'completed', ${nowIso},
+          ${runlessQueuedId}, ${threadId},
           ${encodeUnknownJsonString({
             createdBy: "user",
             creationSource: "web",
@@ -5605,12 +5606,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       `;
       const laterCancelledId = "turn-item:bounded-sql-history:cancelled:1202";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${laterCancelledId}, ${threadId}, ${cancelledRunId}, NULL, NULL, NULL, NULL, 1202,
-          'user_message', 'completed', ${nowIso},
+          ${laterCancelledId}, ${threadId},
           ${encodeUnknownJsonString({
             createdBy: "user",
             creationSource: "web",
@@ -5671,12 +5670,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const steeredItemId = "turn-item:bounded-sql-history:steered-output";
       const steeredRunId = RunId.make("run:bounded-sql-history:1000");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${steeredItemId}, ${threadId}, ${steeredRunId}, NULL, NULL, NULL, NULL, 1203,
-          'command_execution', 'completed', ${nowIso},
+          ${steeredItemId}, ${threadId},
           ${encodeUnknownJsonString({
             id: steeredItemId,
             threadId,
@@ -5713,7 +5710,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         steeredSnapshot.projection.turnItems.some((item) => item.runId === latestRunId),
       );
       assert.isTrue(steeredSnapshot.projection.runs.some((run) => run.id === latestRunId));
-      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${steeredItemId}`;
+      yield* sql`DELETE FROM exodus_timeline_items WHERE turn_item_id = ${steeredItemId}`;
 
       const interruptRunId = RunId.make("run:bounded-sql-history:interrupt");
       const interruptNodeId = NodeId.make("node:bounded-sql-history:interrupt");
@@ -5767,12 +5764,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ordinal: number;
         type: "run_interrupt_request" | "run_interrupt_result";
       }) => sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${input.id}, ${threadId}, ${interruptRunId}, ${interruptNodeId}, NULL, NULL, NULL,
-          ${input.ordinal}, ${input.type}, 'completed', ${nowIso},
+          ${input.id}, ${threadId},
           ${encodeUnknownJsonString({
             id: input.id,
             threadId,
@@ -5801,12 +5796,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 1_202; ordinal <= 1_281; ordinal += 1) {
         const id = `turn-item:bounded-sql-history:interrupt-filler:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, NULL, NULL, NULL, NULL, NULL, ${ordinal},
-            'command_execution', 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               id,
               threadId,
@@ -5849,15 +5842,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
 
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
+        UPDATE exodus_timeline_items
         SET payload_json = json_set(payload_json, '$.createdBy', 'agent')
         WHERE thread_id = ${threadId} AND type = 'user_message'
       `;
       const agentPromptId = TurnItemId.make("turn-item:bounded-sql-history:interrupt-filler:1281");
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = 'user_message',
-          payload_json = json_set(payload_json,
+        UPDATE exodus_timeline_items
+        SET payload_json = json_set(payload_json,
             '$.type', 'user_message', '$.inputIntent', 'turn_start',
             '$.createdBy', 'agent', '$.creationSource', 'provider',
             '$.messageId', 'message:bounded-sql-history:agent-prompt',
@@ -5919,12 +5911,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 10; ordinal <= 300; ordinal += 1) {
         const id = `turn-item:open-question-window:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, NULL, NULL, NULL, NULL, NULL, ${ordinal},
-            'command_execution', 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               id,
               threadId,
@@ -6117,12 +6107,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const id = `turn-item:paged-scrollback:${ordinal}`;
         const message = ordinal % 9 === 0;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${threadId}, ${runId}, NULL, NULL, NULL, NULL, ${ordinal},
-            ${message ? "user_message" : "command_execution"}, 'completed', ${nowIso},
+            ${id}, ${threadId},
             ${encodeUnknownJsonString({
               id,
               threadId,
@@ -6158,7 +6146,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const wholeThreadReads = (statements: ReadonlyArray<string>) =>
         statements.filter(
           (statement) =>
-            /FROM orchestration_v2_projection_turn_items(\s+AS item)?\s+WHERE (item\.)?thread_id = \?\s*(ORDER BY|$)/.test(
+            /FROM exodus_timeline_items(\s+AS item)?\s+WHERE (item\.)?thread_id = \?\s*(ORDER BY|$)/.test(
               statement,
             ) && !/\bLIMIT\b/.test(statement),
         ).length;
@@ -6281,12 +6269,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // Another store instance's write reaches this one only through the committed thread event.
       const directId = "turn-item:paged-scrollback:direct";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${directId}, ${threadId}, ${runId}, NULL, NULL, NULL, NULL, ${itemCount + 1},
-          'command_execution', 'completed', ${nowIso},
+          ${directId}, ${threadId},
           ${encodeUnknownJsonString({
             id: directId,
             threadId,
@@ -6321,9 +6307,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // An agent started this thread, so the snapshot folds no work. Its cursor then names a
       // command that an older page folds into the run's one work group.
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET type = CASE WHEN ordinal = 0 THEN type ELSE 'assistant_message' END,
-          payload_json = CASE
+        UPDATE exodus_timeline_items
+        SET payload_json = CASE
             WHEN ordinal = 0 THEN json_set(payload_json, '$.createdBy', 'agent')
             ELSE json_set(payload_json, '$.type', 'assistant_message',
               '$.messageId', turn_item_id, '$.streaming', json('false'))
@@ -6654,13 +6639,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           SELECT json_extract(value, '$.id'), ${threadId}, value
           FROM json_each(${encodeUnknownJsonString(attempts)})`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           )
-          SELECT json_extract(value, '$.id'), ${threadId}, json_extract(value, '$.runId'),
-            json_extract(value, '$.nodeId'), NULL, NULL, NULL, json_extract(value, '$.ordinal'),
-            json_extract(value, '$.type'), json_extract(value, '$.status'), ${nowIso}, value
+          SELECT json_extract(value, '$.id'), ${threadId},
+            value
           FROM json_each(${encodeUnknownJsonString(items)})`;
 
         // Applying an event drops the thread's cached index, as each event of a run does, so
@@ -7065,7 +7048,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .filter((id) => id === readThreadId || id === laterThreadId);
 
       yield* createThread(readThreadId);
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.linkedPullRequest', json(${JSON.stringify({
           projectId: "project:shell-read",
           repository: "acme/project",
@@ -7090,9 +7073,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.strictEqual(new Set(trace.queryTransactions).size, 1);
       assert.isFalse(
         trace.statements.some((query) =>
-          /exodus_(runs|messages)|orchestration_v2_projection_(turn_items|provider_threads)/.test(
-            query,
-          ),
+          /exodus_(runs|messages)|exodus_(timeline_items|runtime_threads)/.test(query),
         ),
       );
       const fullShell = (yield* projectionStore.getShellSnapshot()).threads.find(
@@ -7108,9 +7089,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         discovery.threads.filter((thread) => thread.id === readThreadId),
       );
       const settledPayload = (settledAt: string | null, archivedAt: string | null) => sql`
-        UPDATE orchestration_v2_projection_threads
-        SET payload_json = json_set(payload_json, '$.settledAt', ${settledAt}, '$.archivedAt', ${archivedAt}),
-          archived_at = ${archivedAt}
+        UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.settledAt', ${settledAt}, '$.archivedAt', ${archivedAt})
         WHERE thread_id = ${readThreadId}
       `;
       yield* settledPayload(DateTime.formatIso(now), null);
@@ -7133,12 +7113,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         (yield* projectionStore.getPullRequestSnapshot({ threadId: readThreadId })).threads.length,
         1,
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-11-03T00:00:00.000Z' WHERE thread_id = ${readThreadId}`;
+      yield* sql`UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.deletedAt', '2026-11-03T00:00:00.000Z')
+        WHERE thread_id = ${readThreadId}`;
       assert.deepEqual(
         (yield* projectionStore.getPullRequestSnapshot({ threadId: readThreadId })).threads,
         [],
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = ${readThreadId}`;
+      yield* sql`UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.deletedAt', NULL)
+        WHERE thread_id = ${readThreadId}`;
       yield* settledPayload(null, null);
       const decode = yield* sql.withTransaction(projectionStore.readShellSnapshot());
       yield* createThread(laterThreadId);
@@ -7150,13 +7134,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       ]);
 
       const [stored] = yield* sql<{ readonly payload_json: string }>`
-        SELECT payload_json FROM orchestration_v2_projection_threads
+        SELECT payload_json FROM exodus_threads
         WHERE thread_id = ${laterThreadId}
       `;
       const setPayload = (payload: string) =>
-        sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${payload}
+        sql`UPDATE exodus_threads SET payload_json = ${payload}
           WHERE thread_id = ${laterThreadId}`;
-      yield* setPayload("{}");
+      yield* sql`UPDATE exodus_threads SET payload_json = json_remove(payload_json, '$.lineage')
+        WHERE thread_id = ${laterThreadId}`;
       const failure = yield* sql
         .withTransaction(projectionStore.readShellSnapshot())
         .pipe(
@@ -7175,13 +7160,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         yield* assertProjectScopedShells("sql-project-shell");
 
       const [stored] = yield* sql<{ readonly payload_json: string }>`
-        SELECT payload_json FROM orchestration_v2_projection_threads
+        SELECT payload_json FROM exodus_threads
         WHERE thread_id = ${otherThreadId}
       `;
       const setPayload = (payload: string) =>
-        sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${payload}
+        sql`UPDATE exodus_threads SET payload_json = ${payload}
           WHERE thread_id = ${otherThreadId}`;
-      yield* setPayload("{}");
+      yield* sql`UPDATE exodus_threads SET payload_json = json_remove(payload_json, '$.lineage')
+        WHERE thread_id = ${otherThreadId}`;
       const [unscoped, scoped] = yield* Effect.all([
         projectionStore.getShellSnapshot().pipe(Effect.flip),
         projectionStore.getShellSnapshot({ projectId, location: "active" }),
@@ -7216,7 +7202,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const stopRequestLookups = plan.filter((detail) => detail.startsWith("SEARCH stop_request "));
       assert.lengthOf(stopRequestLookups, 2);
       for (const lookup of stopRequestLookups) {
-        assert.include(lookup, "orchestration_v2_projection_turn_items_stop_request_idx");
+        assert.include(lookup, "exodus_timeline_items_stop_request_idx");
       }
       // The active, activity, and pending-secret lookups; walking the ordinal index instead
       // reads every run of an idle thread.
@@ -7242,15 +7228,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           if (/^SEARCH (r|run) /.test(detail)) {
             assert.include(detail, "COVERING INDEX", detail);
           }
-          if (detail.includes("orchestration_v2_projection_turn_items")) {
+          if (detail.includes("exodus_timeline_items")) {
             // Grouping reads the covering `(thread_id, run_id)` index; held-input checks hit the sparse index.
+            if (detail.includes("INDEX exodus_timeline_items_thread_run_idx")) {
+              yield* assertIndexOnly(countQuery, "exodus_timeline_items_thread_run_idx");
+              continue;
+            }
             assert.isTrue(
               detail.includes(
-                "USING COVERING INDEX orchestration_v2_projection_turn_items_thread_run_idx",
-              ) ||
-                detail.includes(
-                  "SEARCH held USING INDEX orchestration_v2_projection_turn_items_queued_input_idx (run_id=?)",
-                ),
+                "SEARCH held USING INDEX exodus_timeline_items_queued_input_idx (run_id=?)",
+              ),
               detail,
             );
           }
@@ -7265,7 +7252,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const pendingPlan = yield* planOf(pendingQuery);
       assert.include(
         pendingPlan.find((detail) => detail.startsWith("SEARCH i ")) ?? "",
-        "orchestration_v2_projection_turn_items_shell_pending_idx",
+        "exodus_timeline_items_shell_pending_idx",
         pendingPlan.join("\n"),
       );
     }),
@@ -7349,12 +7336,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ordinal: number,
       ) =>
         sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${itemThreadId}, ${runId}, NULL, NULL, NULL, NULL, ${ordinal},
-            'command_execution', 'completed', ${nowIso},
+            ${id}, ${itemThreadId},
             ${encodeUnknownJsonString({
               id,
               threadId: itemThreadId,
@@ -7381,13 +7366,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         WITH RECURSIVE history(position) AS (
           SELECT ${from} UNION ALL SELECT position + 1 FROM history WHERE position < ${to}
         )
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         )
         SELECT 'item:turn-start-items:history:' || position, ${threadId},
-          'run:turn-start-items:history:' || (position % 100), NULL, NULL, NULL, NULL, position,
-          'command_execution', 'completed', ${nowIso},
           json_object(
             'id', 'item:turn-start-items:history:' || position,
             'threadId', ${threadId},
@@ -7432,7 +7414,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .getTurnStartContext(readThreadId, readRunId)
           .pipe(Effect.withTracer(tracer));
         const lookups = statements.filter((statement) =>
-          statement.includes("FROM orchestration_v2_projection_turn_items"),
+          statement.includes("FROM exodus_timeline_items"),
         );
         assert.lengthOf(lookups, 1);
         const plan = (yield* sql.unsafe<{ readonly detail: string }>(
@@ -7469,9 +7451,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.deepEqual((yield* readItems(otherThreadId, siblingRunId)).ids, []);
 
       for (const plan of lookupPlans) {
-        const lookup = plan.filter((detail) =>
-          detail.includes("orchestration_v2_projection_turn_items"),
-        );
+        const lookup = plan.filter((detail) => detail.includes("exodus_timeline_items"));
         assert.lengthOf(lookup, 1);
         assert.match(
           lookup[0]!,
@@ -7602,16 +7582,28 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             updatedAt: created,
           },
         });
-        yield* sql`
-        INSERT INTO orchestration_v2_projection_subagents (
-          subagent_id, thread_id, run_id, parent_node_id, provider, origin, status, updated_at,
-          payload_json
-        ) VALUES
-          ('subagent:turn-start-commands:delegated', ${threadId}, NULL, 'node', 'codex',
-           'app_owned', 'completed', ${nowIso}, '{}'),
-          ('subagent:turn-start-commands:running', ${threadId}, NULL, 'node', 'codex',
-           'provider_native', 'running', ${nowIso}, '{}')
-      `;
+        for (const [suffix, origin, status] of [
+          ["delegated", "app_owned", "completed"],
+          ["running", "provider_native", "running"],
+        ] as const) {
+          const id = `subagent:turn-start-commands:${suffix}`;
+          yield* sql`
+            INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
+            VALUES (${id}, ${threadId}, ${JSON.stringify({
+              id,
+              threadId,
+              runId: null,
+              parentNodeId: "node",
+              driver,
+              providerInstanceId,
+              providerThreadId: null,
+              childThreadId: null,
+              origin,
+              status,
+              updatedAt: nowIso,
+            })})
+          `;
+        }
         yield* sql`
         INSERT INTO exodus_handoff_evidence (
           context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at,
@@ -7659,10 +7651,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
         for (const [table, index] of [
           ["exodus_messages", "exodus_messages_deferred_command_idx"],
-          [
-            "orchestration_v2_projection_subagents",
-            "orchestration_v2_projection_subagents_routable_idx",
-          ],
+          ["exodus_runtime_subagents", "exodus_runtime_subagents_routable_idx"],
           ["exodus_handoff_evidence", "exodus_handoff_evidence_fork_idx"],
         ] as const) {
           const plan = yield* planOf(table);
@@ -7985,9 +7974,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         .pipe(Effect.withTracer(tracer));
       assert.isEmpty(
         statements.filter(
-          (statement) =>
-            /^\s*SELECT/i.test(statement) &&
-            statement.includes("orchestration_v2_projection_threads"),
+          (statement) => /^\s*SELECT/i.test(statement) && statement.includes("exodus_threads"),
         ),
       );
 
@@ -9072,7 +9059,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`DELETE FROM exodus_runs WHERE run_id = ${cancelledRunId}`;
       const [originalRow] = yield* sql<{
         payload_json: string;
-      }>`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;
+      }>`SELECT payload_json FROM exodus_threads WHERE thread_id = ${threadId}`;
       const limitThread = (yield* store.getThreadProjection(threadId)).thread;
       for (const archivedAt of [now, null]) {
         yield* store.apply({
@@ -9089,7 +9076,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           archivedAt === null,
         );
       }
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.settledOverride', 'settled')
         WHERE thread_id = ${threadId}`;
       assert.isUndefined(
@@ -9097,25 +9084,48 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
-      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = ${DateTime.formatIso(now)} WHERE thread_id = ${threadId}`;
+      yield* sql`UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.deletedAt', ${DateTime.formatIso(now)})
+        WHERE thread_id = ${threadId}`;
       assert.isUndefined(
         (yield* store.getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })).find(
           (row) => row.id === threadId,
         ),
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = NULL WHERE thread_id = ${threadId}`;
-      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
-        (turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json)
-        VALUES ('limit-shell:malformed-error', ${threadId}, ${original.id}, ${original.rootNodeId},
-          99, 'error', 'failed', '2999-01-01T00:00:00.000Z', '{broken')`;
+      yield* sql`UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.deletedAt', NULL)
+        WHERE thread_id = ${threadId}`;
+      // Valid JSON supplies generated columns, but the missing failure rejects full decoding.
+      yield* sql`INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
+        ) VALUES (
+          'limit-shell:malformed-error', ${threadId},
+          ${encodeUnknownJsonString({
+            id: "limit-shell:malformed-error",
+            threadId,
+            runId: original.id,
+            nodeId: original.rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 99,
+            type: "error",
+            status: "failed",
+            title: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: "2999-01-01T00:00:00.000Z",
+          })}
+        )`;
       assert.isUndefined(
         (yield* store.getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })).find(
           (row) => row.id === threadId,
         ),
       );
-      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'limit-shell:malformed-error'`;
+      yield* sql`DELETE FROM exodus_timeline_items WHERE turn_item_id = 'limit-shell:malformed-error'`;
       const recoveryOptions = { now, autoResume: false, snooze: false };
       assert.isUndefined(
         (yield* store.getLimitRecoveryCandidates(recoveryOptions)).find(
@@ -9129,7 +9139,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         autoResume: true,
         requestId: CommandId.make("recovery:choice"),
       };
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.limitRecovery', json(${encodeUnknownJsonString(recovery)}))
         WHERE thread_id = ${threadId}`;
       assert.isUndefined(
@@ -9153,7 +9163,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ),
       );
       yield* sql`DELETE FROM exodus_runtime_interactions WHERE runtime_request_id = 'limit-shell:pending-request'`;
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.snoozedUntil', ${DateTime.formatIso(DateTime.add(reset, { minutes: 1 }))})
         WHERE thread_id = ${threadId}`;
       assert.isUndefined(
@@ -9165,7 +9175,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         yield* store.getLimitRecoveryWakeAt(reset),
         DateTime.toEpochMillis(DateTime.add(reset, { minutes: 1 })),
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.snoozedUntil', NULL, '$.limitRecovery.autoResume', json('false'))
         WHERE thread_id = ${threadId}`;
       assert.isNull(yield* store.getLimitRecoveryWakeAt(now));
@@ -9176,7 +9186,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           autoResume: true,
         })).find((row) => row.id === threadId),
       );
-      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
+      yield* sql`UPDATE exodus_threads SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       const session = {
         id: ProviderSessionId.make("session:limit-shell:shared"),
         driver,
@@ -9725,11 +9735,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           `EXPLAIN QUERY PLAN ${statement}`,
         )).map((row) => row.detail);
         if (marker === "AS failure_payload_json") {
-          assert.include(
-            plan.join("\n"),
-            "orchestration_v2_projection_turn_items_usage_limit_idx",
-            marker,
-          );
+          assert.include(plan.join("\n"), "exodus_timeline_items_usage_limit_idx", marker);
         }
         const bindingLookup = plan.findIndex((detail) => detail.startsWith("SEARCH binding "));
         const sessionLookup = plan.findIndex((detail) => detail.startsWith("SEARCH session "));
@@ -9746,7 +9752,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
         assert.lengthOf(errorLookups, marker.includes("blocking") ? 2 : 1, marker);
         for (const errorLookup of errorLookups) {
-          assert.include(errorLookup, "turn_items_failed_error_idx");
+          assert.include(errorLookup, "timeline_items_failed_error_idx");
           assert.include(errorLookup, "(thread_id=? AND run_id=? AND node_id=?)");
         }
       }
@@ -10829,13 +10835,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const id = `turn-item:projection-fork-source-rollback:post-fork:${index}`;
         const ordinal = index < 10 ? 190 + index : 300 + index;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${sourceThreadId}, ${sourceRun3Id}, ${sourceRun3NodeId},
-            ${sourceProviderThreadId}, NULL, NULL, ${ordinal}, 'command_execution',
-            'completed', ${nowIso}, ${encodeUnknownJsonString({
+            ${id}, ${sourceThreadId},
+            ${encodeUnknownJsonString({
               id,
               threadId: sourceThreadId,
               runId: sourceRun3Id,
@@ -10935,7 +10939,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
       yield* sql`
-        UPDATE orchestration_v2_projection_threads
+        UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.forkedFrom.runId', ${emptyBoundaryRunId})
         WHERE thread_id = ${targetThreadId}
       `;
@@ -10951,7 +10955,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ["source two", "two", "fork"],
       );
       yield* sql`
-        UPDATE orchestration_v2_projection_threads
+        UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.forkedFrom.runId', ${sourceRun2Id})
         WHERE thread_id = ${targetThreadId}
       `;
@@ -10987,12 +10991,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 1; ordinal <= 102; ordinal += 1) {
         const id = `turn-item:projection-fork-source-rollback:target:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${targetThreadId}, ${targetRunId}, ${targetNodeId}, ${targetProviderThreadId},
-            NULL, NULL, ${ordinal}, 'command_execution', 'completed', ${nowIso},
+            ${id}, ${targetThreadId},
             ${encodeUnknownJsonString({
               id,
               threadId: targetThreadId,
@@ -11024,12 +11026,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const runId = ordinal < 100 ? sourceRun1Id : sourceRun2Id;
         const id = `turn-item:projection-fork-source-rollback:lineage:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${sourceThreadId}, ${runId}, NULL, NULL, NULL, NULL, ${ordinal},
-            'command_execution', 'completed', ${nowIso},
+            ${id}, ${sourceThreadId},
             ${encodeUnknownJsonString({
               id,
               threadId: sourceThreadId,
@@ -11078,13 +11078,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       for (let ordinal = 201; ordinal <= 300; ordinal += 1) {
         const id = `turn-item:projection-fork-source-rollback:hidden-interrupt:${ordinal}`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+          INSERT INTO exodus_timeline_items (
+            turn_item_id, thread_id, payload_json
           ) VALUES (
-            ${id}, ${sourceThreadId}, ${sourceRun2Id}, ${inheritedSupersededNodeId},
-            ${sourceProviderThreadId}, NULL, NULL, ${ordinal}, 'run_interrupt_result',
-            'completed', ${nowIso},
+            ${id}, ${sourceThreadId},
             ${encodeUnknownJsonString({
               id,
               threadId: sourceThreadId,
@@ -11359,17 +11356,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
 
       yield* sql`
-        DELETE FROM orchestration_v2_projection_turn_items
+        DELETE FROM exodus_timeline_items
         WHERE run_id IN (${sourceRun1Id}, ${sourceRun2Id})
       `;
       const runlessItemId = "turn-item:projection-fork-source-rollback:runless";
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json
+        INSERT INTO exodus_timeline_items (
+          turn_item_id, thread_id, payload_json
         ) VALUES (
-          ${runlessItemId}, ${sourceThreadId}, NULL, NULL, NULL, NULL, NULL, 50,
-          'assistant_message', 'completed', ${nowIso}, ${encodeUnknownJsonString({
+          ${runlessItemId}, ${sourceThreadId},
+          ${encodeUnknownJsonString({
             id: runlessItemId,
             threadId: sourceThreadId,
             runId: null,
@@ -11392,7 +11388,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         )
       `;
       yield* sql`
-        UPDATE orchestration_v2_projection_threads
+        UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.forkedFrom.runId', ${emptyBoundaryRunId})
         WHERE thread_id = ${targetThreadId}
       `;
@@ -12115,12 +12111,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.lengthOf(statements, 2);
       // Live-item filters must hit the active partial indexes, not walk the thread's history.
       const sql = yield* SqlClient.SqlClient;
-      for (const statement of statements.filter((query) => query.includes("turn_items"))) {
+      for (const statement of statements.filter((query) => query.includes("timeline_items"))) {
         const plan = (yield* sql.unsafe<{ readonly detail: string }>(
           `EXPLAIN QUERY PLAN ${statement}`,
         )).map((row) => row.detail);
         for (const detail of plan) {
-          assert.notMatch(detail, /turn_items_(thread_ordinal|thread_run)_idx \(thread_id=\?\)$/);
+          assert.notMatch(
+            detail,
+            /timeline_items_(thread_ordinal|thread_run)_idx \(thread_id=\?\)$/,
+          );
         }
       }
     }),

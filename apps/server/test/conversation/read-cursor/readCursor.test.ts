@@ -219,6 +219,7 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
     id: input.turnItemId,
     threadId: input.threadId,
     runId: input.runId,
+    providerThreadId: "pi-thr-rc",
     nodeId: null,
     parentItemId: null,
     type: itemType,
@@ -259,17 +260,9 @@ const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* 
       payload_json = excluded.payload_json
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_turn_items (
-      turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-      parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-    ) VALUES (
-      ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr-rc', NULL,
-      NULL, ${input.ordinal}, ${itemType}, ${input.status}, ${input.timestamp}, ${payloadJson}, 0
-    )
-    ON CONFLICT(turn_item_id) DO UPDATE SET
-      status = excluded.status,
-      updated_at = excluded.updated_at,
-      payload_json = excluded.payload_json
+    INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+    VALUES (${input.turnItemId}, ${input.threadId}, ${payloadJson})
+    ON CONFLICT(turn_item_id) DO UPDATE SET payload_json = excluded.payload_json
   `;
   return {
     turnItemId: TurnItemId.make(input.turnItemId),
@@ -2193,8 +2186,8 @@ describe("conversation read cursor", () => {
         // Deleted native thread turn items must not surface as unread replies.
         assert.strictEqual((yield* readConversationReadStateInTx(sql, convMainB))!.unreadCount, 1);
         yield* sql`
-          UPDATE orchestration_v2_projection_threads
-          SET deleted_at = ${T2}
+          UPDATE exodus_threads
+          SET payload_json = json_set(payload_json, '$.deletedAt', ${T2})
           WHERE thread_id = ${threadMainBDeleted}
         `;
         const convMainBState = yield* readConversationReadStateInTx(sql, convMainB);

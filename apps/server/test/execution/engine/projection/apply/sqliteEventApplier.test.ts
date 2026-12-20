@@ -13,11 +13,21 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE TABLE orchestration_v2_projection_threads (
-      thread_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL
+      yield* sql`CREATE TABLE exodus_threads (
+      thread_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) VIRTUAL
     )`;
-      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES
-      ('one', '01', '{}'), ('two', '01', '{}'), ('three', '09', '{"updatedAt":"09"}')`;
+      for (const [id, updatedAt] of [
+        ["one", "01"],
+        ["two", "01"],
+        ["three", "09"],
+      ] as const) {
+        yield* sql`INSERT INTO exodus_threads (thread_id, payload_json)
+        VALUES (${id}, json_object(
+          'id', ${id}, 'projectId', 'project', 'title', ${id},
+          'interactionMode', 'default', 'createdAt', '01', 'updatedAt', ${updatedAt}
+        ))`;
+      }
       const touches = new Map<ThreadId, string>();
       recordThreadTouch(touches, ThreadId.make("one"), "05");
       recordThreadTouch(touches, ThreadId.make("two"), "07");
@@ -27,7 +37,7 @@ it.effect(
       yield* writeThreadTouches(sql, touches);
       expect(
         yield* sql`SELECT updated_at AS stamp, json_extract(payload_json, '$.updatedAt') AS payload
-      FROM orchestration_v2_projection_threads ORDER BY thread_id`,
+      FROM exodus_threads ORDER BY thread_id`,
       ).toEqual([
         { stamp: "05", payload: "05" },
         { stamp: "09", payload: "09" },

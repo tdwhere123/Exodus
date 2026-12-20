@@ -242,7 +242,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         json_extract(item.payload_json, '$.runId') AS run_id,
         json_extract(item.payload_json, '$.type') AS item_type,
         json_extract(item.payload_json, '$.text') = '' AS empty_text
-      FROM orchestration_v2_projection_turn_items AS item
+      FROM exodus_timeline_items AS item
       JOIN json_each(${sources}) AS wanted
         ON item.thread_id = json_extract(wanted.value, '$.threadId')
           AND item.turn_item_id = json_extract(wanted.value, '$.id')
@@ -292,7 +292,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         SELECT value FROM json_each(${sources})
         UNION
         SELECT json_extract(t.payload_json, '$.forkedFrom.threadId')
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         JOIN source_threads s ON s.thread_id = t.thread_id
         WHERE json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
       )
@@ -314,7 +314,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       const { threadId, theme } = input;
       const active = yield* sql<{ cwd: string | null }>`
       SELECT COALESCE(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS cwd
-      FROM orchestration_v2_projection_threads t JOIN exodus_projects p ON p.project_id = t.project_id
+      FROM exodus_threads t JOIN exodus_projects p ON p.project_id = t.project_id
       WHERE t.thread_id = ${threadId} AND t.deleted_at IS NULL AND p.deleted_at IS NULL
     `;
       if (!active[0]) return yield* new ProjectionStoreThreadNotFoundError({ threadId });

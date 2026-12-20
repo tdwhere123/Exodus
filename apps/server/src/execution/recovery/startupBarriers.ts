@@ -121,7 +121,7 @@ export const blockedRestartThread = (sql: SqlClient.SqlClient, thread: Fragment)
     (${blockedThread(sql, thread)}
       OR EXISTS (
         SELECT 1 FROM exodus_execution_bindings binding
-        JOIN orchestration_v2_projection_threads native ON native.thread_id = binding.thread_id
+        JOIN exodus_threads native ON native.thread_id = binding.thread_id
         WHERE binding.thread_id = ${thread}
           AND json_extract(native.payload_json, '$.queuePause.hold') IS NOT NULL
           AND json_type(native.payload_json, '$.queuePause.hold') <> 'null'

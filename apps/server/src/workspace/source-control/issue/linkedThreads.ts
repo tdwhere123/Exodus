@@ -37,7 +37,7 @@ export const listLinkedIssueThreads = Effect.fn("listLinkedIssueThreads")(
         json_extract(link.value, '$.scope') AS scope,
         json_extract(link.value, '$.key') AS key,
         t.updated_at AS "updatedAt"
-      FROM orchestration_v2_projection_threads AS t
+      FROM exodus_threads AS t
       JOIN json_each(t.payload_json, '$.issues') AS link
       WHERE t.deleted_at IS NULL
         AND CASE WHEN json_extract(link.value, '$.key') = ${key.key.trim()}

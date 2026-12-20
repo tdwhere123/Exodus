@@ -324,7 +324,7 @@ it.effect("a failed Run commit also rolls back the opening event and its deliver
       SELECT
         (SELECT COUNT(*) FROM exodus_domain_events WHERE stream_id = ${threadId}) AS events,
         (SELECT COUNT(*) FROM exodus_command_receipts WHERE aggregate_id = ${threadId}) AS receipts,
-        (SELECT COUNT(*) FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}) AS threads
+        (SELECT COUNT(*) FROM exodus_threads WHERE thread_id = ${threadId}) AS threads
     `,
       [{ events: 0, receipts: 0, threads: 0 }],
     );

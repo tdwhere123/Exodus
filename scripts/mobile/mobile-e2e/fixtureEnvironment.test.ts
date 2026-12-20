@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tests exercise host SQLite and Git fixture seeding directly.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -14,6 +13,7 @@ import {
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+import { createJourneyDatabase } from "../../../apps/server/test/testkit/sqlite/journeyDatabase.ts";
 
 import {
   FIXTURE_ENVIRONMENT,
@@ -36,92 +36,6 @@ const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(Orchestrat
 
 const FIXTURE_NOW_MS = 1_700_000_000_000;
 
-function createSeedableSchema(dbPath: string): void {
-  NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true });
-  const database = new NodeSqlite.DatabaseSync(dbPath);
-  try {
-    database.exec(`
-      CREATE TABLE exodus_projects (
-        project_id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        workspace_root TEXT NOT NULL,
-        default_model_selection_json TEXT NOT NULL,
-        scripts_json TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        deleted_at TEXT
-      );
-      CREATE TABLE orchestration_v2_projection_threads (
-        thread_id TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        default_provider TEXT NOT NULL,
-        provider_instance_id TEXT NOT NULL,
-        runtime_mode TEXT NOT NULL,
-        interaction_mode TEXT NOT NULL,
-        active_provider_thread_id TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        archived_at TEXT,
-        deleted_at TEXT,
-        payload_json TEXT NOT NULL
-      );
-      CREATE TABLE exodus_runs (
-        run_id TEXT PRIMARY KEY,
-        thread_id TEXT NOT NULL,
-        ordinal INTEGER NOT NULL,
-        provider TEXT NOT NULL,
-        provider_instance_id TEXT NOT NULL,
-        provider_thread_id TEXT,
-        status TEXT NOT NULL,
-        requested_at TEXT NOT NULL,
-        completed_at TEXT,
-        payload_json TEXT NOT NULL
-      );
-      CREATE TABLE exodus_messages (
-        message_id TEXT PRIMARY KEY,
-        thread_id TEXT NOT NULL,
-        run_id TEXT,
-        node_id TEXT,
-        role TEXT NOT NULL,
-        streaming INTEGER NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        search_text TEXT
-      );
-      CREATE TABLE exodus_runtime_interactions (
-        runtime_request_id TEXT PRIMARY KEY,
-        thread_id TEXT NOT NULL,
-        node_id TEXT NOT NULL,
-        provider_turn_id TEXT,
-        kind TEXT NOT NULL,
-        status TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        resolved_at TEXT,
-        payload_json TEXT NOT NULL
-      );
-      CREATE TABLE orchestration_v2_projection_turn_items (
-        turn_item_id TEXT PRIMARY KEY,
-        thread_id TEXT NOT NULL,
-        run_id TEXT,
-        node_id TEXT,
-        provider_thread_id TEXT,
-        provider_turn_id TEXT,
-        parent_item_id TEXT,
-        ordinal INTEGER NOT NULL,
-        type TEXT NOT NULL,
-        status TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        inline_work_output INTEGER NOT NULL DEFAULT 0
-      );
-    `);
-  } finally {
-    database.close();
-  }
-}
-
 describe("fixtureEnvironment", () => {
   it("defines consistent primary project and journey thread fixtures", () => {
     expect(FIXTURE_ENVIRONMENT.projectId).toBe(FIXTURE_PROJECT.id);
@@ -139,7 +53,7 @@ describe("fixtureEnvironment", () => {
     ]);
   });
 
-  it("requires all V2 projection tables and required columns before seeding", async () => {
+  it("requires the execution timeline and its indexed columns before seeding", async () => {
     const tempDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mobile-e2e-schema-"));
     try {
       const missingDb = NodePath.join(tempDir, "missing.sqlite");
@@ -147,12 +61,12 @@ describe("fixtureEnvironment", () => {
 
       const partialDb = NodePath.join(tempDir, "partial.sqlite");
       const db = new NodeSqlite.DatabaseSync(partialDb);
-      db.exec("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY)");
+      db.exec("CREATE TABLE exodus_threads (thread_id TEXT PRIMARY KEY)");
       db.close();
       expect(hasSeedableSchema(partialDb)).toBe(false);
 
       const readyDb = NodePath.join(tempDir, "ready.sqlite");
-      createSeedableSchema(readyDb);
+      await createJourneyDatabase(readyDb);
       expect(hasSeedableSchema(readyDb)).toBe(true);
     } finally {
       await NodeFSP.rm(tempDir, { recursive: true, force: true });
@@ -163,7 +77,8 @@ describe("fixtureEnvironment", () => {
     const baseDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mobile-e2e-seed-"));
     try {
       const dbPath = NodePath.join(baseDir, "userdata", "statev2.sqlite");
-      createSeedableSchema(dbPath);
+      await NodeFSP.mkdir(NodePath.dirname(dbPath), { recursive: true });
+      await createJourneyDatabase(dbPath);
 
       const seeded = await seedFixtureEnvironment({ baseDir, now: FIXTURE_NOW_MS });
       expect(seeded.dbPath).toBe(dbPath);
@@ -193,7 +108,7 @@ describe("fixtureEnvironment", () => {
         const activeRows = db
           .prepare(
             `SELECT thread_id, title, payload_json
-             FROM orchestration_v2_projection_threads
+             FROM exodus_threads
              WHERE deleted_at IS NULL AND archived_at IS NULL
              ORDER BY rowid`,
           )
@@ -224,9 +139,9 @@ describe("fixtureEnvironment", () => {
         }>;
         expect(messages.map((row) => decodeMessage(row.payload_json))).toHaveLength(6);
 
-        const items = db
-          .prepare("SELECT payload_json FROM orchestration_v2_projection_turn_items")
-          .all() as Array<{ payload_json: string }>;
+        const items = db.prepare("SELECT payload_json FROM exodus_timeline_items").all() as Array<{
+          payload_json: string;
+        }>;
         const decodedItems = items.map((row) => decodeTurnItem(row.payload_json));
         expect(decodedItems.length).toBeGreaterThanOrEqual(6);
 

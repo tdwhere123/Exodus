@@ -94,7 +94,7 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
     readonly decode: (payload: string, entityId: string) => Effect.Effect<unknown, SchemaError>;
   }> = [
     {
-      name: "orchestration_v2_projection_threads",
+      name: "exodus_threads",
       id: "thread_id",
       decode: (payload: string, entityId: string) =>
         decodeThreadPayload(payload).pipe(
@@ -116,12 +116,12 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
       decode: (payload) => decodeRunAttemptPayload(payload),
     },
     {
-      name: "orchestration_v2_projection_nodes",
+      name: "exodus_execution_nodes",
       id: "node_id",
       decode: (payload) => decodeNodePayload(payload),
     },
     {
-      name: "orchestration_v2_projection_subagents",
+      name: "exodus_runtime_subagents",
       id: "subagent_id",
       decode: (payload) => decodeSubagentPayload(payload),
     },
@@ -151,7 +151,7 @@ function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {
       decode: (payload) => decodeMessagePayload(payload),
     },
     {
-      name: "orchestration_v2_projection_turn_items",
+      name: "exodus_timeline_items",
       id: "turn_item_id",
       decode: (payload) => decodeTurnItemPayload(payload),
     },
@@ -206,7 +206,7 @@ const findUnreadableThreadIds = Effect.fn("ProjectionStore.getUnreadableThreadId
               ORDER BY rowid ASC LIMIT ${pageSize}
             `;
         for (const row of rows) {
-          if (table.name === "orchestration_v2_projection_threads") {
+          if (table.name === "exodus_threads") {
             actualThreadIds.add(ThreadId.make(row.entity_id));
           }
           const decoded = yield* Effect.exit(
@@ -227,13 +227,13 @@ const findUnreadableThreadIds = Effect.fn("ProjectionStore.getUnreadableThreadId
           }
           if (table.name === "exodus_runtime_threads") {
             const owners = yield* sql<{ readonly thread_id: string }>`
-                  SELECT thread_id FROM orchestration_v2_projection_nodes
+                  SELECT thread_id FROM exodus_execution_nodes
                   WHERE node_id = (
                     SELECT owner_node_id FROM exodus_runtime_threads
                     WHERE provider_thread_id = ${row.entity_id}
                   )
                   UNION
-                  SELECT thread_id FROM orchestration_v2_projection_subagents
+                  SELECT thread_id FROM exodus_runtime_subagents
                   WHERE provider_thread_id = ${row.entity_id}
                 `;
             for (const owner of owners) unreadable.add(ThreadId.make(owner.thread_id));
@@ -272,7 +272,7 @@ export function makeCheckpointQueries(deps: {
       .withTransaction(
         Effect.gen(function* () {
           const threads = yield* sql<{ readonly thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads
+            SELECT thread_id FROM exodus_threads
             WHERE thread_id = ${threadId} LIMIT 1
           `;
           if (threads.length === 0) {
@@ -331,7 +331,7 @@ export function makeCheckpointQueries(deps: {
           SELECT json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
             json_extract(payload_json, '$.projectId') AS project_id,
             json_extract(payload_json, '$.worktreePath') AS worktree_path
-          FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`;
+          FROM exodus_threads WHERE thread_id = ${threadId} LIMIT 1`;
           if (threadRows[0] === undefined) {
             return yield* new ProjectionStoreThreadNotFoundError({ threadId });
           }
@@ -349,7 +349,7 @@ export function makeCheckpointQueries(deps: {
             repositoryScopeRows,
             repositoryBaselineRows,
           ] = yield* Effect.all([
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
+            sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
             WHERE thread_id = ${threadId} AND node_id = ${run?.rootNodeId ?? null}`,
             sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId} AND scope_id = ${target.scopeId}`,
@@ -357,7 +357,7 @@ export function makeCheckpointQueries(deps: {
             WHERE provider_thread_id = ${run?.providerThreadId ?? null}
               AND (thread_id = ${threadId}
                 OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
-                OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}))`,
+                OR provider_thread_id IN (SELECT provider_thread_id FROM exodus_runtime_subagents WHERE thread_id = ${threadId}))`,
             sql<{ readonly ordinal: number }>`SELECT ordinal_within_scope AS ordinal
             FROM exodus_checkpoints
             WHERE thread_id = ${threadId} AND scope_id = ${target.scopeId}
@@ -419,7 +419,7 @@ export function makeCheckpointQueries(deps: {
             WHERE provider_thread_id = ${target.providerThreadId}
               AND (thread_id = ${threadId}
                 OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
-                OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}))`,
+                OR provider_thread_id IN (SELECT provider_thread_id FROM exodus_runtime_subagents WHERE thread_id = ${threadId}))`,
             sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoints
             WHERE thread_id = ${threadId} AND checkpoint_id = ${target.checkpointId}`,
             sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoint_scopes
@@ -498,7 +498,7 @@ export function makeCheckpointQueries(deps: {
           const targetAttempt = (yield* decodeRollbackTargetAttempts(attemptRows))[0];
           const runsToRollback = yield* decodeRows(decodeRunPayload, threadId)(runRows);
           const [nodeRows, turnRows] = yield* Effect.all([
-            sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
+            sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
             WHERE thread_id = ${threadId} AND ${sql.in(
               "node_id",
               runsToRollback.map((run) => run.rootNodeId),

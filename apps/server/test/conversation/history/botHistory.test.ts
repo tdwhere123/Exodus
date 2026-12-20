@@ -153,12 +153,17 @@ const seedActiveRunPrincipal = Effect.fn("BotHistoryTest.seedActiveRunPrincipal"
   const ts = isoAt(40 + ordinal);
   const threadProjectId = caller.projectId ?? PROJ_SCRATCH;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-      interaction_mode, created_at, updated_at, payload_json
-    ) VALUES (
-      ${caller.threadId}, ${threadProjectId}, 'History Test', 'pi', ${PROVIDER_INSTANCE},
-      'full-access', 'default', ${ts}, ${ts}, '{}'
+    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${caller.threadId}, json_object(
+        'id', ${caller.threadId},
+        'projectId', ${threadProjectId},
+        'title', 'History Test',
+        'providerInstanceId', ${PROVIDER_INSTANCE},
+        'runtimeMode', 'full-access',
+        'interactionMode', 'default',
+        'createdAt', ${ts},
+        'updatedAt', ${ts}
+      )
     )
   `;
   yield* sql`
@@ -298,13 +303,8 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_turn_items (
-      turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-      parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-    ) VALUES (
-      ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr', NULL,
-      NULL, ${input.ordinal}, ${itemType}, 'completed', ${ts}, ${payload}, 0
-    )
+    INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+    VALUES (${input.turnItemId}, ${input.threadId}, ${payload})
   `;
   yield* sql`
     INSERT INTO exodus_messages (

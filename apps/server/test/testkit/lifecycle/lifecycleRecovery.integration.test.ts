@@ -479,7 +479,7 @@ it.live(
           expect(interrupted?.job.lastError).toContain("Injected bindings cleanup fault");
           expect(
             yield* sql`
-            SELECT 1 AS deleted FROM orchestration_v2_projection_threads
+            SELECT 1 AS deleted FROM exodus_threads
             WHERE thread_id = ${active.threadId} AND deleted_at IS NOT NULL
           `,
           ).toEqual([{ deleted: 1 }]);

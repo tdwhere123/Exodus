@@ -138,13 +138,20 @@ it.effect(
       });
       const msgSourceId = mainMessageSourceId(initialSend.result.messageId);
       yield* sql`
-        INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
-          payload_json, provider_instance_id
-        ) VALUES (
-          ${initialSend.result.threadId}, ${SCRATCH_PROJECT_ID}, 'Main', 'pi', 'full-access',
-          'default', NULL, ${JOURNEY_TIME}, ${JOURNEY_TIME}, NULL, NULL, '{}', ${DEFAULT_PI_INSTANCE}
+        INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${initialSend.result.threadId}, json_object(
+            'id', ${initialSend.result.threadId},
+            'projectId', ${SCRATCH_PROJECT_ID},
+            'title', 'Main',
+            'runtimeMode', 'full-access',
+            'interactionMode', 'default',
+            'activeProviderThreadId', NULL,
+            'createdAt', ${JOURNEY_TIME},
+            'updatedAt', ${JOURNEY_TIME},
+            'archivedAt', NULL,
+            'deletedAt', NULL,
+            'providerInstanceId', ${DEFAULT_PI_INSTANCE}
+          )
         )
       `;
       yield* sql`

@@ -938,16 +938,16 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
         const sql = yield* SqlClient.SqlClient;
         const { threadId, runId, nodeId, checkpointId } = history;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
-          ) VALUES ('rollback-obsolete-transcript', ${threadId}, ${runId(1)}, ${nodeId(1)},
-            NULL, NULL, NULL, 1, 'assistant_message', 'completed', ${DateTime.formatIso(history.now)},
-            '{"obsolete":"transcript"}')`;
+          INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES ('rollback-obsolete-transcript', ${threadId}, json_object(
+            'id', 'rollback-obsolete-transcript', 'runId', ${runId(1)}, 'nodeId', ${nodeId(1)},
+            'ordinal', 1, 'type', 'assistant_message', 'status', 'completed',
+            'updatedAt', ${DateTime.formatIso(history.now)}, 'obsolete', 'transcript'))`;
         yield* sql`UPDATE exodus_runs
           SET payload_json = '{"obsolete":"run"}' WHERE run_id = ${runId(1)}`;
-        yield* sql`UPDATE orchestration_v2_projection_nodes
-          SET payload_json = '{"obsolete":"node"}' WHERE node_id = ${nodeId(1)}`;
+        yield* sql`UPDATE exodus_execution_nodes
+          SET payload_json = json_set(payload_json, '$.startedAt', 'obsolete')
+          WHERE node_id = ${nodeId(1)}`;
         yield* sql`UPDATE exodus_checkpoints
           SET payload_json = json_set(payload_json, '$.files', 'obsolete file summary')
           WHERE checkpoint_id IN (${checkpointId(0)}, ${checkpointId(1)}, ${checkpointId(7)}, ${checkpointId(8)})`;
@@ -977,7 +977,7 @@ it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMe
           ],
         );
         const nodes = yield* sql<{ status: string }>`
-          SELECT status FROM orchestration_v2_projection_nodes
+          SELECT status FROM exodus_execution_nodes
           WHERE thread_id = ${threadId} ORDER BY node_id`;
         assert.deepEqual(
           nodes.map((node) => node.status),

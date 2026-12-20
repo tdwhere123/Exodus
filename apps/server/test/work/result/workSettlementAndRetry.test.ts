@@ -168,12 +168,19 @@ const seedFixture = Effect.fn("WorkSettlementRetryTest.seed")(function* () {
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-    ) VALUES (
-      ${MAIN_THREAD_ID}, ${PROJECT_ID}, 'Main Thread', 'pi', 'auto', 'default',
-      NULL, ${T0}, ${T0}, NULL, NULL, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${MAIN_THREAD_ID}, json_object(
+        'id', ${MAIN_THREAD_ID},
+        'projectId', ${PROJECT_ID},
+        'title', 'Main Thread',
+        'runtimeMode', 'auto',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${T0},
+        'updatedAt', ${T0},
+        'archivedAt', NULL,
+        'deletedAt', NULL
+      )
     )
   `;
   yield* sql`
@@ -247,12 +254,19 @@ const seedChildRunAndReply = Effect.fn("WorkSettlementRetryTest.seedReply")(func
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-    ) VALUES (
-      ${input.childThreadId}, ${PROJECT_ID}, 'Worker Child', 'pi', 'approval-required', 'default',
-      NULL, ${T0}, ${T0}, NULL, NULL, '{}'
+    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${input.childThreadId}, json_object(
+        'id', ${input.childThreadId},
+        'projectId', ${PROJECT_ID},
+        'title', 'Worker Child',
+        'runtimeMode', 'approval-required',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${T0},
+        'updatedAt', ${T0},
+        'archivedAt', NULL,
+        'deletedAt', NULL
+      )
     )
   `;
   yield* sql`

@@ -442,8 +442,8 @@ export const hasPendingNativeForkPlanInTx = Effect.fn("ExodusForkStore.hasPendin
     const [row] = yield* sql`
       SELECT 1
       FROM exodus_handoff_evidence AS transfer
-      JOIN orchestration_v2_projection_threads AS target ON target.thread_id = transfer.target_thread_id
-      JOIN orchestration_v2_projection_threads AS origin ON origin.thread_id = transfer.source_thread_id
+      JOIN exodus_threads AS target ON target.thread_id = transfer.target_thread_id
+      JOIN exodus_threads AS origin ON origin.thread_id = transfer.source_thread_id
       WHERE transfer.type = 'fork' AND transfer.status = 'pending'
         AND transfer.target_thread_id = ${input.forkThreadId}
         AND transfer.source_thread_id = ${input.originThreadId}

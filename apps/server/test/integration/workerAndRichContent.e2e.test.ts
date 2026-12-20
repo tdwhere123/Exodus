@@ -114,12 +114,16 @@ it.effect(
       // 1. Conversational Worker (origin_conversation_id != null).
       const convParentRunId = RunId.make("run:journey:work-conv-parent");
       yield* sql`
-        INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json
-        ) VALUES (
-          ${mainSend.result.threadId}, ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID}, 'Main Run', 'pi',
-          'approval-required', 'default', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}'
+        INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${mainSend.result.threadId}, json_object(
+            'id', ${mainSend.result.threadId},
+            'projectId', ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID},
+            'title', 'Main Run',
+            'runtimeMode', 'approval-required',
+            'interactionMode', 'default',
+            'createdAt', ${JOURNEY_TIME},
+            'updatedAt', ${JOURNEY_TIME}
+          )
         )
       `;
       yield* sql`
@@ -208,12 +212,16 @@ it.effect(
         nodeId: null,
       });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json
-        ) VALUES (
-          ${convWork.childThreadId}, ${PROJECT_ALPHA}, 'Worker Child', 'pi', 'approval-required',
-          'default', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}'
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${convWork.childThreadId}, json_object(
+            'id', ${convWork.childThreadId},
+            'projectId', ${PROJECT_ALPHA},
+            'title', 'Worker Child',
+            'runtimeMode', 'approval-required',
+            'interactionMode', 'default',
+            'createdAt', ${JOURNEY_TIME},
+            'updatedAt', ${JOURNEY_TIME}
+          )
         )
       `;
       yield* sql`
@@ -490,12 +498,16 @@ it.effect(
 
       const projlessParentRunId = RunId.make("run:journey:projectless-parent");
       yield* sql`
-        INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json
-        ) VALUES (
-          ${mainSend.result.threadId}, ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID}, 'Main Run', 'pi',
-          'approval-required', 'default', ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}'
+        INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${mainSend.result.threadId}, json_object(
+            'id', ${mainSend.result.threadId},
+            'projectId', ${mainSend.result.projectId ?? SCRATCH_PROJECT_ID},
+            'title', 'Main Run',
+            'runtimeMode', 'approval-required',
+            'interactionMode', 'default',
+            'createdAt', ${JOURNEY_TIME},
+            'updatedAt', ${JOURNEY_TIME}
+          )
         )
       `;
       yield* sql`

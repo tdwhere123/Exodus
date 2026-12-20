@@ -271,11 +271,11 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           payload: readyBaseline,
         });
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT OR REPLACE INTO orchestration_v2_projection_turn_items
-          (turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json)
-          VALUES ('obsolete-history', ${threadId}, ${runId}, ${rootNodeId}, NULL, NULL,
-            NULL, 1, 'assistant_message', 'completed', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
+        yield* sql`INSERT OR REPLACE INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES ('obsolete-history', ${threadId}, json_object(
+            'id', 'obsolete-history', 'runId', ${runId}, 'nodeId', ${rootNodeId}, 'ordinal', 1,
+            'type', 'assistant_message', 'status', 'completed',
+            'updatedAt', ${DateTime.formatIso(now)}, 'obsolete', 1))`;
         yield* sql`UPDATE exodus_checkpoints
           SET payload_json = json_set(payload_json, '$.files', 'obsolete file summary')
           WHERE checkpoint_id = ${readyBaseline.id}`;

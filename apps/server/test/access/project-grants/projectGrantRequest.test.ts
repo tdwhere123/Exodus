@@ -247,12 +247,16 @@ const seedMainOriginRun = Effect.fn("GrantRequestTest.seedMainOriginRun")(functi
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      created_at, updated_at, payload_json
-    ) VALUES (
-      ${mainCaller.threadId}, ${projectA}, 'Origin', 'pi', 'approval-required',
-      'default', ${fixtureTime}, ${fixtureTime}, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${mainCaller.threadId}, json_object(
+        'id', ${mainCaller.threadId},
+        'projectId', ${projectA},
+        'title', 'Origin',
+        'runtimeMode', 'approval-required',
+        'interactionMode', 'default',
+        'createdAt', ${fixtureTime},
+        'updatedAt', ${fixtureTime}
+      )
     )
   `;
   yield* sql`

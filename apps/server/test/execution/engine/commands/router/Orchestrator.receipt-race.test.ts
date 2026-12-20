@@ -1270,7 +1270,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
       const exactThreadReads = meter.queries.filter(
         ({ query }) =>
           query.trim().replace(/\s+/g, " ") ===
-          "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?",
+          "SELECT payload_json FROM exodus_threads WHERE thread_id = ?",
       ).length;
       if (scenario === "released") {
         assert.equal((yield* readRun("retained")).status, "starting");

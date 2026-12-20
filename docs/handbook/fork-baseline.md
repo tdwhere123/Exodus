@@ -35,6 +35,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+The release schema stores threads, execution nodes, runtime subagents and
+timeline items as canonical records with indexed fields derived by SQLite.
+Identity mismatches and malformed JSON fail at write time. The last four
+legacy projection tables and their migration directory are gone. The desktop
+fixture, mobile seed, local development seeder and benchmarks use the same
+schema. Existing development stores require a rebuild. Thread subscriptions
+resume from the applied client state sequence, including filtered events.
+
 Run attempts, runtime threads, turns and sessions now derive indexed fields
 from the stored record. Explicit attachments link a shared session to each
 thread. Recovery uses the last event thread only after the last detach.

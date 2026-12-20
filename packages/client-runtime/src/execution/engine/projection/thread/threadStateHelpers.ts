@@ -120,7 +120,6 @@ export function settleTurnItems(
 
 export interface ThreadResumeSnapshot {
   readonly state: EnvironmentThreadState;
-  readonly sequence: number;
   readonly persisted: boolean;
   readonly acceptsBoundedSnapshots?: boolean;
 }
@@ -136,7 +135,7 @@ export function matchesThreadSnapshot(
   sequence: number,
   history: Pick<ThreadHistoryMeta, "historyCursor" | "hasMoreHistory" | "latestLocalTurnOrdinal">,
 ): boolean {
-  if (current.sequence !== sequence || Option.getOrNull(current.state.data) !== projection)
+  if (current.state.sequence !== sequence || Option.getOrNull(current.state.data) !== projection)
     return false;
   const currentHistory = current.state.history;
   return (

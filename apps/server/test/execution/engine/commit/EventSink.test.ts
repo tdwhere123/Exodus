@@ -211,10 +211,7 @@ it.effect("inserts only the final native receipt and keeps its first committed o
     );
     assert.instanceOf(failed, EventSink.EventSinkWriteError);
     assert.equal(yield* sink.latestSequence(), receiptSequence);
-    assert.deepEqual(
-      yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id='must-not-exist'`,
-      [],
-    );
+    assert.deepEqual(yield* sql`SELECT 1 FROM exodus_threads WHERE thread_id='must-not-exist'`, []);
     assert.deepEqual(
       yield* sql`SELECT 1 FROM exodus_command_receipts WHERE command_id=${otherId}`,
       [],

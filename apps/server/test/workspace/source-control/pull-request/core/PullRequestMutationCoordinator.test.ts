@@ -321,12 +321,16 @@ it.effect("resolves linked threads through SQLite and returns an empty result wi
       pullRequests: [{ ...key, source: "manual", url: changeRequest.url }],
     });
     yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-        created_at, updated_at, payload_json
-      ) VALUES (
-        ${threadId}, ${project.id}, 'Linked thread', 'codex', 'full-access', 'default',
-        ${timestamp}, ${timestamp}, ${payload}
+      INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+        ${threadId}, json_set(${payload},
+          '$.id', ${threadId},
+          '$.projectId', ${project.id},
+          '$.title', 'Linked thread',
+          '$.runtimeMode', 'full-access',
+          '$.interactionMode', 'default',
+          '$.createdAt', ${timestamp},
+          '$.updatedAt', ${timestamp}
+        )
       )
     `;
     const linked = {

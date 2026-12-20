@@ -107,7 +107,7 @@ const hasPendingRuntimeRequest = (sql: SqlClient.SqlClient, threadId: Statement.
 `;
 
 const runtimeRecoveryThread = (sql: SqlClient.SqlClient) =>
-  sql`(deleted_at IS NULL OR ${hasPendingRuntimeRequest(sql, sql`orchestration_v2_projection_threads.thread_id`)})`;
+  sql`(deleted_at IS NULL OR ${hasPendingRuntimeRequest(sql, sql`exodus_threads.thread_id`)})`;
 
 export function makeRecoveryQueries(
   sql: SqlClient.SqlClient,
@@ -150,7 +150,7 @@ export function makeRecoveryQueries(
               ORDER BY session.updated_at DESC, session.provider_session_id DESC
               LIMIT 1
             ) AS last_error
-          FROM orchestration_v2_projection_threads t
+          FROM exodus_threads t
           INNER JOIN exodus_runs r ON r.run_id = (
             SELECT latest.run_id FROM exodus_runs latest
             WHERE latest.thread_id = t.thread_id
@@ -164,8 +164,8 @@ export function makeRecoveryQueries(
               latest.ordinal DESC, latest.run_id DESC
             LIMIT 1
           ) AND r.status = 'failed'
-          INNER JOIN orchestration_v2_projection_turn_items item ON item.turn_item_id = (
-            SELECT error.turn_item_id FROM orchestration_v2_projection_turn_items error
+          INNER JOIN exodus_timeline_items item ON item.turn_item_id = (
+            SELECT error.turn_item_id FROM exodus_timeline_items error
             WHERE error.thread_id = t.thread_id AND error.run_id = r.run_id
               AND error.type = 'error' AND error.status = 'failed'
               AND error.node_id IS json_extract(r.payload_json, '$.rootNodeId')
@@ -178,7 +178,7 @@ export function makeRecoveryQueries(
             -- lookup above sorts every run of every thread, tens of milliseconds
             -- for one long thread; only threads with a usage-limit failure qualify.
             AND t.thread_id IN (
-              SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
+              SELECT failure.thread_id FROM exodus_timeline_items failure
               -- Spelled as in 099_BackgroundRecoveryIndexes so the partial index serves it.
               WHERE failure.type = 'error' AND failure.status = 'failed'
                 AND CASE WHEN json_valid(failure.payload_json) THEN
@@ -213,7 +213,7 @@ export function makeRecoveryQueries(
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
                 AND NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_threads parent
+                  SELECT 1 FROM exodus_threads parent
                   WHERE json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                     AND parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
                     AND (
@@ -272,7 +272,7 @@ export function makeRecoveryQueries(
           FROM (
             SELECT json_extract(payload_json, '$.limitRecovery.resetAt') AS reset_at,
               json_extract(payload_json, '$.snoozedUntil') AS snoozed_until
-            FROM orchestration_v2_projection_threads
+            FROM exodus_threads
             WHERE deleted_at IS NULL
               AND json_type(payload_json, '$.queuePause.hold') IS NOT 'object'
               AND json_extract(payload_json, '$.limitRecovery.autoResume') = 1
@@ -308,7 +308,7 @@ export function makeRecoveryQueries(
               `;
           case "unread-steers":
             return sql`
-                SELECT item.thread_id FROM orchestration_v2_projection_turn_items AS item
+                SELECT item.thread_id FROM exodus_timeline_items AS item
                 JOIN exodus_runs AS run ON run.run_id = item.run_id
                 WHERE item.type = 'user_message' AND item.status = 'pending'
                   AND run.status IN ('completed', 'interrupted', 'failed', 'cancelled')
@@ -325,7 +325,7 @@ export function makeRecoveryQueries(
               `;
           case "subagent-results":
             return sql`
-                SELECT child.thread_id FROM orchestration_v2_projection_threads AS child
+                SELECT child.thread_id FROM exodus_threads AS child
                 WHERE CASE WHEN json_valid(child.payload_json) THEN
                   json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                   AND json_extract(child.payload_json, '$.lineage.parentThreadId') IS NOT NULL
@@ -333,7 +333,7 @@ export function makeRecoveryQueries(
                   ELSE 0 END
                   AND (EXISTS (
                     SELECT 1 FROM exodus_runs AS requested
-                    JOIN orchestration_v2_projection_subagents AS task
+                    JOIN exodus_runtime_subagents AS task
                       ON task.subagent_id = json_extract(requested.payload_json, '$.delegatedTaskId')
                     WHERE requested.thread_id = child.thread_id
                       AND requested.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
@@ -379,7 +379,7 @@ export function makeRecoveryQueries(
                       THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0
                       ELSE 0 END
                   UNION
-                  SELECT thread_id FROM orchestration_v2_projection_turn_items
+                  SELECT thread_id FROM exodus_timeline_items
                   WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
                     AND status IN ('pending', 'running', 'waiting')
                 )
@@ -419,7 +419,7 @@ export function makeRecoveryQueries(
                 SELECT (
                   SELECT bindings.thread_id
                   FROM exodus_runtime_session_bindings AS bindings
-                  JOIN orchestration_v2_projection_threads AS threads
+                  JOIN exodus_threads AS threads
                     ON threads.thread_id = bindings.thread_id
                   WHERE bindings.provider_session_id = sessions.provider_session_id
                     AND threads.deleted_at IS NULL
@@ -444,19 +444,19 @@ export function makeRecoveryQueries(
                 SELECT thread_id FROM pending_provider_threads
                 UNION
                 SELECT nodes.thread_id FROM pending_provider_threads
-                CROSS JOIN orchestration_v2_projection_nodes AS nodes
+                CROSS JOIN exodus_execution_nodes AS nodes
                   ON nodes.node_id = pending_provider_threads.owner_node_id
                 UNION
                 SELECT subagents.thread_id FROM pending_provider_threads
-                CROSS JOIN orchestration_v2_projection_subagents AS subagents
+                CROSS JOIN exodus_runtime_subagents AS subagents
                   ON subagents.provider_thread_id = pending_provider_threads.provider_thread_id
                 -- A delegated task's provider thread belongs to its child thread.
                 WHERE subagents.origin = 'provider_native'
                 UNION
-                SELECT subagents.child_thread_id FROM orchestration_v2_projection_subagents AS subagents
+                SELECT subagents.child_thread_id FROM exodus_runtime_subagents AS subagents
                 WHERE subagents.child_thread_id IS NOT NULL
                   AND EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_nodes AS node
+                    SELECT 1 FROM exodus_execution_nodes AS node
                       ${LIVE_NODES_INDEX}
                     WHERE node.thread_id = subagents.child_thread_id
                       AND node.status IN ('pending', 'starting', 'running', 'waiting')
@@ -465,11 +465,11 @@ export function makeRecoveryQueries(
                   )
                 UNION
                 -- No native subagent outlives the provider process that ran it.
-                SELECT thread_id FROM orchestration_v2_projection_subagents
+                SELECT thread_id FROM exodus_runtime_subagents
                 WHERE origin = 'provider_native'
                   AND status IN ('pending', 'running', 'waiting')
                 UNION
-                SELECT item.thread_id FROM orchestration_v2_projection_turn_items AS item
+                SELECT item.thread_id FROM exodus_timeline_items AS item
                 WHERE NOT EXISTS (
                     SELECT 1 FROM exodus_runs AS run
                     WHERE run.run_id = item.run_id AND run.status = 'rolled_back'
@@ -483,7 +483,7 @@ export function makeRecoveryQueries(
         }
       })();
       const rows = yield* sql<{ readonly thread_id: string }>`
-          SELECT thread_id FROM orchestration_v2_projection_threads
+          SELECT thread_id FROM exodus_threads
           WHERE ${kind === "runtime" ? runtimeRecoveryThread(sql) : sql`deleted_at IS NULL`}
             AND thread_id IN (${candidates})
             ${projects?.include === undefined ? sql`` : sql`AND project_id IN (SELECT value FROM json_each(${encodeIdList(projects.include)}))`}
@@ -524,7 +524,7 @@ export function makeRecoveryQueries(
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at
-            FROM orchestration_v2_projection_threads t
+            FROM exodus_threads t
             LEFT JOIN exodus_runs r ON r.run_id = (
               SELECT latest.run_id FROM exodus_runs latest
               WHERE latest.thread_id = t.thread_id
@@ -540,7 +540,7 @@ export function makeRecoveryQueries(
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                 OR NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_threads parent
+                  SELECT 1 FROM exodus_threads parent
                   WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
                     AND parent.deleted_at IS NULL
                     AND json_extract(parent.payload_json, '$.archivedAt') IS NULL
@@ -554,8 +554,8 @@ export function makeRecoveryQueries(
               )
               AND NOT ${hasPendingRuntimeRequest(sql, sql`t.thread_id`)}
               AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_turn_items link
-                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+                SELECT 1 FROM exodus_timeline_items link
+                  INDEXED BY exodus_timeline_items_waiting_link_idx
                 WHERE link.thread_id = t.thread_id
                   AND link.type = 'link_request' AND link.status = 'waiting'
                   -- linkCardStillAsks: once the user writes after the card, it stops asking.
@@ -624,7 +624,7 @@ export function makeRecoveryQueries(
     readonly thread_id: string;
     readonly subagent_id: string;
   }>`
-      SELECT thread_id, subagent_id FROM orchestration_v2_projection_subagents
+      SELECT thread_id, subagent_id FROM exodus_runtime_subagents
       WHERE origin = 'app_owned'
         AND child_thread_id IS NULL
         AND json_type(payload_json, '$.remoteChild') = 'object'
@@ -650,7 +650,7 @@ export function makeRecoveryQueries(
     function* (threadId?: ThreadId, options?: { readonly includeArchived?: boolean }) {
       const rows = yield* sql<PayloadRow>`
           SELECT payload_json
-          FROM orchestration_v2_projection_threads
+          FROM exodus_threads
           WHERE deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND thread_id = ${threadId}`}
             ${options?.includeArchived === true ? sql`` : sql`AND json_extract(payload_json, '$.archivedAt') IS NULL`}
             AND json_array_length(payload_json, '$.pullRequests') > 0
@@ -675,7 +675,7 @@ export function makeRecoveryQueries(
   const getThreadWorktreePaths = (options?: { readonly includeArchived?: boolean }) =>
     sql<{ readonly thread_id: string; readonly worktree_path: string }>`
         SELECT thread_id, json_extract(payload_json, '$.worktreePath') AS worktree_path
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE deleted_at IS NULL
           ${options?.includeArchived === true ? sql`` : sql`AND archived_at IS NULL`}
           AND json_extract(payload_json, '$.worktreePath') IS NOT NULL

@@ -66,10 +66,16 @@ it.effect(
       (binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status, version, created_at, updated_at)
       VALUES ('origin', 'conversation', 'bot', 'bot_main', 1, '/tmp', 'parent-thread', 'valid', 1, 'now', 'now'),
         ('worker', 'conversation', 'bot', 'ephemeral_worker', 1, '/tmp', ${threadId}, 'valid', 1, 'now', 'now')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_threads
-      (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
-      VALUES ('parent-thread', 'project', 'Parent', 'pi', 'full-access', 'default', 'now', 'now', '{}'),
-        (${threadId}, 'project', 'Worker', 'pi', 'full-access', 'default', 'now', 'now', '{}')`;
+      yield* sql`INSERT INTO exodus_threads (thread_id, payload_json)
+      VALUES ('parent-thread', json_object(
+        'id', 'parent-thread', 'projectId', 'project', 'title', 'Parent',
+        'runtimeMode', 'full-access', 'interactionMode', 'default',
+        'createdAt', '2026-11-01T00:00:00.000Z', 'updatedAt', '2026-11-01T00:00:00.000Z'
+      )), (${threadId}, json_object(
+        'id', ${threadId}, 'projectId', 'project', 'title', 'Worker',
+        'runtimeMode', 'full-access', 'interactionMode', 'default',
+        'createdAt', '2026-11-01T00:00:00.000Z', 'updatedAt', '2026-11-01T00:00:00.000Z'
+      ))`;
       yield* sql`INSERT INTO exodus_work_items
       (work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
         origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,

@@ -319,7 +319,7 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
   const turnsReady =
     (yield* tableExists("exodus_runtime_turns")) &&
     (yield* tableExists("exodus_run_attempts")) &&
-    (yield* tableExists("orchestration_v2_projection_nodes"));
+    (yield* tableExists("exodus_execution_nodes"));
   const payloads = new Map<string, unknown[]>();
   if (turnsReady && runs.length > 0) {
     const runIds = [...new Set(runs.map((run) => run.runId))];
@@ -335,7 +335,7 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
       UNION
       SELECT node.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
       FROM exodus_runtime_turns AS turn
-      JOIN orchestration_v2_projection_nodes AS node ON node.node_id = turn.node_id
+      JOIN exodus_execution_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
     `;
     const seen = new Set<string>();

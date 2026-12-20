@@ -190,7 +190,7 @@ const resolveRoomQueueWrite = Effect.fn("RoomAdmission.resolveQueueWrite")(funct
   const [confirmed] = yield* sql<{ pauseVersion: number | null; held: number }>`
     SELECT json_extract(payload_json, '$.queuePause.version') AS pauseVersion,
       json_type(payload_json, '$.queuePause.hold') = 'object' AS held
-    FROM orchestration_v2_projection_threads WHERE thread_id = ${target.threadId}
+    FROM exodus_threads WHERE thread_id = ${target.threadId}
       AND deleted_at IS NULL
   `;
   const observedPauseVersion =

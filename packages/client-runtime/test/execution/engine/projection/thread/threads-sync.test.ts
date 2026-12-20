@@ -467,8 +467,8 @@ describe("EnvironmentThreads", () => {
                       ...EMPTY_ENVIRONMENT_THREAD_STATE,
                       data: Option.some(projection),
                       status: "live",
+                      sequence: CACHED_SNAPSHOT_SEQUENCE,
                     },
-                    sequence: CACHED_SNAPSHOT_SEQUENCE,
                     persisted: true,
                   },
                 },
@@ -710,7 +710,7 @@ describe("EnvironmentThreads", () => {
 
       // Draft pruners would delete the answer the successor still waits on.
       expect(announced).toEqual([]);
-      expect(resumeCache.snapshot?.sequence).toBe(10);
+      expect(resumeCache.snapshot?.state.sequence).toBe(10);
       expect(Option.getOrThrow(resumeCache.snapshot!.state.data).thread.title).toBe(
         "Successor title",
       );
@@ -748,7 +748,7 @@ describe("EnvironmentThreads", () => {
       const old = yield* Fiber.join(oldFiber);
       yield* awaitThreadState(old.observed, (value) => value.status === "live");
 
-      expect(resumeCache.snapshot?.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      expect(resumeCache.snapshot?.state.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE);
       expect(Option.getOrThrow(resumeCache.snapshot!.state.data).thread.title).toBe(
         BASE_PROJECTION.thread.title,
       );
@@ -774,7 +774,7 @@ describe("EnvironmentThreads", () => {
       yield* Queue.offer(old.inputs, { ...update, sequence: 8 });
       yield* awaitThreadState(old.observed, (value) => value.status === "deleted");
 
-      expect(resumeCache.snapshot?.sequence).toBe(9);
+      expect(resumeCache.snapshot?.state.sequence).toBe(9);
       expect(yield* Ref.get(old.removedThreads)).toEqual([]);
     }),
   );
@@ -1645,7 +1645,6 @@ describe("EnvironmentThreads", () => {
               history: { ...EMPTY_THREAD_HISTORY_META, historyCursor: null, expanded: true },
               sequence: CACHED_SNAPSHOT_SEQUENCE,
             },
-            sequence: CACHED_SNAPSHOT_SEQUENCE,
             persisted: true,
           },
           owner: undefined,
@@ -2727,6 +2726,34 @@ describe("EnvironmentThreads", () => {
       // lets the next attempt start while the consumer still drains them.
       Effect.provideService(Scheduler.MaxOpsBeforeYield, 5),
     ),
+  );
+
+  it.effect("commits an unknown-only replay cursor with the retained data", () =>
+    Effect.gen(function* () {
+      const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+        snapshot: undefined,
+        owner: undefined,
+      };
+      const harness = yield* makeHarness({
+        cached: BASE_PROJECTION,
+        completionMarker: true,
+        resumeCache,
+      });
+      const sequence = CACHED_SNAPSHOT_SEQUENCE + 1;
+      yield* Queue.offerAll(harness.inputs, [
+        { kind: "unknown-event", sequence, eventType: "run.from-a-future-server" },
+        synchronized(),
+      ]);
+      const live = yield* awaitThreadState(
+        harness.observed,
+        (value) => value.status === "live" && value.sequence === sequence,
+      );
+      expect(Option.getOrThrow(live.data)).toEqual(BASE_PROJECTION);
+      yield* harness.replaceSession;
+      yield* awaitSubscriptionCount(harness, 2);
+      expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(sequence);
+      expect(resumeCache.snapshot?.state.sequence).toBe(sequence);
+    }),
   );
 
   it.effect("skips an unknown event type and resumes after it", () =>

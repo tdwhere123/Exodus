@@ -187,7 +187,7 @@ const readTimelineDataForCursorInTx = Effect.fn("ConversationReadCursorStore.rea
   `;
     const excludedRows = yield* sql<{ readonly threadId: string }>`
     SELECT thread_id AS threadId
-    FROM orchestration_v2_projection_threads
+    FROM exodus_threads
     WHERE thread_id IN ${sql.in(threadIds)}
       AND (deleted_at IS NOT NULL OR archived_at IS NOT NULL)
   `;

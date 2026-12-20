@@ -96,7 +96,7 @@ function seed(first, last) {
     // Seed bulk history outside timing, cloning real message/item/journal shapes. All original
     // indexes and row-maintenance/FTS triggers run; never substitute a bare messages table.
     const mt = "exodus_messages",
-      it = "orchestration_v2_projection_turn_items",
+      it = "exodus_timeline_items",
       et = "exodus_domain_events";
     const insert = (table, row) => {
       const keys = Object.keys(row);
@@ -116,7 +116,11 @@ function seed(first, last) {
         .prepare("SELECT * FROM " + mt + " WHERE thread_id=? AND role=?")
         .get(thread, role);
       const i = db
-        .prepare("SELECT * FROM " + it + " WHERE thread_id=? AND type=?")
+        .prepare(
+          "SELECT turn_item_id, thread_id, payload_json, inline_work_output FROM " +
+            it +
+            " WHERE thread_id=? AND type=?",
+        )
         .get(thread, role + "_message");
       const e = db
         .prepare(
@@ -151,7 +155,7 @@ function seed(first, last) {
         text: t,
       });
       im({ ...m, message_id: msg, payload_json: body, search_text: t });
-      ii({ ...i, turn_item_id: item, ordinal: n, payload_json: view });
+      ii({ ...i, turn_item_id: item, payload_json: view });
       for (const [type, payload] of [
         ["message.updated", body],
         ["turn-item.updated", view],

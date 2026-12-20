@@ -256,11 +256,11 @@ it.effect(
       const child = yield* createThread("index-child");
       const run = yield* createRun(child, "completed");
       const rows = yield* sql<{ payload_json: string }>`
-      SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${child}
+      SELECT payload_json FROM exodus_threads WHERE thread_id = ${child}
     `;
       const original = JSON.parse(rows[0]!.payload_json);
       for (const payload of [
-        "{broken",
+        JSON.stringify({ ...original, lineage: undefined }),
         JSON.stringify({
           ...original,
           lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
@@ -278,7 +278,7 @@ it.effect(
         }),
         JSON.stringify(original),
       ]) {
-        yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${payload}
+        yield* sql`UPDATE exodus_threads SET payload_json = ${payload}
         WHERE thread_id = ${child}`;
         const expected = payload.includes('"type":"node"') ? [child] : [];
         assert.deepEqual(yield* projections.getRecoveryThreadIds("subagent-results"), expected);
@@ -299,7 +299,7 @@ it.effect(
           included ? [child] : [],
         );
       }
-      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{broken'
+      yield* sql`UPDATE exodus_threads SET payload_json = json_remove(payload_json, '$.lineage')
       WHERE thread_id = ${parent}`;
       yield* sql`UPDATE exodus_runs SET payload_json = '{broken'
       WHERE run_id = ${run}`;
@@ -874,12 +874,22 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
       });
       if (entry.ownership === "subagent" || entry.ownership === "all") {
         for (const suffix of ["a", "b"]) {
+          const subagentId = `${id}:${suffix}`;
           yield* sql`
-            INSERT INTO orchestration_v2_projection_subagents
-              (subagent_id, thread_id, parent_node_id, provider, provider_thread_id,
-               origin, status, updated_at, payload_json)
-            VALUES (${`${id}:${suffix}`}, ${threadId}, ${ownerNodeId}, 'codex', ${id},
-              'provider_native', 'completed', '', '{}')
+            INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
+            VALUES (${subagentId}, ${threadId}, ${JSON.stringify({
+              id: subagentId,
+              threadId,
+              runId: null,
+              parentNodeId: ownerNodeId,
+              driver,
+              providerInstanceId,
+              providerThreadId: id,
+              childThreadId: null,
+              origin: "provider_native",
+              status: "completed",
+              updatedAt: DateTime.formatIso(now),
+            })})
           `;
         }
       }
@@ -893,11 +903,12 @@ it.effect("bounds runtime provider-thread reads by ownership and preserves recov
       providerThreadId: waitingProviderThreadId,
     });
     yield* sql`
-      INSERT INTO orchestration_v2_projection_turn_items
-        (turn_item_id, thread_id, run_id, node_id, provider_thread_id, ordinal, type,
-         status, updated_at, payload_json)
-      VALUES ('item:ownership', ${threadId}, ${waitingRunId}, ${ownerNodeId},
-        ${ProviderThreadId.make("provider-thread:ownership:item")}, 1, 'assistant_message', 'waiting', '', '{}')
+      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+      VALUES ('item:ownership', ${threadId}, json_object(
+        'id', 'item:ownership', 'runId', ${waitingRunId}, 'nodeId', ${ownerNodeId},
+        'providerThreadId', ${ProviderThreadId.make("provider-thread:ownership:item")},
+        'ordinal', 1, 'type', 'assistant_message', 'status', 'waiting',
+        'updatedAt', ${DateTime.formatIso(now)}))
     `;
     const statements: Array<ReturnType<Statement.Statement<unknown>["compile"]>> = [];
     const nodeStatements: typeof statements = [];
@@ -1029,7 +1040,7 @@ it.effect("marks fork descendants unreadable when their source is missing or cor
       new Set(yield* projections.getUnreadableThreadIds()),
       new Set([source, fork, descendant]),
     );
-    yield* sql`DELETE FROM orchestration_v2_projection_threads WHERE thread_id = ${source}`;
+    yield* sql`DELETE FROM exodus_threads WHERE thread_id = ${source}`;
     assert.deepEqual(
       new Set(yield* projections.getUnreadableThreadIds()),
       new Set([fork, descendant]),

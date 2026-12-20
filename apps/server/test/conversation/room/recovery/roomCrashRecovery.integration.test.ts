@@ -111,7 +111,7 @@ const readNativeCounts = Effect.fn("RoomCrashTest.readNativeCounts")(function* (
     dispatches: number;
     messages: number;
   }>`
-    SELECT (SELECT count(*) FROM orchestration_v2_projection_threads) AS threads,
+    SELECT (SELECT count(*) FROM exodus_threads) AS threads,
       (SELECT count(*) FROM exodus_command_receipts
       WHERE command_type = 'thread.create') AS creates,
       (SELECT count(*) FROM exodus_command_receipts

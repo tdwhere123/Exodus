@@ -150,7 +150,7 @@ const discussionLinks = Effect.fn("Matters.discussionLinks")(function* (
       LEFT JOIN exodus_rooms r ON s.native_kind='room_message' AND r.room_id=s.native_scope_id
       LEFT JOIN exodus_execution_bindings b ON s.native_kind='thread_message' AND b.thread_id=s.native_scope_id
         AND b.kind IN ('bot_main','bot_fork')
-      LEFT JOIN orchestration_v2_projection_turn_items i ON i.thread_id=b.thread_id
+      LEFT JOIN exodus_timeline_items i ON i.thread_id=b.thread_id
         AND i.type IN ('user_message','assistant_message') AND json_extract(i.payload_json,'$.messageId')=s.native_id
       WHERE s.source_id=${source.sourceId} AND s.revision=${source.revision}
         AND (r.conversation_id IS NOT NULL OR i.turn_item_id IS NOT NULL)`;

@@ -168,7 +168,7 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     assert.equal(old.binding.bindingId, a.binding.bindingId);
     const currentProjectless = yield* switchProject("leave-for-personal", 7, null);
     assert(currentProjectless.outcome.kind === "success");
-    const unbound = yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads`;
+    const unbound = yield* sql`SELECT thread_id FROM exodus_threads`;
     assert.deepEqual(unbound, []);
     const anchors =
       yield* sql`SELECT anchor_id FROM exodus_chapter_anchors WHERE binding_id = ${a.binding.bindingId}`;

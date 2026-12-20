@@ -10,17 +10,13 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import {
   decodeProviderThreadPayload,
   decodeProviderTurnPayload,
-  decodeThreadPayload,
   encodeNodePayload,
+  encodeThreadUpdatedAt,
   encodeProviderSessionPayload,
   encodeProviderThreadPayload,
   encodeProviderTurnPayload,
   encodeRunAttemptPayload,
   encodeSubagentPayload,
-  encodeThreadPayload,
-  nullableStringField,
-  parseEncodedPayload,
-  stringField,
   type PayloadRow,
 } from "../codecs.ts";
 import { attributePendingBackgroundTasks, upsertProviderTurn } from "./inMemoryApplier.ts";
@@ -63,48 +59,11 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     nodeReads: Map<NodeId, string | undefined> | undefined,
   ) {
     const payloadJson = yield* encodeNodePayload(event.payload);
-    const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_nodes (
-        node_id,
-        thread_id,
-        run_id,
-        parent_node_id,
-        root_node_id,
-        kind,
-        status,
-        provider_thread_id,
-        provider_turn_id,
-        started_at,
-        completed_at,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.payload.threadId},
-        ${event.payload.runId},
-        ${event.payload.parentNodeId},
-        ${event.payload.rootNodeId},
-        ${event.payload.kind},
-        ${event.payload.status},
-        ${event.payload.providerThreadId},
-        ${event.payload.providerTurnId},
-        ${nullableStringField(payload, "startedAt")},
-        ${nullableStringField(payload, "completedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(node_id)
-      DO UPDATE SET
+      INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
+      ON CONFLICT(node_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        parent_node_id = excluded.parent_node_id,
-        root_node_id = excluded.root_node_id,
-        kind = excluded.kind,
-        status = excluded.status,
-        provider_thread_id = excluded.provider_thread_id,
-        provider_turn_id = excluded.provider_turn_id,
-        started_at = excluded.started_at,
-        completed_at = excluded.completed_at,
         payload_json = excluded.payload_json
     `;
     nodeReads?.set(event.payload.id, payloadJson);
@@ -114,71 +73,19 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     event: Extract<ExecutionProjectionEvent, { readonly type: "subagent.updated" }>,
   ) {
     const payloadJson = yield* encodeSubagentPayload(event.payload);
-    const payload = parseEncodedPayload(payloadJson);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_subagents (
-        subagent_id,
-        thread_id,
-        run_id,
-        parent_node_id,
-        provider,
-        driver,
-        provider_instance_id,
-        provider_thread_id,
-        child_thread_id,
-        origin,
-        status,
-        started_at,
-        completed_at,
-        updated_at,
-        completion_delivery_state,
-        payload_json
-      )
-      VALUES (
-        ${event.payload.id},
-        ${event.payload.threadId},
-        ${event.payload.runId},
-        ${event.payload.parentNodeId},
-        ${event.payload.providerInstanceId},
-        ${event.payload.driver},
-        ${event.payload.providerInstanceId},
-        ${event.payload.providerThreadId},
-        ${event.payload.childThreadId},
-        ${event.payload.origin},
-        ${event.payload.status},
-        ${nullableStringField(payload, "startedAt")},
-        ${nullableStringField(payload, "completedAt")},
-        ${stringField(payload, "updatedAt")},
-        ${event.payload.completionDelivery?.state ?? null},
-        ${payloadJson}
-      )
-      ON CONFLICT(subagent_id)
-      DO UPDATE SET
+      INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
+      ON CONFLICT(subagent_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        parent_node_id = excluded.parent_node_id,
-        provider = excluded.provider,
-        driver = excluded.driver,
-        provider_instance_id = excluded.provider_instance_id,
-        provider_thread_id = excluded.provider_thread_id,
-        child_thread_id = excluded.child_thread_id,
-        origin = excluded.origin,
-        status = excluded.status,
-        started_at = excluded.started_at,
-        completed_at = excluded.completed_at,
-        updated_at = excluded.updated_at,
-        completion_delivery_state = COALESCE(
-          excluded.completion_delivery_state,
-          orchestration_v2_projection_subagents.completion_delivery_state
-        ),
         payload_json = CASE
           WHEN json_type(excluded.payload_json, '$.completionDelivery') IS NULL
-            AND json_type(orchestration_v2_projection_subagents.payload_json, '$.completionDelivery') IS NOT NULL
+            AND json_type(exodus_runtime_subagents.payload_json, '$.completionDelivery') IS NOT NULL
           THEN json_set(
             excluded.payload_json,
             '$.completionDelivery',
             json_extract(
-              orchestration_v2_projection_subagents.payload_json,
+              exodus_runtime_subagents.payload_json,
               '$.completionDelivery'
             )
           )
@@ -218,29 +125,10 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     appThreadId: ThreadId,
     updatedAt: DateTime.Utc,
   ) {
-    const threadRows = yield* sql<PayloadRow>`
-      SELECT payload_json
-      FROM orchestration_v2_projection_threads
-      WHERE thread_id = ${appThreadId}
-      LIMIT 1
-    `;
-    const threadRow = threadRows[0];
-    if (threadRow === undefined) {
-      return;
-    }
-    const thread = yield* decodeThreadPayload(threadRow.payload_json);
-    const updatedThread = {
-      ...thread,
-      activeProviderThreadId: providerThreadId,
-      updatedAt,
-    };
-    const updatedThreadPayloadJson = yield* encodeThreadPayload(updatedThread);
+    const timestamp = yield* encodeThreadUpdatedAt(updatedAt);
     yield* sql`
-      UPDATE orchestration_v2_projection_threads
-      SET
-        active_provider_thread_id = ${providerThreadId},
-        updated_at = ${stringField(parseEncodedPayload(updatedThreadPayloadJson), "updatedAt")},
-        payload_json = ${updatedThreadPayloadJson}
+      UPDATE exodus_threads
+      SET payload_json = json_set(payload_json, '$.activeProviderThreadId', ${providerThreadId}, '$.updatedAt', ${timestamp})
       WHERE thread_id = ${appThreadId}
     `;
   });

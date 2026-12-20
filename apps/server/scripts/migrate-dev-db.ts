@@ -339,8 +339,8 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       for (const table of tables) yield* sql.unsafe(table.sql).unprepared;
       yield* sql`CREATE TEMP TABLE copied_threads (thread_id TEXT PRIMARY KEY)`;
       yield* sql`INSERT OR IGNORE INTO copied_threads
-        SELECT family.thread_id FROM src.orchestration_v2_projection_threads family
-        JOIN src.orchestration_v2_projection_threads root ON root.thread_id =
+        SELECT family.thread_id FROM src.exodus_threads family
+        JOIN src.exodus_threads root ON root.thread_id =
           COALESCE(json_extract(family.payload_json, '$.lineage.rootThreadId'), family.thread_id)
         WHERE ${rootIsVisible(sql)}`;
       for (const { name } of tables) {
@@ -400,19 +400,19 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
       SELECT MAX(latest.ordinal) FROM exodus_runs latest
       WHERE latest.thread_id = r.thread_id)
     UNION
-    SELECT thread_id FROM orchestration_v2_projection_threads
+    SELECT thread_id FROM exodus_threads
     WHERE json_extract(payload_json, '$.limitRecovery') IS NOT NULL`;
 
   // Clone or drop whole thread families to preserve fork and subagent lineage reads.
   yield* sql`CREATE TEMP TABLE thread_families AS
     SELECT thread_id, updated_at,
       COALESCE(json_extract(payload_json, '$.lineage.rootThreadId'), thread_id) AS root_id
-    FROM orchestration_v2_projection_threads`;
+    FROM exodus_threads`;
 
   yield* sql`CREATE TEMP TABLE stopped_families AS
     SELECT f.root_id, root.project_id, MAX(f.updated_at) AS updated_at, COUNT(*) AS size
     FROM thread_families f
-    JOIN orchestration_v2_projection_threads root ON root.thread_id = f.root_id
+    JOIN exodus_threads root ON root.thread_id = f.root_id
     WHERE ${rootIsVisible(sql)}
     GROUP BY f.root_id, root.project_id
     HAVING SUM(f.thread_id IN (SELECT thread_id FROM live_threads)) = 0`;
@@ -477,7 +477,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
             AND stream_id NOT IN (SELECT thread_id FROM kept_threads))
            OR (aggregate_kind = 'project'
             AND stream_id NOT IN (SELECT project_id FROM kept_projects))`;
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.pullRequests', json((
           SELECT json_group_array(json_remove(link.value, '$.watch') ORDER BY link.key)
           FROM json_each(payload_json, '$.pullRequests') AS link)))
@@ -502,7 +502,7 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
   const keptProjects = yield* sql<{ title: string; threads: number }>`
     SELECT
       p.title,
-      (SELECT COUNT(*) FROM orchestration_v2_projection_threads t
+      (SELECT COUNT(*) FROM exodus_threads t
         WHERE t.project_id = p.project_id) AS threads
     FROM exodus_projects p
     ORDER BY p.updated_at DESC`;

@@ -82,13 +82,13 @@ class SeederTest(unittest.TestCase):
             self.assertEqual(db.execute('SELECT key FROM exodus_event_progress').fetchall(), [('kept',)])
             self.assertEqual(db.execute('SELECT status, outcome_code FROM exodus_effect_outbox ORDER BY 1').fetchall(),
                              [('cancelled', 'cancelled'), ('done', None)])
-            rows = db.execute('SELECT thread_id, payload_json FROM orchestration_v2_projection_threads').fetchall()
+            rows = db.execute('SELECT thread_id, payload_json FROM exodus_threads').fetchall()
         self.assertEqual(len(rows), 1)
         self.assertNotEqual(rows[0][0], 'sentinel')
         return json.loads(rows[0][1])
 
     def test_seeds_a_fresh_copy_for_every_mode_and_clock(self):
-        snooze = json.loads(FIXTURE['orchestration_v2_projection_threads'][0]['payload_json'])['snoozedUntil']
+        snooze = json.loads(FIXTURE['exodus_threads'][0]['payload_json'])['snoozedUntil']
         clocks = [([], datetime.timedelta(), '2026-10-22T19:00:00Z'),
                   (['--now', '2026-11-01T12:30:00+02:00'], datetime.timedelta(days=9, hours=15, minutes=30),
                    '2026-11-01T10:30:00Z'),

@@ -66,7 +66,7 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
           Effect.mapError(() => internalFault),
         );
         const [row] = yield* tx<{ readonly payload: string }>`
-          SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
+          SELECT payload_json AS payload FROM exodus_timeline_items
           WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
             AND type = 'user_input_request'
             AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}

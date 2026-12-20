@@ -134,13 +134,8 @@ function seedTurnItem(
       )
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_turn_items (
-        turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-        parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-      ) VALUES (
-        ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr', NULL,
-        NULL, ${input.ordinal}, ${itemType}, 'completed', ${timestamp}, ${payload}, 0
-      )
+      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+      VALUES (${input.turnItemId}, ${input.threadId}, ${payload})
     `;
   });
 }
@@ -436,11 +431,18 @@ describe("Exodus cross-binding timeline queries", () => {
         WHERE conversation_id = ${CONV_MAIN}
       `;
       yield* fixture.sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json, provider_instance_id
-        ) VALUES (${THREAD_1}, ${PROJ_ALPHA}, 'Fixture', 'pi', 'full-access', 'default',
-          ${isoAt(0)}, ${isoAt(2)}, '{}', 'pi')
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${THREAD_1}, json_object(
+            'id', ${THREAD_1},
+            'projectId', ${PROJ_ALPHA},
+            'title', 'Fixture',
+            'runtimeMode', 'full-access',
+            'interactionMode', 'default',
+            'createdAt', ${isoAt(0)},
+            'updatedAt', ${isoAt(2)},
+            'providerInstanceId', 'pi'
+          )
+        )
       `;
       yield* fixture.sql`
         INSERT INTO exodus_messages (
@@ -616,27 +618,24 @@ describe("Exodus cross-binding timeline queries", () => {
         ].entries()) {
           const itemId = `room-item-${offset}`;
           yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-          ) VALUES (${itemId}, ${threadId}, ${runId}, ${offset + 3}, ${fields.type}, 'completed', ${isoAt(offset)}, ${JSON.stringify(
-            {
-              id: itemId,
-              threadId,
-              runId,
-              ordinal: offset + 3,
-              status: "completed",
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              title: null,
-              startedAt: isoAt(offset),
-              completedAt: isoAt(offset),
-              updatedAt: isoAt(offset),
-              ...fields,
-            },
-          )}, 0)
+          INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES (${itemId}, ${threadId}, ${JSON.stringify({
+            id: itemId,
+            threadId,
+            runId,
+            ordinal: offset + 3,
+            status: "completed",
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            title: null,
+            startedAt: isoAt(offset),
+            completedAt: isoAt(offset),
+            updatedAt: isoAt(offset),
+            ...fields,
+          })})
         `;
         }
         for (const [id, author, seq] of [
@@ -1355,13 +1354,8 @@ describe("Exodus cross-binding timeline queries", () => {
           )
         `;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-          ) VALUES (
-            ${expiredItemId}, ${THREAD_1}, 'run-s1-expired', 'node-question-expired', 'pi-thr', NULL,
-            NULL, 300, 'user_input_request', 'cancelled', ${timestamp}, ${payload}, 0
-          )
+          INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES (${expiredItemId}, ${THREAD_1}, ${payload})
         `;
         yield* sql`
           INSERT INTO exodus_runtime_interactions (

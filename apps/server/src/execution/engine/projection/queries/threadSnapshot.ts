@@ -67,7 +67,7 @@ export function makeThreadSnapshotQueries(deps: {
       ), fork_boundary AS (
         SELECT (
           SELECT item.ordinal
-          FROM orchestration_v2_projection_turn_items AS item
+          FROM exodus_timeline_items AS item
           WHERE item.run_id = run.run_id
           ORDER BY item.ordinal DESC
           LIMIT 1
@@ -77,7 +77,7 @@ export function makeThreadSnapshotQueries(deps: {
           AND run.ordinal <= (SELECT ordinal FROM fork_run)
           AND EXISTS (
             SELECT 1
-            FROM orchestration_v2_projection_turn_items AS item
+            FROM exodus_timeline_items AS item
             WHERE item.run_id = run.run_id
             LIMIT 1
           )
@@ -85,7 +85,7 @@ export function makeThreadSnapshotQueries(deps: {
         LIMIT 1
       )
       SELECT turn_item_id
-      FROM orchestration_v2_projection_turn_items
+      FROM exodus_timeline_items
       WHERE thread_id = ${forkedFrom.threadId}
         AND ordinal <= COALESCE(
           (SELECT ordinal FROM fork_boundary),
@@ -94,7 +94,7 @@ export function makeThreadSnapshotQueries(deps: {
         AND (
           ${anchorBelongsToSource ? 1 : 0} = 0
           OR ordinal <= COALESCE(
-            (SELECT ordinal FROM orchestration_v2_projection_turn_items
+            (SELECT ordinal FROM exodus_timeline_items
              WHERE thread_id = ${forkedFrom.threadId}
                AND turn_item_id = ${historyAnchor?.itemId ?? null}
              LIMIT 1),
@@ -194,7 +194,7 @@ export function makeThreadSnapshotQueries(deps: {
             ) THEN 0
             ELSE (SELECT COUNT(*) FROM retained)
           END AS inherited_rows
-          FROM orchestration_v2_projection_threads AS source
+          FROM exodus_threads AS source
           WHERE source.thread_id = ${forkedFrom.threadId}
         `;
         const inheritedRowCount = counted[0]?.inherited_rows ?? null;
@@ -303,7 +303,7 @@ export function makeThreadSnapshotQueries(deps: {
                     options.anchorThreadId ??
                     (yield* sql<{ readonly thread_id: string }>`
                       SELECT thread_id
-                      FROM orchestration_v2_projection_turn_items
+                      FROM exodus_timeline_items
                       WHERE turn_item_id = ${options.anchorItemId}
                       LIMIT 1
                     `).map((row) => ThreadId.make(row.thread_id))[0] ??
@@ -325,7 +325,7 @@ export function makeThreadSnapshotQueries(deps: {
             yield* sql<PayloadRow>`
               SELECT item.payload_json
               FROM exodus_runtime_interactions AS request
-              CROSS JOIN orchestration_v2_projection_turn_items AS item
+              CROSS JOIN exodus_timeline_items AS item
                 ON item.node_id = request.node_id
                 AND item.type IN ('approval_request', 'user_input_request')
                 AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
@@ -375,7 +375,7 @@ export function makeThreadSnapshotQueries(deps: {
     const { rows, sequenceRows } = yield* sql.withTransaction(
       Effect.gen(function* () {
         const rows = yield* sql<PayloadRow>`
-          SELECT t.payload_json FROM orchestration_v2_projection_threads t
+          SELECT t.payload_json FROM exodus_threads t
           WHERE t.deleted_at IS NULL${
             threadId === undefined
               ? sql` AND t.archived_at IS NULL`

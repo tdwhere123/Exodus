@@ -68,12 +68,10 @@ function populate(path) {
       lastVisitedAt: null,
       deletedAt: null,
     });
-    db.prepare(
-      `INSERT INTO orchestration_v2_projection_threads
-         (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json, provider_instance_id)
-       VALUES (?, ?, ?, 'pi', 'approval-required', 'default', ?, ?, ?, 'pi')`,
-    ).run(id, projectId, title, at, at, thread);
+    db.prepare(`INSERT INTO exodus_threads (thread_id, payload_json) VALUES (?, ?)`).run(
+      id,
+      thread,
+    );
     for (const [index, text] of messages.entries()) {
       const user = index === 0;
       const role = user ? "user" : "assistant";
@@ -124,10 +122,8 @@ function populate(path) {
         ...(user ? {} : { streaming: false }),
       });
       db.prepare(
-        `INSERT INTO orchestration_v2_projection_turn_items
-           (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
-         VALUES (?, ?, ?, ?, 'completed', ?, ?)`,
-      ).run(itemId, id, ordinal, type, at, item);
+        `INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json) VALUES (?, ?, ?)`,
+      ).run(itemId, id, item);
     }
   }
   NodeAssert.strictEqual(sequence, 8);

@@ -82,7 +82,7 @@ export function makeHistoryWindow(deps: {
       payload_json: string;
     }>`
 SELECT item.thread_id, item.turn_item_id, item.payload_json
-FROM orchestration_v2_projection_turn_items item JOIN json_each(${sources}) wanted
+FROM exodus_timeline_items item JOIN json_each(${sources}) wanted
 ON item.thread_id = json_extract(wanted.value, '$.threadId')
   AND item.turn_item_id = json_extract(wanted.value, '$.id')`;
     const byIdentity = new Map(
@@ -140,7 +140,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
       const cursor = decoded.success;
       // Looked up by key alone: with the thread in the query, SQLite scans the thread's index.
       const ends = (yield* sql<{ turn_item_id: string; thread_id: string; ordinal: number }>`
-        SELECT turn_item_id, thread_id, ordinal FROM orchestration_v2_projection_turn_items
+        SELECT turn_item_id, thread_id, ordinal FROM exodus_timeline_items
         WHERE turn_item_id IN (${cursor.si}, ${input.throughEntryId ?? cursor.si})`).filter(
         (row) => row.thread_id === threadId,
       );
@@ -163,8 +163,8 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
       const interruptRequests = local
         .read(
           sql`AND item.type = 'run_interrupt_request' AND item.ordinal IN (
-            SELECT ordinal FROM orchestration_v2_projection_turn_items
-              INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
+            SELECT ordinal FROM exodus_timeline_items
+              INDEXED BY exodus_timeline_items_stop_request_idx
             WHERE thread_id = ${threadId} AND type = 'run_interrupt_request')`,
         )
         .pipe(Effect.flatMap((items) => indexFrom(items, null)));
@@ -189,7 +189,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
 
       const rowsBelow = (ordinal: number, count: number) =>
         sql<{ ordinal: number }>`
-          SELECT ordinal FROM orchestration_v2_projection_turn_items
+          SELECT ordinal FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND ordinal < ${ordinal}
           ORDER BY ordinal DESC LIMIT 1 OFFSET ${count - 1}`.pipe(
           Effect.map((rows) => rows[0]?.ordinal ?? null),
@@ -220,9 +220,9 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
             const [extent] = yield* sql<{ lower: number; higher: number }>`
               SELECT MIN(run.lower) AS lower, MAX(run.higher) AS higher FROM (
                 SELECT
-                  (SELECT MIN(ordinal) FROM orchestration_v2_projection_turn_items
+                  (SELECT MIN(ordinal) FROM exodus_timeline_items
                     WHERE run_id = wanted.value) AS lower,
-                  (SELECT MAX(ordinal) FROM orchestration_v2_projection_turn_items
+                  (SELECT MAX(ordinal) FROM exodus_timeline_items
                     WHERE run_id = wanted.value) AS higher
                 FROM json_each(${runs}) AS wanted
               ) AS run`;
@@ -410,7 +410,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
                 const found = yield* sql<{ thread_id: string; turn_item_id: string }>`
           SELECT item.thread_id, item.turn_item_id
           FROM json_each(${yield* encodeTimelineSources([...runs.values()])}) AS wanted
-          CROSS JOIN orchestration_v2_projection_turn_items AS item
+          CROSS JOIN exodus_timeline_items AS item
             ON item.thread_id = json_extract(wanted.value, '$.threadId')
             AND item.run_id IS json_extract(wanted.value, '$.id')
           WHERE item.status = 'completed' AND item.inline_work_output = 1`;
@@ -477,7 +477,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
             subagentIds.length === 0
               ? []
               : yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_subagents
+          SELECT payload_json FROM exodus_runtime_subagents
           WHERE thread_id = ${threadId}
             AND subagent_id IN (SELECT value FROM json_each(${encodeIdList(subagentIds)}))
           ORDER BY COALESCE(started_at, ''), subagent_id ASC

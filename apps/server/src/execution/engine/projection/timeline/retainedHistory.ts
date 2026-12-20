@@ -37,10 +37,10 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   item.run_id, item.node_id, item.type, item.status, item.inline_work_output,
                   run.status AS run_status,
                   attempt.attempt_id, attempt.status AS attempt_status
-                FROM orchestration_v2_projection_turn_items AS item
+                FROM exodus_timeline_items AS item
                 LEFT JOIN exodus_runs AS run
                   ON run.run_id = item.run_id
-                LEFT JOIN orchestration_v2_projection_nodes AS node
+                LEFT JOIN exodus_execution_nodes AS node
                   ON ${window.deferWork ? 1 : 0} = 1 AND node.node_id = item.node_id
                 LEFT JOIN exodus_run_attempts AS attempt
                   ON ${window.deferWork ? 1 : 0} = 1 AND attempt.attempt_id = (
@@ -52,7 +52,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   AND item.ordinal <= COALESCE(
                     (
                       SELECT ordinal
-                      FROM orchestration_v2_projection_turn_items
+                      FROM exodus_timeline_items
                       WHERE thread_id = ${threadId}
                         AND turn_item_id = ${window.anchorItemId ?? null}
                       LIMIT 1
@@ -113,7 +113,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     )
                     AND NOT EXISTS (
                       SELECT 1
-                      FROM orchestration_v2_projection_turn_items AS request
+                      FROM exodus_timeline_items AS request
                       WHERE request.thread_id = item.thread_id
                         AND request.run_id = item.run_id
                         AND request.type = 'run_interrupt_request'
@@ -135,7 +135,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 FROM exodus_runs AS recent_run
                 CROSS JOIN eligible AS start ON start.item_rowid = (
                   SELECT first_input.rowid
-                  FROM orchestration_v2_projection_turn_items AS first_input
+                  FROM exodus_timeline_items AS first_input
                   WHERE first_input.run_id = recent_run.run_id
                     AND first_input.type IN ('user_message', 'notification')
                   ORDER BY first_input.ordinal
@@ -145,7 +145,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                   AND recent_run.ordinal <= COALESCE(
                     (
                       SELECT anchor_run.ordinal
-                      FROM orchestration_v2_projection_turn_items AS anchor_item
+                      FROM exodus_timeline_items AS anchor_item
                       JOIN exodus_runs AS anchor_run
                         ON anchor_run.run_id = anchor_item.run_id
                       WHERE anchor_item.thread_id = ${threadId}
@@ -225,7 +225,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 UNION
                 SELECT ordinal FROM (
                   SELECT live_item.ordinal
-                  FROM orchestration_v2_projection_turn_items AS live_item
+                  FROM exodus_timeline_items AS live_item
                   -- The unary plus keeps this on the run index, whose ordinal order ends
                   -- the walk at the limit.
                   WHERE live_item.run_id = (SELECT run_id FROM live_run)
@@ -233,7 +233,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     AND live_item.ordinal >= ${boundary.ordinal}
                     AND live_item.ordinal <= COALESCE(
                       (
-                        SELECT ordinal FROM orchestration_v2_projection_turn_items
+                        SELECT ordinal FROM exodus_timeline_items
                         WHERE thread_id = ${threadId}
                           AND turn_item_id = ${window.anchorItemId ?? null}
                         LIMIT 1
@@ -279,7 +279,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     ORDER BY start.ordinal DESC LIMIT 1
                   ),
                   (
-                    SELECT MIN(first.ordinal) FROM orchestration_v2_projection_turn_items AS first
+                    SELECT MIN(first.ordinal) FROM exodus_timeline_items AS first
                     WHERE first.thread_id = ${threadId} AND first.run_id = tail_runs.run_id
                   ),
                   tail.ordinal
@@ -299,7 +299,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     const workStart = Math.max(boundary.ordinal, tail?.ordinal ?? 0);
     return sql`
               ${eligible}, blocked_runs AS MATERIALIZED (
-                SELECT DISTINCT run_id FROM orchestration_v2_projection_turn_items
+                SELECT DISTINCT run_id FROM exodus_timeline_items
                 WHERE thread_id = ${threadId} AND run_id IS NOT NULL
                   AND ${window.deferWork ? 1 : 0} = 1
                   -- Only a run that can fold asks whether it is blocked. A live run cannot,
@@ -371,7 +371,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 SELECT item_rowid, ordinal, turn_item_id FROM selected
                 UNION
                 SELECT request.rowid AS item_rowid, request.ordinal, request.turn_item_id
-                FROM orchestration_v2_projection_turn_items AS request
+                FROM exodus_timeline_items AS request
                 WHERE request.run_id IN (
                     SELECT run_id FROM selected
                     WHERE type = 'run_interrupt_result' AND run_id IS NOT NULL
@@ -381,7 +381,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 SELECT latest.item_rowid, latest.ordinal, latest.turn_item_id
                 FROM (
                   SELECT rowid AS item_rowid, ordinal, turn_item_id
-                  FROM orchestration_v2_projection_turn_items
+                  FROM exodus_timeline_items
                   WHERE thread_id = ${threadId}
                     AND ${window.anchorItemId ?? null} IS NULL
                     AND ${window.requiredRunId ?? null} IS NULL
@@ -401,7 +401,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
       WITH RECURSIVE showing(thread_id, deleted_at, through) AS (
         SELECT fork.thread_id, fork.deleted_at, fork_run.ordinal
         FROM exodus_handoff_evidence AS transfer
-        JOIN orchestration_v2_projection_threads AS fork
+        JOIN exodus_threads AS fork
           ON fork.thread_id = transfer.target_thread_id
         JOIN exodus_runs AS fork_run
           ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
@@ -416,7 +416,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
         FROM showing
         JOIN exodus_handoff_evidence AS transfer
           ON transfer.source_thread_id = showing.thread_id AND transfer.type = 'fork'
-        JOIN orchestration_v2_projection_threads AS child
+        JOIN exodus_threads AS child
           ON child.thread_id = transfer.target_thread_id
         WHERE json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
           AND json_extract(child.payload_json, '$.forkedFrom.threadId') = showing.thread_id
@@ -452,7 +452,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
   `,
       sql<{ payload_json: string }>`
     SELECT item.payload_json
-    FROM orchestration_v2_projection_turn_items AS item
+    FROM exodus_timeline_items AS item
     WHERE item.thread_id = ${threadId}
       AND item.type = 'dynamic_tool'
       AND (item.payload_json LIKE '%htmlRender%'
@@ -461,7 +461,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
   `,
       sql<{ id: string }>`
     SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-    FROM orchestration_v2_projection_turn_items AS item,
+    FROM exodus_timeline_items AS item,
       json_each(item.payload_json, '$.questionAnswer.attachmentsByQuestionId') AS question,
       json_each(question.value) AS attachment
     WHERE item.thread_id = ${threadId}
@@ -502,13 +502,13 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
       const deletedSources = yield* sql<{ thread_id: ThreadId }>`
         WITH RECURSIVE source(thread_id) AS (
           SELECT json_extract(thread.payload_json, '$.forkedFrom.threadId')
-          FROM orchestration_v2_projection_threads AS thread
+          FROM exodus_threads AS thread
           WHERE thread.thread_id = ${threadId}
             AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
             AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
           UNION
           SELECT json_extract(thread.payload_json, '$.forkedFrom.threadId')
-          FROM orchestration_v2_projection_threads AS thread
+          FROM exodus_threads AS thread
           JOIN source USING (thread_id)
           WHERE thread.deleted_at IS NOT NULL
             AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
@@ -516,7 +516,7 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
         )
         SELECT thread.thread_id
         FROM source
-        JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
+        JOIN exodus_threads AS thread USING (thread_id)
         WHERE thread.deleted_at IS NOT NULL
       `;
       const afterRun = (ordinal: number | null) => (ordinal === null ? -1 : ordinal + 1);

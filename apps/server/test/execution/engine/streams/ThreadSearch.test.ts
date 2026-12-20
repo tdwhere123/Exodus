@@ -253,7 +253,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         assert.isTrue(
           plan.some(
             ({ detail }) =>
-              detail.includes("orchestration_v2_projection_turn_items_message_ordinal_idx") &&
+              detail.includes("exodus_timeline_items_message_ordinal_idx") &&
               detail.includes("thread_id=? AND <expr>=?"),
           ),
           plan.map((row) => row.detail).join("\n"),
@@ -686,7 +686,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       yield* TestClock.adjust("1 day");
       const at = DateTime.toEpochMillis(yield* DateTime.now);
       yield* sql`
-        UPDATE orchestration_v2_projection_threads
+        UPDATE exodus_threads
         SET payload_json = json_set(payload_json, '$.opens', json(${JSON.stringify({
           openedAt: at,
           score: 1,

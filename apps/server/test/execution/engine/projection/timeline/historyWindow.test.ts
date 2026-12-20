@@ -78,14 +78,8 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
       deletedAt: null,
     };
     yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-        interaction_mode, created_at, updated_at, payload_json
-      ) VALUES (
-        ${threadId}, ${projectId}, ${thread.title}, ${providerInstanceId}, ${providerInstanceId},
-        ${thread.runtimeMode}, ${thread.interactionMode}, ${nowIso}, ${nowIso},
-        ${yield* encodeThreadPayload(thread)}
-      )
+      INSERT INTO exodus_threads (thread_id, payload_json)
+      VALUES (${threadId}, ${yield* encodeThreadPayload(thread)})
     `;
     const firstId = TurnItemId.make("older-row");
     const cursorId = TurnItemId.make("cursor-row");
@@ -117,12 +111,8 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
         attachments: [],
       };
       yield* sql`
-        INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
-        ) VALUES (
-          ${id}, ${threadId}, ${ordinal}, ${item.type}, ${item.status}, ${nowIso},
-          ${yield* encodeTurnItemPayload(item)}
-        )
+        INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+        VALUES (${id}, ${threadId}, ${yield* encodeTurnItemPayload(item)})
       `;
     }
     const appendEvent = (sequence: number) => sql`
@@ -169,7 +159,7 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
         sql.withTransaction(
           Effect.gen(function* () {
             yield* sql`
-              UPDATE orchestration_v2_projection_turn_items
+              UPDATE exodus_timeline_items
               SET payload_json = json_set(payload_json, '$.text', 'After the commit')
               WHERE turn_item_id = ${firstId}
             `;

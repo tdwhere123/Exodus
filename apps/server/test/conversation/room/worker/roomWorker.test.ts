@@ -171,12 +171,19 @@ const seedRoomWorkerFixture = Effect.fn("RoomWorkerTest.seed")(function* (
   const parentRunId = RunId.make("run-room-worker-parent");
   const parentMessageId = NativeMessageId.make("native-msg-room-parent");
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-    ) VALUES (
-      ${roomThreadId}, ${PROJECT_A}, 'Room Member Thread', 'pi', 'auto', 'default',
-      NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${roomThreadId}, json_object(
+        'id', ${roomThreadId},
+        'projectId', ${PROJECT_A},
+        'title', 'Room Member Thread',
+        'runtimeMode', 'auto',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${timestamp},
+        'updatedAt', ${timestamp},
+        'archivedAt', NULL,
+        'deletedAt', NULL
+      )
     )
   `;
   yield* sql`
@@ -219,17 +226,23 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
 }) {
   const sql = yield* SqlClient.SqlClient;
   const parentThreadId = input.roomThreadId;
-  const msgCheck =
-    yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${parentThreadId}`;
+  const msgCheck = yield* sql`SELECT 1 FROM exodus_threads WHERE thread_id = ${parentThreadId}`;
   if (msgCheck.length === 0) {
     const parentMsgId = NativeMessageId.make(`native-msg-${parentThreadId}`);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-        active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-      ) VALUES (
-        ${parentThreadId}, ${PROJECT_A}, 'Room Member Thread', 'pi', 'auto', 'default',
-        NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}'
+      INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+        ${parentThreadId}, json_object(
+          'id', ${parentThreadId},
+          'projectId', ${PROJECT_A},
+          'title', 'Room Member Thread',
+          'runtimeMode', 'auto',
+          'interactionMode', 'default',
+          'activeProviderThreadId', NULL,
+          'createdAt', ${timestamp},
+          'updatedAt', ${timestamp},
+          'archivedAt', NULL,
+          'deletedAt', NULL
+        )
       )
     `;
     yield* sql`
@@ -294,12 +307,19 @@ const simulateWorkerCompleted = Effect.fn("RoomWorkerTest.completeWorker")(funct
   const runId = RunId.make(`worker-run-${input.workItemId}`);
   const sourceId = SourceId.make(`worker-result:${msgId}`);
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-    ) VALUES (
-      ${input.childThreadId}, ${PROJECT_A}, 'Worker Child', 'pi', 'auto', 'default',
-      NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${input.childThreadId}, json_object(
+        'id', ${input.childThreadId},
+        'projectId', ${PROJECT_A},
+        'title', 'Worker Child',
+        'runtimeMode', 'auto',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${timestamp},
+        'updatedAt', ${timestamp},
+        'archivedAt', NULL,
+        'deletedAt', NULL
+      )
     )
   `;
   yield* sql`

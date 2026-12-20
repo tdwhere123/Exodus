@@ -36,14 +36,17 @@ function layer(input: {
           const sql = yield* SqlClient.SqlClient;
           for (const [index, thread] of (input.threadWorktrees ?? []).entries()) {
             yield* sql`
-              INSERT INTO orchestration_v2_projection_threads (
-                thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-                created_at, updated_at, deleted_at, payload_json
-              ) VALUES (
-                ${`thread-${index}`}, 'project-0', 'Thread', 'codex', 'full-access', 'default',
-                '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
-                ${thread.deleted ? "2026-01-02T00:00:00.000Z" : null},
-                ${JSON.stringify({ worktreePath: thread.worktreePath })}
+              INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+                ${`thread-${index}`}, json_set(${JSON.stringify({ worktreePath: thread.worktreePath })},
+                  '$.id', ${`thread-${index}`},
+                  '$.projectId', 'project-0',
+                  '$.title', 'Thread',
+                  '$.runtimeMode', 'full-access',
+                  '$.interactionMode', 'default',
+                  '$.createdAt', '2026-01-01T00:00:00.000Z',
+                  '$.updatedAt', '2026-01-01T00:00:00.000Z',
+                  '$.deletedAt', ${thread.deleted ? "2026-01-02T00:00:00.000Z" : null}
+                )
               )
             `;
           }

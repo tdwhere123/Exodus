@@ -57,7 +57,7 @@ const readReplyGrant = Effect.fn("RoomDiscussionReply.readGrant")(function* (
   const [anchor] = yield* sql<{ commandId: CommandId; rootMessageId: MessageId }>`
     SELECT d.command_id AS commandId, invite.reply_to_message_id AS rootMessageId
     FROM exodus_runs AS run
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = run.thread_id
     JOIN exodus_recipient_deliveries AS d
       ON d.command_id = json_extract(run.payload_json, '$.userMessageId')
     JOIN exodus_messages AS native

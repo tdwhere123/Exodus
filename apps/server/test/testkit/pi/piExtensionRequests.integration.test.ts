@@ -193,7 +193,7 @@ it.live(
         const sql = yield* SqlClient.SqlClient;
         const [first] = yield* sql<{
           id: string;
-        }>`SELECT turn_item_id AS id FROM orchestration_v2_projection_turn_items WHERE run_id=${event.payload.id} AND type='dynamic_tool' ORDER BY ordinal LIMIT 1`;
+        }>`SELECT turn_item_id AS id FROM exodus_timeline_items WHERE run_id=${event.payload.id} AND type='dynamic_tool' ORDER BY ordinal LIMIT 1`;
         const window = yield* Effect.gen(function* () {
           return yield* (yield* Timeline.TimelineQuery).windowAround({
             conversationId,

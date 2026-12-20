@@ -64,7 +64,7 @@ export const layer: Layer.Layer<
       `;
       const projectionRows = yield* sql<{ readonly thread_id: string }>`
         SELECT thread_id
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         ORDER BY thread_id ASC
       `;
       const actualIds = projectionRows.map((row) => ThreadId.make(row.thread_id));
@@ -103,18 +103,18 @@ export const layer: Layer.Layer<
           yield* sql`DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL`;
           yield* sql`DELETE FROM exodus_checkpoints`;
           yield* sql`DELETE FROM exodus_checkpoint_scopes`;
-          yield* sql`DELETE FROM orchestration_v2_projection_turn_items`;
+          yield* sql`DELETE FROM exodus_timeline_items`;
           yield* sql`DELETE FROM exodus_messages`;
           yield* sql`DELETE FROM exodus_runtime_interactions`;
           yield* sql`DELETE FROM exodus_runtime_turns`;
           yield* sql`DELETE FROM exodus_runtime_threads`;
           yield* sql`DELETE FROM exodus_runtime_session_bindings`;
           yield* sql`DELETE FROM exodus_runtime_sessions`;
-          yield* sql`DELETE FROM orchestration_v2_projection_subagents`;
-          yield* sql`DELETE FROM orchestration_v2_projection_nodes`;
+          yield* sql`DELETE FROM exodus_runtime_subagents`;
+          yield* sql`DELETE FROM exodus_execution_nodes`;
           yield* sql`DELETE FROM exodus_run_attempts`;
           yield* sql`DELETE FROM exodus_runs`;
-          yield* sql`DELETE FROM orchestration_v2_projection_threads`;
+          yield* sql`DELETE FROM exodus_threads`;
           yield* sql`DELETE FROM exodus_timeline_positions`;
 
           const pageSize = 500;

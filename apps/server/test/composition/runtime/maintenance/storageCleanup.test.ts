@@ -499,8 +499,7 @@ const cleanupFixture = (
             Effect.sync(() =>
               strings.join("").includes("retained_checkpoint_threads")
                 ? []
-                : openSessionCwd !== null &&
-                    strings.join("").includes("projection_provider_sessions")
+                : openSessionCwd !== null && strings.join("").includes("exodus_runtime_sessions")
                   ? [
                       {
                         payload_json: JSON.stringify({
@@ -718,18 +717,18 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
     options: { deleted?: boolean; archived?: boolean; source?: string; legacyOnly?: boolean } = {},
   ) {
     const scopeId = CheckpointScopeId.make(`scope:${id}`);
-    yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+    yield* sql`INSERT INTO exodus_threads ${sql.insert({
       thread_id: id,
-      project_id: "project-1",
-      title: id,
-      default_provider: "pi",
-      runtime_mode: "full-access",
-      interaction_mode: "default",
-      created_at: timestamp,
-      updated_at: timestamp,
-      archived_at: options.archived ? timestamp : null,
-      deleted_at: options.deleted ? timestamp : null,
       payload_json: JSON.stringify({
+        id,
+        projectId: "project-1",
+        title: id,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        archivedAt: options.archived ? timestamp : null,
+        deletedAt: options.deleted ? timestamp : null,
         worktreePath: worktree,
         forkedFrom: options.source ? { type: "run", threadId: options.source } : null,
       }),
@@ -801,7 +800,7 @@ describe("checkpoint ref cleanup", () => {
         const child = yield* addThread("child", { archived: true, source: "intermediate" });
         yield* service.runNow;
         expect(yield* listRefs()).toEqual([...root, ...intermediate, ...child].sort());
-        yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = 'deleted' WHERE thread_id = 'child'`;
+        yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json, '$.deletedAt', 'deleted') WHERE thread_id = 'child'`;
         yield* service.runNow;
         expect(yield* listRefs()).toEqual([]);
       }).pipe(Effect.provide(Sqlite.layerMemory)),

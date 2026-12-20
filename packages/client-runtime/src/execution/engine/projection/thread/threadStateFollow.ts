@@ -41,7 +41,6 @@ export interface ThreadFollowContext {
   readonly supervisor: Context.Service.Shape<typeof EnvironmentSupervisor.EnvironmentSupervisor>;
   readonly snapshotLoader: Context.Service.Shape<typeof ThreadSnapshotLoader.ThreadSnapshotLoader>;
   readonly state: SubscriptionRef.SubscriptionRef<EnvironmentThreadState>;
-  readonly lastSequence: SubscriptionRef.SubscriptionRef<number>;
   readonly awaitingCompletion: Ref.Ref<boolean>;
   readonly applyLock: Semaphore.Semaphore;
   readonly canLoadHistory: boolean;
@@ -63,6 +62,7 @@ export interface ThreadFollowContext {
     options?: {
       readonly resetHistory?: boolean;
       readonly history?: ThreadHistoryMeta;
+      readonly sequence?: number;
     },
   ) => Effect.Effect<unknown>;
   readonly setAbsent: Effect.Effect<unknown>;
@@ -79,7 +79,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
     supervisor,
     snapshotLoader,
     state,
-    lastSequence,
     awaitingCompletion,
     applyLock,
     canLoadHistory,
@@ -197,7 +196,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
               // snapshots still go through applyItem (resetHistory).
               yield* applyLock.withPermits(1)(
                 Effect.gen(function* () {
-                  yield* SubscriptionRef.set(lastSequence, httpResult.snapshot.snapshotSequence);
                   const history: ThreadHistoryMeta =
                     httpResult.history !== undefined
                       ? {
@@ -209,7 +207,10 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
                           latestLocalTurnOrdinal: httpResult.history.latestLocalTurnOrdinal ?? null,
                         }
                       : EMPTY_THREAD_HISTORY_META;
-                  yield* setThread(httpResult.snapshot.projection, { history });
+                  yield* setThread(httpResult.snapshot.projection, {
+                    history,
+                    sequence: httpResult.snapshot.snapshotSequence,
+                  });
                   yield* remember;
                 }),
               );
@@ -232,7 +233,7 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
           }
         }
 
-        const sequence = yield* SubscriptionRef.get(lastSequence);
+        const sequence = (yield* SubscriptionRef.get(state)).sequence;
         const canResume = Option.isSome(current.data) && !(yield* Ref.get(forceSnapshot));
         yield* Ref.set(resuming, canResume);
         const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);

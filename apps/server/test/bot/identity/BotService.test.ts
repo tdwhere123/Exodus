@@ -255,13 +255,20 @@ const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(f
   const timestamp = DateTime.formatIso(now);
   const projectId = input.ownerKind === "project" ? input.ownerId! : projectA;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
-      payload_json, provider_instance_id
-    ) VALUES (
-      ${input.threadId}, ${projectId}, 'Test Thread', 'pi', 'full-access', 'default',
-      NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}', 'pi'
+    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${input.threadId}, json_object(
+        'id', ${input.threadId},
+        'projectId', ${projectId},
+        'title', 'Test Thread',
+        'runtimeMode', 'full-access',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${timestamp},
+        'updatedAt', ${timestamp},
+        'archivedAt', NULL,
+        'deletedAt', NULL,
+        'providerInstanceId', 'pi'
+      )
     )
   `;
   const encodeMsg = Schema.encodeEffect(

@@ -121,30 +121,23 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
           SELECT name
           FROM sqlite_schema
           WHERE type = 'table'
-            AND name IN (
-              'orchestration_v2_projection_metadata',
-              'orchestration_v2_projection_plans',
-              'orchestration_v2_projection_checkpoint_scopes',
-              'orchestration_v2_projection_checkpoints',
-              'projection_projects',
-              'orchestration_v2_turn_item_positions',
-              'orchestration_v2_projection_context_handoffs',
-              'orchestration_v2_projection_context_transfers',
-              'orchestration_v2_projection_turn_item_counts',
-              'orchestration_v2_projection_thread_item_counts'
-            )
+            AND (name GLOB 'orchestration_*' OR name = 'projection_projects')
         `;
         expect(droppedTables).toEqual([]);
 
         const threadId = ThreadId.make("thread:batch-counts");
         const now = "2026-09-01T00:00:00.000Z";
         yield* sql`
-          INSERT INTO orchestration_v2_projection_threads (
-            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-            created_at, updated_at, payload_json
-          ) VALUES (
-            ${threadId}, 'project:1', 'Batch Counts', 'pi', 'full-access', 'default',
-            ${now}, ${now}, '{}'
+          INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+            ${threadId}, json_object(
+              'id', ${threadId},
+              'projectId', 'project:1',
+              'title', 'Batch Counts',
+              'runtimeMode', 'full-access',
+              'interactionMode', 'default',
+              'createdAt', ${now},
+              'updatedAt', ${now}
+            )
           )
         `;
         yield* sql`
@@ -157,14 +150,19 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
 
         const [beforeRow] = yield* sql<{ readonly n: number }>`SELECT total_changes() AS n`;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_turn_items (
-            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
-          ) VALUES
-            ('item-1', ${threadId}, 'run-completed', 1, 'user_message', 'completed', ${now}, '{"inputIntent":"prompt"}'),
-            ('item-2', ${threadId}, 'run-completed', 2, 'assistant_message', 'completed', ${now}, '{}'),
-            ('item-3', ${threadId}, 'run-queued', 3, 'user_message', 'pending', ${now}, '{"inputIntent":"prompt"}'),
-            ('item-4', ${threadId}, 'run-queued', 4, 'user_message', 'pending', ${now}, '{"inputIntent":"queued_turn"}'),
-            ('item-5', ${threadId}, NULL, 5, 'user_message', 'completed', ${now}, '{}')
+          INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          SELECT id, ${threadId}, json_object(
+            'id', id, 'runId', run_id, 'ordinal', ordinal, 'type', type,
+            'status', status, 'updatedAt', ${now}, 'inputIntent', intent
+          )
+          FROM (
+            SELECT 'item-1' AS id, 'run-completed' AS run_id, 1 AS ordinal,
+              'user_message' AS type, 'completed' AS status, 'prompt' AS intent
+            UNION ALL SELECT 'item-2', 'run-completed', 2, 'assistant_message', 'completed', NULL
+            UNION ALL SELECT 'item-3', 'run-queued', 3, 'user_message', 'pending', 'prompt'
+            UNION ALL SELECT 'item-4', 'run-queued', 4, 'user_message', 'pending', 'queued_turn'
+            UNION ALL SELECT 'item-5', NULL, 5, 'user_message', 'completed', NULL
+          )
         `;
         const [afterRow] = yield* sql<{ readonly n: number }>`SELECT total_changes() AS n`;
         // Five inserted turn items must perform zero cascading trigger writes.
@@ -221,6 +219,7 @@ it.effect(
           "ExodusV010ExecutionRecords",
           "ExodusV010WorkspaceCheckpoints",
           "ExodusV010RuntimeSessions",
+          "ExodusV010RuntimeOwnership",
           "closed EX02 unknown #",
         ]) {
           const p = NodePath.join(dir, name + ".sqlite");

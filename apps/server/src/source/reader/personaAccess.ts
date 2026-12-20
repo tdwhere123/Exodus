@@ -78,7 +78,7 @@ export const readAuthorizedHumanMessage = Effect.fn("ExodusSource.readAuthorized
     const [message] = yield* sql<{ readonly message_id: string }>`
     SELECT message.message_id
     FROM exodus_messages AS message
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = message.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = message.thread_id
     WHERE message.thread_id = ${source.locator.threadId}
       AND message.message_id = ${source.locator.messageId}
       AND message.role = 'user'

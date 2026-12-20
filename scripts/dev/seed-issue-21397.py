@@ -80,12 +80,11 @@ try:
         # Drop copied conversations, including V1 tables the server could re-import.
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
         for table in tables:
-            if table.startswith('orchestration_v2_projection_'):
-                db.execute(f'DELETE FROM "{table}"')
-            elif table == 'exodus_handoff_evidence':
+            if table == 'exodus_handoff_evidence':
                 db.execute('DELETE FROM exodus_handoff_evidence WHERE handoff_id IS NULL')
             elif table.startswith('projection_thread') or table in (
                 'exodus_timeline_positions',
+                'exodus_threads', 'exodus_execution_nodes', 'exodus_timeline_items', 'exodus_runtime_subagents',
                 'exodus_runtime_sessions', 'exodus_runtime_session_bindings', 'exodus_run_attempts', 'exodus_runtime_turns', 'exodus_runtime_threads',
                 'exodus_projects', 'exodus_runs', 'exodus_messages', 'exodus_runtime_interactions',
             ):
@@ -96,7 +95,7 @@ try:
                 row = shift(dict(row), delta)
                 if table == 'exodus_projects':
                     row['workspace_root'] = str(root)
-                if table == 'orchestration_v2_projection_threads':
+                if table == 'exodus_threads':
                     payload = json.loads(row['payload_json'])
                     if mode == 'absent':
                         payload['snoozedUntil'] = None

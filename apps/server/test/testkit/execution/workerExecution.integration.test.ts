@@ -310,7 +310,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         status: "cancelled",
       });
       expect(
-        yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id = ${prelaunch.childThreadId}`,
+        yield* sql`SELECT thread_id FROM exodus_threads WHERE thread_id = ${prelaunch.childThreadId}`,
       ).toEqual([]);
       expect(
         yield* sql`SELECT status FROM exodus_effect_outbox WHERE thread_id = ${prelaunch.childThreadId}`,
@@ -460,7 +460,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         },
       });
       expect(
-        yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}`,
+        yield* sql`SELECT thread_id FROM exodus_threads WHERE project_id = ${projectId}`,
       ).toEqual([]);
       const rejected = yield* dispatch({
         command: RejectProjectGrantRequestCommand,

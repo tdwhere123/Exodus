@@ -261,7 +261,7 @@ it.live(
           request: { projectId: projectA, targetKind: "main_project_switch", status: "pending" },
         });
         expect(yield* sql`SELECT binding_id FROM exodus_execution_bindings`).toEqual([]);
-        expect(yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads`).toEqual([]);
+        expect(yield* sql`SELECT thread_id FROM exodus_threads`).toEqual([]);
         for (const projectId of [projectA, projectB]) {
           const grant = yield* dispatch(`grant-${projectId}`, null, GrantBotProjectCommand, {
             projectId,

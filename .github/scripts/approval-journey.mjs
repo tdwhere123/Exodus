@@ -59,7 +59,7 @@ export function approvalRequests(databasePath, workspace) {
        grant_row.status AS grantStatus,
        (
          SELECT json_extract(item.payload_json, '$.requestKind')
-         FROM orchestration_v2_projection_turn_items AS item
+         FROM exodus_timeline_items AS item
          WHERE item.thread_id = request.thread_id AND item.type = 'approval_request'
            AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
          ORDER BY item.ordinal DESC LIMIT 1

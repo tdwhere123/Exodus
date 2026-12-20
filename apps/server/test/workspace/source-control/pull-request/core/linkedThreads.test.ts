@@ -118,25 +118,32 @@ it.effect(
           pullRequests: [{ ...fixture, linkedAt: createdAt, snapshot: null, stack: null }],
         });
         yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, archived_at, deleted_at, payload_json
-        ) VALUES (
-          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
-          ${createdAt}, ${fixture.id === "archived" ? archivedAt : createdAt},
-          ${fixture.id === "archived" ? archivedAt : null},
-          ${fixture.id === "deleted" ? archivedAt : null}, ${payload}
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${fixture.id}, json_set(${payload},
+            '$.id', ${fixture.id},
+            '$.projectId', 'project-1',
+            '$.title', ${fixture.id},
+            '$.runtimeMode', 'full-access',
+            '$.interactionMode', 'default',
+            '$.createdAt', ${createdAt},
+            '$.updatedAt', ${fixture.id === "archived" ? archivedAt : createdAt},
+            '$.archivedAt', ${fixture.id === "archived" ? archivedAt : null},
+            '$.deletedAt', ${fixture.id === "deleted" ? archivedAt : null}
+          )
         )
       `;
       }
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json
-        ) VALUES (
-          'explicitly-unlinked', 'project-1', 'explicitly-unlinked', 'codex', 'full-access', 'default',
-          ${createdAt}, ${createdAt},
-          '{"linkedPullRequest":{"projectId":"project-1","repository":"acme/web","number":7,"url":"https://github.com/acme/web/pull/7"},"pullRequests":[]}'
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          'explicitly-unlinked', json_set('{"linkedPullRequest":{"projectId":"project-1","repository":"acme/web","number":7,"url":"https://github.com/acme/web/pull/7"},"pullRequests":[]}',
+            '$.id', 'explicitly-unlinked',
+            '$.projectId', 'project-1',
+            '$.title', 'explicitly-unlinked',
+            '$.runtimeMode', 'full-access',
+            '$.interactionMode', 'default',
+            '$.createdAt', ${createdAt},
+            '$.updatedAt', ${createdAt}
+          )
         )
       `;
       yield* sql`

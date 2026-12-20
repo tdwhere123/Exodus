@@ -104,12 +104,17 @@ it.effect(
       }) {
         const { deliveryId, bindingId, commandId, threadId, runId, createdBy, generation } = input;
         yield* sql`
-          INSERT INTO orchestration_v2_projection_threads (
-            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-            created_at, updated_at, payload_json, provider_instance_id
-          ) VALUES (
-            ${threadId}, ${PROJECT_ALPHA}, 'Fixture', 'pi', 'approval-required', 'default',
-            ${JOURNEY_TIME}, ${JOURNEY_TIME}, '{}', ${DEFAULT_PI_INSTANCE}
+          INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+            ${threadId}, json_object(
+              'id', ${threadId},
+              'projectId', ${PROJECT_ALPHA},
+              'title', 'Fixture',
+              'runtimeMode', 'approval-required',
+              'interactionMode', 'default',
+              'createdAt', ${JOURNEY_TIME},
+              'updatedAt', ${JOURNEY_TIME},
+              'providerInstanceId', ${DEFAULT_PI_INSTANCE}
+            )
           )
         `;
         yield* sql`

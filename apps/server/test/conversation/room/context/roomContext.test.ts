@@ -92,12 +92,19 @@ const seedFixtures = Effect.gen(function* () {
       const bindingId = BindingId.make(`binding-${suffix}`);
       const threadId = ThreadId.make(`thread-${suffix}`);
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-        ) VALUES (
-          ${threadId}, ${ProjectId.make("proj-room-ctx")}, ${suffix}, 'pi', 'auto', 'default',
-          NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}'
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${threadId}, json_object(
+            'id', ${threadId},
+            'projectId', ${ProjectId.make("proj-room-ctx")},
+            'title', ${suffix},
+            'runtimeMode', 'auto',
+            'interactionMode', 'default',
+            'activeProviderThreadId', NULL,
+            'createdAt', ${timestamp},
+            'updatedAt', ${timestamp},
+            'archivedAt', NULL,
+            'deletedAt', NULL
+          )
         )
       `;
       yield* sql`
@@ -120,12 +127,19 @@ const seedFixtures = Effect.gen(function* () {
   const mainConvId = created.room.conversationId;
   const botMainConv = "conv-main-only";
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
-    ) VALUES (
-      ${mainThreadId}, ${ProjectId.make("proj-room-ctx")}, 'Main', 'pi', 'auto', 'default',
-      NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${mainThreadId}, json_object(
+        'id', ${mainThreadId},
+        'projectId', ${ProjectId.make("proj-room-ctx")},
+        'title', 'Main',
+        'runtimeMode', 'auto',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${timestamp},
+        'updatedAt', ${timestamp},
+        'archivedAt', NULL,
+        'deletedAt', NULL
+      )
     )
   `;
   yield* sql`

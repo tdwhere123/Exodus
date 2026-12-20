@@ -337,6 +337,8 @@ export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(fun
     },
     runtimeMode: input.runtimeMode ?? "full-access",
     interactionMode: input.interactionMode ?? "default",
+    activeProviderThreadId: input.activeProviderThreadId ?? null,
+    providerInstanceId: DEFAULT_PI_INSTANCE,
     branch: null,
     worktreePath: input.cwd,
     createdAt: JOURNEY_TIME,
@@ -350,13 +352,8 @@ export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(fun
     checkpoints: [],
   });
   yield* sql`
-    INSERT OR REPLACE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json, provider_instance_id
-    ) VALUES (
-      ${input.threadId}, ${input.projectId}, ${input.title ?? "Journey Thread"}, 'pi',
-      ${input.runtimeMode ?? "full-access"}, ${input.interactionMode ?? "default"},
-      ${input.activeProviderThreadId ?? null}, ${JOURNEY_TIME}, ${JOURNEY_TIME}, NULL, NULL, ${payloadJson}, ${DEFAULT_PI_INSTANCE}
+    INSERT OR REPLACE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${input.threadId}, ${payloadJson}
     )
   `;
 });

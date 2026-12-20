@@ -161,7 +161,7 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
     targetProjectId: projectId,
   }).allowedSkillIds;
   const [nativeThread] = yield* sql<{ readonly projectId: ProjectId }>`
-    SELECT project_id AS projectId FROM orchestration_v2_projection_threads
+    SELECT project_id AS projectId FROM exodus_threads
     WHERE thread_id = ${binding.threadId} AND deleted_at IS NULL LIMIT 1
   `;
   let threadProjectId = nativeThread?.projectId ?? projectId;

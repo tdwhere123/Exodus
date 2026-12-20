@@ -2463,13 +2463,20 @@ describe("PullRequestSyncReactor", () => {
             )
           `;
           yield* sql`
-            INSERT INTO orchestration_v2_projection_threads (
-              thread_id, project_id, title, default_provider, runtime_mode,
-              interaction_mode, active_provider_thread_id, created_at, updated_at,
-              archived_at, deleted_at, payload_json, provider_instance_id
-            ) VALUES (
-              ${scratchThreadId}, 'project-scratch-root', 'Scratch Thread', 'codex', 'full-access',
-              'default', NULL, ${NOW}, ${NOW}, NULL, NULL, '{}', 'codex'
+            INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+              ${scratchThreadId}, json_object(
+                'id', ${scratchThreadId},
+                'projectId', 'project-scratch-root',
+                'title', 'Scratch Thread',
+                'runtimeMode', 'full-access',
+                'interactionMode', 'default',
+                'activeProviderThreadId', NULL,
+                'createdAt', ${NOW},
+                'updatedAt', ${NOW},
+                'archivedAt', NULL,
+                'deletedAt', NULL,
+                'providerInstanceId', 'codex'
+              )
             )
           `;
           yield* seedMainBot();

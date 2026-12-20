@@ -449,9 +449,10 @@ it.effect("links a confirmed follow-up once and leaves the first card intact", (
       kind: "bot_main",
       projectId: null,
     });
-    yield* sql`INSERT INTO orchestration_v2_projection_turn_items
-      (turn_item_id,thread_id,run_id,ordinal,type,status,updated_at,payload_json,inline_work_output)
-      VALUES ('trip-origin',${threadId},NULL,1,'user_message','completed','2026-10-14T00:00:00.000Z',json_object('messageId',${messageId}),0)`;
+    yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+      VALUES ('trip-origin', ${threadId}, json_object(
+        'id', 'trip-origin', 'ordinal', 1, 'type', 'user_message', 'status', 'completed',
+        'updatedAt', '2026-10-14T00:00:00.000Z', 'messageId', ${messageId}))`;
     const replyId = MessageId.make("message:reply");
     yield* publishMainUserMessage({
       botId,

@@ -176,7 +176,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     if (yield* timelineIndex.hasCachedSnapshot(threadId, includePersistentOutput)) return null;
     // Checked in SQL, so a fork loads no runs and no thread here before the full index does.
     const ownRowsOnly = yield* sql`
-      SELECT 1 FROM orchestration_v2_projection_threads
+      SELECT 1 FROM exodus_threads
       WHERE thread_id = ${threadId}
         AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
           AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
@@ -197,7 +197,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       superseded.length === 0
         ? []
         : yield* sql<{ run_id: string | null }>`
-            SELECT DISTINCT run_id FROM orchestration_v2_projection_turn_items
+            SELECT DISTINCT run_id FROM exodus_timeline_items
             WHERE thread_id = ${threadId} AND type = 'run_interrupt_request'`;
     // Only these runs can hide rows: every row of a rolled-back run, the queued turn of a
     // queued or cancelled run, and the stop result of a replaced attempt. So the hidden rows
@@ -216,8 +216,8 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
         : sql<HiddenTimelineCandidate>`
             SELECT ${candidateColumns}
             FROM json_each(${encodeIdList(rolledBack)}) AS wanted
-            CROSS JOIN orchestration_v2_projection_turn_items AS item
-              INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+            CROSS JOIN exodus_timeline_items AS item
+              INDEXED BY exodus_timeline_items_thread_run_idx
               ON item.thread_id = ${threadId} AND item.run_id = wanted.value`,
       // The conversation index holds the type and run of these rows, so only the matches are
       // fetched. Through the run index, every row of each such run would be.
@@ -225,8 +225,8 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
         ? Effect.succeed([])
         : sql<HiddenTimelineCandidate>`
             SELECT ${candidateColumns}
-            FROM orchestration_v2_projection_turn_items AS item
-              INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
+            FROM exodus_timeline_items AS item
+              INDEXED BY exodus_timeline_items_conversation_idx
             WHERE item.thread_id = ${threadId}
               AND item.type NOT IN ${CONVERSATION_INDEX_EXCLUDED_TYPES}
               AND ((item.type = 'user_message'
@@ -249,7 +249,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       itemId = "",
     ) {
       const rows = yield* sql<{ count: number }>`
-        SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
+        SELECT COUNT(*) AS count FROM exodus_timeline_items
         WHERE thread_id = ${threadId} AND (ordinal, turn_item_id) < (${ordinal}, ${itemId})`;
       const hiddenBefore = hidden.filter(
         (row) =>
@@ -278,8 +278,8 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     }>`
       SELECT item.run_id, item.node_id,
         json_extract(item.payload_json, '$.inputIntent') AS input_intent
-      FROM orchestration_v2_projection_turn_items AS item
-        INDEXED BY orchestration_v2_projection_turn_items_user_message_idx
+      FROM exodus_timeline_items AS item
+        INDEXED BY exodus_timeline_items_user_message_idx
       WHERE item.thread_id = ${local.records.thread.id} AND item.type = 'user_message'
         AND item.ordinal < ${ordinal}
         AND json_extract(item.payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
@@ -318,11 +318,11 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     if (unknown.size === 0) return new Set<string>();
     const counts = yield* sql<{ run_id: string; inputs: number }>`
       SELECT wanted.value AS run_id, (
-        SELECT COUNT(*) FROM orchestration_v2_projection_turn_items AS input
-          INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
+        SELECT COUNT(*) FROM exodus_timeline_items AS input
+          INDEXED BY exodus_timeline_items_conversation_idx
         WHERE input.thread_id = ${local.records.thread.id}
           AND input.ordinal >= (
-            SELECT MIN(ordinal) FROM orchestration_v2_projection_turn_items
+            SELECT MIN(ordinal) FROM exodus_timeline_items
             WHERE run_id = wanted.value
           )
           AND input.ordinal < ${ordinal}
@@ -370,7 +370,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     // The row at this raw offset sorts at or before the first wanted row: hidden rows only
     // push visible rows to later offsets.
     const starts = yield* sql<{ ordinal: number }>`
-      SELECT ordinal FROM orchestration_v2_projection_turn_items
+      SELECT ordinal FROM exodus_timeline_items
       WHERE thread_id = ${threadId}
       ORDER BY ordinal ASC, turn_item_id ASC LIMIT 1 OFFSET ${firstPosition}`;
     const start = starts[0]?.ordinal;
@@ -390,7 +390,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     if (messagesOnly && last !== undefined) {
       const hiddenIds = new Set(local.hidden.map((row) => row.turn_item_id));
       const span = yield* sql<{ turn_item_id: string }>`
-        SELECT turn_item_id FROM orchestration_v2_projection_turn_items
+        SELECT turn_item_id FROM exodus_timeline_items
         WHERE thread_id = ${threadId} AND ordinal >= ${start} AND ordinal <= ${last.ordinal}
         ORDER BY ordinal ASC, turn_item_id ASC`;
       for (const row of span) {
@@ -425,7 +425,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     options: ProjectionTimelinePageOptions,
   ) {
     const totals = yield* sql<{ count: number }>`
-      SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
+      SELECT COUNT(*) AS count FROM exodus_timeline_items
       WHERE thread_id = ${local.records.thread.id}`;
     const totalItems = (totals[0]?.count ?? 0) - local.hidden.length;
     if (options.beforePosition === undefined || options.itemId !== undefined) {
@@ -472,7 +472,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       return yield* timelineIndex.readSnapshotTimelineIndex(threadId, false);
     }
     const projects = yield* sql<{ thread_id: ThreadId; project_id: ProjectId }>`
-      SELECT thread_id, project_id FROM orchestration_v2_projection_threads
+      SELECT thread_id, project_id FROM exodus_threads
       WHERE thread_id IN ${sql.in([...sourceProjects.keys()])} AND deleted_at IS NULL
     `;
     const permitted = new Set(
@@ -505,7 +505,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       payload_json: string;
     }>`
       SELECT item.thread_id, item.turn_item_id, item.payload_json
-      FROM orchestration_v2_projection_turn_items item JOIN json_each(${sources}) wanted
+      FROM exodus_timeline_items item JOIN json_each(${sources}) wanted
       ON item.thread_id = json_extract(wanted.value, '$.threadId')
         AND item.turn_item_id = json_extract(wanted.value, '$.id')`;
     const byIdentity = new Map(
@@ -580,7 +580,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
                 : new Set(
                     (yield* sql<{ thread_id: string; turn_item_id: string }>`
                       SELECT item.thread_id, item.turn_item_id
-                      FROM orchestration_v2_projection_turn_items AS item,
+                      FROM exodus_timeline_items AS item,
                         json_each(item.payload_json, '$.attachments') AS attachment
                       WHERE item.thread_id IN ${sql.in([...new Set(visible.map((row) => row.sourceThreadId))])}
                         AND item.type = 'user_message'

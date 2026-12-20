@@ -132,7 +132,7 @@ if (!mode) {
   const mod = (id) => import(NodeURL.pathToFileURL(require.resolve(id)).href);
   const file = (name) =>
     import(NodeURL.pathToFileURL(NodePath.join(root, "apps/server", name)).href);
-  const [Effect, Stream, Layer, Option, Sql, Bot, Main, Orchestrator, Worker, Pi, Runtime, Skills] =
+  const [Effect, Stream, Layer, Option, Sql, Bot, Main, EventSink, Worker, Pi, Runtime, Skills] =
     await Promise.all([
       mod("effect/Effect"),
       mod("effect/Stream"),
@@ -141,7 +141,7 @@ if (!mode) {
       mod("effect/sql/SqlClient"),
       file("src/bot/identity/BotService.ts"),
       file("src/conversation/main/MainService.ts"),
-      file("src/execution/engine/commands/router/Orchestrator.ts"),
+      file("src/execution/engine/commit/EventSink.ts"),
       file("src/execution/engine/effects/EffectWorker.ts"),
       file("test/testkit/pi/piTestHarness.ts"),
       file("test/testkit/execution/executionRuntime.testkit.ts"),
@@ -192,7 +192,7 @@ if (!mode) {
             yield* Worker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
             const bots = yield* Bot.BotService,
               main = yield* Main.MainService,
-              orchestrator = yield* Orchestrator.OrchestratorV2,
+              events = yield* EventSink.EventSinkV2,
               sql = yield* Sql.SqlClient;
             const { bot } = yield* bots.createBot({
               name: "QA Fixture",
@@ -217,8 +217,8 @@ if (!mode) {
               text: "Reply with the three benchmark words.",
             });
             const { threadId, messageId } = admission.result;
-            const done = yield* orchestrator
-              .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+            const done = yield* events
+              .stream({ threadId, afterSequence: 0, eventType: "run.updated" })
               .pipe(
                 Stream.filter(
                   ({ event }) =>

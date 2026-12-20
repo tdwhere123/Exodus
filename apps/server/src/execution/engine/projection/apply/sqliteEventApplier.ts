@@ -21,11 +21,9 @@ import {
   encodeCheckpointScopePayload,
   encodeContextHandoffPayload,
   encodeContextTransferPayload,
-  encodePayloadTimestamp,
   encodeThreadPayload,
   encodeThreadUpdatedAt,
   encodeTurnItemPayload,
-  nullableStringField,
   parseEncodedPayload,
   stringField,
 } from "../codecs.ts";
@@ -77,9 +75,8 @@ export const writeThreadTouches = Effect.fnUntraced(function* (
   if (touches.size === 0) return;
   const updates = yield* encodeThreadTouches(Object.fromEntries(touches)).pipe(Effect.orDie);
   yield* sql`
-    UPDATE orchestration_v2_projection_threads AS thread
-    SET updated_at = touch.value,
-        payload_json = json_set(thread.payload_json, '$.updatedAt', touch.value)
+    UPDATE exodus_threads AS thread
+    SET payload_json = json_set(thread.payload_json, '$.updatedAt', touch.value)
     FROM json_each(${updates}) AS touch
     WHERE thread.thread_id = touch.key AND thread.updated_at <= touch.value
   `;
@@ -109,57 +106,16 @@ const upsertThreadRow = Effect.fn("ProjectionStore.upsertThreadRow")(function* (
   thread: OrchestrationV2AppThread,
 ) {
   const payloadJson = yield* encodeThreadPayload(thread);
-  const payload = parseEncodedPayload(payloadJson);
   yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id,
-        project_id,
-        title,
-        default_provider,
-        provider_instance_id,
-        runtime_mode,
-        interaction_mode,
-        active_provider_thread_id,
-        created_at,
-        updated_at,
-        archived_at,
-        deleted_at,
-        payload_json
-      )
-      VALUES (
-        ${thread.id},
-        ${thread.projectId},
-        ${thread.title},
-        ${thread.providerInstanceId},
-        ${thread.providerInstanceId},
-        ${thread.runtimeMode},
-        ${thread.interactionMode},
-        ${thread.activeProviderThreadId},
-        ${stringField(payload, "createdAt")},
-        ${stringField(payload, "updatedAt")},
-        ${nullableStringField(payload, "archivedAt")},
-        ${nullableStringField(payload, "deletedAt")},
-        ${payloadJson}
-      )
-      ON CONFLICT(thread_id)
-      DO UPDATE SET
-        project_id = excluded.project_id,
-        title = excluded.title,
-        default_provider = excluded.default_provider,
-        provider_instance_id = excluded.provider_instance_id,
-        runtime_mode = excluded.runtime_mode,
-        interaction_mode = excluded.interaction_mode,
-        active_provider_thread_id = excluded.active_provider_thread_id,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        archived_at = excluded.archived_at,
-        deleted_at = excluded.deleted_at,
+      INSERT INTO exodus_threads (thread_id, payload_json)
+      VALUES (${thread.id}, ${payloadJson})
+      ON CONFLICT(thread_id) DO UPDATE SET
         payload_json = CASE
-          WHEN json_type(orchestration_v2_projection_threads.payload_json, '$.queuePause') IS NOT NULL
+          WHEN json_type(exodus_threads.payload_json, '$.queuePause') IS NOT NULL
           THEN json_set(
             excluded.payload_json,
             '$.queuePause',
-            json_extract(orchestration_v2_projection_threads.payload_json, '$.queuePause')
+            json_extract(exodus_threads.payload_json, '$.queuePause')
           )
           ELSE excluded.payload_json
         END
@@ -173,9 +129,8 @@ const applyQueuePause = Effect.fn("ProjectionStore.applyQueuePause")(function* (
   const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
   const pause = yield* encodeQueuePause(event.payload);
   yield* sql`
-              UPDATE orchestration_v2_projection_threads
-              SET updated_at = ${updatedAt},
-                  payload_json = json_set(
+              UPDATE exodus_threads
+              SET payload_json = json_set(
                     payload_json, '$.queuePause', json(${pause}),
                     '$.updatedAt', ${updatedAt}
                   )
@@ -188,7 +143,7 @@ const isSubagentThread = Effect.fn("ProjectionStore.isSubagentThread")(function*
   threadId: ThreadId,
 ) {
   const rows = yield* sql`
-      SELECT 1 FROM orchestration_v2_projection_threads
+      SELECT 1 FROM exodus_threads
       WHERE thread_id = ${threadId}
         AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
     `;
@@ -207,50 +162,14 @@ export function makeSqliteEventApplier(deps: {
 
   const upsertTurnItemRow = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem) {
     const payloadJson = yield* encodeTurnItemPayload(item);
-    const updatedAt = yield* encodePayloadTimestamp(item.updatedAt);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_turn_items (
-        turn_item_id,
-        thread_id,
-        run_id,
-        node_id,
-        provider_thread_id,
-        provider_turn_id,
-        parent_item_id,
-        ordinal,
-        type,
-        status,
-        updated_at,
-        payload_json,
-        inline_work_output
-      )
+      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json, inline_work_output)
       VALUES (
-        ${item.id},
-        ${item.threadId},
-        ${item.runId},
-        ${item.nodeId},
-        ${item.providerThreadId},
-        ${item.providerTurnId},
-        ${item.parentItemId},
-        ${item.ordinal},
-        ${item.type},
-        ${item.status},
-        ${updatedAt},
-        ${payloadJson},
+        ${item.id}, ${item.threadId}, ${payloadJson},
         ${item.type === "dynamic_tool" && isInlineWorkOutput(payloadJson) ? 1 : 0}
       )
-      ON CONFLICT(turn_item_id)
-      DO UPDATE SET
+      ON CONFLICT(turn_item_id) DO UPDATE SET
         thread_id = excluded.thread_id,
-        run_id = excluded.run_id,
-        node_id = excluded.node_id,
-        provider_thread_id = excluded.provider_thread_id,
-        provider_turn_id = excluded.provider_turn_id,
-        parent_item_id = excluded.parent_item_id,
-        ordinal = excluded.ordinal,
-        type = excluded.type,
-        status = excluded.status,
-        updated_at = excluded.updated_at,
         payload_json = excluded.payload_json,
         inline_work_output = excluded.inline_work_output
     `;

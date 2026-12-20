@@ -240,12 +240,16 @@ it.effect(
 
       for (const caller of [mainCaller, roomCaller]) {
         yield* sql`
-          INSERT INTO orchestration_v2_projection_threads (
-            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-            created_at, updated_at, payload_json
-          ) VALUES (
-            ${caller.threadId}, ${caller.projectId}, 'Origin Run', 'pi', 'approval-required',
-            'default', ${now}, ${now}, '{}'
+          INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+            ${caller.threadId}, json_object(
+              'id', ${caller.threadId},
+              'projectId', ${caller.projectId},
+              'title', 'Origin Run',
+              'runtimeMode', 'approval-required',
+              'interactionMode', 'default',
+              'createdAt', ${now},
+              'updatedAt', ${now}
+            )
           )
         `;
         yield* sql`
@@ -572,12 +576,16 @@ it.effect(
         UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${mainCaller.bindingId}
       `;
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, payload_json
-        ) VALUES (
-          ${mainCaller.threadId}, ${projectA}, 'Origin Run', 'pi', 'approval-required',
-          'default', ${now}, ${now}, '{}'
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${mainCaller.threadId}, json_object(
+            'id', ${mainCaller.threadId},
+            'projectId', ${projectA},
+            'title', 'Origin Run',
+            'runtimeMode', 'approval-required',
+            'interactionMode', 'default',
+            'createdAt', ${now},
+            'updatedAt', ${now}
+          )
         )
       `;
       const parentRunId = RunId.make(`run:${mainCaller.threadId}`);

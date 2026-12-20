@@ -137,8 +137,8 @@ export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestio
       JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
       JOIN exodus_bots bot ON bot.bot_id = origin.bot_id
       JOIN exodus_bots responsible ON responsible.bot_id = worker.bot_id
-      JOIN orchestration_v2_projection_threads parent ON parent.thread_id = origin.thread_id
-      JOIN orchestration_v2_projection_threads child ON child.thread_id = worker.thread_id
+      JOIN exodus_threads parent ON parent.thread_id = origin.thread_id
+      JOIN exodus_threads child ON child.thread_id = worker.thread_id
       WHERE attempt.child_thread_id = ${threadId} AND worker.thread_id = ${threadId}
         AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
         AND worker.bot_id = work.responsible_bot_id AND worker.project_id IS work.project_id
@@ -231,7 +231,7 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
       AND binding.generation = frozen.binding_generation AND binding.status = 'valid'
     JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = frozen.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = frozen.thread_id
       AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
     WHERE frozen.snapshot_id = ${worker.snapshotId}
       AND attempt.phase <> 'result_committed' AND attempt.child_thread_id = ${command.threadId}

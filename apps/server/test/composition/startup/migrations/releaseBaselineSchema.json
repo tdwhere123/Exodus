@@ -181,6 +181,24 @@
   },
   {
     "type": "index",
+    "name": "exodus_execution_nodes_live_idx",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE INDEX exodus_execution_nodes_live_idx\n    ON exodus_execution_nodes(thread_id)\n    WHERE status IN ('pending', 'starting', 'running', 'waiting')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_execution_nodes_settled_leaf_idx",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE INDEX exodus_execution_nodes_settled_leaf_idx\n    ON exodus_execution_nodes(\n      thread_id,\n      (kind IN ('tool_call', 'assistant_message', 'reasoning')\n        AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')\n        AND run_id IS NOT NULL)\n    )\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_execution_nodes_thread_run_idx",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE INDEX exodus_execution_nodes_thread_run_idx ON exodus_execution_nodes(thread_id, run_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_execution_snapshots_binding_idx",
     "tbl_name": "exodus_execution_snapshots",
     "sql": "CREATE INDEX exodus_execution_snapshots_binding_idx\n    ON exodus_execution_snapshots (binding_id, binding_generation, snapshot_id)\n  "
@@ -475,6 +493,36 @@
   },
   {
     "type": "index",
+    "name": "exodus_runtime_subagents_child_thread_idx",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE INDEX exodus_runtime_subagents_child_thread_idx ON exodus_runtime_subagents(child_thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_subagents_provider_thread_idx",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE INDEX exodus_runtime_subagents_provider_thread_idx ON exodus_runtime_subagents(provider_thread_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_subagents_routable_idx",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE INDEX exodus_runtime_subagents_routable_idx\n    ON exodus_runtime_subagents(thread_id, subagent_id)\n    WHERE origin = 'provider_native' AND status = 'completed'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_subagents_settled_idx",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE INDEX exodus_runtime_subagents_settled_idx\n    ON exodus_runtime_subagents(thread_id, status, completion_delivery_state, run_id)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_subagents_thread_idx",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE INDEX exodus_runtime_subagents_thread_idx ON exodus_runtime_subagents(thread_id, started_at, subagent_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_runtime_threads_instance_status_idx",
     "tbl_name": "exodus_runtime_threads",
     "sql": "CREATE INDEX exodus_runtime_threads_instance_status_idx ON exodus_runtime_threads(provider_instance_id, status)\n  "
@@ -538,6 +586,144 @@
     "name": "exodus_source_refs_owner_idx",
     "tbl_name": "exodus_source_refs",
     "sql": "CREATE INDEX exodus_source_refs_owner_idx ON exodus_source_refs(owner_kind, owner_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_active_shell_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_active_shell_idx\n    ON exodus_threads(\n      updated_at,\n      thread_id,\n      project_id,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,\n      CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END\n    )\n    WHERE deleted_at IS NULL AND archived_at IS NULL\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_project_updated_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_project_updated_idx ON exodus_threads(project_id, updated_at)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_root_thread_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_root_thread_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END\n    )\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_subagent_result_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_subagent_result_idx\n    ON exodus_threads(\n      thread_id, json_extract(payload_json, '$.lineage.parentThreadId')\n    )\n    WHERE CASE WHEN json_valid(payload_json) THEN\n      json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'\n      AND json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL\n      AND json_extract(payload_json, '$.forkedFrom.type') = 'node'\n      ELSE 0 END\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_worktree_path_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_worktree_path_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END\n    )\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_worktree_path_key_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_worktree_path_key_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json)\n        THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))\n      END\n    )\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_active_ordinal_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_active_ordinal_idx\n    ON exodus_timeline_items(thread_id, ordinal, turn_item_id)\n    WHERE status IN ('pending', 'running', 'waiting')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_active_run_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_active_run_idx\n    ON exodus_timeline_items(thread_id, run_id)\n    WHERE status IN ('pending', 'running', 'waiting')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_conversation_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_conversation_idx\n    ON exodus_timeline_items(thread_id, ordinal, type, run_id)\n    WHERE type NOT IN (\n      'command_execution', 'reasoning', 'file_change', 'file_search', 'web_search', 'dynamic_tool'\n    )\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_failed_error_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_failed_error_idx\n    ON exodus_timeline_items(\n      thread_id, run_id, node_id, updated_at DESC, ordinal DESC, turn_item_id DESC\n    )\n    WHERE type = 'error' AND status = 'failed'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_message_ordinal_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_message_ordinal_idx\n    ON exodus_timeline_items(\n      thread_id, json_extract(payload_json, '$.messageId'), ordinal\n    )\n    WHERE type IN ('user_message', 'assistant_message') AND json_valid(payload_json)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_node_ordinal_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_node_ordinal_idx ON exodus_timeline_items(node_id, ordinal)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_queued_input_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_queued_input_idx\n    ON exodus_timeline_items(run_id)\n    WHERE type = 'user_message'\n      AND json_valid(payload_json)\n      AND json_extract(payload_json, '$.inputIntent') = 'queued_turn'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_recovery_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_recovery_idx\n    ON exodus_timeline_items(thread_id)\n    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')\n      AND status IN ('pending', 'running', 'waiting')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_run_ordinal_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_run_ordinal_idx ON exodus_timeline_items(run_id, ordinal)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_shell_pending_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_shell_pending_idx\n    ON exodus_timeline_items(thread_id, run_id)\n    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')\n      AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_stop_request_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_stop_request_idx\n    ON exodus_timeline_items(thread_id, run_id)\n    WHERE type = 'run_interrupt_request'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_thread_ordinal_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_thread_ordinal_idx ON exodus_timeline_items(thread_id, ordinal, turn_item_id)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_thread_run_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_thread_run_idx ON exodus_timeline_items(thread_id, run_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_thread_type_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_thread_type_idx ON exodus_timeline_items(thread_id, type, status)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_usage_limit_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_usage_limit_idx\n    ON exodus_timeline_items(thread_id)\n    WHERE type = 'error' AND status = 'failed'\n      AND CASE WHEN json_valid(payload_json) THEN\n        json_extract(payload_json, '$.failure.class') = 'usage_limit'\n        ELSE 0 END\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_user_message_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_user_message_idx\n    ON exodus_timeline_items(thread_id, ordinal, turn_item_id)\n    WHERE type = 'user_message'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_timeline_items_waiting_link_idx",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE INDEX exodus_timeline_items_waiting_link_idx\n    ON exodus_timeline_items(thread_id, updated_at DESC, turn_item_id DESC)\n    WHERE type = 'link_request' AND status = 'waiting'\n  "
   },
   {
     "type": "index",
@@ -748,192 +934,6 @@
     "name": "idx_task_folders_real_root",
     "tbl_name": "task_folders",
     "sql": "CREATE INDEX idx_task_folders_real_root ON task_folders (real_root)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_nodes_live_idx",
-    "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": "CREATE INDEX orchestration_v2_projection_nodes_live_idx\n    ON orchestration_v2_projection_nodes(thread_id)\n    WHERE status IN ('pending', 'starting', 'running', 'waiting')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_nodes_settled_leaf_idx",
-    "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": "CREATE INDEX orchestration_v2_projection_nodes_settled_leaf_idx\n    ON orchestration_v2_projection_nodes(\n      thread_id,\n      (kind IN ('tool_call', 'assistant_message', 'reasoning')\n        AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')\n        AND run_id IS NOT NULL)\n    )\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_nodes_thread_run_idx",
-    "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": "CREATE INDEX orchestration_v2_projection_nodes_thread_run_idx ON orchestration_v2_projection_nodes(thread_id, run_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_subagents_child_thread_idx",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE INDEX orchestration_v2_projection_subagents_child_thread_idx ON orchestration_v2_projection_subagents(child_thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_subagents_provider_thread_idx",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE INDEX orchestration_v2_projection_subagents_provider_thread_idx ON orchestration_v2_projection_subagents(provider_thread_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_subagents_routable_idx",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE INDEX orchestration_v2_projection_subagents_routable_idx\n    ON orchestration_v2_projection_subagents(thread_id, subagent_id)\n    WHERE origin = 'provider_native' AND status = 'completed'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_subagents_settled_idx",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE INDEX orchestration_v2_projection_subagents_settled_idx\n    ON orchestration_v2_projection_subagents(thread_id, status, completion_delivery_state, run_id)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_subagents_thread_idx",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE INDEX orchestration_v2_projection_subagents_thread_idx ON orchestration_v2_projection_subagents(thread_id, started_at, subagent_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_active_shell_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_active_shell_idx\n    ON orchestration_v2_projection_threads(\n      updated_at,\n      thread_id,\n      project_id,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,\n      CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END\n    )\n    WHERE deleted_at IS NULL AND archived_at IS NULL\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_project_updated_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_project_updated_idx ON orchestration_v2_projection_threads(project_id, updated_at)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_root_thread_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_root_thread_idx\n    ON orchestration_v2_projection_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END\n    )\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_subagent_result_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_subagent_result_idx\n    ON orchestration_v2_projection_threads(\n      thread_id, json_extract(payload_json, '$.lineage.parentThreadId')\n    )\n    WHERE CASE WHEN json_valid(payload_json) THEN\n      json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'\n      AND json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL\n      AND json_extract(payload_json, '$.forkedFrom.type') = 'node'\n      ELSE 0 END\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_worktree_path_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_worktree_path_idx\n    ON orchestration_v2_projection_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END\n    )\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_threads_worktree_path_key_idx",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE INDEX orchestration_v2_projection_threads_worktree_path_key_idx\n    ON orchestration_v2_projection_threads(\n      CASE WHEN json_valid(payload_json)\n        THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))\n      END\n    )\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_active_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_active_ordinal_idx\n    ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)\n    WHERE status IN ('pending', 'running', 'waiting')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_active_run_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_active_run_idx\n    ON orchestration_v2_projection_turn_items(thread_id, run_id)\n    WHERE status IN ('pending', 'running', 'waiting')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_conversation_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_conversation_idx\n    ON orchestration_v2_projection_turn_items(thread_id, ordinal, type, run_id)\n    WHERE type NOT IN (\n      'command_execution', 'reasoning', 'file_change', 'file_search', 'web_search', 'dynamic_tool'\n    )\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_failed_error_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_failed_error_idx\n    ON orchestration_v2_projection_turn_items(\n      thread_id, run_id, node_id, updated_at DESC, ordinal DESC, turn_item_id DESC\n    )\n    WHERE type = 'error' AND status = 'failed'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_message_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_message_ordinal_idx\n    ON orchestration_v2_projection_turn_items(\n      thread_id, json_extract(payload_json, '$.messageId'), ordinal\n    )\n    WHERE type IN ('user_message', 'assistant_message') AND json_valid(payload_json)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_node_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_node_ordinal_idx ON orchestration_v2_projection_turn_items(node_id, ordinal)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_queued_input_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_queued_input_idx\n    ON orchestration_v2_projection_turn_items(run_id)\n    WHERE type = 'user_message'\n      AND json_valid(payload_json)\n      AND json_extract(payload_json, '$.inputIntent') = 'queued_turn'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_recovery_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_recovery_idx\n    ON orchestration_v2_projection_turn_items(thread_id)\n    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')\n      AND status IN ('pending', 'running', 'waiting')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_run_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_run_ordinal_idx ON orchestration_v2_projection_turn_items(run_id, ordinal)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_shell_pending_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_shell_pending_idx\n    ON orchestration_v2_projection_turn_items(thread_id, run_id)\n    WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')\n      AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_stop_request_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_stop_request_idx\n    ON orchestration_v2_projection_turn_items(thread_id, run_id)\n    WHERE type = 'run_interrupt_request'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_thread_ordinal_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_thread_run_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_thread_run_idx ON orchestration_v2_projection_turn_items(thread_id, run_id)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_thread_type_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_thread_type_idx ON orchestration_v2_projection_turn_items(thread_id, type, status)"
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_usage_limit_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_usage_limit_idx\n    ON orchestration_v2_projection_turn_items(thread_id)\n    WHERE type = 'error' AND status = 'failed'\n      AND CASE WHEN json_valid(payload_json) THEN\n        json_extract(payload_json, '$.failure.class') = 'usage_limit'\n        ELSE 0 END\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_user_message_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_user_message_idx\n    ON orchestration_v2_projection_turn_items(thread_id, ordinal, turn_item_id)\n    WHERE type = 'user_message'\n  "
-  },
-  {
-    "type": "index",
-    "name": "orchestration_v2_projection_turn_items_waiting_link_idx",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE INDEX orchestration_v2_projection_turn_items_waiting_link_idx\n    ON orchestration_v2_projection_turn_items(thread_id, updated_at DESC, turn_item_id DESC)\n    WHERE type = 'link_request' AND status = 'waiting'\n  "
   },
   {
     "type": "index",
@@ -1197,6 +1197,12 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_execution_bindings_3",
     "tbl_name": "exodus_execution_bindings",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_execution_nodes_1",
+    "tbl_name": "exodus_execution_nodes",
     "sql": null
   },
   {
@@ -1591,6 +1597,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_runtime_subagents_1",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_runtime_threads_1",
     "tbl_name": "exodus_runtime_threads",
     "sql": null
@@ -1623,6 +1635,18 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_ssh_managed_peers_1",
     "tbl_name": "exodus_ssh_managed_peers",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_threads_1",
+    "tbl_name": "exodus_threads",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_timeline_items_1",
+    "tbl_name": "exodus_timeline_items",
     "sql": null
   },
   {
@@ -1743,30 +1767,6 @@
     "type": "index",
     "name": "sqlite_autoindex_inbound_peer_worker_grants_2",
     "tbl_name": "inbound_peer_worker_grants",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_nodes_1",
-    "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_subagents_1",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_threads_1",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": null
-  },
-  {
-    "type": "index",
-    "name": "sqlite_autoindex_orchestration_v2_projection_turn_items_1",
-    "tbl_name": "orchestration_v2_projection_turn_items",
     "sql": null
   },
   {
@@ -2107,6 +2107,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_execution_nodes",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE TABLE exodus_execution_nodes (\n      node_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS node_id),\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,\n      parent_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.parentNodeId')) STORED,\n      root_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.rootNodeId')) STORED NOT NULL,\n      kind TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.kind')) STORED NOT NULL,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED,\n      provider_turn_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerTurnId')) STORED,\n      started_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.startedAt')) STORED,\n      completed_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.completedAt')) STORED\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_execution_snapshots",
     "tbl_name": "exodus_execution_snapshots",
     "sql": "CREATE TABLE exodus_execution_snapshots (\n      snapshot_id TEXT NOT NULL PRIMARY KEY,\n      snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),\n      binding_id TEXT GENERATED ALWAYS AS (json_extract(snapshot_json, '$.bindingId'))\n        VIRTUAL NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n      binding_generation INTEGER GENERATED ALWAYS AS (json_extract(snapshot_json, '$.bindingGeneration'))\n        VIRTUAL NOT NULL CHECK (binding_generation >= 1),\n      thread_id TEXT GENERATED ALWAYS AS (json_extract(snapshot_json, '$.t3ThreadId')) VIRTUAL NOT NULL,\n      run_id TEXT UNIQUE,\n      CHECK (snapshot_id IS json_extract(snapshot_json, '$.snapshotId'))\n    ) STRICT\n  "
@@ -2419,6 +2425,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_runtime_subagents",
+    "tbl_name": "exodus_runtime_subagents",
+    "sql": "CREATE TABLE exodus_runtime_subagents (\n      subagent_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS subagent_id),\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,\n      parent_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.parentNodeId')) STORED NOT NULL,\n      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED,\n      child_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.childThreadId')) STORED,\n      origin TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.origin')) STORED NOT NULL,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      started_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.startedAt')) STORED,\n      completed_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.completedAt')) STORED,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL,\n      completion_delivery_state TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.completionDelivery.state')) STORED\n    )"
+  },
+  {
+    "type": "table",
     "name": "exodus_runtime_threads",
     "tbl_name": "exodus_runtime_threads",
     "sql": "CREATE TABLE exodus_runtime_threads (\n      provider_thread_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS provider_thread_id),\n      thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.appThreadId')) STORED,\n      owner_node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.ownerNodeId')) STORED,\n      driver TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.driver')) STORED NOT NULL,\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED NOT NULL,\n      provider_session_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerSessionId')) STORED,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      first_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.firstRunOrdinal')) STORED,\n      last_run_ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.lastRunOrdinal')) STORED,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL\n    )"
@@ -2458,6 +2470,18 @@
     "name": "exodus_ssh_managed_peers",
     "tbl_name": "exodus_ssh_managed_peers",
     "sql": "CREATE TABLE exodus_ssh_managed_peers (\n      connection_key TEXT PRIMARY KEY CHECK (length(connection_key) > 0),\n      alias TEXT NOT NULL CHECK (length(trim(alias)) > 0),\n      hostname TEXT NOT NULL CHECK (length(trim(hostname)) > 0),\n      username TEXT,\n      port INTEGER CHECK (port IS NULL OR (port >= 1 AND port <= 65535)),\n      environment_id TEXT,\n      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_threads",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE TABLE exodus_threads (\n      thread_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS thread_id),\n      project_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.projectId')) STORED NOT NULL,\n      title TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.title')) STORED NOT NULL,\n      interaction_mode TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.interactionMode')) STORED NOT NULL,\n      active_provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.activeProviderThreadId')) STORED,\n      created_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.createdAt')) STORED NOT NULL,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL,\n      archived_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.archivedAt')) STORED,\n      deleted_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.deletedAt')) STORED,\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED\n    )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_timeline_items",
+    "tbl_name": "exodus_timeline_items",
+    "sql": "CREATE TABLE exodus_timeline_items (\n      turn_item_id TEXT PRIMARY KEY NOT NULL,\n      thread_id TEXT NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS turn_item_id),\n      run_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.runId')) STORED,\n      node_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.nodeId')) STORED,\n      provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerThreadId')) STORED,\n      provider_turn_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerTurnId')) STORED,\n      parent_item_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.parentItemId')) STORED,\n      ordinal INTEGER GENERATED ALWAYS AS (json_extract(payload_json, '$.ordinal')) STORED NOT NULL,\n      type TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.type')) STORED NOT NULL,\n      status TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.status')) STORED NOT NULL,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL,\n      inline_work_output INTEGER NOT NULL DEFAULT 0\n    )"
   },
   {
     "type": "table",
@@ -2560,30 +2584,6 @@
     "name": "issue_tracker_bindings",
     "tbl_name": "issue_tracker_bindings",
     "sql": "CREATE TABLE issue_tracker_bindings (\n      project_id TEXT PRIMARY KEY,\n      tracker TEXT NOT NULL,\n      scope TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      additional_scopes TEXT NOT NULL DEFAULT '[]',\n      account_id TEXT\n    ) WITHOUT ROWID\n  "
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_nodes",
-    "tbl_name": "orchestration_v2_projection_nodes",
-    "sql": "CREATE TABLE orchestration_v2_projection_nodes (\n      node_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      parent_node_id TEXT,\n      root_node_id TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      provider_thread_id TEXT,\n      provider_turn_id TEXT,\n      runtime_request_id TEXT,\n      checkpoint_scope_id TEXT,\n      started_at TEXT,\n      completed_at TEXT,\n      payload_json TEXT NOT NULL\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_subagents",
-    "tbl_name": "orchestration_v2_projection_subagents",
-    "sql": "CREATE TABLE orchestration_v2_projection_subagents (\n      subagent_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      parent_node_id TEXT NOT NULL,\n      provider TEXT NOT NULL,\n      provider_thread_id TEXT,\n      child_thread_id TEXT,\n      origin TEXT NOT NULL,\n      status TEXT NOT NULL,\n      started_at TEXT,\n      completed_at TEXT,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      driver TEXT,\n      provider_instance_id TEXT,\n      completion_delivery_state TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_threads",
-    "tbl_name": "orchestration_v2_projection_threads",
-    "sql": "CREATE TABLE orchestration_v2_projection_threads (\n      thread_id TEXT PRIMARY KEY,\n      project_id TEXT NOT NULL,\n      title TEXT NOT NULL,\n      default_provider TEXT NOT NULL,\n      runtime_mode TEXT NOT NULL,\n      interaction_mode TEXT NOT NULL,\n      active_provider_thread_id TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      archived_at TEXT,\n      deleted_at TEXT,\n      payload_json TEXT NOT NULL,\n      provider_instance_id TEXT\n    )"
-  },
-  {
-    "type": "table",
-    "name": "orchestration_v2_projection_turn_items",
-    "tbl_name": "orchestration_v2_projection_turn_items",
-    "sql": "CREATE TABLE orchestration_v2_projection_turn_items (\n      turn_item_id TEXT PRIMARY KEY,\n      thread_id TEXT NOT NULL,\n      run_id TEXT,\n      node_id TEXT,\n      provider_thread_id TEXT,\n      provider_turn_id TEXT,\n      parent_item_id TEXT,\n      ordinal INTEGER NOT NULL,\n      type TEXT NOT NULL,\n      status TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      payload_json TEXT NOT NULL,\n      inline_work_output INTEGER NOT NULL DEFAULT 0\n    )"
   },
   {
     "type": "table",

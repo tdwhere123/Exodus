@@ -177,7 +177,7 @@ export const readEligibleBotBatchResultsInTx = Effect.fn("ExodusBotBatch.eligibl
         AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
         AND json_extract(message.payload_json, '$.senderThreadId') IS NULL
         AND json_extract(message.payload_json, '$.linkedSender') IS NULL
-      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = binding.thread_id
+      JOIN exodus_threads AS thread ON thread.thread_id = binding.thread_id
         AND thread.deleted_at IS NULL
       WHERE batch.initiator_kind = 'bot' AND batch.initiator_bot_id = binding.bot_id
         AND binding.kind = 'bot_main' AND binding.status = 'valid' AND ${target}

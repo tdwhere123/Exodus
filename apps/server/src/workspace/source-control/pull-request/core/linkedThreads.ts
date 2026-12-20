@@ -47,7 +47,7 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
         json_extract(link.value, '$.number') AS number,
         json_extract(link.value, '$.url') AS url,
         t.updated_at AS "updatedAt"
-      FROM orchestration_v2_projection_threads AS t
+      FROM exodus_threads AS t
       JOIN json_each(t.payload_json, '$.pullRequests') AS link
       WHERE json_extract(link.value, '$.number') = ${key.number}
         AND json_extract(link.value, '$.source') != 'stack-dismissed'

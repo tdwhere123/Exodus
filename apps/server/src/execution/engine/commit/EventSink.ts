@@ -338,7 +338,7 @@ const layerBase: Layer.Layer<
       for (const event of events) {
         if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
         const source = yield* sql`
-          SELECT 1 FROM orchestration_v2_projection_threads
+          SELECT 1 FROM exodus_threads
           WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
         `;
         if (source.length === 0) return true;

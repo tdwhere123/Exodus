@@ -2718,12 +2718,16 @@ it.live("Ws.layer routes PR and Git history RPCs after cancellation", () =>
     );
     const sql = Context.get(context, SqlClient.SqlClient);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-        created_at, updated_at, payload_json
-      ) VALUES (
-        ${threadId}, ${projectId}, 'PR WS Linked', 'codex', 'full-access', 'default',
-        ${now}, ${now}, ${JSON.stringify({ pullRequests: [{ ...key, source: "manual", url: "https://github.com/acme/web/pull/42" }] })}
+      INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+        ${threadId}, json_set(${JSON.stringify({ pullRequests: [{ ...key, source: "manual", url: "https://github.com/acme/web/pull/42" }] })},
+          '$.id', ${threadId},
+          '$.projectId', ${projectId},
+          '$.title', 'PR WS Linked',
+          '$.runtimeMode', 'full-access',
+          '$.interactionMode', 'default',
+          '$.createdAt', ${now},
+          '$.updatedAt', ${now}
+        )
       )
     `;
     const server = Context.get(context, HttpServer.HttpServer);

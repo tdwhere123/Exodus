@@ -101,8 +101,8 @@ const seedRichExecution = Effect.fn("RichContentTest.seedExecution")(function* (
   );
   if (caller.projectId === null) {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE orchestration_v2_projection_threads
-      SET project_id = ${scratchProjectId} WHERE thread_id = ${caller.threadId}`;
+    yield* sql`UPDATE exodus_threads
+      SET payload_json = json_set(payload_json, '$.projectId', ${scratchProjectId}) WHERE thread_id = ${caller.threadId}`;
   }
   return {
     threadId: caller.threadId,

@@ -459,7 +459,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         ],
       });
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}`;
+      yield* sql`DELETE FROM exodus_runtime_subagents WHERE thread_id = ${threadId}`;
       const botId = BotId.make("shared-worker-bot");
       const conversationId = ConversationId.make("shared-worker-conversation");
       const originBindingId = BindingId.make("shared-worker-origin");
@@ -2917,7 +2917,7 @@ it.layer(layerObservedCompletions)(
             threadId,
           });
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}`;
+          yield* sql`DELETE FROM exodus_runtime_subagents WHERE thread_id = ${threadId}`;
           const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
           const sink = yield* EventSink.EventSinkV2;
           yield* sink.write({

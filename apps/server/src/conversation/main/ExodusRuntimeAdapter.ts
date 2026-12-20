@@ -315,7 +315,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
   // A pending send is not proof of creation. If its first turn fails, the next
   // delivery must still be able to open this exact binding under the thread lock.
   const [nativeThread] = yield* sql`
-    SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${prep.targetThreadId}
+    SELECT 1 FROM exodus_threads WHERE thread_id = ${prep.targetThreadId}
     LIMIT 1
   `;
   return { changes, bindingCreated, createNativeThread: nativeThread === undefined };

@@ -98,7 +98,7 @@ const readRunErrorDetail = Effect.fn("RoomEventObserver.readRunErrorDetail")(fun
       json_extract(payload_json, '$.title'),
       json_extract(payload_json, '$.message')
     ) AS detail
-    FROM orchestration_v2_projection_turn_items
+    FROM exodus_timeline_items
     WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'error'
     ORDER BY ordinal DESC, updated_at DESC
     LIMIT 1

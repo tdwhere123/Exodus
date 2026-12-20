@@ -323,26 +323,8 @@ function insertThread(
     ...(snoozedAtIso === null ? {} : { snoozedAt: utc(snoozedAtIso) }),
   };
   database
-    .prepare(
-      `INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, provider_instance_id,
-        runtime_mode, interaction_mode, active_provider_thread_id,
-        created_at, updated_at, archived_at, deleted_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
-    )
-    .run(
-      thread.id,
-      thread.projectId,
-      thread.title,
-      PI_INSTANCE,
-      PI_INSTANCE,
-      payload.runtimeMode,
-      payload.interactionMode,
-      null,
-      createdAtIso,
-      updatedAtIso,
-      encodeThreadPayload(payload),
-    );
+    .prepare(`INSERT INTO exodus_threads (thread_id, payload_json) VALUES (?, ?)`)
+    .run(thread.id, encodeThreadPayload(payload));
 
   const run: OrchestrationV2Run = {
     id: runId,
@@ -447,22 +429,9 @@ function insertThread(
   const insertItem = (item: FixtureTurnItem) => {
     database
       .prepare(
-        `INSERT INTO orchestration_v2_projection_turn_items (
-          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-        ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, 0)`,
+        `INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json) VALUES (?, ?, ?)`,
       )
-      .run(
-        item.id,
-        thread.id,
-        runId,
-        nodeId,
-        item.ordinal,
-        item.type,
-        item.status,
-        DateTime.formatIso(item.updatedAt),
-        encodeTurnItemPayload(item),
-      );
+      .run(item.id, thread.id, encodeTurnItemPayload(item));
   };
   insertItem({
     ...turnItemBase(threadId, runId, nodeId, `${thread.id}-user-item`, 0, requestAt, "completed"),
@@ -549,20 +518,20 @@ function insertThread(
   }
 }
 
-const SEEDED_V2_TABLES = [
+const SEEDED_THREAD_TABLES = [
   "exodus_runtime_interactions",
-  "orchestration_v2_projection_turn_items",
+  "exodus_timeline_items",
   "exodus_messages",
   "exodus_runs",
-  "orchestration_v2_projection_threads",
+  "exodus_threads",
 ] as const;
 
-const SEEDED_PROJECTION_TABLES = [...SEEDED_V2_TABLES, "exodus_projects"] as const;
+const SEEDED_PROJECTION_TABLES = [...SEEDED_THREAD_TABLES, "exodus_projects"] as const;
 const SEEDED_TABLE_COLUMNS = {
-  orchestration_v2_projection_threads: ["provider_instance_id"],
+  exodus_threads: ["provider_instance_id"],
   exodus_runs: ["provider_instance_id"],
   exodus_messages: ["search_text"],
-  orchestration_v2_projection_turn_items: ["inline_work_output"],
+  exodus_timeline_items: ["inline_work_output"],
 } as const;
 
 export function hasSeedableSchema(dbPath: string): boolean {
@@ -581,7 +550,9 @@ export function hasSeedableSchema(dbPath: string): boolean {
     if (tableCount.count !== SEEDED_PROJECTION_TABLES.length) return false;
 
     for (const [table, columns] of Object.entries(SEEDED_TABLE_COLUMNS)) {
-      const info = database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      const info = database.prepare(`PRAGMA table_xinfo(${table})`).all() as Array<{
+        name: string;
+      }>;
       const names = new Set(info.map((column) => column.name));
       if (!columns.every((column) => names.has(column))) return false;
     }
@@ -607,7 +578,7 @@ function seedDatabase(dbPath: string, workspaceRoot: string, now: number): void 
   const database = new NodeSqlite.DatabaseSync(dbPath, { timeout: 30_000 });
   try {
     database.exec("BEGIN IMMEDIATE");
-    for (const table of SEEDED_V2_TABLES) {
+    for (const table of SEEDED_THREAD_TABLES) {
       database.exec(`DELETE FROM ${table}`);
     }
     const latestThreadMinutes = Math.min(...FIXTURE_THREADS.map((thread) => thread.minutesAgo));

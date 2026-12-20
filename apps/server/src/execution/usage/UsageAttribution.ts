@@ -239,7 +239,7 @@ const make = Effect.gen(function* () {
       SELECT node.run_id AS runId, turn.provider_turn_id AS turnId,
              turn.payload_json AS payloadJson
       FROM exodus_runtime_turns AS turn
-      JOIN orchestration_v2_projection_nodes AS node ON node.node_id = turn.node_id
+      JOIN exodus_execution_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
     `;
     const payloads = new Map<string, unknown[]>();

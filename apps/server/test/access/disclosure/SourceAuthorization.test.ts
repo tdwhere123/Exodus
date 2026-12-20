@@ -287,7 +287,7 @@ it.effect("denies a scratch binding after its backing thread moves even before i
       yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
       denied,
     );
-    yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = ${projectB} WHERE thread_id = ${threadId}`;
+    yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json, '$.projectId', ${projectB}) WHERE thread_id = ${threadId}`;
     assert.deepEqual(yield* auth.authorizeExecution(credential), denied);
     assert.deepEqual(
       yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),

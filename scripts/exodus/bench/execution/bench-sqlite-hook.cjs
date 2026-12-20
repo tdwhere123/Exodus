@@ -89,17 +89,16 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
       function install() {
         verify();
         const triggers = prepare(
-          "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name GLOB 'orchestration_v2_*' ORDER BY name",
+          "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND tbl_name = 'exodus_messages' ORDER BY name",
         ).all();
         const schemaDigest = crypto
           .createHash("sha256")
           .update(JSON.stringify(triggers.map(({ name, sql }) => [name, sql])))
           .digest("hex");
-        const profiles = {
-          "78ef3ef7d78d03da00393f91d11cd030e6228dd7c72b549b75cb0dbacead1b2a": 11,
-          "85507bd37f1fea489b06cfd2e01f43a52b536790484f170766c09f773586e0ba": 3,
-        };
-        if (profiles[schemaDigest] !== triggers.length) {
+        if (
+          triggers.length !== 3 ||
+          schemaDigest !== "60eafd42f6b89279e907168ed664938ee62e27b3115641607b8e0489e34dad30"
+        ) {
           const error = "Unexpected trigger schema " + schemaDigest + " (" + triggers.length + ")";
           throw Error(error);
         }
@@ -114,7 +113,10 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
           try {
             exec("CREATE TABLE b7_trigger_measure(name TEXT NOT NULL,n INTEGER NOT NULL)");
             for (const { name, sql } of triggers) {
-              if (!/^orchestration_v2_[a-z_]+$/.test(name) || /\bchanges\s*\(/i.test(sql))
+              if (
+                !/^exodus_message_search_(insert|update|delete)$/.test(name) ||
+                /\bchanges\s*\(/i.test(sql)
+              )
                 throw Error("sqlite-write-amplification: unknown trigger syntax " + name);
               const body = /^(.*?\bBEGIN\s+)([\s\S]+?)(\s*END\s*)$/is.exec(sql);
               if (!body) throw Error("sqlite-write-amplification: cannot split trigger " + name);
@@ -170,11 +172,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
         const target = match?.[1]?.toLowerCase() ?? null;
         // EXPLAIN on the real prepared statement with its real bound parameters; publish
         // only non-sensitive operation/table and query planner's access paths.
-        if (
-          (target === "exodus_domain_events" ||
-            target?.startsWith("orchestration_v2_projection_")) &&
-          !seenPlans.has(sql)
-        ) {
+        if (target?.startsWith("exodus_") && !seenPlans.has(sql)) {
           const plan = prepare("EXPLAIN QUERY PLAN " + sql)
             .all(...args)
             .map((x) => String(x.detail));

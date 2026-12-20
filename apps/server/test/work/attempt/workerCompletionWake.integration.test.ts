@@ -396,8 +396,8 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
   if (scenario === "archived conversation") {
     yield* sql`
-      UPDATE orchestration_v2_projection_threads
-      SET archived_at = ${now}, payload_json = json_set(payload_json, '$.archivedAt', ${now})
+      UPDATE exodus_threads
+      SET payload_json = json_set(payload_json, '$.archivedAt', ${now})
       WHERE thread_id = ${threadId}
     `;
   }

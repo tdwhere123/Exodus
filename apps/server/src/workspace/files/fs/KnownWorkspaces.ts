@@ -95,7 +95,7 @@ export const make = Effect.gen(function* () {
         SELECT DISTINCT
           json_extract(payload_json, '$.worktreePath') AS "worktreePath",
           project_id AS "projectId"
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE deleted_at IS NULL AND json_extract(payload_json, '$.worktreePath') IS NOT NULL
       `.pipe(
         NodeSqliteClient.readOnly,

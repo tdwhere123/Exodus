@@ -34,7 +34,7 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
   // Other node indexes also start with thread_id. Without this hint SQLite reads a thread's live
   // nodes through one of them and fetches every node of the thread to check its status. The
   // query must filter on the same status list as the index of migration 060.
-  const liveNodesIndex = sql.literal("INDEXED BY orchestration_v2_projection_nodes_live_idx");
+  const liveNodesIndex = sql.literal("INDEXED BY exodus_execution_nodes_live_idx");
 
   // An ended task whose completion was acknowledged, delivered or disposed, outside an active run.
   const settledSubagent = (row: Statement.Fragment) => sql`(
@@ -52,8 +52,8 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
   // there and their rows, each with a full prompt, stay unread.
   const unsettledSubagentRowids = (threadId: ThreadId) => sql`
     SELECT candidate.rowid
-    FROM orchestration_v2_projection_subagents AS candidate
-      INDEXED BY orchestration_v2_projection_subagents_settled_idx
+    FROM exodus_runtime_subagents AS candidate
+      INDEXED BY exodus_runtime_subagents_settled_idx
     WHERE candidate.thread_id = ${threadId}
       AND NOT ${settledSubagent(sql`candidate`)}
   `;
@@ -73,7 +73,7 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
     SELECT owner.node_id
     FROM exodus_runtime_threads AS owned
       INDEXED BY exodus_runtime_threads_owner_idx
-    CROSS JOIN orchestration_v2_projection_nodes AS owner
+    CROSS JOIN exodus_execution_nodes AS owner
       ON owner.node_id = owned.owner_node_id
     WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
   `;
@@ -152,8 +152,8 @@ export function makeCanonicalRecordQueries(deps: {
       const recent = yield* sql<{ readonly run_id: RunId }>`
         WITH compaction AS (
           SELECT run.ordinal, run.requested_at
-          FROM orchestration_v2_projection_turn_items AS item
-            INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
+          FROM exodus_timeline_items AS item
+            INDEXED BY exodus_timeline_items_conversation_idx
           INNER JOIN exodus_runs AS run ON run.run_id = item.run_id
           WHERE item.thread_id = ${threadId}
             AND item.type = 'compaction' AND item.status = 'completed'
@@ -193,15 +193,15 @@ export function makeCanonicalRecordQueries(deps: {
   ) {
     const errors = yield* sql<PayloadRow>`
       SELECT payload_json
-      FROM orchestration_v2_projection_turn_items
-        INDEXED BY orchestration_v2_projection_turn_items_failed_error_idx
+      FROM exodus_timeline_items
+        INDEXED BY exodus_timeline_items_failed_error_idx
       WHERE thread_id = ${threadId} AND type = 'error' AND status = 'failed'
     `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
     const readPrompts = (runIds: ReadonlyArray<string>) =>
       sql<PayloadRow>`
         SELECT payload_json
-        FROM orchestration_v2_projection_turn_items
-          INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+        FROM exodus_timeline_items
+          INDEXED BY exodus_timeline_items_thread_run_idx
         WHERE thread_id = ${threadId} AND type = 'user_message'
           AND run_id IN (SELECT value FROM json_each(${encodeIdList(runIds)}))
       `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
@@ -260,13 +260,13 @@ export function makeCanonicalRecordQueries(deps: {
     }
     return sql<PayloadRow>`
       SELECT payload_json
-      FROM orchestration_v2_projection_turn_items
+      FROM exodus_timeline_items
       ${
         filter?.turnItemTypes === undefined
           ? sql`WHERE ${turnItemMatch(threadId, filter)}`
           : // Seeks the type index. Sorted, SQLite would walk the thread by ordinal instead.
             sql`WHERE rowid IN (
-          SELECT rowid FROM orchestration_v2_projection_turn_items
+          SELECT rowid FROM exodus_timeline_items
           WHERE ${turnItemMatch(threadId, filter)}
         )`
       }
@@ -372,15 +372,15 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_nodes AS node
+            FROM exodus_execution_nodes AS node
             WHERE ${
               filter?.omitSettledLeafNodes === true
                 ? // Seeks the kept nodes. One filter over the thread reads every settled leaf to
                   // drop it. The first predicate must match migration 083's index expression. A
                   // node's run is always a run of its own thread, and an active run is recent.
                   sql`node.rowid IN (
-                    SELECT rowid FROM orchestration_v2_projection_nodes
-                      ${recentRunIndex("orchestration_v2_projection_nodes_thread_run_idx")}
+                    SELECT rowid FROM exodus_execution_nodes
+                      ${recentRunIndex("exodus_execution_nodes_thread_run_idx")}
                     WHERE thread_id = ${threadId}
                       AND (kind IN ('tool_call', 'assistant_message', 'reasoning')
                         AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
@@ -392,16 +392,16 @@ export function makeCanonicalRecordQueries(deps: {
                           // read here, so no settled subagent or node row is fetched.
                           sql`EXCEPT
                     SELECT settled_node.rowid
-                    FROM orchestration_v2_projection_subagents AS settled
-                      INDEXED BY orchestration_v2_projection_subagents_thread_idx
-                    CROSS JOIN orchestration_v2_projection_nodes AS settled_node
+                    FROM exodus_runtime_subagents AS settled
+                      INDEXED BY exodus_runtime_subagents_thread_idx
+                    CROSS JOIN exodus_execution_nodes AS settled_node
                       ON settled_node.node_id = settled.subagent_id
                     WHERE settled.thread_id = ${threadId}
                       AND settled.rowid NOT IN (${unsettledSubagentRowids(threadId)})`
                         : sql``
                     }
                     UNION ALL
-                    SELECT rowid FROM orchestration_v2_projection_nodes
+                    SELECT rowid FROM exodus_execution_nodes
                     WHERE thread_id = ${threadId}
                       AND run_id IN (
                         SELECT run_id FROM exodus_runs
@@ -422,7 +422,7 @@ export function makeCanonicalRecordQueries(deps: {
         ? Effect.succeed([])
         : sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_subagents AS subagent
+            FROM exodus_runtime_subagents AS subagent
             WHERE ${threadColumn(filter?.subagentIds ?? filter?.subagentChildThreadIds)} = ${threadId}
               ${filter?.subagentIds === undefined ? sql`` : sql`AND subagent_id IN (SELECT value FROM json_each(${encodeIdList(filter.subagentIds)}))`}
               ${filter?.subagentChildThreadIds === undefined ? sql`` : sql`AND child_thread_id IN (SELECT value FROM json_each(${encodeIdList(filter.subagentChildThreadIds)}))`}
@@ -472,7 +472,7 @@ export function makeCanonicalRecordQueries(deps: {
               SELECT rowid FROM exodus_runtime_threads
               WHERE provider_thread_id IN (
                 SELECT provider_thread_id
-                FROM orchestration_v2_projection_subagents
+                FROM exodus_runtime_subagents
                 WHERE rowid IN (${unsettledSubagentRowids(threadId)})
                   AND provider_thread_id IS NOT NULL
               )
@@ -485,7 +485,7 @@ export function makeCanonicalRecordQueries(deps: {
                   WHERE thread_id = ${threadId}
                 )
                 AND EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_subagents AS owner
+                  SELECT 1 FROM exodus_runtime_subagents AS owner
                   WHERE owner.provider_thread_id = shared.provider_thread_id
                     AND owner.thread_id = ${threadId}
                 )
@@ -494,7 +494,7 @@ export function makeCanonicalRecordQueries(deps: {
                OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
                OR provider_thread_id IN (
                  SELECT provider_thread_id
-                 FROM orchestration_v2_projection_subagents
+                 FROM exodus_runtime_subagents
                  WHERE thread_id = ${threadId}
                    AND provider_thread_id IS NOT NULL
                ))`

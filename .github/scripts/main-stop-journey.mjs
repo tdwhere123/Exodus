@@ -25,7 +25,7 @@ export function readMainStopState(databasePath, conversationId) {
            json_extract(t.payload_json, '$.queuePause') AS pause
          FROM exodus_current_bindings c
          JOIN exodus_execution_bindings b ON c.binding_id=b.binding_id
-         JOIN orchestration_v2_projection_threads t ON t.thread_id=b.thread_id
+         JOIN exodus_threads t ON t.thread_id=b.thread_id
          WHERE c.conversation_id=?`,
       )
       .get(conversationId);

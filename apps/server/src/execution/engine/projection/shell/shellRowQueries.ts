@@ -95,8 +95,8 @@ const queryShellRunItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyAr
                 )
             ) THEN (
               SELECT COUNT(*)
-              FROM orchestration_v2_projection_turn_items AS held
-                INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+              FROM exodus_timeline_items AS held
+                INDEXED BY exodus_timeline_items_queued_input_idx
               WHERE held.run_id = per_run.run_id
                 AND held.type = 'user_message'
                 AND json_valid(held.payload_json)
@@ -106,8 +106,8 @@ const queryShellRunItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyAr
           END AS item_count
         FROM (
           SELECT item.thread_id, item.run_id, COUNT(*) AS item_count
-          FROM orchestration_v2_projection_turn_items AS item
-            INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+          FROM exodus_timeline_items AS item
+            INDEXED BY exodus_timeline_items_thread_run_idx
           WHERE item.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
             AND item.run_id IS NOT NULL
             AND item.run_id <> ''
@@ -120,8 +120,8 @@ const queryShellItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
         -- Group directly on the (thread_id, run_id) covering index and touch payloads only for sparse held inputs.
         WITH counted_groups AS (
           SELECT item.thread_id, item.run_id, COUNT(*) AS raw_count
-          FROM orchestration_v2_projection_turn_items AS item
-            INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+          FROM exodus_timeline_items AS item
+            INDEXED BY exodus_timeline_items_thread_run_idx
           WHERE item.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
           GROUP BY item.thread_id, item.run_id
         ),
@@ -141,8 +141,8 @@ const queryShellItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
               WHEN rg.run_status = 'rolled_back' THEN 0
               WHEN rg.run_status IN ('queued', 'cancelled') THEN rg.raw_count - (
                 SELECT COUNT(*)
-                FROM orchestration_v2_projection_turn_items AS held
-                  INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+                FROM exodus_timeline_items AS held
+                  INDEXED BY exodus_timeline_items_queued_input_idx
                 WHERE held.run_id = rg.run_id
                   AND held.type = 'user_message'
                   AND json_valid(held.payload_json)
@@ -189,7 +189,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
           WHERE prompt.message_id = json_extract(${run}.payload_json, '$.userMessageId')
             AND ${isIdleCompactionMessage("prompt")}
         ) AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_turn_items compaction
+          SELECT 1 FROM exodus_timeline_items compaction
           WHERE compaction.thread_id = ${run}.thread_id AND compaction.run_id = ${run}.run_id
             AND compaction.type = 'compaction'
             AND compaction.status = 'failed'
@@ -276,7 +276,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
               presented.completed_at AS latest_run_completed_at,
               EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_turn_items stop_request
+                SELECT 1 FROM exodus_timeline_items stop_request INDEXED BY exodus_timeline_items_stop_request_idx
                 WHERE stop_request.thread_id = t.thread_id AND stop_request.run_id = presented.run_id
                   AND stop_request.type = 'run_interrupt_request'
               ) AS latest_run_stop_requested,
@@ -322,7 +322,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               ) AS last_error,
               (
                 SELECT item.payload_json
-                FROM orchestration_v2_projection_turn_items item
+                FROM exodus_timeline_items item
                 WHERE presented.status = 'failed'
                   AND item.thread_id = t.thread_id
                   AND item.run_id = presented.run_id
@@ -336,14 +336,14 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               json_extract(blocked.payload_json, '$.startedAt') AS blocking_run_started_at,
               blocked.completed_at AS blocking_run_completed_at,
               EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_turn_items stop_request
+                SELECT 1 FROM exodus_timeline_items stop_request INDEXED BY exodus_timeline_items_stop_request_idx
                 WHERE stop_request.thread_id = t.thread_id AND stop_request.run_id = blocked.run_id
                   AND stop_request.type = 'run_interrupt_request'
               ) AS blocking_run_stop_requested,
               ${isBackgroundWakeShellRun("blocked")} AS blocking_run_background_wake,
               (
                 SELECT item.payload_json
-                FROM orchestration_v2_projection_turn_items item
+                FROM exodus_timeline_items item
                 WHERE item.thread_id = t.thread_id
                   AND item.run_id = blocked.run_id
                   AND item.type = 'error' AND item.status = 'failed'
@@ -365,8 +365,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 -- Keep runs outermost so completed history is never scanned for a pending secret.
                 FROM exodus_runs r
                   INDEXED BY exodus_runs_thread_status_idx
-                CROSS JOIN orchestration_v2_projection_turn_items secret
-                  INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+                CROSS JOIN exodus_timeline_items secret
+                  INDEXED BY exodus_timeline_items_thread_run_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'starting', 'running', 'waiting')
                   AND secret.thread_id = t.thread_id AND secret.run_id = r.run_id
@@ -376,8 +376,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
               ) AS pending_secret_request_payload_json,
               (
                 SELECT link.payload_json
-                FROM orchestration_v2_projection_turn_items link
-                  INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
+                FROM exodus_timeline_items link
+                  INDEXED BY exodus_timeline_items_waiting_link_idx
                 WHERE link.thread_id = t.thread_id
                   AND link.type = 'link_request' AND link.status = 'waiting'
                 ORDER BY link.updated_at DESC, link.turn_item_id DESC
@@ -402,7 +402,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at
-            FROM orchestration_v2_projection_threads t
+            FROM exodus_threads t
             LEFT JOIN exodus_runs active ON active.run_id = (
               SELECT r.run_id
               FROM exodus_runs r
@@ -452,13 +452,13 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 : sql` AND CASE WHEN json_valid(t.payload_json)
                     THEN json_extract(t.payload_json, '$.lineage.rootThreadId') END = (
                     SELECT json_extract(member.payload_json, '$.lineage.rootThreadId')
-                    FROM orchestration_v2_projection_threads member
+                    FROM exodus_threads member
                     WHERE member.thread_id = ${familyOf}
                   )`
             }${
               worktreePath === undefined
                 ? sql``
-                : // Matches orchestration_v2_projection_threads_worktree_path_key_idx, so this never
+                : // Matches exodus_threads_worktree_path_key_idx, so this never
                   // scans. SQLite lower() folds only ASCII: Windows paths differing only in the case
                   // of another letter are not found. readShellSnapshotRows keeps the exact comparison.
                   sql` AND CASE WHEN json_valid(t.payload_json)
@@ -508,8 +508,8 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
     activeRunIds: ReadonlyArray<string> = [],
   ) => sql<ShellPendingTurnItemRow>`
       SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id
-      FROM orchestration_v2_projection_turn_items i
-        INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
+      FROM exodus_timeline_items i
+        INDEXED BY exodus_timeline_items_shell_pending_idx
       LEFT JOIN exodus_runtime_threads p
         ON p.provider_thread_id = i.provider_thread_id
       LEFT JOIN exodus_runs r
@@ -525,7 +525,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
         -- Preserve the pending-item partial index; read other work only from running runs.
         UNION ALL
         SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id
-        FROM orchestration_v2_projection_turn_items i
+        FROM exodus_timeline_items i
         WHERE i.run_id IN (SELECT value FROM json_each(${encodeIdList(activeRunIds)}))
           AND i.type IN ('file_change', 'file_search', 'web_search', 'compaction')
           AND i.status IN ('running', 'waiting')

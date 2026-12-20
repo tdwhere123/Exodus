@@ -29,13 +29,18 @@ it.effect("finds every thread linked to exactly one issue, newest activity first
     for (const fixture of fixtures) {
       const payload = yield* encodePayload({ ...fixture.payload, issues: fixture.issues });
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          created_at, updated_at, archived_at, deleted_at, payload_json
-        ) VALUES (
-          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
-          ${at(1)}, ${at(fixture.day)}, ${fixture.archived ? at(fixture.day) : null},
-          ${fixture.deleted ? at(fixture.day) : null}, ${payload}
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${fixture.id}, json_set(${payload},
+            '$.id', ${fixture.id},
+            '$.projectId', 'project-1',
+            '$.title', ${fixture.id},
+            '$.runtimeMode', 'full-access',
+            '$.interactionMode', 'default',
+            '$.createdAt', ${at(1)},
+            '$.updatedAt', ${at(fixture.day)},
+            '$.archivedAt', ${fixture.archived ? at(fixture.day) : null},
+            '$.deletedAt', ${fixture.deleted ? at(fixture.day) : null}
+          )
         )
       `;
     }

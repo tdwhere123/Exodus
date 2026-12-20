@@ -501,8 +501,9 @@ it.live(
       });
       const list = invoke(config, session, "exodus_thread_list", {});
       const sql = yield* SqlClient.SqlClient;
-      // Reading the denied ancestor's message index would fail on this payload.
-      yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = 'invalid-json'
+      // Decoding the denied ancestor's message would fail on this payload.
+      yield* sql`UPDATE exodus_timeline_items
+        SET payload_json = json_remove(payload_json, '$.messageId', '$.text')
         WHERE thread_id = ${sourceId} AND turn_item_id = 'inherited-answer'`;
       const hiddenList = yield* list;
       expect(hiddenList).not.toContain(sourceId);
@@ -522,15 +523,16 @@ it.live(
         earlierPosition: null,
       });
       const [original] = yield* sql<{ readonly payload_json: string }>`
-        SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${sourceId}
+        SELECT payload_json FROM exodus_threads WHERE thread_id = ${sourceId}
       `;
       expect(original).toBeDefined();
-      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = 'invalid-json'
+      yield* sql`UPDATE exodus_threads
+        SET payload_json = json_set(payload_json, '$.createdAt', 'invalid-lineage-date')
         WHERE thread_id = ${sourceId}`;
       const unreadable = yield* read;
       expect(unreadable).toContain("The operation could not be completed.");
       expect(unreadable).not.toContain(sourceId);
-      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${original!.payload_json}
+      yield* sql`UPDATE exodus_threads SET payload_json = ${original!.payload_json}
         WHERE thread_id = ${sourceId}`;
       const olderId = ThreadId.make("thread:authorized-older-ancestor");
       const olderRun = RunId.make("authorized-older-run");
@@ -554,7 +556,7 @@ it.live(
           forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
         },
       });
-      yield* sql`UPDATE orchestration_v2_projection_threads
+      yield* sql`UPDATE exodus_threads
         SET payload_json = json_remove(payload_json, '$.modelSelection')
         WHERE thread_id = ${sourceId}`;
       const throughDenied = yield* read;

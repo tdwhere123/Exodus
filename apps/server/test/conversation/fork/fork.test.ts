@@ -360,13 +360,20 @@ const seedMainOrigin = Effect.fn("ForkTest.seedMainOrigin")(function* (options?:
     )
   `;
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
-      payload_json, provider_instance_id
-    ) VALUES (
-      ${mainCaller.threadId}, ${projectId ?? "scratch-default"}, 'Main', 'pi', 'full-access',
-      'default', NULL, ${now}, ${now}, NULL, NULL, '{}', ${DEFAULT_MODEL.instanceId}
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${mainCaller.threadId}, json_object(
+        'id', ${mainCaller.threadId},
+        'projectId', ${projectId ?? "scratch-default"},
+        'title', 'Main',
+        'runtimeMode', 'full-access',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${now},
+        'updatedAt', ${now},
+        'archivedAt', NULL,
+        'deletedAt', NULL,
+        'providerInstanceId', ${DEFAULT_MODEL.instanceId}
+      )
     )
   `;
   const runId = RunId.make("run-origin-1");
@@ -518,13 +525,20 @@ it.effect(
       const privateThreadId = ThreadId.make("thread-priv-1");
       const privateBindingId = BindingId.make("bind-priv-1");
       yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-          active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
-          payload_json, provider_instance_id
-        ) VALUES (
-          ${privateThreadId}, 'scratch-default', 'Main Personal', 'pi', 'full-access',
-          'default', NULL, ${now}, ${now}, NULL, NULL, '{}', ${DEFAULT_MODEL.instanceId}
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${privateThreadId}, json_object(
+            'id', ${privateThreadId},
+            'projectId', 'scratch-default',
+            'title', 'Main Personal',
+            'runtimeMode', 'full-access',
+            'interactionMode', 'default',
+            'activeProviderThreadId', NULL,
+            'createdAt', ${now},
+            'updatedAt', ${now},
+            'archivedAt', NULL,
+            'deletedAt', NULL,
+            'providerInstanceId', ${DEFAULT_MODEL.instanceId}
+          )
         )
       `;
       yield* sql`
@@ -827,7 +841,7 @@ it.effect(
         readonly run_id: string | null;
         readonly turn_item_id: string;
       }>`
-        SELECT type, run_id, turn_item_id FROM orchestration_v2_projection_turn_items
+        SELECT type, run_id, turn_item_id FROM exodus_timeline_items
         WHERE thread_id = ${mainCaller.threadId}
       `;
       expect(passiveItems).toMatchObject([{ type: "system_notice", run_id: null }]);

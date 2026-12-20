@@ -69,7 +69,7 @@ export const controlReadError = (threadId: ThreadId) => (cause: unknown) =>
 
 const selectThread = (sql: SqlClient.SqlClient, threadId: ThreadId) =>
   sql<PayloadRow>`
-      SELECT payload_json FROM orchestration_v2_projection_threads
+      SELECT payload_json FROM exodus_threads
       WHERE thread_id = ${threadId}
     `.pipe(
     Effect.flatMap((rows) =>
@@ -94,7 +94,7 @@ export function makeControlQueries(deps: {
   const getRuntimeRecoveryProjection = Effect.fn("ProjectionStore.getRuntimeRecoveryProjection")(
     function* (threadId: ThreadId) {
       const threadRows = yield* sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_threads
+            SELECT payload_json FROM exodus_threads
             WHERE thread_id = ${threadId}
           `;
       if (threadRows[0] === undefined) {
@@ -140,7 +140,7 @@ export function makeControlQueries(deps: {
                         ELSE 0 END
                   )
                   OR run.run_id IN (
-                    SELECT item.run_id FROM orchestration_v2_projection_turn_items AS item
+                    SELECT item.run_id FROM exodus_timeline_items AS item
                     WHERE item.thread_id = ${threadId}
                       AND item.type IN ('command_execution', 'dynamic_tool', 'subagent')
                       AND item.status IN ('pending', 'running', 'waiting')
@@ -161,7 +161,7 @@ export function makeControlQueries(deps: {
               ORDER BY attempt.run_id ASC, attempt.attempt_ordinal ASC
             `,
         nodes: sql<PayloadRow>`
-              SELECT node.payload_json FROM orchestration_v2_projection_nodes AS node
+              SELECT node.payload_json FROM exodus_execution_nodes AS node
                 ${LIVE_NODES_INDEX}
               WHERE node.thread_id = ${threadId}
                 AND node.status IN ('pending', 'starting', 'running', 'waiting')
@@ -177,19 +177,19 @@ export function makeControlQueries(deps: {
                       AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
                   )
                   OR node.node_id IN (
-                    SELECT item.node_id FROM orchestration_v2_projection_turn_items AS item
+                    SELECT item.node_id FROM exodus_timeline_items AS item
                     WHERE item.thread_id = ${threadId}
                       AND item.type IN ('command_execution', 'dynamic_tool', 'subagent')
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
                   OR node.node_id IN (
                     SELECT json_extract(item.payload_json, '$.subagentId')
-                    FROM orchestration_v2_projection_turn_items AS item
+                    FROM exodus_timeline_items AS item
                     WHERE item.thread_id = ${threadId} AND item.type = 'subagent'
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
                   OR node.node_id IN (
-                    SELECT subagent_id FROM orchestration_v2_projection_subagents
+                    SELECT subagent_id FROM exodus_runtime_subagents
                     WHERE thread_id = ${threadId} AND origin = 'provider_native'
                       AND status IN ('pending', 'running', 'waiting')
                   )
@@ -197,7 +197,7 @@ export function makeControlQueries(deps: {
               ORDER BY COALESCE(node.started_at, ''), node.node_id ASC
             `,
         subagents: sql<PayloadRow>`
-              SELECT subagent.payload_json FROM orchestration_v2_projection_subagents AS subagent
+              SELECT subagent.payload_json FROM exodus_runtime_subagents AS subagent
               WHERE subagent.thread_id = ${threadId}
                 AND subagent.status IN ('pending', 'starting', 'running', 'waiting')
                 AND (
@@ -209,7 +209,7 @@ export function makeControlQueries(deps: {
                   )
                   OR subagent.subagent_id IN (
                     SELECT json_extract(item.payload_json, '$.subagentId')
-                    FROM orchestration_v2_projection_turn_items AS item
+                    FROM exodus_timeline_items AS item
                     WHERE item.thread_id = ${threadId} AND item.type = 'subagent'
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
@@ -265,11 +265,11 @@ export function makeControlQueries(deps: {
                   SELECT owned.provider_thread_id
                   FROM exodus_runtime_threads AS owned
                     INDEXED BY exodus_runtime_threads_owner_idx
-                  CROSS JOIN orchestration_v2_projection_nodes AS owner
+                  CROSS JOIN exodus_execution_nodes AS owner
                     ON owner.node_id = owned.owner_node_id
                   WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
                   UNION
-                  SELECT provider_thread_id FROM orchestration_v2_projection_subagents
+                  SELECT provider_thread_id FROM exodus_runtime_subagents
                   WHERE thread_id = ${threadId} AND provider_thread_id IS NOT NULL
                     AND origin = 'provider_native'
                 )
@@ -285,7 +285,7 @@ export function makeControlQueries(deps: {
                   )
                   OR provider_thread.provider_thread_id IN (
                     SELECT item.provider_thread_id
-                    FROM orchestration_v2_projection_turn_items AS item
+                    FROM exodus_timeline_items AS item
                     WHERE item.thread_id = ${threadId}
                       AND item.status IN ('pending', 'running', 'waiting')
                   )
@@ -293,7 +293,7 @@ export function makeControlQueries(deps: {
                   -- run that waits on it (see awaitingProviderThreadId) is woken.
                   OR provider_thread.provider_thread_id IN (
                     SELECT run.provider_thread_id
-                    FROM orchestration_v2_projection_turn_items AS item
+                    FROM exodus_timeline_items AS item
                     JOIN exodus_runs AS run ON run.run_id = item.run_id
                     WHERE item.thread_id = ${threadId}
                       AND item.status IN ('pending', 'running', 'waiting')
@@ -319,7 +319,7 @@ export function makeControlQueries(deps: {
                   OR (
                     provider_turn.run_attempt_id IS NULL
                     AND provider_turn.node_id IN (
-                      SELECT node_id FROM orchestration_v2_projection_nodes
+                      SELECT node_id FROM exodus_execution_nodes
                       WHERE thread_id = ${threadId}
                         AND run_id IS NULL
                         AND kind = 'root_turn'
@@ -345,7 +345,7 @@ export function makeControlQueries(deps: {
               ORDER BY message.created_at ASC, message.message_id ASC
             `,
         turnItems: sql<PayloadRow>`
-              SELECT item.payload_json FROM orchestration_v2_projection_turn_items AS item
+              SELECT item.payload_json FROM exodus_timeline_items AS item
               WHERE item.thread_id = ${threadId}
                 AND item.status IN ('pending', 'running', 'waiting')
                 AND (
@@ -365,7 +365,7 @@ export function makeControlQueries(deps: {
                   OR (
                     item.run_id IS NULL
                     AND item.node_id IN (
-                      SELECT node_id FROM orchestration_v2_projection_nodes
+                      SELECT node_id FROM exodus_execution_nodes
                       WHERE thread_id = ${threadId}
                         AND run_id IS NULL
                         AND kind = 'root_turn'
@@ -452,7 +452,7 @@ export function makeControlQueries(deps: {
           json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
           ${forkSourceThreadId} AS fork_source_thread_id,
           json_extract(t.payload_json, '$.forkedFrom.runId') AS fork_source_run_id
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         WHERE t.thread_id = ${threadId} AND t.deleted_at IS NULL
       `;
       if (row === undefined) return null;
@@ -478,7 +478,7 @@ export function makeControlQueries(deps: {
 
   const requireThread = Effect.fn("ProjectionStore.requireThread")(function* (threadId: ThreadId) {
     const rows = yield* sql<{ readonly thread_id: string }>`
-        SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1
+        SELECT thread_id FROM exodus_threads WHERE thread_id = ${threadId} LIMIT 1
       `;
     if (rows.length === 0) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
   });
@@ -489,10 +489,10 @@ export function makeControlQueries(deps: {
     function* (threadId: ThreadId, requestId: TurnItemId, resultId: TurnItemId) {
       const rows = yield* sql<{ pending: number }>`
         SELECT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_turn_items
+          SELECT 1 FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND turn_item_id = ${requestId}
         ) AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_turn_items
+          SELECT 1 FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND turn_item_id = ${resultId}
         ) AS pending
       `;
@@ -507,7 +507,7 @@ export function makeControlQueries(deps: {
       yield* requireThread(threadId);
       // The literal type lets SQLite use the partial stop-request index.
       const rows = yield* sql<{ readonly found: number }>`
-          SELECT 1 AS found FROM orchestration_v2_projection_turn_items
+          SELECT 1 AS found FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'run_interrupt_request'
           LIMIT 1`;
       return rows.length > 0;
@@ -526,7 +526,7 @@ export function makeControlQueries(deps: {
             WHERE provider_thread_id = ${target.providerThreadId} AND (
               thread_id = ${threadId}
               OR owner_node_id IN (${nodesOwningProviderThreads(threadId)})
-              OR provider_thread_id IN (SELECT provider_thread_id FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId})
+              OR provider_thread_id IN (SELECT provider_thread_id FROM exodus_runtime_subagents WHERE thread_id = ${threadId})
             )`,
             sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_turns
             WHERE thread_id = ${threadId} AND provider_turn_id = ${target.providerTurnId}`,

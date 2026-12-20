@@ -215,12 +215,16 @@ const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (
     assert.equal((yield* grantProject("continue-grant")).outcome.kind, "success");
   }
   yield* sql`
-    INSERT INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      created_at, updated_at, payload_json
-    ) VALUES (
-      ${workerThread}, ${projectId ?? `exodus-isolated-worker:${attemptId}`},
-      'Workflow Worker', 'pi', 'approval-required', 'default', ${now}, ${now}, '{}'
+    INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${workerThread}, json_object(
+        'id', ${workerThread},
+        'projectId', ${projectId ?? `exodus-isolated-worker:${attemptId}`},
+        'title', 'Workflow Worker',
+        'runtimeMode', 'approval-required',
+        'interactionMode', 'default',
+        'createdAt', ${now},
+        'updatedAt', ${now}
+      )
     )
   `;
   yield* sql`

@@ -310,7 +310,7 @@ export const findHtmlRenderAttachmentIdsForThreads = Effect.fn(
   for (const threadId of threadIds) {
     const rows = yield* sql<{ readonly payloadJson: string }>`
       SELECT payload_json AS payloadJson
-      FROM orchestration_v2_projection_turn_items
+      FROM exodus_timeline_items
       WHERE thread_id = ${threadId} AND json_valid(payload_json)
     `;
     const items: Array<{

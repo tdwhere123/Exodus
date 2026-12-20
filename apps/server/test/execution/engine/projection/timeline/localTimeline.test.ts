@@ -78,16 +78,8 @@ const seedTables = Effect.fnUntraced(function* (
     const t = record.thread;
     const threadJson = yield* encodeThreadPayload(t);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_threads (
-        thread_id, project_id, title, default_provider, provider_instance_id,
-        runtime_mode, interaction_mode, active_provider_thread_id,
-        created_at, updated_at, archived_at, deleted_at, payload_json
-      ) VALUES (
-        ${t.id}, ${t.projectId}, ${t.title}, ${t.providerInstanceId}, ${t.providerInstanceId},
-        ${t.runtimeMode}, ${t.interactionMode}, ${t.activeProviderThreadId},
-        ${DateTime.formatIso(t.createdAt)}, ${DateTime.formatIso(t.updatedAt)}, NULL,
-        ${t.deletedAt === null ? null : DateTime.formatIso(t.deletedAt)}, ${threadJson}
-      )
+      INSERT INTO exodus_threads (thread_id, payload_json)
+      VALUES (${t.id}, ${threadJson})
     `;
     for (const run of record.runs) {
       const runJson = yield* encodeRunPayload(run);
@@ -114,14 +106,8 @@ const seedTables = Effect.fnUntraced(function* (
   for (const item of items) {
     const itemJson = yield* encodeTurnItemPayload(item);
     yield* sql`
-      INSERT INTO orchestration_v2_projection_turn_items (
-        turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-        parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-      ) VALUES (
-        ${item.id}, ${item.threadId}, ${item.runId}, ${item.nodeId}, ${item.providerThreadId},
-        ${item.providerTurnId}, ${item.parentItemId}, ${item.ordinal}, ${item.type}, ${item.status},
-        ${DateTime.formatIso(item.updatedAt)}, ${itemJson}, 0
-      )
+      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+      VALUES (${item.id}, ${item.threadId}, ${itemJson})
     `;
   }
   for (const event of events) {

@@ -67,12 +67,14 @@ const insertThread = Effect.fn("UsageAttributionFixture.insertThread")(function*
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
-    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
-      thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-      interaction_mode, created_at, updated_at, payload_json
+    INSERT OR IGNORE INTO exodus_threads (
+      thread_id, payload_json
     ) VALUES (
-      ${target}, ${projectA}, 'Usage', 'pi', ${instanceId}, 'full-access', 'default',
-      ${now}, ${now}, '{}'
+      ${target}, json_object(
+        'id', ${target}, 'projectId', ${projectA}, 'title', 'Usage',
+        'providerInstanceId', ${instanceId}, 'runtimeMode', 'full-access',
+        'interactionMode', 'default', 'createdAt', ${now}, 'updatedAt', ${now}
+      )
     )
   `;
 });
@@ -115,12 +117,24 @@ const insertTurn = Effect.fn("UsageAttributionFixture.insertTurn")(function* (in
   const ordinal = Number(count?.n ?? 0) + 1;
   if (via === "node") {
     yield* sql`
-      INSERT INTO orchestration_v2_projection_nodes (
-        node_id, thread_id, run_id, parent_node_id, root_node_id, kind, status, payload_json
-      ) VALUES (
-        ${input.turnId}, ${input.threadId}, ${input.runId}, NULL, ${input.turnId},
-        'agent', 'completed', '{}'
-      )
+      INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
+      VALUES (${input.turnId}, ${input.threadId}, ${JSON.stringify({
+        id: input.turnId,
+        threadId: input.threadId,
+        runId: input.runId,
+        parentNodeId: null,
+        rootNodeId: input.turnId,
+        kind: "root_turn",
+        status: "completed",
+        countsForRun: true,
+        providerThreadId: input.threadId,
+        providerTurnId: input.turnId,
+        nativeItemRef: null,
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt: null,
+        completedAt: null,
+      })})
     `;
   } else {
     yield* sql`

@@ -468,11 +468,18 @@ it.live(
       yield* sql`UPDATE exodus_bots SET is_main = 1 WHERE bot_id = ${mainCaller.botId}`;
       yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${mainCaller.bindingId}`;
       yield* sql`
-        INSERT OR REPLACE INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-          interaction_mode, created_at, updated_at, payload_json
-        ) VALUES (${mainCaller.threadId}, ${scratchProjectId}, 'Scratch Main', 'pi', ${scenario.harness.instanceId},
-          'full-access', 'default', '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z', '{}')
+        INSERT OR REPLACE INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${mainCaller.threadId}, json_object(
+            'id', ${mainCaller.threadId},
+            'projectId', ${scratchProjectId},
+            'title', 'Scratch Main',
+            'providerInstanceId', ${scenario.harness.instanceId},
+            'runtimeMode', 'full-access',
+            'interactionMode', 'default',
+            'createdAt', '2026-11-20T00:00:00.000Z',
+            'updatedAt', '2026-11-20T00:00:00.000Z'
+          )
+        )
       `;
       const projectlessCaller: ExecutionCallerContext = { ...mainCaller, projectId: null };
 

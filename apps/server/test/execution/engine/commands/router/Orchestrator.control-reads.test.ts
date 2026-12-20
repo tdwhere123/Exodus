@@ -850,11 +850,10 @@ it.effect(
         (yield* projections.getThreadProviderContext(threadId)).providerSessions,
         [],
       );
-      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
-        (turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-          type, status, ordinal, updated_at, payload_json)
-        VALUES ('obsolete-output', ${threadId}, NULL, NULL, NULL, NULL,
-          'command_execution', 'completed', 900, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
+      yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+        VALUES ('obsolete-output', ${threadId}, json_object(
+          'id', 'obsolete-output', 'type', 'command_execution', 'ordinal', 900,
+          'status', 'completed', 'updatedAt', ${DateTime.formatIso(now)}, 'obsolete', 1))`;
       yield* sql`INSERT INTO exodus_handoff_evidence
         (context_handoff_id, thread_id, target_run_id, status, updated_at, payload_json)
         VALUES ('obsolete-handoff', ${threadId}, 'old-run', 'ready', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
@@ -876,16 +875,32 @@ it.effect(
         "Failure",
       );
       // A delegated task that ended and handed its result over.
-      yield* sql`INSERT INTO orchestration_v2_projection_subagents
-        (subagent_id, thread_id, run_id, parent_node_id, provider, provider_thread_id,
-          child_thread_id, origin, status, updated_at, payload_json, completion_delivery_state)
-        VALUES ('obsolete-task', ${threadId}, 'old-run', 'old-node', 'codex', 'obsolete-task-thread',
-          'old-child', 'app_owned', 'completed', ${DateTime.formatIso(now)}, '{"obsolete":true}',
-          'delivered')`;
-      yield* sql`INSERT INTO orchestration_v2_projection_nodes
-        (node_id, thread_id, run_id, root_node_id, kind, status, payload_json)
-        VALUES ('obsolete-task', ${threadId}, 'old-run', 'old-node', 'subagent', 'completed',
-          '{"obsolete":true}')`;
+      yield* sql`INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
+        VALUES ('obsolete-task', ${threadId}, ${JSON.stringify({
+          obsolete: true,
+          id: "obsolete-task",
+          threadId,
+          runId: "old-run",
+          parentNodeId: "old-node",
+          driver: "codex",
+          providerThreadId: "obsolete-task-thread",
+          childThreadId: "old-child",
+          origin: "app_owned",
+          status: "completed",
+          updatedAt: DateTime.formatIso(now),
+          completionDelivery: { state: "delivered", observedByRunId: null },
+        })})`;
+      yield* sql`INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
+        VALUES ('obsolete-task', ${threadId}, ${JSON.stringify({
+          obsolete: true,
+          id: "obsolete-task",
+          threadId,
+          runId: "old-run",
+          parentNodeId: null,
+          rootNodeId: "old-node",
+          kind: "subagent",
+          status: "completed",
+        })})`;
       yield* sql`INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
         VALUES ('obsolete-task-thread', ${JSON.stringify({ id: "obsolete-task-thread", appThreadId: "old-child", driver: "codex", providerInstanceId: "codex", status: "idle", updatedAt: DateTime.formatIso(now), obsolete: true })})`;
       yield* orchestrator.dispatch({
@@ -907,9 +922,9 @@ it.effect(
       yield* sql`DELETE FROM exodus_handoff_evidence
         WHERE target_thread_id = ${threadId}`;
       // Archiving reads every task of the thread to stop the ones still running.
-      yield* sql`DELETE FROM orchestration_v2_projection_subagents
+      yield* sql`DELETE FROM exodus_runtime_subagents
         WHERE subagent_id = 'obsolete-task'`;
-      yield* sql`DELETE FROM orchestration_v2_projection_nodes WHERE node_id = 'obsolete-task'`;
+      yield* sql`DELETE FROM exodus_execution_nodes WHERE node_id = 'obsolete-task'`;
       yield* sql`DELETE FROM exodus_runtime_threads
         WHERE provider_thread_id = 'obsolete-task-thread'`;
       yield* (yield* ThreadRetentionWrites)({
@@ -1908,7 +1923,15 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
   }).pipe(Effect.provide(layerTest)),
 );
 
-function historyPayload(table: string) {
+function historyPayload(table: string, renamed: ReadonlyArray<string>) {
+  if (table === "exodus_execution_nodes")
+    return renamed.includes("run_id")
+      ? "json_set(payload_json, '$.id', node_id || ':history:' || history.n, '$.runId', run_id || ':history:' || history.n)"
+      : "json_set(payload_json, '$.id', node_id || ':history:' || history.n)";
+  if (table === "exodus_runtime_subagents")
+    return "json_set(payload_json, '$.id', subagent_id || ':history:' || history.n, '$.childThreadId', child_thread_id || ':history:' || history.n)";
+  if (table === "exodus_timeline_items")
+    return "json_set(payload_json, '$.id', turn_item_id || ':history:' || history.n, '$.nodeId', node_id || ':history:' || history.n, '$.ordinal', ordinal + history.n)";
   if (table === "exodus_run_attempts")
     return "json_set(payload_json, '$.id', attempt_id || ':history:' || history.n, '$.runId', run_id || ':history:' || history.n)";
   if (table === "exodus_runtime_turns")
@@ -2131,7 +2154,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
         .map((column) => String(column.name));
       const values = columns.map((column) =>
         column === "payload_json"
-          ? historyPayload(name)
+          ? historyPayload(name, renamed)
           : column === key || renamed.includes(column)
             ? `CASE WHEN ${column} = '${parentThreadId}' THEN ${column} ELSE ${column} || ':history:' || history.n END`
             : column === "ordinal"
@@ -2143,9 +2166,9 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
         SELECT ${values.join(", ")} FROM ${name}, history
         WHERE '${parentThreadId}' IN (${columns.filter((column) => column.endsWith("thread_id")).join(", ")})`);
     };
-    addHistory("orchestration_v2_projection_nodes", "node_id");
-    addHistory("orchestration_v2_projection_turn_items", "turn_item_id", ["node_id"]);
-    addHistory("orchestration_v2_projection_subagents", "subagent_id", ["child_thread_id"]);
+    addHistory("exodus_execution_nodes", "node_id");
+    addHistory("exodus_timeline_items", "turn_item_id", ["node_id"]);
+    addHistory("exodus_runtime_subagents", "subagent_id", ["child_thread_id"]);
     addHistory("exodus_handoff_evidence", "context_transfer_id", [
       "source_thread_id",
       "target_thread_id",
@@ -2296,7 +2319,7 @@ it.effect("records a secret and a link card without reading the thread's history
     const history: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
       ["exodus_runs", "run_id", []],
       ["exodus_run_attempts", "attempt_id", []],
-      ["orchestration_v2_projection_nodes", "node_id", ["run_id"]],
+      ["exodus_execution_nodes", "node_id", ["run_id"]],
       ["exodus_runtime_turns", "provider_turn_id", []],
     ];
     for (const [name, key, renamed] of history) {
@@ -2306,7 +2329,7 @@ it.effect("records a secret and a link card without reading the thread's history
         .map((column) => String(column.name));
       const values = columns.map((column) =>
         column === "payload_json"
-          ? historyPayload(name)
+          ? historyPayload(name, renamed)
           : column === key || renamed.includes(column)
             ? `${column} || ':history:' || history.n`
             : column === "ordinal"
@@ -2714,7 +2737,7 @@ it.effect("queued-message commands read a long thread's history without walking 
     const nextOrdinal = Effect.gen(function* () {
       const [row] = yield* sql<{ readonly ordinal: number }>`
         SELECT COALESCE(MAX(ordinal), 0) + 1 AS ordinal
-        FROM orchestration_v2_projection_turn_items WHERE thread_id = ${threadId}`;
+        FROM exodus_timeline_items WHERE thread_id = ${threadId}`;
       return row!.ordinal;
     });
     // Settled history: each run leaves completed leaf nodes, tool output and a reply.
@@ -2859,7 +2882,10 @@ it.effect("queued-message commands read a long thread's history without walking 
     const observe: Statement.Transformer = (statement) => {
       const compiled = statement.compile();
       // Row reads and the message-ordering pass; a MAX(ordinal) probe reads one index entry.
-      if (/_(nodes|turn_items)\b/.test(compiled[0]) && /payload_json|GROUP BY/.test(compiled[0])) {
+      if (
+        /_(nodes|timeline_items)\b/.test(compiled[0]) &&
+        /payload_json|GROUP BY/.test(compiled[0])
+      ) {
         statements.push(compiled);
       }
       return Effect.succeed(statement);
@@ -2882,7 +2908,7 @@ it.effect("queued-message commands read a long thread's history without walking 
             // Every active run in the environment, not only this thread's.
             /^SEARCH .*runs.* \(status=\?\)$/.test(detail) ||
             // A status-filtered read that fetches every typed row to check its status.
-            (/^SEARCH .*turn_items USING INDEX .* \(thread_id=\? AND type=\?\)$/.test(detail) &&
+            (/^SEARCH .*timeline_items USING INDEX .* \(thread_id=\? AND type=\?\)$/.test(detail) &&
               query.includes("status IN"))
           ) {
             walks.push(`${commandType}: ${detail}\n  in: ${query.replace(/\s+/g, " ").trim()}`);

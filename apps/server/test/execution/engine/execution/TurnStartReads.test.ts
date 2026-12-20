@@ -196,11 +196,11 @@ it.effect.each(["sqlite"] as const)(
           (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
           VALUES ('obsolete-history', ${threadId}, NULL, NULL, 'assistant', 0,
             ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
-        yield* sql`INSERT INTO orchestration_v2_projection_turn_items
-          (turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            type, status, ordinal, updated_at, payload_json)
-          VALUES ('obsolete-tool', ${threadId}, ${oldRunId}, NULL, NULL, NULL,
-            'tool_call', 'completed', 2, ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
+        yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+          VALUES ('obsolete-tool', ${threadId}, json_object(
+            'id', 'obsolete-tool', 'runId', ${oldRunId}, 'ordinal', 2,
+            'type', 'tool_call', 'status', 'completed', 'updatedAt', ${DateTime.formatIso(now)},
+            'obsolete', 1))`;
         assert.equal((yield* Effect.exit(store.getThreadProjection(threadId)))._tag, "Failure");
       }
       const selected = yield* store.getThreadRecords(threadId, ["runs", "messages"], {
@@ -309,9 +309,9 @@ it.effect.each(["sqlite"] as const)(
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
         const original = yield* sql<{ payload_json: string }>`SELECT payload_json
-          FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${item.id}`;
-        yield* sql`UPDATE orchestration_v2_projection_turn_items
-          SET payload_json = 'invalid JSON' WHERE turn_item_id = ${item.id}`;
+          FROM exodus_timeline_items WHERE turn_item_id = ${item.id}`;
+        yield* sql`UPDATE exodus_timeline_items
+          SET payload_json = json_remove(payload_json, '$.threadId') WHERE turn_item_id = ${item.id}`;
         assert.isTrue(
           yield* store.hasUnpairedRunInterruptRequest(
             threadId,
@@ -319,7 +319,7 @@ it.effect.each(["sqlite"] as const)(
             TurnItemId.make("absent-result"),
           ),
         );
-        yield* sql`UPDATE orchestration_v2_projection_turn_items
+        yield* sql`UPDATE exodus_timeline_items
           SET payload_json = ${original[0]!.payload_json} WHERE turn_item_id = ${item.id}`;
       }
       for (const text of [

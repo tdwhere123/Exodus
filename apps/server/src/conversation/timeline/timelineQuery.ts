@@ -383,7 +383,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwd') AS accepted_cwd,
       json_extract(run.payload_json, '$.executionLocation.host') AS started_host,
       json_extract(run.payload_json, '$.executionLocation.cwd') AS started_cwd
-    FROM orchestration_v2_projection_turn_items AS item
+    FROM exodus_timeline_items AS item
     LEFT JOIN exodus_runs AS run
       ON item.type IN ('user_message', 'assistant_message')
       AND run.run_id = item.run_id AND run.thread_id = item.thread_id

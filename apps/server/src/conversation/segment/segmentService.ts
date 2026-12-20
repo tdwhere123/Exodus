@@ -117,7 +117,7 @@ const openEmptyOrchestrationThread = Effect.fn("SegmentService.openEmptyThread")
 ) {
   if (Option.isNone(threads) || Option.isNone(registry)) return;
   const [row] = yield* sql<{ readonly present: number }>`
-    SELECT 1 AS present FROM orchestration_v2_projection_threads
+    SELECT 1 AS present FROM exodus_threads
     WHERE thread_id = ${plan.threadId} LIMIT 1
   `;
   if (row !== undefined) return;

@@ -108,12 +108,10 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       }).pipe(Effect.flip);
       assert.instanceOf(markUnread, Orchestrator.OrchestratorDispatchError);
 
-      yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
-        turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
-      ) VALUES (
-        'item:visited:unreadable-history', ${threadId}, 1, 'dynamic_tool', 'completed',
-        ${visitedAt}, '{broken'
-      )`;
+      yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+        VALUES ('item:visited:unreadable-history', ${threadId}, json_object(
+          'id', 'item:visited:unreadable-history', 'ordinal', 1, 'type', 'dynamic_tool',
+          'status', 'completed', 'updatedAt', ${visitedAt}))`;
       const nextVisitedAt = "2026-07-24T02:00:00.000Z";
       yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
@@ -123,7 +121,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       });
       const [watermark] = yield* sql<{ readonly visited_at: string; readonly updated_at: string }>`
         SELECT json_extract(payload_json, '$.lastVisitedAt') AS visited_at, updated_at
-        FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}
+        FROM exodus_threads WHERE thread_id = ${threadId}
       `;
       assert.equal(watermark!.visited_at, nextVisitedAt);
       assert.equal(watermark!.updated_at, DateTime.formatIso(createdUpdatedAt));

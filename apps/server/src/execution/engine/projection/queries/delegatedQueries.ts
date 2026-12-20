@@ -155,14 +155,14 @@ export function makeDelegatedQueries(deps: {
               WHERE thread_id = ${threadId} ORDER BY run_id ASC, attempt_ordinal ASC
             `.pipe(Effect.flatMap(decodeRows(decodeRunAttemptPayload, threadId)));
           const nodes = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_nodes
+              SELECT payload_json FROM exodus_execution_nodes
               -- Look up the root node by key, not every node in the thread.
-              INDEXED BY sqlite_autoindex_orchestration_v2_projection_nodes_1
+              INDEXED BY sqlite_autoindex_exodus_execution_nodes_1
               WHERE thread_id = ${threadId} AND node_id IN (SELECT json_extract(payload_json, '$.rootNodeId') FROM exodus_runs WHERE thread_id = ${threadId} AND run_id = ${runId}) ORDER BY node_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeNodePayload, threadId)));
           // Only the completed provider-native ones are routed. A long thread holds thousands of delegated ones.
           const subagents = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_subagents
+              SELECT payload_json FROM exodus_runtime_subagents
               WHERE thread_id = ${threadId} AND origin = 'provider_native' AND status = 'completed' ORDER BY subagent_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeSubagentPayload, threadId)));
           const providerThreads = yield* sql<PayloadRow>`
@@ -192,9 +192,9 @@ export function makeDelegatedQueries(deps: {
               ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextTransferPayload, threadId)));
           const turnItems = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_turn_items
+              SELECT payload_json FROM exodus_timeline_items
               -- Look up one run's items by key, not by walking the thread's whole history in ordinal order.
-              INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+              INDEXED BY exodus_timeline_items_run_ordinal_idx
               WHERE thread_id = ${threadId} AND run_id = ${runId} ORDER BY ordinal ASC, turn_item_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
           const providerSessions = yield* sql<PayloadRow>`
@@ -260,7 +260,7 @@ export function makeDelegatedQueries(deps: {
   const getTurnStartHistory = Effect.fn("ProjectionStore.getTurnStartHistory")(
     function* (threadId: ThreadId, runIds?: ReadonlyArray<RunId>) {
       const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_turn_items
+          SELECT payload_json FROM exodus_timeline_items
           WHERE thread_id = ${threadId}
             AND type IN ('user_message','assistant_message','command_execution','error',
               'run_interrupt_result','file_change','proposed_plan')
@@ -288,14 +288,14 @@ export function makeDelegatedQueries(deps: {
           )(rows)).filter((request) => request.responseCapability.type !== "message");
           if (runtimeRequests.length === 0) return { runtimeRequests, nodes: [], turnItems: [] };
           const nodeRows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_nodes
+          SELECT payload_json FROM exodus_execution_nodes
           WHERE thread_id = ${threadId} AND ${sql.in(
             "node_id",
             runtimeRequests.map((request) => request.nodeId),
           )}
         `;
           const itemRows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_turn_items
+          SELECT payload_json FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND provider_turn_id = ${providerTurnId}
             AND type = 'user_input_request'
         `;
@@ -317,7 +317,7 @@ export function makeDelegatedQueries(deps: {
       const cache = (yield* providerBatchState)?.nodeReads;
       if (cache?.has(node.id)) return cache.get(node.id) === payloadJson;
       const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_nodes WHERE node_id = ${node.id}
+          SELECT payload_json FROM exodus_execution_nodes WHERE node_id = ${node.id}
         `;
       cache?.set(node.id, rows[0]?.payload_json);
       return rows[0]?.payload_json === payloadJson;
@@ -349,11 +349,9 @@ export function makeDelegatedQueries(deps: {
           const request = yield* getRuntimeRequest(threadId, requestId);
           if (request === undefined)
             return { request, node: undefined, item: undefined, session: undefined };
-          const nodeRows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
+          const nodeRows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
           WHERE thread_id = ${threadId} AND node_id = ${request.nodeId}`;
-          const itemRows =
-            yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_turn_items
+          const itemRows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND node_id = ${request.nodeId} AND type IN ('approval_request', 'user_input_request')
             AND json_extract(payload_json, '$.requestId') = ${requestId}
           ORDER BY ordinal ASC LIMIT 1`;
@@ -509,7 +507,7 @@ export function makeDelegatedQueries(deps: {
   const getTranscriptByteFloor = (threadId: ThreadId, limit: number) =>
     sql<{ bytes: number }>`
         WITH tool_rows AS (
-          SELECT payload_json FROM orchestration_v2_projection_turn_items
+          SELECT payload_json FROM exodus_timeline_items
           WHERE thread_id = ${threadId}
             AND type IN ('command_execution', 'dynamic_tool')
             AND (run_id IS NULL OR run_id NOT IN (
@@ -544,13 +542,13 @@ export function makeDelegatedQueries(deps: {
   const getSubagentCount = (threadId: ThreadId) =>
     sql<{
       count: number;
-    }>`SELECT COUNT(*) AS count FROM orchestration_v2_projection_subagents WHERE thread_id = ${threadId}`.pipe(
+    }>`SELECT COUNT(*) AS count FROM exodus_runtime_subagents WHERE thread_id = ${threadId}`.pipe(
       Effect.map((rows) => rows[0]?.count ?? 0),
       Effect.mapError(controlReadError(threadId)),
     );
   const listAppOwnedChildThreadIds = (threadId: ThreadId) =>
     sql<{ readonly child_thread_id: string }>`SELECT child_thread_id
-        FROM orchestration_v2_projection_subagents
+        FROM exodus_runtime_subagents
         WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
         ORDER BY COALESCE(started_at, ''), subagent_id ASC`.pipe(
       Effect.map((rows) => [...new Set(rows.map((row) => ThreadId.make(row.child_thread_id)))]),
@@ -558,7 +556,7 @@ export function makeDelegatedQueries(deps: {
     );
   const hasPendingDelegatedCompletion = Effect.fn("ProjectionStore.hasPendingDelegatedCompletion")(
     (childThreadId: ThreadId) =>
-      sql`SELECT 1 FROM orchestration_v2_projection_subagents AS task
+      sql`SELECT 1 FROM exodus_runtime_subagents AS task
         LEFT JOIN exodus_runs AS owner ON owner.run_id = task.run_id
         WHERE task.child_thread_id = ${childThreadId} AND task.origin = 'app_owned'
           AND (json_extract(task.payload_json, '$.result') IS NULL
@@ -572,7 +570,7 @@ export function makeDelegatedQueries(deps: {
   );
   const getNextTurnItemOrdinal = (threadId: ThreadId) =>
     sql<{ ordinal: number | null }>`SELECT MAX(ordinal) AS ordinal
-        FROM orchestration_v2_projection_turn_items WHERE thread_id = ${threadId}`.pipe(
+        FROM exodus_timeline_items WHERE thread_id = ${threadId}`.pipe(
       Effect.map((rows) => (rows[0]?.ordinal ?? 0) + 1),
       Effect.mapError(controlReadError(threadId)),
     );
@@ -585,7 +583,7 @@ export function makeDelegatedQueries(deps: {
     readonly itemId: TurnItemId;
   }) =>
     sql<{ payload_json: string }>`SELECT payload_json
-        FROM orchestration_v2_projection_turn_items
+        FROM exodus_timeline_items
         WHERE turn_item_id = ${itemId} AND thread_id = ${threadId}`.pipe(
       Effect.flatMap((rows) =>
         rows[0] === undefined ? Effect.succeed(null) : decodeTurnItemPayload(rows[0].payload_json),

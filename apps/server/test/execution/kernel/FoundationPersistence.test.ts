@@ -574,11 +574,9 @@ it.effect(
       const statements = { nodeReads: 0, threadTouches: 0, highWaterWrites: 0 };
       const observe: Statement.Transformer = (statement) => {
         const text = statement.compile()[0];
-        if (
-          text.includes("SELECT payload_json FROM orchestration_v2_projection_nodes WHERE node_id")
-        )
+        if (text.includes("SELECT payload_json FROM exodus_execution_nodes WHERE node_id"))
           statements.nodeReads++;
-        if (text.includes("UPDATE orchestration_v2_projection_threads")) statements.threadTouches++;
+        if (text.includes("UPDATE exodus_threads")) statements.threadTouches++;
         if (text.includes("UPDATE exodus_event_progress SET schema_version"))
           statements.highWaterWrites++;
         return Effect.succeed(statement);
@@ -2419,8 +2417,8 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       assert.equal((yield* maintenance.verify).valid, true);
 
       yield* sql`
-        UPDATE orchestration_v2_projection_turn_items
-        SET payload_json = '{}'
+        UPDATE exodus_timeline_items
+        SET payload_json = json_remove(payload_json, '$.threadId')
         WHERE turn_item_id = ${items[75]!.id}
       `;
       const broken = yield* maintenance.verify;
@@ -2628,7 +2626,7 @@ it.effect("routes projection node lookups to the reader connection", () =>
       const spans: Array<Tracer.Span> = [];
       const observe: Statement.Transformer = (statement, _sql, _fiber, span) => {
         const [query] = statement.compile();
-        if (/orchestration_v2_projection_nodes WHERE node_id/.test(query)) {
+        if (/exodus_execution_nodes WHERE node_id/.test(query)) {
           spans.push(span);
         }
         return Effect.succeed(statement);

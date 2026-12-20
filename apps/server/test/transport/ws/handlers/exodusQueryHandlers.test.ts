@@ -711,12 +711,17 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
     const runId = RunId.make("run-rpc-usage");
     const piMain = ProviderInstanceId.make("pi-main");
     yield* sql`
-        INSERT INTO orchestration_v2_projection_threads (
-          thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
-          interaction_mode, created_at, updated_at, payload_json
-        ) VALUES (
-          ${threadId}, ${projectA}, 'Usage', 'pi', ${piMain}, 'full-access', 'default',
-          ${now}, ${now}, '{}'
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          ${threadId}, json_object(
+            'id', ${threadId},
+            'projectId', ${projectA},
+            'title', 'Usage',
+            'providerInstanceId', ${piMain},
+            'runtimeMode', 'full-access',
+            'interactionMode', 'default',
+            'createdAt', ${now},
+            'updatedAt', ${now}
+          )
         )
       `;
     yield* sql`

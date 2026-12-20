@@ -120,9 +120,8 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         ["deleted-project-thread", "project-deleted", "completed", "{}", "2026-08-05"],
       ] as const;
       for (const [threadId, projectId, runStatus, payload, updatedAt] of threads) {
-        yield* sql`INSERT INTO orchestration_v2_projection_threads
-          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
-          VALUES (${threadId}, ${projectId}, ${threadId}, 'codex', 'full-access', 'default', '2026-08-01', ${updatedAt}, ${payload})`;
+        yield* sql`INSERT INTO exodus_threads (thread_id, payload_json)
+          VALUES (${threadId}, json_set(${payload}, '$.id', ${threadId}, '$.projectId', ${projectId}, '$.title', ${threadId}, '$.interactionMode', 'default', '$.createdAt', '2026-08-01', '$.updatedAt', ${updatedAt}))`;
         yield* sql`INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
           VALUES (${`runtime-${threadId}`}, ${JSON.stringify({ id: `runtime-${threadId}`, appThreadId: threadId, driver: "codex", providerInstanceId: "codex", status: "idle", updatedAt })})`;
         yield* sql`INSERT INTO exodus_runs
@@ -261,7 +260,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const threads = yield* sql<{ thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads ORDER BY thread_id`;
+            SELECT thread_id FROM exodus_threads ORDER BY thread_id`;
           const events = yield* sql<{ stream_id: string }>`
             SELECT stream_id FROM exodus_domain_events ORDER BY stream_id`;
           const runtimeThreads = yield* sql<{
@@ -273,7 +272,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
             SELECT
               json_extract(payload_json, '$.pullRequests[0].url') AS url,
               json_extract(payload_json, '$.pullRequests[0].watch') AS watch
-            FROM orchestration_v2_projection_threads WHERE thread_id = 'stopped-thread'`;
+            FROM exodus_threads WHERE thread_id = 'stopped-thread'`;
           const [project] = yield* sql<{ scripts_json: string }>`
             SELECT scripts_json FROM exodus_projects WHERE project_id = 'project-kept'`;
           const [leftovers] = yield* sql<{
@@ -390,7 +389,7 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           return yield* sql<{ thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads`;
+            SELECT thread_id FROM exodus_threads`;
         }),
       );
       assert.deepStrictEqual(

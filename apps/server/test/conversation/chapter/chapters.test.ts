@@ -73,6 +73,7 @@ function seedNativeTurnItem(
     threadId: input.threadId,
     runId: input.runId,
     nodeId: null,
+    providerThreadId: "pi-thr-1",
     parentItemId: null,
     type: itemType,
     status: "completed",
@@ -95,13 +96,8 @@ function seedNativeTurnItem(
       )
     `;
     yield* sql`
-      INSERT INTO orchestration_v2_projection_turn_items (
-        turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-        parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
-      ) VALUES (
-        ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr-1', NULL,
-        NULL, ${input.ordinal}, ${itemType}, 'completed', ${input.timestamp}, ${payload}, 0
-      )
+      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+      VALUES (${input.turnItemId}, ${input.threadId}, ${payload})
     `;
   });
 }

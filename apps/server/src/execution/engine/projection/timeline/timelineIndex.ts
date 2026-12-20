@@ -236,10 +236,10 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
           CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
           CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
           CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id
-        FROM orchestration_v2_projection_turn_items AS item
+        FROM exodus_timeline_items AS item
         ${
           includeAttempts
-            ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
+            ? sql`LEFT JOIN exodus_execution_nodes AS node ON node.node_id = item.node_id
         LEFT JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = (
           SELECT attempt_id FROM exodus_run_attempts
           WHERE run_id = item.run_id AND root_node_id = COALESCE(node.root_node_id, item.node_id)
@@ -368,11 +368,11 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
         CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
         CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
         CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id
-      FROM orchestration_v2_projection_turn_items AS item
+      FROM exodus_timeline_items AS item
       LEFT JOIN exodus_runs AS run ON run.run_id = item.run_id
       ${
         includePersistentOutput
-          ? sql`LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = item.node_id
+          ? sql`LEFT JOIN exodus_execution_nodes AS node ON node.node_id = item.node_id
       LEFT JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = (
         SELECT attempt_id FROM exodus_run_attempts
         WHERE run_id = item.run_id AND root_node_id = COALESCE(node.root_node_id, item.node_id)
@@ -563,8 +563,8 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
         run.requested_at,
         item.updated_at
       ) AS raw_timestamp
-    FROM orchestration_v2_projection_turn_items AS item
-    LEFT JOIN orchestration_v2_projection_threads AS thread
+    FROM exodus_timeline_items AS item
+    LEFT JOIN exodus_threads AS thread
       ON thread.thread_id = item.thread_id
     LEFT JOIN exodus_messages AS msg
       ON item.type IN ('user_message', 'assistant_message')

@@ -99,7 +99,7 @@ const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
     FROM exodus_execution_bindings binding
     LEFT JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
     LEFT JOIN exodus_conversations conversation ON conversation.conversation_id = binding.conversation_id
-    LEFT JOIN orchestration_v2_projection_threads thread ON thread.thread_id = binding.thread_id
+    LEFT JOIN exodus_threads thread ON thread.thread_id = binding.thread_id
     WHERE binding.thread_id = ${threadId}
   `;
   return binding;

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { engineTable1Ddl } from "./v010/engine/engineTable1.ts";
+import { executionTimelineDdl } from "./v010/product/executionTimeline.ts";
 import { workspaceTable1Ddl } from "./v010/workspace/workspaceTable1.ts";
 import { workspaceTable2Ddl } from "./v010/workspace/workspaceTable2.ts";
 import { exodusTable1Ddl } from "./v010/product/exodusTable1.ts";
@@ -9,8 +9,6 @@ import { exodusTable3Ddl } from "./v010/product/exodusTable3.ts";
 import { exodusTable4Ddl } from "./v010/product/exodusTable4.ts";
 import { exodusTable5Ddl } from "./v010/product/exodusTable5.ts";
 import { exodusTable6Ddl } from "./v010/product/exodusTable6.ts";
-import { engineIndex1Ddl } from "./v010/engine/engineIndex1.ts";
-import { engineIndex2Ddl } from "./v010/engine/engineIndex2.ts";
 import { workspaceIndex1Ddl } from "./v010/workspace/workspaceIndex1.ts";
 import { exodusIndex1Ddl } from "./v010/product/exodusIndex1.ts";
 import { exodusIndex2Ddl, exodusTable7Ddl } from "./v010/product/exodusTable7.ts";
@@ -21,7 +19,7 @@ import { exodusTrigger3Ddl } from "./v010/product/exodusTrigger3.ts";
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   for (const group of [
-    engineTable1Ddl,
+    executionTimelineDdl,
     workspaceTable1Ddl,
     workspaceTable2Ddl,
     exodusTable1Ddl,
@@ -31,8 +29,6 @@ export default Effect.gen(function* () {
     exodusTable5Ddl,
     exodusTable6Ddl,
     exodusTable7Ddl,
-    engineIndex1Ddl,
-    engineIndex2Ddl,
     workspaceIndex1Ddl,
     exodusIndex1Ddl,
     exodusIndex2Ddl,

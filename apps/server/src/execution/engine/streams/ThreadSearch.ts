@@ -213,7 +213,7 @@ export const messageHitsQuery = (
 ) => sql`
     WITH eligible AS MATERIALIZED (
       SELECT threads.thread_id, threads.project_id
-      FROM orchestration_v2_projection_threads AS threads
+      FROM exodus_threads AS threads
       INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
@@ -279,7 +279,7 @@ export const messageHitsQuery = (
             OR (
               runs.status = 'cancelled'
               AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_turn_items AS items
+                SELECT 1 FROM exodus_timeline_items AS items
                 -- Match the partial message index. Unary + removes the outer TEXT
                 -- affinity so SQLite can seek the JSON expression; message IDs are strings.
                 WHERE items.thread_id = messages.thread_id
@@ -396,7 +396,7 @@ export const make = Effect.gen(function* () {
         threads.thread_id AS "threadId",
         json_extract(threads.payload_json, '$.opens') AS opens,
         ${latestUserMessageAt(sql)} AS "latestUserMessageAt"
-      FROM orchestration_v2_projection_threads AS threads
+      FROM exodus_threads AS threads
       WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
     `,
   });
@@ -409,7 +409,7 @@ export const make = Effect.gen(function* () {
         threads.payload_json AS thread,
         projects.title AS "projectTitle",
         ${latestUserMessageAt(sql)} AS "latestUserMessageAt"
-      FROM orchestration_v2_projection_threads AS threads
+      FROM exodus_threads AS threads
       INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
@@ -440,7 +440,7 @@ export const make = Effect.gen(function* () {
         json_extract(threads.payload_json, '$.createdAt') AS "createdAt",
         projects.title AS "projectTitle",
         ${latestUserMessageAt(sql)} AS "latestUserMessageAt"
-      FROM orchestration_v2_projection_threads AS threads
+      FROM exodus_threads AS threads
       INNER JOIN exodus_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
@@ -465,7 +465,7 @@ export const make = Effect.gen(function* () {
     Result: Schema.Struct({ id: ThreadId }),
     execute: ({ before, threadIds, projectIds }) => sql`
       SELECT threads.thread_id AS id
-      FROM orchestration_v2_projection_threads AS threads
+      FROM exodus_threads AS threads
       WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
         AND threads.deleted_at IS NULL
         AND threads.archived_at IS NULL

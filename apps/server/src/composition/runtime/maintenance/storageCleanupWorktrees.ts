@@ -185,7 +185,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     const { worktreePathReason, inspectCheckout } = checkoutInspect(roots, cleanupFailureReason);
     const deletedRows = yield* sql<{ payload_json: string; workspaceRoot: string }>`
           SELECT t.payload_json, p.workspace_root AS "workspaceRoot"
-          FROM orchestration_v2_projection_threads t
+          FROM exodus_threads t
           JOIN exodus_projects p ON p.project_id = t.project_id
           WHERE t.deleted_at IS NOT NULL
         `.pipe(NodeSqliteClient.readOnly);

@@ -32,7 +32,7 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
       AND original.binding_id = binding.binding_id AND original.run_id IS NOT NULL
     JOIN workflow_runs AS run ON run.run_id = work.workflow_run_id
     JOIN workflow_steps AS step ON step.run_id = run.run_id
-    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = binding.thread_id
+    JOIN exodus_threads AS thread ON thread.thread_id = binding.thread_id
     WHERE binding.thread_id = ${input.threadId} AND binding.bot_id = ${input.botId}
       AND binding.kind = 'ephemeral_worker' AND binding.status = 'valid'
       AND work.origin_initiator_kind = 'workflow_step'

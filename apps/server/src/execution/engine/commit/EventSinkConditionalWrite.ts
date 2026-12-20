@@ -118,10 +118,10 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
           const { requestId, resultId } = writeInput.unlessInterruptRequested;
           const pending = yield* input.sql<{ readonly pending: number }>`
                 SELECT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_turn_items
+                  SELECT 1 FROM exodus_timeline_items
                   WHERE thread_id = ${writeInput.threadId} AND turn_item_id = ${requestId}
                 ) AND NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_turn_items
+                  SELECT 1 FROM exodus_timeline_items
                   WHERE thread_id = ${writeInput.threadId} AND turn_item_id = ${resultId}
                 ) AS pending
               `;
@@ -218,7 +218,7 @@ const writeIfTurnItemUnchangedEffect = <NE, GE, AE, CE>(
       input,
       input.sql<{ readonly payload_json: string }>`
           SELECT payload_json
-          FROM orchestration_v2_projection_turn_items
+          FROM exodus_timeline_items
           WHERE turn_item_id = ${writeInput.expected.id}
           LIMIT 1
         `,
@@ -243,7 +243,7 @@ const writeIfSubagentUnchangedEffect = <NE, GE, AE, CE>(
       input,
       input.sql<{ readonly payload_json: string }>`
           SELECT payload_json
-          FROM orchestration_v2_projection_subagents
+          FROM exodus_runtime_subagents
           WHERE subagent_id = ${writeInput.expected.id}
           LIMIT 1
         `,

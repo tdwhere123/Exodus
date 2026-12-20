@@ -98,13 +98,13 @@ export function makeCanonicalProjection(deps: {
       SELECT item.payload_json, tail.turn_item_id AS work_last_id,
         deferred.last_ordinal AS work_last_ordinal, deferred.item_count AS work_item_count
       FROM retained
-      CROSS JOIN orchestration_v2_projection_turn_items AS item
+      CROSS JOIN exodus_timeline_items AS item
         ON item.rowid = retained.item_rowid
       LEFT JOIN deferred_work deferred ON deferred.run_id = item.run_id
         AND deferred.first_ordinal = item.ordinal
-      LEFT JOIN orchestration_v2_projection_turn_items tail
+      LEFT JOIN exodus_timeline_items tail
         ON tail.turn_item_id = (
-          SELECT turn_item_id FROM orchestration_v2_projection_turn_items
+          SELECT turn_item_id FROM exodus_timeline_items
           WHERE thread_id = item.thread_id AND ordinal = deferred.last_ordinal
           ORDER BY turn_item_id DESC LIMIT 1
         )
@@ -136,7 +136,7 @@ export function makeCanonicalProjection(deps: {
               WITH RECURSIVE retained(node_id) AS (
                 SELECT value FROM json_each(${cohortJson("nodeId")})
                 UNION
-                SELECT node_id FROM orchestration_v2_projection_nodes AS live
+                SELECT node_id FROM exodus_execution_nodes AS live
                   ${LIVE_NODES_INDEX}
                 WHERE thread_id = ${threadId} AND status IN ('pending','starting','running','waiting')
                   AND NOT ${todoListOfSettledRun(sql`live`)}
@@ -156,13 +156,13 @@ export function makeCanonicalProjection(deps: {
                 SELECT node_id FROM exodus_runtime_interactions
                 WHERE thread_id = ${threadId} AND status IN ('pending','waiting')
                 UNION
-                SELECT parent_node_id FROM orchestration_v2_projection_subagents
+                SELECT parent_node_id FROM exodus_runtime_subagents
                 WHERE thread_id = ${threadId} AND status IN ('pending','starting','running','waiting')
                 UNION
                 SELECT node_id FROM exodus_runtime_turns
                 WHERE thread_id = ${threadId} AND status IN ('starting','running','waiting')
                 UNION
-                SELECT parent.parent_node_id FROM orchestration_v2_projection_nodes AS parent
+                SELECT parent.parent_node_id FROM exodus_execution_nodes AS parent
                 INNER JOIN retained ON parent.node_id = retained.node_id
                 WHERE parent.thread_id = ${threadId} AND parent.parent_node_id IS NOT NULL
               )
@@ -170,7 +170,7 @@ export function makeCanonicalProjection(deps: {
               -- SQLite's temporary sort. The node read restores this order by key.
               SELECT retained.node_id
               FROM retained
-              LEFT JOIN orchestration_v2_projection_nodes AS node
+              LEFT JOIN exodus_execution_nodes AS node
                 ON node.node_id = retained.node_id AND node.thread_id = ${threadId}
               WHERE retained.node_id IS NOT NULL
               ORDER BY COALESCE(node.started_at, ''), retained.node_id ASC
@@ -231,7 +231,7 @@ export function makeCanonicalProjection(deps: {
             -- primary key instead of scanning every historical node in the thread.
             SELECT node.payload_json, retained.key AS position
             FROM json_each(${cohorts.nodeIds}) AS retained
-            CROSS JOIN orchestration_v2_projection_nodes AS node
+            CROSS JOIN exodus_execution_nodes AS node
               ON node.node_id = retained.value
             WHERE node.thread_id = ${threadId}
           `.pipe(
@@ -240,7 +240,7 @@ export function makeCanonicalProjection(deps: {
       fields !== undefined && !fields.includes("subagents")
         ? Effect.succeed([])
         : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_subagents
+            SELECT payload_json FROM exodus_runtime_subagents
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','starting','running','waiting')
                 OR run_id IN (SELECT value FROM json_each(${cohorts.runIds}))
@@ -412,7 +412,7 @@ export function makeCanonicalProjection(deps: {
       // any, even the IN order, silently drops the index. ProjectionStore.test.ts asserts the plan.
       const rows = yield* sql<{ message_id: string; ordinal: number }>`
         SELECT json_extract(payload_json, '$.messageId') AS message_id, MIN(ordinal) AS ordinal
-        FROM orchestration_v2_projection_turn_items
+        FROM exodus_timeline_items
         WHERE thread_id = ${threadId} AND type IN ('user_message', 'assistant_message')
           AND json_valid(payload_json)
           ${loadedMessageIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.messageId') IN (SELECT value FROM json_each(${encodeIdList(loadedMessageIds)}))`}
@@ -432,7 +432,7 @@ export function makeCanonicalProjection(deps: {
     ) {
       const threadRows = yield* sql<PayloadRow>`
         SELECT payload_json
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE thread_id = ${threadId}
         LIMIT 1
       `;

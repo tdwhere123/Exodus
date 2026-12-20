@@ -2162,7 +2162,7 @@ layer("ProviderEventIngestorV2", (it) => {
         SELECT
           (SELECT SUM(LENGTH(payload_json)) FROM exodus_domain_events
             WHERE stream_id = ${threadEvent.threadId} AND event_type = 'turn-item.updated') AS events,
-          (SELECT SUM(LENGTH(payload_json)) FROM orchestration_v2_projection_turn_items
+          (SELECT SUM(LENGTH(payload_json)) FROM exodus_timeline_items
             WHERE thread_id = ${threadEvent.threadId}) AS projection
       `;
       const projectedLarge = yield* projectionStore.getTurnItem({

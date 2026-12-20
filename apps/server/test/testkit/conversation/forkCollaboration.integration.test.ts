@@ -44,7 +44,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
-import * as Result from "effect/Result";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -865,7 +864,7 @@ it.live(
           .result;
         yield* run2Gate.reached;
         const threadsBeforePlanFail = (yield* sql<{ readonly threadId: ThreadId }>`
-            SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
+            SELECT thread_id AS threadId FROM exodus_threads
           `).length;
         const requestsBeforePlanFail = pi.endpoint.requestCount;
         const invalidCut = {
@@ -901,7 +900,7 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(requestsBeforePlanFail);
         expect(
           (yield* sql<{ readonly threadId: ThreadId }>`
-              SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
+              SELECT thread_id AS threadId FROM exodus_threads
             `).length,
         ).toBe(threadsBeforePlanFail);
 
@@ -945,23 +944,13 @@ it.live(
           Stream.tap((item) =>
             item.kind === "synchronized" ? Deferred.succeed(synchronized, undefined) : Effect.void,
           ),
-          Stream.filterMap((item) => {
-            if (item.kind !== "delta") return Result.failVoid;
-            const change = item.delta.event.change;
-            if (change.kind !== "upsert") return Result.failVoid;
-            const { entity } = change;
-            return (entity.entity === "fork" &&
-              entity.value.forkConversationId === activeFork.fork.forkConversationId) ||
-              (entity.entity === "binding" &&
-                entity.value.bindingId === activeFork.binding.bindingId)
-              ? Result.succeed(entity)
-              : Result.failVoid;
-          }),
-          Stream.take(2),
+          Stream.filter((item) => item.kind === "snapshot_required"),
+          Stream.take(1),
           Stream.runCollect,
           Effect.forkScoped,
         );
         yield* Deferred.await(synchronized);
+        const beforeFailure = yield* eventStore.latestExodusSequence;
         const requestsBeforeRuntimeFail = pi.endpoint.requestCount;
         const forkSendReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-runtime-fail-send"),
@@ -1002,7 +991,49 @@ it.live(
           },
         ]);
         yield* PubSub.take(notifications.commits).pipe(Effect.timeout("5 seconds"));
+        // The binding change invalidates queue visibility. Subscribers must
+        // resnapshot before they can consume any later changes.
         expect(yield* Fiber.join(subscriber).pipe(Effect.timeout("5 seconds"))).toEqual([
+          { kind: "snapshot_required", reason: "gap" },
+        ]);
+        const pages = yield* subscribe({ after: null }).pipe(
+          Stream.takeUntil((item) => item.kind === "snapshot" && item.last),
+          Stream.runCollect,
+          Effect.timeout("5 seconds"),
+        );
+        const snapshots = pages.flatMap((item) =>
+          item.kind === "snapshot" ? [item.snapshot] : [],
+        );
+        expect(snapshots.flatMap((page) => page.bindings)).toContainEqual(
+          expect.objectContaining({
+            bindingId: activeFork.binding.bindingId,
+            status: "invalidated",
+            invalidationReason: "native_fork_failed",
+          }),
+        );
+        expect(snapshots.flatMap((page) => page.forks ?? [])).toContainEqual(
+          expect.objectContaining({
+            forkConversationId: activeFork.fork.forkConversationId,
+            status: "failed",
+          }),
+        );
+        const failureEvents = yield* eventStore.readExodusEventsPage({
+          afterSequence: beforeFailure,
+          throughSequence: yield* eventStore.latestExodusSequence,
+          limit: 20,
+        });
+        expect(
+          failureEvents.flatMap(({ event: { change } }) => {
+            if (change.kind !== "upsert") return [];
+            const { entity } = change;
+            return (entity.entity === "fork" &&
+              entity.value.forkConversationId === activeFork.fork.forkConversationId) ||
+              (entity.entity === "binding" &&
+                entity.value.bindingId === activeFork.binding.bindingId)
+              ? [entity]
+              : [];
+          }),
+        ).toEqual([
           expect.objectContaining({
             entity: "binding",
             value: expect.objectContaining({

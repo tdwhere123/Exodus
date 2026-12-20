@@ -1012,7 +1012,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                   ) VALUES (7, 'pr-discovery', 'thread', ${thread.id}, 1, 'thread.created',
                     '2026-09-20T00:00:00.000Z', 'system', '{}', '{}', 2)`;
                 for (const table of [
-                  "orchestration_v2_projection_turn_items",
+                  "exodus_timeline_items",
                   "exodus_messages",
                   "exodus_runtime_threads",
                   "exodus_runs",

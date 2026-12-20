@@ -267,30 +267,28 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
     const sql = Context.get(services, SqlClient.SqlClient);
     const commandItemId = items.find((item) => item.type === "command_execution")!.id;
     const setCommandPayload = (payload: Statement.Fragment) => sql`
-      UPDATE orchestration_v2_projection_turn_items SET payload_json = ${payload}
+      UPDATE exodus_timeline_items SET payload_json = ${payload}
       WHERE turn_item_id = ${commandItemId}
     `;
     const fill = (bytes: number) => sql`printf('%.*c', ${bytes}, 'x')`;
-    // Stored bytes the export drops do not count, and neither does a row SQLite cannot parse:
-    // only what the export keeps can reject it.
+    // Stored bytes the export drops do not count toward its size.
     yield* setCommandPayload(sql`json_set(
       payload_json, '$.output', 'x',
       '$.droppedLegacyField', ${fill(PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1)}
     )`);
     expect((yield* read(thread.id)).status).toBe(200);
     const deepField = sql`'"droppedDeepField":' || printf('%.*c', 1001, '[') || printf('%.*c', 1001, ']') || ','`;
-    yield* setCommandPayload(
-      sql`replace(payload_json, '"droppedLegacyField":', ${deepField} || '"droppedLegacyField":')`,
+    // SQLite must be able to extract the generated columns before accepting a write.
+    yield* Effect.flip(
+      setCommandPayload(
+        sql`replace(payload_json, '"droppedLegacyField":', ${deepField} || '"droppedLegacyField":')`,
+      ),
     );
     expect((yield* read(thread.id)).status).toBe(200);
     // Tool output over the limit rejects the export, here as the content array a dynamic tool
     // stores. Its only read is the size.
-    yield* sql`
-      UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool'
-      WHERE turn_item_id = ${commandItemId}
-    `;
     yield* setCommandPayload(sql`json_set(
-      replace(payload_json, ${deepField}, ''), '$.type', 'dynamic_tool', '$.toolName', NULL,
+      payload_json, '$.type', 'dynamic_tool', '$.toolName', NULL,
       '$.output',
       json_array(json_object('type', 'text', 'text', ${fill(PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1)}))
     )`);
@@ -317,10 +315,6 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
         },
       ],
     });
-    yield* sql`
-      UPDATE orchestration_v2_projection_turn_items SET run_id = ${rolledBackRun.id}
-      WHERE turn_item_id = ${commandItemId}
-    `;
     yield* setCommandPayload(sql`json_set(payload_json, '$.runId', ${rolledBackRun.id})`);
     const withoutRolledBackRun = yield* read(thread.id);
     expect(withoutRolledBackRun.status).toBe(200);

@@ -366,7 +366,7 @@ it.live(
         const [delivery] = yield* sql<{ threadId: ThreadId; runId: RunId }>`
         SELECT native_thread_id AS threadId, native_run_id AS runId FROM exodus_recipient_deliveries
         WHERE recipient_bot_id = ${cedar}`;
-        yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+        yield* sql`UPDATE exodus_threads SET payload_json =
         json_set(payload_json, '$.queuePause', json_object('version', 1, 'hold', json_object(
           'reason', 'user_stop', 'runId', ${delivery!.runId}, 'interruptCommandId', 'stop-room-run',
           'steerClear', json_object('status', 'reconciled', 'messageIds', json_array()))))

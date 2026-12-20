@@ -98,7 +98,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // Seed the resume cursor from the cached snapshot so a warm cache can catch up
   // via `afterSequence` instead of re-downloading the full thread body.
   const initialSequence =
-    retained?.sequence ??
+    retained?.state.sequence ??
     Option.match(cached, { onNone: () => 0, onSome: (snapshot) => snapshot.snapshotSequence });
   const initialState: EnvironmentThreadState = retained
     ? cachedThreadState(retained.state)
@@ -115,10 +115,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const state = yield* SubscriptionRef.make(initialState);
   const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
   const acceptsBoundedSocketSnapshots = yield* Ref.make(canLoadHistory);
-  const lastSequence = yield* SubscriptionRef.make(initialSequence);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
-    sequence: initialSequence,
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
   };
@@ -130,7 +128,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const announceRequests = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
   const remember = Effect.gen(function* () {
     const current = yield* SubscriptionRef.get(state);
-    const sequence = yield* SubscriptionRef.get(lastSequence);
+    const sequence = current.sequence;
     // Only a synchronized projection from the scope that owns the thread is
     // authoritative: a cached one can predate a request the user already has
     // drafts for, and a superseded scope can lag its successor.
@@ -140,7 +138,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       announceRequests(current.data.value.runtimeRequests);
     committed = {
       state: current,
-      sequence,
       acceptsBoundedSnapshots: yield* Ref.get(acceptsBoundedSocketSnapshots),
       persisted:
         committed.persisted &&
@@ -203,14 +200,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   yield* Effect.addFinalizer(() =>
     Effect.suspend(() => {
-      const { state: current, sequence: snapshotSequence } = committed;
+      const { state: current } = committed;
       return Option.match(current.data, {
         onNone: () => Effect.void,
         onSome: (projection) =>
           !current.history.expanded
             ? persist(
                 snapshotToPersist(
-                  snapshotSequence,
+                  current.sequence,
                   projection,
                   current.history,
                   committed.acceptsBoundedSnapshots === true,
@@ -273,10 +270,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     options?: {
       readonly resetHistory?: boolean;
       readonly history?: ThreadHistoryMeta;
+      readonly sequence?: number;
     },
   ) {
     const waiting = yield* Ref.get(awaitingCompletion);
-    const sequence = yield* SubscriptionRef.get(lastSequence);
     // Atomic with concurrent history meta updates: never get-then-set the whole
     // state when only the projection changes. Bounded installs pass history so
     // projection + cursor persist together in one enqueue.
@@ -297,17 +294,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             : ("live" as const),
         error: previous.error,
         history,
-        sequence,
+        sequence: options?.sequence ?? previous.sequence,
       };
     });
     // Active projections can update many times per second and retain large tool
     // payloads. Persist once the run settles so cache encoding stays off the
     // streaming path. Progressive meta rides along when the window is incomplete.
     if (shouldPersistThread(thread, next.history)) {
-      const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
       yield* queuePersist(
         snapshotToPersist(
-          snapshotSequence,
+          next.sequence,
           thread,
           next.history,
           yield* Ref.get(acceptsBoundedSocketSnapshots),
@@ -335,13 +331,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
-    yield* SubscriptionRef.set(state, {
+    yield* SubscriptionRef.update(state, (current) => ({
       data: Option.none(),
-      status: "deleted",
+      status: "deleted" as const,
       error: Option.none(),
       history: EMPTY_THREAD_HISTORY_META,
-      sequence: yield* SubscriptionRef.get(lastSequence),
-    });
+      sequence: current.sequence,
+    }));
     yield* remember;
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
     yield* cache.removeThread(environmentId, threadId).pipe(
@@ -368,7 +364,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // Replayed catch-up events may predate a backward host clock correction.
     live: boolean,
   ) {
-    const appliedSequence = yield* SubscriptionRef.get(lastSequence);
+    const appliedSequence = (yield* SubscriptionRef.get(state)).sequence;
     let sequence = appliedSequence;
     const fresh: EventItem[] = [];
     for (const item of items) {
@@ -388,8 +384,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       );
     }
     if (sequence === appliedSequence) return;
-    yield* SubscriptionRef.set(lastSequence, sequence);
-    if (fresh.length === 0) return;
 
     if (live) {
       const receivedAtMs = yield* Clock.currentTimeMillis;
@@ -475,8 +469,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           if (applied._tag !== "noop") result = applied;
           if (applied._tag === "delete") break;
         }
-        // A batch that changed nothing keeps its state object, so readers do not re-render.
-        return [result, result._tag === "noop" ? current : { ...current, sequence }];
+        // Even an unknown or filtered event advances replay. Commit its cursor with
+        // the data so reconnect, command acknowledgements and cache share one owner.
+        return [result, { ...current, sequence }];
       },
     );
 
@@ -485,10 +480,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return;
     }
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
-      const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
       yield* queuePersist(
         snapshotToPersist(
-          snapshotSequence,
+          sequence,
           result.projection,
           result.history,
           yield* Ref.get(acceptsBoundedSocketSnapshots),
@@ -516,7 +510,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
     if (item.kind === "snapshot") {
       yield* Ref.set(forceSnapshot, false);
-      yield* SubscriptionRef.set(lastSequence, item.snapshotSequence);
       const hasProgressiveHistory =
         item.historyCursor !== undefined ||
         item.hasMoreHistory !== undefined ||
@@ -533,8 +526,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 expanded: false,
                 latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null,
               },
+              sequence: item.snapshotSequence,
             }
-          : { resetHistory: true },
+          : { resetHistory: true, sequence: item.snapshotSequence },
       );
       return;
     }
@@ -657,7 +651,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     supervisor,
     snapshotLoader,
     state,
-    lastSequence,
     awaitingCompletion,
     applyLock,
     canLoadHistory,

@@ -84,7 +84,7 @@ export function makeThreadListings(deps: {
     function* () {
       const rows = yield* sql<{ readonly thread_id: string }>`
         SELECT thread_id
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE deleted_at IS NULL
           AND archived_at IS NULL
           AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
@@ -96,7 +96,7 @@ export function makeThreadListings(deps: {
 
   const countThreads = Effect.fn("ProjectionStore.countThreads")(function* () {
     const rows = yield* sql<{ readonly count: number }>`
-        SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+        SELECT COUNT(*) AS count FROM exodus_threads WHERE deleted_at IS NULL
       `;
     return rows[0]?.count ?? 0;
   }, Effect.mapError(shellSnapshotReadError));
@@ -106,9 +106,7 @@ export function makeThreadListings(deps: {
   const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
     sql.literal(`CASE WHEN json_valid(t.payload_json) THEN ${read}(t.payload_json, '${path}') END`);
   // The planner otherwise scans the whole (thread_id, type, status) index for this list.
-  const PENDING_ITEMS_INDEX = sql.literal(
-    "INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx",
-  );
+  const PENDING_ITEMS_INDEX = sql.literal("INDEXED BY exodus_timeline_items_shell_pending_idx");
   const listActiveShellIndex = Effect.fn("ProjectionStore.listActiveShellIndex")(function* () {
     const rows = yield* sql<{
       readonly thread_id: string;
@@ -152,12 +150,12 @@ export function makeThreadListings(deps: {
             -- Same predicates as the shell's pending item and link reads, for their partial indexes.
             OR t.thread_id IN (
               SELECT item.thread_id
-              FROM orchestration_v2_projection_turn_items item ${PENDING_ITEMS_INDEX}
+              FROM exodus_timeline_items item ${PENDING_ITEMS_INDEX}
               WHERE item.type IN ('command_execution', 'dynamic_tool', 'subagent')
                 AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
             )
             OR t.thread_id IN (
-              SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
+              SELECT link_request.thread_id FROM exodus_timeline_items link_request
               WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
             )
             OR t.thread_id IN (
@@ -171,12 +169,12 @@ export function makeThreadListings(deps: {
           -- One list for the whole read, found through the child_thread_id index. A lookup per
           -- thread would parse the payload of every subagent row.
           t.thread_id IN (
-            SELECT subagent.thread_id FROM orchestration_v2_projection_subagents subagent
+            SELECT subagent.thread_id FROM exodus_runtime_subagents subagent
             WHERE subagent.origin = 'app_owned'
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
           ) AS has_remote_tasks
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
         ORDER BY t.updated_at ASC, t.thread_id ASC
@@ -234,7 +232,7 @@ export function makeThreadListings(deps: {
           json_extract(t.payload_json, '$.settledOverride') AS settled_override,
           json_extract(t.payload_json, '$.settledAt') AS settled_at,
           json_extract(t.payload_json, '$.snoozedUntil') AS snoozed_until
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL${projectId === undefined ? sql`` : sql` AND t.project_id = ${projectId}`}
       `;
@@ -275,7 +273,7 @@ export function makeThreadListings(deps: {
       readonly project_id: ProjectId;
     }>`
         SELECT thread_id, title, project_id
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
       `;
     return Object.fromEntries(
@@ -289,7 +287,7 @@ export function makeThreadListings(deps: {
     if (threadIds.length === 0) return {};
     const rows = yield* sql<{ readonly thread_id: ThreadId; readonly title: string }>`
         SELECT thread_id, title
-        FROM orchestration_v2_projection_threads
+        FROM exodus_threads
         WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
       `;
     return Object.fromEntries(rows.map((row) => [row.thread_id, row.title])) as Record<
@@ -307,7 +305,7 @@ export function makeThreadListings(deps: {
     const older = sql`
         SELECT t.thread_id, t.project_id,
           json_extract(t.payload_json, '$.settledAt') AS settled_at
-        FROM orchestration_v2_projection_threads t
+        FROM exodus_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'

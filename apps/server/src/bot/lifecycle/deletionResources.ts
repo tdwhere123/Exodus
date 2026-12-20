@@ -334,7 +334,7 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
 
   for (const { threadId } of yield* privateThreads(sql, job.botId)) {
     const [native] = yield* sql`
-        SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} AND deleted_at IS NULL
+        SELECT 1 FROM exodus_threads WHERE thread_id = ${threadId} AND deleted_at IS NULL
       `;
     if (native !== undefined) {
       const records = yield* projection.getThreadRecords(threadId, [

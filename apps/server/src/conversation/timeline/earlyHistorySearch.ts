@@ -377,7 +377,7 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
     const encodedItemIds = encodeIdList(scopedEntries.map((entry) => entry.turnItemId));
     const payloadRows = yield* sql<TurnPayloadRow>`
       SELECT turn_item_id, payload_json
-      FROM orchestration_v2_projection_turn_items
+      FROM exodus_timeline_items
       WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
     `;
     const payloadById = new Map<string, string>(

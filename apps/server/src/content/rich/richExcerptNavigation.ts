@@ -41,7 +41,7 @@ export const readRichExcerptNavigation = Effect.fn("RichContent.readExcerptNavig
       SELECT binding.conversation_id AS conversationId, binding.binding_id AS bindingId,
         item.turn_item_id AS turnItemId
       FROM exodus_execution_bindings binding
-      JOIN orchestration_v2_projection_turn_items item ON item.thread_id = binding.thread_id
+      JOIN exodus_timeline_items item ON item.thread_id = binding.thread_id
       WHERE binding.thread_id = ${locator.threadId}
         AND binding.kind IN ('bot_main', 'bot_fork')
         AND item.type IN ('user_message', 'assistant_message')
