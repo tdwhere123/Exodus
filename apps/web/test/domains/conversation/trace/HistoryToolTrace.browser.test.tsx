@@ -5,10 +5,7 @@ import {
   HistorySearchToolName,
   type BotHistoryEntry,
 } from "@exodus/contracts/conversation";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import { NonNegativeInt, PositiveInt, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
@@ -25,15 +22,12 @@ import {
 } from "../conversationWorkspace.test-fixtures";
 
 const detailReads = vi.hoisted(() => vi.fn());
-vi.mock(import("@exodus/client-runtime/transport/rpc"), async (load) => {
+vi.mock(import("@exodus/client-runtime/conversation/timeline"), async (load) => {
   const actual = await load();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   return {
     ...actual,
-    createEnvironmentRpcQueryAtomFamily: (runtime, options) =>
-      options.tag === ORCHESTRATION_V2_WS_METHODS.getTurnItem
-        ? (key) => Atom.make(() => AsyncResult.success(detailReads(key)))
-        : actual.createEnvironmentRpcQueryAtomFamily(runtime, options),
+    createTraceDetailQuery: () => (key) => Atom.make(() => AsyncResult.success(detailReads(key))),
   };
 });
 

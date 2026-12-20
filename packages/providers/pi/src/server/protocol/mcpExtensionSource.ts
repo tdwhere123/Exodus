@@ -439,7 +439,6 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     (allows("tool_search") && isRegisteredBridgeTool("tool_search", registeredBridgeSearch));
 
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const FALLBACK_DIRECT_TOOLS = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
   const FALLBACK_DEFERRED_TOOLS = new Set([
     "preview_snapshot",
     "preview_open",
@@ -457,7 +456,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const isDeclaredDirectTool = (name: string) =>
     bridgeOnly ? HOST_CONVERSATION_TOOLS.has(TOOL_PREFIX + name) : serverDirectTools !== undefined
       ? serverDirectTools.has(name)
-      : FALLBACK_DIRECT_TOOLS.has(name) || !FALLBACK_DEFERRED_TOOLS.has(name);
+      : !FALLBACK_DEFERRED_TOOLS.has(name);
 
   const toolExposureFor = (
     name: string,

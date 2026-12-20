@@ -28,6 +28,7 @@ import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessio
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
+import * as WorkerTaskQuery from "../../../src/work/item/workerTaskQuery.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
 import * as Preview from "../../../src/workspace/preview/session/Manager.ts";
 import * as ProjectCloneTracker from "../../../src/workspace/project/clone/ProjectCloneTracker.ts";
@@ -129,7 +130,9 @@ const makeLayerRuntime = (
                 ),
               ]
             : []),
-          ...(withTaskStatus ? [McpHttpServer.layerOrchestratorToolkit] : []),
+          ...(withTaskStatus
+            ? [McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(WorkerTaskQuery.layer))]
+            : []),
         ),
       ),
       ExecutionPermitHttp.layer,

@@ -445,7 +445,7 @@ describe("workStore SQLite persistence", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 
-  it.effect("commits cancellation for every unstarted Attempt", () =>
+  it.effect("cancels the unstarted retry and keeps the earlier unknown dispatch recoverable", () =>
     Effect.gen(function* () {
       const sql = yield* setupDatabase;
       const first = yield* sql.withTransaction(
@@ -478,14 +478,17 @@ describe("workStore SQLite persistence", () => {
           delegatedTaskId: null,
         }),
       );
-      yield* sql.withTransaction(
+      const cancellation = yield* sql.withTransaction(
         cancelWorkItemInTx({ workItemId, expectedVersion: second.workItem.version }),
       );
+      expect(cancellation.unstartedAttempts.map((attempt) => attempt.attemptId)).toEqual([
+        second.attempt.attemptId,
+      ]);
       const attempts = yield* listWorkAttemptsForItemInTx(workItemId);
       expect(
         attempts.map(({ phase, terminalOutcome, runId }) => ({ phase, terminalOutcome, runId })),
       ).toEqual([
-        { phase: "result_committed", terminalOutcome: "cancelled", runId: null },
+        { phase: "dispatch_unknown", terminalOutcome: null, runId: null },
         { phase: "result_committed", terminalOutcome: "cancelled", runId: null },
       ]);
     }).pipe(Effect.provide(sqlite)),
