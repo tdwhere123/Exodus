@@ -22,6 +22,7 @@ import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadTranscript,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   OrchestrationV2ThreadHistoryPage,
@@ -336,9 +337,9 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error>;
-  readonly getVisibleTurnItems: (
+  readonly getThreadTranscript: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection["visibleTurnItems"], ProjectionStoreV2Error>;
+  ) => Effect.Effect<OrchestrationV2ThreadTranscript, ProjectionStoreV2Error>;
   readonly getRuntimeRecoveryProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<ProjectionRuntimeRecoveryState, ProjectionStoreV2Error>;
@@ -584,7 +585,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         NodeSqliteClient.readOnly,
       ),
       getThreadProjection: readOnReader(threadSnapshots.getThreadProjection),
-      getVisibleTurnItems: readOnReader(threadSnapshots.getVisibleTurnItems),
+      getThreadTranscript: readOnReader(threadSnapshots.getThreadTranscript),
       getTurnStartContext: readOnReader(delegatedQueries.getTurnStartContext),
       getTurnStartHistory: readOnReader(delegatedQueries.getTurnStartHistory),
       getRuntimeRecoveryProjection: readOnReader(controlQueries.getRuntimeRecoveryProjection),

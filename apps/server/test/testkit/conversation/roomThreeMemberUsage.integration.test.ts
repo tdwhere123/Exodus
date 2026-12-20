@@ -65,6 +65,15 @@ it.live(
           author: { kind: "user" },
           publicationStatus: "committed",
         });
+        const citation = {
+          kind: "resource",
+          resourceKind: "source",
+          sourceRef: {
+            sourceId: recordedMessage!.sourceId,
+            revision: recordedMessage!.revision,
+          },
+          label: "@Birch and @Cedar",
+        } as const;
 
         const targets = [coordinator.botId, recipient.botId, other.botId, coordinator.botId];
         const instructions = [
@@ -83,7 +92,7 @@ it.live(
               text: instructions[index]!,
               // A direct reply keeps its source link, while the selected recipient
               // owns routing even when the previous author is another member.
-              mentions: index === 0 ? [] : [{ kind: "bot" as const, botId }],
+              mentions: index === 0 ? [citation] : [{ kind: "bot" as const, botId }],
               ...(priorReply === undefined ? {} : { replyToMessageId: priorReply.messageId }),
             },
           } as const;
@@ -102,6 +111,7 @@ it.live(
           const reply = timeline.at(-1)!;
           expect(humanMessage).toMatchObject({
             bodyText: instructions[index],
+            mentions: envelope.payload.mentions,
             replyToMessageId: priorReply?.messageId ?? null,
           });
           expect(reply).toMatchObject({

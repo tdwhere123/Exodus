@@ -41,14 +41,8 @@ export const makeThreadTranscriptQuery = Effect.gen(function* () {
     if (byteFloor > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
       return yield* new ThreadTranscriptTooLargeError({ threadId });
     }
-    const { projection } = yield* projections.getThreadSnapshot(threadId);
+    const transcript = yield* projections.getThreadTranscript(threadId);
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const transcript = {
-      threadId: projection.thread.id,
-      title: projection.thread.title,
-      updatedAt: projection.updatedAt,
-      items: projection.visibleTurnItems,
-    };
     let sizeBytes = Buffer.byteLength(
       threadTranscriptHeader(yield* environment.getEnvironmentId, transcript),
       "utf8",

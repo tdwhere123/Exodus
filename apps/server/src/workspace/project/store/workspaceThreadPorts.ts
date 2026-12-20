@@ -1,6 +1,6 @@
 import type {
   OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadTranscript,
   OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import type { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -25,9 +25,9 @@ export class WorkspaceThreadRecords extends Context.Service<
     readonly getThreadShell: (
       threadId: ThreadId,
     ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
-    readonly getVisibleTurnItems: (
+    readonly getThreadTranscript: (
       threadId: ThreadId,
-    ) => Effect.Effect<OrchestrationV2ThreadProjection["visibleTurnItems"], ThreadReadError>;
+    ) => Effect.Effect<OrchestrationV2ThreadTranscript, ThreadReadError>;
     readonly getShellSnapshot: (
       filter: ThreadFilter,
     ) => Effect.Effect<WorkspaceThreadSnapshot, ThreadReadError>;

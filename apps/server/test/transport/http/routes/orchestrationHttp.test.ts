@@ -17,7 +17,6 @@ import {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   OrchestrationV2ThreadTranscript,
-  type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import { expect, it } from "@effect/vitest";
@@ -396,17 +395,14 @@ it.effect(
       );
       const layerTest = Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getTranscriptByteFloor: () => Effect.succeed(0),
-        getThreadSnapshot: (threadId) =>
+        getThreadTranscript: (threadId) =>
           Queue.offer(started, threadId).pipe(
             Effect.andThen(Deferred.await(gates.get(threadId)!)),
             Effect.as({
-              schemaVersion: 1,
-              snapshotSequence: 1,
-              projection: {
-                thread: { id: threadId, title: threadId },
-                updatedAt: DateTime.makeUnsafe(0),
-                visibleTurnItems: [],
-              } as unknown as OrchestrationV2ThreadProjection,
+              threadId,
+              title: threadId,
+              updatedAt: DateTime.makeUnsafe(0),
+              items: [],
             }),
           ),
       });

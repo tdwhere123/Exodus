@@ -149,7 +149,7 @@ function layerProjectionStore(
       getThreadsWithPullRequests: () => Effect.die("unused getThreadsWithPullRequests"),
       getThreadWorktreePaths: () => Effect.die("unused getThreadWorktreePaths"),
       getThreadProjection: () => Effect.die("control effects must not load transcript"),
-      getVisibleTurnItems: () => Effect.die("control effects must not load history"),
+      getThreadTranscript: () => Effect.die("control effects must not load history"),
       getTurnStartContext: () => Effect.die("unused"),
       getTurnStartHistory: () => Effect.die("unused"),
       getRuntimeRecoveryProjection: () => Effect.die("unused getRuntimeRecoveryProjection"),

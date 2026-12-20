@@ -239,8 +239,15 @@ export function makeThreadSnapshotQueries(deps: {
       .pipe(Effect.mapError(snapshotReadError(threadId)));
 
   const getThreadProjection = (threadId: ThreadId) => readHistory(threadId, "full");
-  const getVisibleTurnItems = (threadId: ThreadId) =>
-    readHistory(threadId, "timeline").pipe(Effect.map(({ visibleTurnItems }) => visibleTurnItems));
+  const getThreadTranscript = (threadId: ThreadId) =>
+    readHistory(threadId, "timeline").pipe(
+      Effect.map(({ thread, updatedAt, visibleTurnItems }) => ({
+        threadId: thread.id,
+        title: thread.title,
+        updatedAt,
+        items: visibleTurnItems,
+      })),
+    );
 
   const getThreadRecords: ThreadRecordLookup = <K extends ProjectionRecordField>(
     threadId: ThreadId,
@@ -392,7 +399,7 @@ export function makeThreadSnapshotQueries(deps: {
 
   return {
     getThreadProjection,
-    getVisibleTurnItems,
+    getThreadTranscript,
     getThreadRecords,
     getThreadSnapshot,
     getThreadSnapshotWindow,

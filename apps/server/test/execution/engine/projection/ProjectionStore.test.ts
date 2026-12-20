@@ -357,10 +357,12 @@ it.effect("routes full projection reads to readers and retains uncommitted write
     yield* store.getAgentAwarenessSnapshot().pipe(trace);
     const projection = yield* store.getThreadProjection(threadId).pipe(trace);
     assert.equal(projection.thread.id, threadId);
-    assert.deepEqual(
-      yield* store.getVisibleTurnItems(threadId).pipe(trace),
-      projection.visibleTurnItems,
-    );
+    assert.deepEqual(yield* store.getThreadTranscript(threadId).pipe(trace), {
+      threadId,
+      title: projection.thread.title,
+      updatedAt: projection.updatedAt,
+      items: projection.visibleTurnItems,
+    });
     assert.deepEqual(
       projection.visibleTurnItems
         .filter((row) => row.visibility === "inherited")
