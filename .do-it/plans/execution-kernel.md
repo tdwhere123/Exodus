@@ -33,6 +33,10 @@
 
 ## 工作卡
 
+**K7 线程流（接续 `7467d1f0d`）。** 删除单次线程投影 RPC、输入契约、授权和追踪映射，收回两条例外并把 WS 处理函数上限从 321 行收紧到 293 行。移动端测量、行为验收、后台工作核验、桌面空闲基准使用协议 3 限窗订阅。客户端对外提供 `execution/thread-stream`，关联宿主和诊断脚本共用同一增量归并逻辑。尚无分页加载器的客户端仍需完整快照。
+
+运行 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 和 `pnpm check:structure` 通过。协议、关联线程和 WebSocket 测试 4 文件 60 项，限窗、订阅资源释放和基准脚本 3 文件 20 项通过。原生移动端、桌面整包及外部提供商未验。
+
 **实例选择（接续 `6d2249d48`）。** 该提交运行事件和启动回归 9 文件 275 项，真实 Pi 驱动、转向、许可和空闲压缩 4 文件 33 项通过。后续 K6 从生产删除测试注册路径、重复的元数据查询和备用 ID 分配器。切换模型从同一实例读取启用状态、延续身份和运行时。服务端类型与 `ProviderAdapterRegistry.test ProviderSwitchService.test SelectionRestart.integration ProviderSwitch.integration` 四文件 107 项通过。
 
 **运行时事件与启动（接续 `205353a0d`）。** 该提交对 `1673e014e` 的变更门禁通过 3 文件 78 项，应用构建通过 6 项。正式 Web 复验 `main`、`main-retry`、`main-stop`、`main-reconnect`、`worker-project`、`files` 全通过。随后补测复用非空线程的拒绝，修复前出现两个副本。现在准备阶段的拒绝释放本次附件，已提交消息不受影响。

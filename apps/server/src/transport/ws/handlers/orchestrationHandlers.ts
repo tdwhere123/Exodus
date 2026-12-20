@@ -42,11 +42,6 @@ import type { ThreadTitleWrites } from "../../../execution/engine/commands/title
 import type { ThreadLinkWrites } from "../../../execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
-import { projectThreadProjectionForWire } from "../../../execution/engine/history/WireProjection.ts";
-import {
-  buildBoundedThreadProjection,
-  THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-} from "../../../execution/engine/history/threadHistoryPaging.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as DocumentText from "../../../content/attachment/DocumentText.ts";
 import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";
@@ -243,33 +238,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
               message: "Failed to load older settled threads",
               cause,
             }),
-        ),
-      ),
-    [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-        Effect.andThen(
-          // Bound compatibility snapshots so pre-pagination clients cannot materialize unlimited transcripts.
-          projections
-            .getThreadSnapshotWindow(input.threadId, {
-              rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-            })
-            .pipe(
-              Effect.map(
-                (snapshot) =>
-                  buildBoundedThreadProjection({
-                    projection: projectThreadProjectionForWire(snapshot.projection),
-                    snapshotSequence: snapshot.snapshotSequence,
-                  }).projection,
-              ),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationV2GetThreadProjectionError({
-                    threadId: input.threadId,
-                    message: `Failed to load orchestration V2 thread ${input.threadId}`,
-                    cause,
-                  }),
-              ),
-            ),
         ),
       ),
     [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>

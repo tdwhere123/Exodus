@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Thread stream consumers
+
+Removed the single-read thread projection RPC. Diagnostics and render probes
+now follow the bounded subscription through the client's thread reducer.
+Desktop workload verification checks the exact message and thread on a live
+stream, then confirms the durable snapshot sequence before reading history.
+
 ### Runtime selection
 
 The instance registry supplies the enabled flag, continuation identity and

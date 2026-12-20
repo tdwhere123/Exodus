@@ -20,7 +20,7 @@ import {
   initialThreadStreamState,
   prependThreadHistory,
   type ThreadStreamState,
-} from "../../../execution/engine/projection/threadStream.ts";
+} from "../../../execution/threadStream.ts";
 
 /** A thread on a linked environment, read through the environment that holds the link. */
 export interface LinkedThreadTarget {

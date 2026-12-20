@@ -49,15 +49,6 @@ const WsOrchestrationV2GetOlderSettledThreadsRpc = Rpc.make(
   },
 );
 
-const WsOrchestrationV2GetThreadProjectionRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
-  {
-    payload: OrchestrationV2RpcSchemas.getThreadProjection.input,
-    success: OrchestrationV2RpcSchemas.getThreadProjection.output,
-    error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
-  },
-);
-
 const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
   payload: OrchestrationV2RpcSchemas.getTurnItem.input,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
@@ -101,7 +92,6 @@ export const executionRpcs = [
   WsOrchestrationV2GetArchivedShellSnapshotRpc,
   WsOrchestrationV2GetThreadFamilyRpc,
   WsOrchestrationV2GetOlderSettledThreadsRpc,
-  WsOrchestrationV2GetThreadProjectionRpc,
   WsOrchestrationV2LaunchThreadRpc,
   WsOrchestrationV2SubscribeShellRpc,
   WsOrchestrationV2SubscribeThreadRpc,

@@ -35,6 +35,10 @@
       "types": "./src/execution/index.ts",
       "default": "./src/execution/index.ts"
     },
+    "./execution/thread-stream": {
+      "types": "./src/execution/threadStream.ts",
+      "default": "./src/execution/threadStream.ts"
+    },
     "./execution/work-log": {
       "types": "./src/execution/work-log/index.ts",
       "default": "./src/execution/work-log/index.ts"

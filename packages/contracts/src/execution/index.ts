@@ -54,7 +54,6 @@ export {
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadFamilyInput,
   OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2GetThreadProjectionInput,
   OrchestrationV2GetTurnItemInput,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2RpcSchemas,

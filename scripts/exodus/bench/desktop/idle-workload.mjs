@@ -13,8 +13,22 @@ export function seedFour(
   model,
   awaitCommittedRun,
   observeStage = () => {},
+  boundedSnapshotProjection,
 ) {
   return Effect.gen(function* () {
+    const readSnapshot = (threadId, minimumSequence) =>
+      client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
+        Stream.filter((frame) => frame.kind === "snapshot"),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+        Effect.map((head) => {
+          const snapshot = Option.getOrThrow(head);
+          NodeAssert.ok(snapshot.snapshotSequence >= minimumSequence, "stale snapshot");
+          const projection = boundedSnapshotProjection(snapshot);
+          NodeAssert.strictEqual(projection.thread.id, threadId);
+          return { projection, snapshotSequence: snapshot.snapshotSequence };
+        }),
+      );
     const rows = [];
     for (const [i, label] of labels.entries()) {
       const call = (command, payload) =>
@@ -56,15 +70,7 @@ export function seedFour(
         awaitCommittedRun(sent.threadId, sent.messageId),
       );
       observeStage("b8-history-projection");
-      const first = yield* client["orchestration.subscribeThread"]({
-        threadId: sent.threadId,
-      }).pipe(
-        Stream.filter((f) => f.kind === "snapshot"),
-        Stream.runHead,
-        Effect.timeout("5 seconds"),
-      );
-      const snapshot = Option.getOrThrow(first);
-      NodeAssert.ok(snapshot.snapshotSequence >= committed.sequence, "stale snapshot");
+      const snapshot = yield* readSnapshot(sent.threadId, committed.sequence);
       const p = snapshot.projection;
       NodeAssert.ok(
         p.runs.some((r) => r.userMessageId === sent.messageId && r.status === "completed"),
@@ -97,7 +103,7 @@ export function seedFour(
     // last-thread-wins binding or a stale projection indexed by one default conversation.
     observeStage("b8-history-replay");
     for (const r of rows) {
-      const p = yield* client["orchestration.getThreadProjection"]({ threadId: r.threadId });
+      const { projection: p } = yield* readSnapshot(r.threadId, r.snapshotSequence);
       NodeAssert.deepStrictEqual(
         p.messages.filter((x) => x.role === "user").map((x) => x.text),
         [r.input],

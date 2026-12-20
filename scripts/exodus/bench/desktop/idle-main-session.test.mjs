@@ -154,18 +154,34 @@ test("normal RPC stream waits for the exact new Main and its committed reply onc
       ]),
     "orchestration.subscribeThread": ({ threadId }) => {
       reads++;
-      return Stream.make({
+      const snapshot = {
         kind: "snapshot",
         snapshotSequence: reads + 1,
         projection: {
           thread: { id: threadId },
-          runs: [{ userMessageId: "m", status: reads === 1 ? "running" : "completed" }],
+          runs: [{ userMessageId: "m", status: "running" }],
+        },
+      };
+      // Only clean EOF should reconnect. The next stream stays open after the target event.
+      if (reads === 1) return Stream.make(snapshot);
+      const completed = (sequence, owner, userMessageId) => ({
+        kind: "event",
+        sequence,
+        event: {
+          type: "run.updated",
+          payload: { threadId: owner, userMessageId, status: "completed" },
         },
       });
+      return Stream.make(
+        snapshot,
+        completed(4, "another", "m"),
+        completed(5, threadId, "other"),
+        completed(6, threadId, "m"),
+      ).pipe(Stream.concat(Stream.never));
     },
   };
   NodeAssert.deepEqual(await committedBarrier({ Effect, Stream, Option, client }, "ours", "m"), {
-    sequence: 3,
+    sequence: 6,
   });
   NodeAssert.equal(reads, 2);
   client["orchestration.subscribeThread"] = () => {

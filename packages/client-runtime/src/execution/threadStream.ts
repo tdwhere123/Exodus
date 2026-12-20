@@ -4,12 +4,13 @@ import type {
   OrchestrationV2ThreadStreamItem,
 } from "@exodus/contracts/execution";
 import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import * as Stream from "effect/Stream";
 
-import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from "./engine/projection/orchestrationV2Projection.ts";
 import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
-} from "./thread/threadHistoryMerge.ts";
+} from "./engine/projection/thread/threadHistoryMerge.ts";
 
 /**
  * A thread built from its stream alone, for a view with no environment connection of its own to
@@ -73,6 +74,18 @@ export function applyThreadStreamItem(
         ? { latestLocalTurnOrdinal: turnItem.ordinal }
         : state.partial,
   };
+}
+
+/** Cold subscriptions start with a snapshot. Cursors and sync markers alone cannot provide one. */
+export function threadProjections<E, R>(
+  items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+) {
+  return items.pipe(
+    Stream.scan(() => initialThreadStreamState, applyThreadStreamItem),
+    Stream.map((state) => state.projection),
+    Stream.filter((projection) => projection !== null),
+    Stream.changesWith((previous, next) => previous === next),
+  );
 }
 
 /** Merges a page of older turns, fetched from `cursor`, in front, as in the owner's view. */

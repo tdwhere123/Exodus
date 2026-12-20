@@ -29,10 +29,13 @@ import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
+import { threadProjections } from "../../../packages/client-runtime/src/execution/threadStream.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../..");
 export const EVAL_INSTANCE = ProviderInstanceId.make("evalbot");
@@ -241,8 +244,10 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
   const environmentId = EnvironmentId.make(descriptor.environmentId);
 
   const command = Effect.map(uuid, CommandId.make);
-  const projection = (threadId: ThreadId) =>
-    client["orchestration.getThreadProjection"]({ threadId });
+  const projections = (threadId: ThreadId) =>
+    client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
+      threadProjections,
+    );
 
   const create = Effect.fn("environment.create")(function* (
     title: string,
@@ -267,18 +272,29 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
   /** Starts a thread whose first reply follows `prompt`'s `[[eval:…]]` script. */
   const launch = (title: string, prompt: string) => create(title, prompt);
 
-  const until = Effect.fn("environment.until")(function* <A>(
+  const waitFor = Effect.fn("environment.waitFor")(function* <A>(
+    threadId: ThreadId,
+    pick: (value: OrchestrationV2ThreadProjection) => A | undefined,
+    timeout: "30 seconds" | "120 seconds",
+    message: string,
+  ) {
+    const found = yield* projections(threadId).pipe(
+      Stream.map(pick),
+      Stream.filter((value): value is A => value !== undefined),
+      Stream.runHead,
+      Effect.timeoutOption(timeout),
+      Effect.map(Option.flatten),
+    );
+    return yield* Effect.fromOption(found, () => new EnvironmentError({ message }));
+  });
+
+  const until = <A>(
     description: string,
     threadId: ThreadId,
     pick: (value: OrchestrationV2ThreadProjection) => A | undefined,
-  ) {
-    for (let attempt = 0; attempt < 150; attempt++) {
-      const found = pick(yield* projection(threadId));
-      if (found !== undefined) return found;
-      yield* Effect.sleep("200 millis");
-    }
-    return yield* new EnvironmentError({ message: `Thread ${threadId} never had ${description}.` });
-  });
+  ) => waitFor(threadId, pick, "30 seconds", `Thread ${threadId} never had ${description}.`);
+
+  const projection = (threadId: ThreadId) => until("a snapshot", threadId, (value) => value);
 
   const send = Effect.fn("environment.send")(function* (threadId: ThreadId, text: string) {
     yield* client["orchestration.dispatchCommand"]({
@@ -301,14 +317,13 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     );
 
   /** Waits until every run of the thread has ended. */
-  const settled = Effect.fn("environment.settled")(function* (threadId: ThreadId) {
-    for (let attempt = 0; attempt < 600; attempt++) {
-      const value = yield* projection(threadId);
-      if (isSettled(value)) return value;
-      yield* Effect.sleep("200 millis");
-    }
-    return yield* new EnvironmentError({ message: `Thread ${threadId} never settled.` });
-  });
+  const settled = (threadId: ThreadId) =>
+    waitFor(
+      threadId,
+      (value) => (isSettled(value) ? value : undefined),
+      "120 seconds",
+      `Thread ${threadId} never settled.`,
+    );
 
   /** A settled thread of `turns` request and reply pairs, for scroll and jank cases. */
   const longThread = Effect.fn("environment.longThread")(function* (title: string, turns: number) {

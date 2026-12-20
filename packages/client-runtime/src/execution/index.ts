@@ -22,7 +22,6 @@ export * from "./engine/shell/steadyShells.ts";
 export * from "./engine/shell/shellAtoms.ts";
 export * from "./engine/shell/cache/cachePersistence.ts";
 export * from "./engine/projection/orchestrationV2Projection.ts";
-export * from "./engine/projection/threadStream.ts";
 export * from "./engine/projection/threadHistoryHttp.ts";
 export * from "./engine/projection/threadTranscriptHttp.ts";
 export * from "./engine/projection/threadRetention.ts";

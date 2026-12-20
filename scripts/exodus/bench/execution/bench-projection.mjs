@@ -76,7 +76,7 @@ const source = Object.fromEntries(
     "pins.json",
     "apps/server/src/transport/ws/streams/threadStreams.ts",
     "apps/server/src/execution/engine/projection/ProjectionStore.ts",
-    "packages/client-runtime/src/execution/engine/projection/threadStream.ts",
+    "packages/client-runtime/src/execution/threadStream.ts",
   ].map((f) => [
     f,
     NodeCrypto.createHash("sha256")
@@ -195,10 +195,7 @@ try {
   const prior = seed(3, count - tail / 2);
   const client = await import(
     NodeURL.pathToFileURL(
-      NodePath.join(
-        root,
-        "packages/client-runtime/src/execution/engine/projection/threadStream.ts",
-      ),
+      NodePath.join(root, "packages/client-runtime/src/execution/threadStream.ts"),
     ).href
   );
   const measured = Effect.gen(function* () {

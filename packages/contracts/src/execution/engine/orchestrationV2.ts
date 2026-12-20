@@ -36,7 +36,6 @@ import {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadFamily,
   OrchestrationV2ThreadLaunchResult,
-  OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
 } from "./v2/v2Projection.ts";
 import {
@@ -197,7 +196,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
-  getThreadProjection: "orchestration.getThreadProjection",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
@@ -254,12 +252,6 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   ),
 });
 export type OrchestrationV2ThreadLaunchInput = typeof OrchestrationV2ThreadLaunchInput.Type;
-
-export const OrchestrationV2GetThreadProjectionInput = Schema.Struct({
-  threadId: ThreadId,
-});
-export type OrchestrationV2GetThreadProjectionInput =
-  typeof OrchestrationV2GetThreadProjectionInput.Type;
 
 export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   afterSequence: Schema.optionalKey(NonNegativeInt),
@@ -369,10 +361,6 @@ export const OrchestrationV2RpcSchemas = {
   getOlderSettledThreads: {
     input: OrchestrationV2GetOlderSettledThreadsInput,
     output: OrchestrationV2OlderSettledThreadsPage,
-  },
-  getThreadProjection: {
-    input: OrchestrationV2GetThreadProjectionInput,
-    output: OrchestrationV2ThreadProjection,
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,

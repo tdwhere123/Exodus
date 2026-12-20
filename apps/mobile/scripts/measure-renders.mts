@@ -21,7 +21,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { threadProjections } from "@exodus/client-runtime/execution/thread-stream";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -209,10 +209,23 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     workspaceStrategy: { type: "root" },
     initialMessage: { text: STREAM_PROMPT, attachments: [] },
   });
+  const projections = () =>
+    client["orchestration.subscribeThread"]({ threadId, acceptBoundedSnapshot: true }).pipe(
+      threadProjections,
+    );
+  const snapshot = projections().pipe(
+    Stream.runHead,
+    Effect.timeout("10 seconds"),
+    Effect.flatMap(
+      Effect.fromOption(
+        () => new MeasureError({ message: `Run ${run}: missing thread snapshot.` }),
+      ),
+    ),
+  );
   // A failed or interrupted window must not leave a provider turn running.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      const after = yield* client["orchestration.getThreadProjection"]({ threadId });
+      const after = yield* snapshot;
       const activeRun = after.runs.find(
         (entry) => !["completed", "failed", "interrupted", "cancelled"].includes(entry.status),
       );
@@ -229,13 +242,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     yield* evaluate(
       `__t3RenderCounterOpen(${encodeJson(`${options.scheme}://threads/${environmentId}/${threadId}`)})`,
     );
-  const streaming = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
-    Stream.filter((item) => item.kind !== "synchronized"),
-    Stream.mapEffect((item) =>
-      item.kind === "snapshot"
-        ? Effect.succeed(boundedSnapshotProjection(item))
-        : client["orchestration.getThreadProjection"]({ threadId }),
-    ),
+  const streaming = yield* projections().pipe(
     Stream.filter((projection) => streamingItem(projection) !== undefined),
     Stream.runHead,
     Effect.timeout("90 seconds"),
@@ -250,7 +257,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     return yield* new MeasureError({
       message: `Run ${run}: no React commits in the window. Check the device for a red box.`,
     });
-  const after = yield* client["orchestration.getThreadProjection"]({ threadId });
+  const after = yield* snapshot;
   return { report, stillStreaming: streamingItem(after) !== undefined };
 }, Effect.scoped);
 

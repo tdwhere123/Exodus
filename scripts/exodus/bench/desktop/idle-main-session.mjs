@@ -50,15 +50,15 @@ export function checkedOrigin(raw) {
 export function committedSnapshot(snapshot, threadId, messageId) {
   if (snapshot?.kind !== "snapshot" || snapshot.projection.thread.id !== threadId) return null;
   const run = snapshot.projection.runs.find((r) => r.userMessageId === messageId);
+  return committedRun(run, snapshot.snapshotSequence);
+}
+function committedRun(run, sequence) {
   if (!run) return null;
   if (["failed", "interrupted", "cancelled", "rolled_back"].includes(run.status))
     throw Error("Main run did not complete");
   if (run.status !== "completed") return null;
-  NodeAssert.ok(
-    Number.isSafeInteger(snapshot.snapshotSequence) && snapshot.snapshotSequence > 0,
-    "invalid durable sequence",
-  );
-  return { sequence: snapshot.snapshotSequence };
+  NodeAssert.ok(Number.isSafeInteger(sequence) && sequence > 0, "invalid durable sequence");
+  return { sequence };
 }
 export function committedBarrier({ Effect: E, Stream, Option, client }, threadId, messageId) {
   return E.runPromise(
@@ -75,12 +75,27 @@ export function committedBarrier({ Effect: E, Stream, Option, client }, threadId
       );
       Option.getOrThrow(visible);
       while (true) {
-        const f = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
-          Stream.filter((x) => x.kind === "snapshot"),
+        const done = yield* client["orchestration.subscribeThread"]({
+          threadId,
+          acceptBoundedSnapshot: true,
+        }).pipe(
+          Stream.map((frame) => {
+            if (frame.kind === "snapshot") return committedSnapshot(frame, threadId, messageId);
+            if (
+              frame.kind !== "event" ||
+              !["run.created", "run.updated"].includes(frame.event.type)
+            )
+              return null;
+            const run = frame.event.payload;
+            return run.threadId === threadId && run.userMessageId === messageId
+              ? committedRun(run, frame.sequence)
+              : null;
+          }),
+          Stream.filter((result) => result !== null),
           Stream.runHead,
         );
-        const done = committedSnapshot(Option.getOrThrow(f), threadId, messageId);
-        if (done) return done;
+        if (Option.isSome(done)) return done.value;
+        // Reconnect only after a clean end without a terminal run. RPC failures propagate.
         yield* E.sleep("160 millis");
       }
     }).pipe(E.timeout("40 seconds")),
@@ -144,6 +159,7 @@ async function libraries(repo) {
       "packages/contracts/src/host/index.ts",
       "apps/server/test/testkit/model/localModelEndpoint.ts",
       "packages/shared/src/exodus/botModelReadiness.ts",
+      "packages/shared/src/orchestration/v2/orchestrationV2BoundedSnapshot.ts",
     ].map((path) => import(src(path))),
   );
   return [...deps, ...extras];
@@ -235,7 +251,7 @@ export async function withMainHistories(context, use) {
     const { ticket } = await res.json();
     if (typeof ticket !== "string" || !ticket.length) throw Error("Empty ticket");
     stage = "b8-rpc-dependencies";
-    const [E, L, R, Serializer, S, WS, Stream, Option, G, H, Endpoint, Readiness] =
+    const [E, L, R, Serializer, S, WS, Stream, Option, G, H, Endpoint, Readiness, Snapshot] =
       await libraries(repo);
     const url = new URL("/ws", origin);
     url.protocol = "ws:";
@@ -315,8 +331,6 @@ export async function withMainHistories(context, use) {
             const checkedClient = {
               "exodus.command.dispatch": (payload) =>
                 E.promise(check).pipe(E.andThen(() => client["exodus.command.dispatch"](payload))),
-              "orchestration.getThreadProjection": (payload) =>
-                client["orchestration.getThreadProjection"](payload),
               "orchestration.subscribeThread": (payload) =>
                 client["orchestration.subscribeThread"](payload),
             };
@@ -330,6 +344,7 @@ export async function withMainHistories(context, use) {
               (next) => {
                 stage = next;
               },
+              Snapshot.boundedSnapshotProjection,
             );
             stage = "b8-request-count";
             NodeAssert.strictEqual(endpoint.requestCount, 4);

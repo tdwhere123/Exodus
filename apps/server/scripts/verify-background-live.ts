@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Socket } from "effect/socket";
@@ -26,7 +27,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { threadProjections } from "../../../packages/client-runtime/src/execution/threadStream.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -377,35 +378,26 @@ try {
         )
       );
     };
-    const result = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
-      Stream.filter((item) => item.kind !== "synchronized"),
+    const projections = (id: ThreadId, log?: string) =>
+      client["orchestration.subscribeThread"]({ threadId: id, acceptBoundedSnapshot: true }).pipe(
+        Stream.filter((item) => item.kind !== "synchronized"),
+        Stream.tap((item) =>
+          Effect.sync(() => {
+            if (log)
+              NodeFS.appendFileSync(NodePath.join(evidence, log), JSON.stringify(item) + "\n");
+          }),
+        ),
+        threadProjections,
+      );
+    const result = yield* projections(threadId, "events.ndjson").pipe(
       Stream.mapEffect(
-        Effect.fn(function* (item) {
-          NodeFS.appendFileSync(
-            NodePath.join(evidence, "events.ndjson"),
-            JSON.stringify(item) + "\n",
-          );
-          const projection =
-            item.kind === "snapshot"
-              ? boundedSnapshotProjection(item)
-              : yield* client["orchestration.getThreadProjection"]({ threadId });
+        Effect.fn(function* (projection) {
           const childThreadId = projection.subagents[0]?.childThreadId;
           if (values.scenario === "nested" && childThreadId && !watchingChild) {
             watchingChild = true;
-            yield* client["orchestration.subscribeThread"]({ threadId: childThreadId }).pipe(
-              Stream.filter((item) => item.kind !== "synchronized"),
-              Stream.runForEach(
-                Effect.fn(function* (childItem) {
-                  NodeFS.appendFileSync(
-                    NodePath.join(evidence, "nested-events.ndjson"),
-                    JSON.stringify(childItem) + "\n",
-                  );
-                  const child =
-                    childItem.kind === "snapshot"
-                      ? boundedSnapshotProjection(childItem)
-                      : yield* client["orchestration.getThreadProjection"]({
-                          threadId: childThreadId,
-                        });
+            yield* projections(childThreadId, "nested-events.ndjson").pipe(
+              Stream.runForEach((child) =>
+                Effect.sync(() => {
                   nestedChildFinished =
                     child.runs[0]?.status === "completed" && child.subagents.length === 1;
                   release();
@@ -456,7 +448,9 @@ try {
     if (values.scenario === "nested") {
       const childThreadId = final.subagents[0]?.childThreadId;
       NodeAssert.ok(childThreadId, "Missing nested task owner");
-      const child = yield* client["orchestration.getThreadProjection"]({ threadId: childThreadId });
+      const snapshot = yield* projections(childThreadId).pipe(Stream.runHead);
+      NodeAssert.ok(Option.isSome(snapshot), "Missing nested task snapshot");
+      const child = snapshot.value;
       NodeFS.writeFileSync(
         NodePath.join(evidence, "nested-projection.json"),
         JSON.stringify(child, null, 2),
