@@ -118,6 +118,7 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
       "resolve-project",
       "read-receipt",
       "read-committed-launch",
+      "read-replayed-launch",
       "generate-metadata",
       "provision-worktree",
       "run-setup-script",

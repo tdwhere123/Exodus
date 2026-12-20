@@ -57,8 +57,9 @@ Git pull request context and inherited history use the same visibility rules
 as snapshots. They read only the thread, Runs, attempts and timeline items.
 Full snapshots remain available to history readers through the projection store.
 If creation already committed the initial Run, a subsequent shell or record
-read failure preserves its attachment files. A retry uses the committed message
-to identify which newly claimed copies it can release.
+read failure preserves its attachment files. A successful retry reconciles
+against the committed message. If the read fails again, the message dispatch's
+replay flag proves that the retry can release its own new copies.
 
 ### Session lifetime and thread search
 

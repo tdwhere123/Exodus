@@ -229,8 +229,9 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
         if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
         }
-        // A failed read of an already committed launch cannot release its attachments.
+        // After a write, only a replay proves the current attempt's copies were unused.
         const notAccepted =
+          error.operation === "read-replayed-launch" ||
           error.operation === "resolve-project" ||
           error.operation === "read-receipt" ||
           ((error.operation === "create-thread" || error.operation === "dispatch-message") &&

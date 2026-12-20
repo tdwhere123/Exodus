@@ -2651,12 +2651,24 @@ it.effect("shared intake preserves attachment bytes when the committed shell rea
     assert.deepEqual(yield* fs.readFile(storedPath), new Uint8Array([1, 2, 3, 4]));
     assert.deepEqual(yield* fs.readFile(pendingPath), new Uint8Array([1, 2, 3, 4]));
 
-    const replayed = yield* ThreadMessageIntake.launchThread(input);
-    assert.equal(replayed.initialMessage?.id, stored.id);
-    assert.deepEqual(replayed.initialMessage?.attachments, stored.attachments);
     const claimedFiles = Effect.map(fs.readDirectory(config.attachmentsDir), (files) =>
       files.filter((name) => !name.startsWith("pending-")),
     );
+    for (const read of ["getThreadShell", "getThreadRecords"] as const) {
+      const retryRead = vi.spyOn(threads, read).mockReturnValueOnce(Effect.fail(readFailure));
+      const retryFailure = yield* ThreadMessageIntake.launchThread(input).pipe(
+        Effect.ensuring(Effect.sync(() => retryRead.mockRestore())),
+        Effect.flip,
+      );
+      assert.ok(retryFailure._tag === "ThreadLaunchError");
+      assert.equal(retryFailure.cause, readFailure);
+      assert.equal(retryFailure.operation, "read-replayed-launch");
+      assert.equal((yield* claimedFiles).length, 1);
+      assert.deepEqual(yield* fs.readFile(storedPath), new Uint8Array([1, 2, 3, 4]));
+    }
+    const replayed = yield* ThreadMessageIntake.launchThread(input);
+    assert.equal(replayed.initialMessage?.id, stored.id);
+    assert.deepEqual(replayed.initialMessage?.attachments, stored.attachments);
     assert.equal((yield* claimedFiles).length, 1);
 
     const duplicate = yield* ThreadMessageIntake.launchThread({
