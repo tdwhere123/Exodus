@@ -1,17 +1,14 @@
+import { reserveRunIdentity, initialRunEvents } from "../../../kernel/queue/runAdmission.ts";
 import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { isServerDelegatedWake } from "../../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type {
   OrchestrationV2AppThread,
-  OrchestrationV2CheckpointScope,
   OrchestrationV2ContextHandoff,
   OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
@@ -134,46 +131,29 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
   command,
   modelSelection,
   now,
-  runId,
-  rootNodeId,
+  initial,
   projection,
   queuedProviderThread,
   publishProviderThread,
   mergeBackHandoff,
   pendingMergeBackTransfer,
   supersededMergeBackTransfers,
-  run,
-  attempt,
-  rootNode,
-  checkpointScope,
-  message,
 }: Pick<CommandDispatchContext, "events"> & {
   readonly idAllocator: Parameters<typeof emitCommandEvent>[0];
   readonly command: MessageDispatchCommand;
   readonly modelSelection: AdmittedMessage["modelSelection"];
   readonly now: DateTime.Utc;
-  readonly runId: RunId;
-  readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly initial: ReturnType<typeof initialRunEvents>;
   readonly projection: OrchestrationV2ThreadProjection;
   readonly queuedProviderThread: OrchestrationV2ProviderThread;
   readonly publishProviderThread: boolean;
   readonly mergeBackHandoff: OrchestrationV2ContextHandoff | null;
   readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
   readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
-  readonly run: OrchestrationV2Run;
-  readonly attempt: OrchestrationV2RunAttempt;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly checkpointScope: OrchestrationV2CheckpointScope | null;
-  readonly message: OrchestrationV2ConversationMessage;
 }) {
   const emitEvent = emitCommandEvent(idAllocator, events, command);
-  const runEvent = {
-    threadId: command.threadId,
-    runId,
-    nodeId: rootNodeId,
-    providerInstanceId: modelSelection.instanceId,
-    occurredAt: now,
-  };
+  const runEvent = initial.scope;
+  const { runId, nodeId: rootNodeId } = runEvent;
   if (publishProviderThread) {
     yield* emitEvent({
       type: "provider-thread.updated",
@@ -194,33 +174,7 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
     supersededMergeBackTransfers,
     mergeBackHandoff,
   });
-  yield* emitEvent({
-    type: "run.created",
-    ...runEvent,
-    payload: run,
-  });
-  yield* emitEvent({
-    type: "run-attempt.created",
-    ...runEvent,
-    payload: attempt,
-  });
-  yield* emitEvent({
-    type: "node.updated",
-    ...runEvent,
-    payload: rootNode,
-  });
-  if (checkpointScope !== null) {
-    yield* emitEvent({
-      type: "checkpoint-scope.created",
-      ...runEvent,
-      payload: checkpointScope,
-    });
-  }
-  yield* emitEvent({
-    type: "message.updated",
-    ...runEvent,
-    payload: message,
-  });
+  for (const event of initial.events) yield* emitEvent(event);
   const existingItem = projection.turnItems.find(
     (item) => item.type === "user_message" && item.messageId === command.messageId,
   );
@@ -267,7 +221,6 @@ export function makeMessageDispatchCommands(
     providerAdapters,
     commandPolicy,
     runtimePolicy,
-    nextRunOrdinal,
     stopReachedRun,
     stopRunForQueuedCommand,
     releaseUserStopPause,
@@ -444,15 +397,7 @@ export function makeMessageDispatchCommands(
       followsThreadSelection,
       worktreeSetupUnresolved,
     } = queue;
-    const {
-      delegatedCompletion,
-      dispatchText,
-      notification,
-      queuedRunStop,
-      steerWhenReadyRunId,
-      freshContext,
-      output,
-    } = admitted;
+    const { queuedRunStop, steerWhenReadyRunId, freshContext } = admitted;
     const queueProviderThread =
       activeProviderThread ??
       projection.providerThreads.find(
@@ -466,8 +411,8 @@ export function makeMessageDispatchCommands(
       });
     }
     const now = yield* DateTime.now;
-    const ordinal = nextRunOrdinal(projection);
-    const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
+    const identity = reserveRunIdentity(idAllocator, projection);
+    const { runId, rootNodeId } = identity;
     const targetProviderThread = freshContext
       ? undefined
       : modelSelection.instanceId === queueProviderThread.providerInstanceId
@@ -517,8 +462,6 @@ export function makeMessageDispatchCommands(
       ...reservedProviderThread,
       handoffIds: appendContextHandoffId(reservedProviderThread.handoffIds, handoffId),
     };
-    const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
-    const rootNodeId = idAllocator.derive.rootNode({ runId });
     const checkpointScope =
       queueBehindRun.status === "preparing" || worktreeMissingRun !== undefined
         ? null
@@ -551,117 +494,40 @@ export function makeMessageDispatchCommands(
       command.createdBy === "agent" &&
       command.creationSource === "provider" &&
       !(yield* stopReachedRun(command, command.threadId, activeRun.id));
-    const run: OrchestrationV2Run = {
-      id: runId,
-      threadId: command.threadId,
-      ordinal,
-      providerInstanceId: modelSelection.instanceId,
+    const initial = initialRunEvents({
+      identity,
+      command,
+      admitted,
       modelSelection,
+      now,
+      checkpointScope,
+      continuedTaskId,
+      followsThreadSelection,
       providerThreadId: queuedProviderThread.id,
-      userMessageId: command.messageId,
-      rootNodeId,
-      activeAttemptId: attemptId,
-      status: "queued",
-      ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
-      // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
-      ...(worktreeMissingRun !== undefined ||
-      steerFollowUpSource?.status === "cancelled" ||
-      (activeRun !== undefined && queueIsHeld && !wakeSkipsHold)
-        ? { queueHeld: true }
-        : {}),
-      queuePosition: ordinal,
-      queueRevision: 0,
-      requestedAt: now,
-      startedAt: null,
-      completedAt: null,
-      checkpointId: null,
       contextHandoffId: handoffId,
-      ...(command.restartContinuationOfRunId === undefined
-        ? {}
-        : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-      ...(command.manualContinuationOfRunId === undefined
-        ? {}
-        : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
-      ...(command.usageLimitContinuationOfRunId === undefined
-        ? {}
-        : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
-      ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
-      ...(freshContext ? { freshContext: true } : {}),
-      ...output,
-    };
-    const attempt: OrchestrationV2RunAttempt = {
-      id: attemptId,
-      runId,
-      attemptOrdinal: 1,
-      rootNodeId,
-      providerInstanceId: modelSelection.instanceId,
-      providerThreadId: queuedProviderThread.id,
-      providerTurnId: null,
-      reason: "initial",
-      status: "pending",
-      startedAt: null,
-      completedAt: null,
-    };
-    const rootNode: OrchestrationV2ExecutionNode = {
-      id: rootNodeId,
-      threadId: command.threadId,
-      runId,
-      parentNodeId: null,
-      rootNodeId,
-      kind: "root_turn",
-      status: "pending",
-      countsForRun: true,
-      providerThreadId: queuedProviderThread.id,
-      providerTurnId: null,
-      nativeItemRef: null,
-      runtimeRequestId: null,
-      checkpointScopeId: checkpointScope?.id ?? null,
-      startedAt: null,
-      completedAt: null,
-    };
-    const message: OrchestrationV2ConversationMessage = {
-      createdBy: command.createdBy,
-      creationSource: command.creationSource,
-      ...(command.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: command.scheduledTaskId }),
-      ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
-      ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
-      ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
-      ...(followsThreadSelection ? { followsThreadSelection: true as const } : {}),
-      id: command.messageId,
-      threadId: command.threadId,
-      runId,
-      nodeId: rootNodeId,
-      role: "user",
-      text: dispatchText,
-      ...(command.context ? { context: command.context } : {}),
-      attachments: command.attachments,
-      streaming: false,
-      createdAt: now,
-      updatedAt: now,
-      ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
-      ...(notification === undefined ? {} : { notification }),
-    };
+      mode: {
+        status: "queued",
+        steerWhenReadyRunId,
+        // A restart cancels its run. Only a person can decide whether to repeat an unread steer.
+        held:
+          worktreeMissingRun !== undefined ||
+          steerFollowUpSource?.status === "cancelled" ||
+          (activeRun !== undefined && queueIsHeld && !wakeSkipsHold),
+      },
+    });
     yield* emitQueuedRunAdmission({
       idAllocator,
       events,
       command,
       modelSelection,
       now,
-      runId,
-      rootNodeId,
+      initial,
       projection,
       queuedProviderThread,
       publishProviderThread: targetProviderThread === undefined || mergeBackHandoff !== null,
       mergeBackHandoff,
       pendingMergeBackTransfer,
       supersededMergeBackTransfers,
-      run,
-      attempt,
-      rootNode,
-      checkpointScope,
-      message,
     });
     if (queuedRunStop !== undefined) {
       return yield* stopRunForQueuedCommand({

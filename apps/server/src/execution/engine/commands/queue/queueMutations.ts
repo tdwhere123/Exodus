@@ -5,7 +5,6 @@ import type { makeSteerClear } from "../router/steerClear.ts";
 import {
   isPlainTextQueuedMessage,
   queuedMessageForSteer,
-  type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2InternalCommand,
@@ -180,10 +179,6 @@ export function queuedRunCancellationEvents(
 interface QueueMutationCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly queuedRunModelSelection: (
-    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
-    run: OrchestrationV2Run,
-  ) => ModelSelection;
   readonly reconcileSteerClear: ReturnType<typeof makeSteerClear>;
   readonly stopReachedRun: (
     command: OrchestrationV2ServerCommand,
@@ -277,7 +272,6 @@ const QUEUE_DISPOSITION_RECORD_FIELDS = [
 export function makeQueueMutationCommands({
   projectionStore,
   idAllocator,
-  queuedRunModelSelection,
   reconcileSteerClear,
   stopReachedRun,
   dispatchSteerIntoRun,
@@ -597,12 +591,7 @@ export function makeQueueMutationCommands({
       return;
     }
     const queued = queuedRunsInDeliveryOrder(projection);
-    const blockReason = queueDispositionBlockReason(
-      command,
-      projection,
-      queued[0],
-      queuedRunModelSelection,
-    );
+    const blockReason = queueDispositionBlockReason(command, projection, queued[0]);
     if (blockReason !== undefined) return yield* reject(command, blockReason);
     const now = yield* DateTime.now;
     const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;

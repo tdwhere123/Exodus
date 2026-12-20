@@ -159,6 +159,45 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
   return { threadId, orchestrator, projections, send, readRuns, readRun, completeRun };
 });
 
+it.effect("direct and queued receipts replay the same ordered run, attempt, root and prompt", () =>
+  Effect.gen(function* () {
+    const { send, readRun, readRuns } = yield* makeQueueThread(piSelection);
+    for (const [mode, ordinal] of [
+      ["start_immediately", 1],
+      ["queue_after_active", 2],
+    ] as const) {
+      const receipt = yield* send(mode, mode);
+      const run = yield* readRun(mode);
+      assert.equal(run.ordinal, ordinal);
+      assert.equal(run.queuePosition, mode === "queue_after_active" ? ordinal : null);
+      assert.equal(run.queueRevision, mode === "queue_after_active" ? 0 : undefined);
+      const events = receipt.storedEvents
+        .map(({ event }) => event)
+        .filter(
+          (event) =>
+            event.type === "run.created" ||
+            event.type === "run-attempt.created" ||
+            event.type === "node.updated" ||
+            event.type === "message.updated",
+        );
+      assert.deepEqual(
+        events.map(({ type }) => type),
+        ["run.created", "run-attempt.created", "node.updated", "message.updated"],
+      );
+      assert.deepEqual(
+        events.map(({ payload }) => payload.id),
+        [run.id, run.activeAttemptId, run.rootNodeId, run.userMessageId],
+      );
+      for (const event of events) {
+        assert.equal(event.runId, run.id);
+        assert.equal(event.nodeId, run.rootNodeId);
+      }
+      assert.deepEqual(yield* send(mode, mode), { ...receipt, replayed: true });
+    }
+    assert.lengthOf(yield* readRuns, 2);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("record writers reject thread mutations and replay the rejection under the same id", () =>
   Effect.gen(function* () {
     const { threadId, orchestrator, projections } = yield* makeQueueThread();

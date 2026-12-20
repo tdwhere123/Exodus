@@ -13,7 +13,7 @@ import {
 } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
-import { isActiveRun, queuedRunsInDeliveryOrder, queuedRunModelSelection } from "./queueOrder.ts";
+import { isActiveRun, queuedRunsInDeliveryOrder } from "./queueOrder.ts";
 
 export const hasUserStopHold = (thread: Pick<OrchestrationV2AppThread, "queuePause">) =>
   thread.queuePause?.hold != null;
@@ -141,7 +141,6 @@ export function queueDispositionBlockReason(
     "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
   >,
   nextRun: OrchestrationV2Run | undefined,
-  selectModel: typeof queuedRunModelSelection,
 ): string | undefined {
   if (command.type === "queued-run.start") {
     const message = projection.messages.find(
@@ -162,7 +161,7 @@ export function queueDispositionBlockReason(
   const providerId =
     nextRun === undefined
       ? projection.thread.providerInstanceId
-      : selectModel(projection, nextRun).instanceId;
+      : nextRun.modelSelection.instanceId;
   if (limitingProviderRun(projection, providerId, undefined) !== undefined) {
     return "Continue the limited thread before resuming its queue.";
   }

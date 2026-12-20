@@ -421,8 +421,6 @@ export function makeMessageHandoffStart({
       updatedAt: now,
     };
 
-    const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
-    const rootNodeId = idAllocator.derive.rootNode({ runId });
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     const { mergeBackHandoff, mergeBackSourceRun } = yield* prepareMergeBackHandoff({
       command,
@@ -578,8 +576,6 @@ export function makeMessageHandoffStart({
     });
     return {
       providerThread,
-      attemptId,
-      rootNodeId,
       checkpointCwd:
         resolvedRuntimePolicy.cwd ??
         existingProviderSession?.cwd ??

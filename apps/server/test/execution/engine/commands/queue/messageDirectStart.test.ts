@@ -4,6 +4,7 @@ import {
   MessageId,
   ProviderInstanceId,
   RunId,
+  NodeId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
@@ -41,8 +42,6 @@ describe("direct message run start", () => {
           derive: {
             providerThread: ({ nativeThreadId }: { nativeThreadId: string }) =>
               `provider-thread:${nativeThreadId}` as never,
-            runAttempt: () => "attempt:direct" as never,
-            rootNode: () => "node:direct" as never,
           },
         } as never,
         providerAdapters: {
@@ -69,6 +68,7 @@ describe("direct message run start", () => {
         now,
         ordinal: 1,
         runId,
+        rootNodeId: NodeId.make("node:direct"),
         freshContext: true,
         activeProviderThread: undefined,
         deferred: true,

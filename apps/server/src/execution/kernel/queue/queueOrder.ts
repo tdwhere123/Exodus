@@ -33,13 +33,6 @@ export function followsCurrentConversation(
   );
 }
 
-export function queuedRunModelSelection(
-  _projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
-  run: OrchestrationV2Run,
-): ModelSelection {
-  return run.modelSelection;
-}
-
 /** The selection the thread will be on once every queued run has started. */
 export function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,

@@ -1,13 +1,12 @@
+import { reserveRunIdentity, initialRunEvents } from "../../../kernel/queue/runAdmission.ts";
 import type {
   ModelSelection,
   OrchestrationV2ContextHandoff,
   OrchestrationV2ContextTransfer,
   OrchestrationV2ConversationMessage,
-  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
@@ -51,7 +50,6 @@ import { makeProviderStart } from "../../../kernel/queue/providerStart.ts";
 export function makeMessageRunStart(
   dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
     readonly providerSwitchService: Pick<ProviderSwitchServiceV2["Service"], "plan">;
-    readonly nextRunOrdinal: (projection: Pick<OrchestrationV2ThreadProjection, "runs">) => number;
     readonly nextTurnItemOrdinal: (
       projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
     ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;
@@ -75,7 +73,6 @@ export function makeMessageRunStart(
     idAllocator,
     providerSwitchService,
     sessionHasBackgroundWork,
-    nextRunOrdinal,
     nextTurnItemOrdinal,
     notificationTasks,
     wakeWorkStartedAt,
@@ -109,8 +106,7 @@ export function makeMessageRunStart(
     readonly followsThreadSelection: boolean;
     readonly pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
   }) {
-    const { dispatchMode, freshContext, output, delegatedCompletion, dispatchText, notification } =
-      admitted;
+    const { dispatchMode, freshContext } = admitted;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
@@ -154,8 +150,8 @@ export function makeMessageRunStart(
             : "A fresh session can't start while a fork or merge is still being applied.",
       });
     }
-    const ordinal = nextRunOrdinal(projection);
-    const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
+    const identity = reserveRunIdentity(idAllocator, projection);
+    const { ordinal, runId, rootNodeId } = identity;
 
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
@@ -189,7 +185,7 @@ export function makeMessageRunStart(
     const start = direct
       ? {
           kind: "direct" as const,
-          ...(yield* prepareDirectStart({ ...startInput, freshContext, deferred })),
+          ...(yield* prepareDirectStart({ ...startInput, rootNodeId, freshContext, deferred })),
         }
       : {
           kind: "handoff" as const,
@@ -205,7 +201,7 @@ export function makeMessageRunStart(
             canResumeAcrossInstances,
           })),
         };
-    const { providerThread, rootNodeId, attemptId } = start;
+    const { providerThread } = start;
     const providerThreadId = providerThread.id;
     const checkpointScope =
       start.kind === "direct"
@@ -218,96 +214,45 @@ export function makeMessageRunStart(
             cwd: start.checkpointCwd,
             createdAt: now,
           }).pipe(mapDispatchError(command));
-    const run: OrchestrationV2Run = {
-      id: runId,
-      threadId: command.threadId,
-      ordinal,
-      providerInstanceId: modelSelection.instanceId,
+    const superseded = supersedesForkTransfer
+      ? pendingForkTransferForThread(projection)
+      : undefined;
+    const wake = wakeWorkStartedAt(projection, command);
+    const {
+      run,
+      message,
+      scope: runEvent,
+      events: initialEvents,
+    } = initialRunEvents({
+      identity,
+      command,
+      admitted,
       modelSelection,
       providerThreadId,
-      userMessageId: command.messageId,
-      rootNodeId,
-      activeAttemptId: attemptId,
-      status: deferred ? "preparing" : "starting",
-      queuePosition: null,
-      requestedAt: now,
-      startedAt: null,
-      completedAt: null,
-      checkpointId: null,
+      now,
+      checkpointScope,
+      continuedTaskId,
+      mode:
+        deferStart === undefined
+          ? { status: "starting", wake }
+          : { status: "preparing", wake, workspaceStrategy: deferStart.workspaceStrategy },
       contextHandoffId: start.kind === "direct" ? null : start.contextHandoffId,
-      ...(command.restartContinuationOfRunId === undefined
+      followsThreadSelection: start.kind === "direct" && followsThreadSelection,
+      ...(superseded === undefined
         ? {}
-        : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-      ...(command.manualContinuationOfRunId === undefined
-        ? {}
-        : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
-      ...(command.usageLimitContinuationOfRunId === undefined
-        ? {}
-        : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
-      ...(deferStart?.workspaceStrategy !== undefined
-        ? { workspacePreparation: deferStart.workspaceStrategy }
-        : {}),
-      ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
-      ...wakeWorkStartedAt(projection, command),
-      ...(freshContext ? { freshContext: true } : {}),
-      ...output,
-    };
-    const attempt: OrchestrationV2RunAttempt = {
-      id: attemptId,
-      runId,
-      attemptOrdinal: 1,
-      rootNodeId,
-      providerInstanceId: modelSelection.instanceId,
-      providerThreadId,
-      providerTurnId: null,
-      reason: "initial",
-      status: "pending",
-      startedAt: null,
-      completedAt: null,
-    };
-    const rootNode: OrchestrationV2ExecutionNode = {
-      id: rootNodeId,
-      threadId: command.threadId,
-      runId,
-      parentNodeId: null,
-      rootNodeId,
-      kind: "root_turn",
-      status: "pending",
-      countsForRun: true,
-      providerThreadId,
-      providerTurnId: null,
-      nativeItemRef: null,
-      runtimeRequestId: null,
-      checkpointScopeId: checkpointScope?.id ?? null,
-      startedAt: null,
-      completedAt: null,
-    };
-    const message: OrchestrationV2ConversationMessage = {
-      createdBy: command.createdBy,
-      creationSource: command.creationSource,
-      ...(command.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: command.scheduledTaskId }),
-      ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
-      ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
-      ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
-      ...(start.kind === "direct" && followsThreadSelection
-        ? { followsThreadSelection: true as const }
-        : {}),
-      id: command.messageId,
-      threadId: command.threadId,
-      runId,
-      nodeId: rootNodeId,
-      role: "user",
-      text: dispatchText,
-      ...(command.context ? { context: command.context } : {}),
-      attachments: command.attachments,
-      streaming: false,
-      createdAt: now,
-      updatedAt: now,
-      ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
-      ...(notification === undefined ? {} : { notification }),
-    };
+        : {
+            supersededFork: forkTransferSupersededEvent(
+              superseded,
+              runId,
+              modelSelection.instanceId,
+              now,
+            ),
+          }),
+      handoffItem:
+        start.kind === "handoff"
+          ? makeHandoffTurnItem(start.activeHandoff, start.handoffSourceRuns, start.handoffTitle)
+          : null,
+    });
     const turnItem: OrchestrationV2TurnItem = {
       ...userTurnItemForRun(
         message,
@@ -355,17 +300,6 @@ export function makeMessageRunStart(
           }
         : null;
 
-    const handoffTurnItem =
-      start.kind === "handoff"
-        ? makeHandoffTurnItem(start.activeHandoff, start.handoffSourceRuns, start.handoffTitle)
-        : null;
-    const runEvent = {
-      threadId: command.threadId,
-      runId,
-      nodeId: rootNodeId,
-      providerInstanceId: modelSelection.instanceId,
-      occurredAt: now,
-    };
     if (start.kind === "handoff") {
       yield* start.emitBeforeRun();
     } else {
@@ -378,24 +312,7 @@ export function makeMessageRunStart(
         payload: providerThread,
       });
     }
-    yield* emitEvent({ ...runEvent, type: "run.created", payload: run });
-    const supersededForkTransfer = supersedesForkTransfer
-      ? pendingForkTransferForThread(projection)
-      : undefined;
-    if (supersededForkTransfer !== undefined) {
-      yield* emitEvent(
-        forkTransferSupersededEvent(supersededForkTransfer, runId, modelSelection.instanceId, now),
-      );
-    }
-    yield* emitEvent({ ...runEvent, type: "run-attempt.created", payload: attempt });
-    yield* emitEvent({ ...runEvent, type: "node.updated", payload: rootNode });
-    if (checkpointScope !== null) {
-      yield* emitEvent({ ...runEvent, type: "checkpoint-scope.created", payload: checkpointScope });
-    }
-    if (handoffTurnItem !== null) {
-      yield* emitEvent({ ...runEvent, type: "turn-item.updated", payload: handoffTurnItem });
-    }
-    yield* emitEvent({ ...runEvent, type: "message.updated", payload: message });
+    for (const event of initialEvents) yield* emitEvent(event);
     yield* emitEvent({
       ...runEvent,
       type: "turn-item.updated",

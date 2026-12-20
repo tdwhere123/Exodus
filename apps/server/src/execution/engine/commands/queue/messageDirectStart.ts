@@ -4,7 +4,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { NodeId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
@@ -39,6 +39,7 @@ export const makeMessageDirectStart = (
     now,
     ordinal,
     runId,
+    rootNodeId,
     freshContext,
     activeProviderThread,
     deferred,
@@ -49,6 +50,7 @@ export const makeMessageDirectStart = (
     readonly now: DateTime.Utc;
     readonly ordinal: number;
     readonly runId: RunId;
+    readonly rootNodeId: NodeId;
     readonly freshContext: boolean;
     readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
     readonly deferred: boolean;
@@ -85,8 +87,6 @@ export const makeMessageDirectStart = (
           })
         : { ...reusableProviderThread, providerSessionId, lastRunOrdinal: ordinal, updatedAt: now };
     const providerThreadId = providerThread.id;
-    const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
-    const rootNodeId = idAllocator.derive.rootNode({ runId });
     const checkpointScope = deferred
       ? null
       : yield* runtimePolicy
@@ -112,8 +112,6 @@ export const makeMessageDirectStart = (
     return {
       providerThread,
       providerSessionId,
-      attemptId,
-      rootNodeId,
       checkpointScope,
       driver: adapter.driver,
     };

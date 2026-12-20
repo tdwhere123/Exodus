@@ -90,7 +90,6 @@ import {
 import { makeMessageDispatchCommands } from "../dispatch/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "../queue/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
-import { queuedRunModelSelection } from "../../../kernel/queue/queueOrder.ts";
 import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";
@@ -307,7 +306,6 @@ const makeRunWrites = Effect.fn("Execution.runWrites")(function* ({
   const {
     notificationTasks,
     goalDriverFor,
-    nextRunOrdinal,
     readHandoffItems,
     readInheritedItems,
     wakeWorkStartedAt,
@@ -335,7 +333,6 @@ const makeRunWrites = Effect.fn("Execution.runWrites")(function* ({
   const mutations = makeQueueMutationCommands({
     projectionStore,
     idAllocator,
-    queuedRunModelSelection,
     reconcileSteerClear: queueRecovery.reconcileSteerClear,
     stopReachedRun,
     dispatchSteerIntoRun,
@@ -360,7 +357,6 @@ const makeRunWrites = Effect.fn("Execution.runWrites")(function* ({
     stopRunForQueuedCommand,
     delegatedCompletionWakeDetail,
     getProjectionWithPendingEvents,
-    nextRunOrdinal,
     nextTurnItemOrdinal,
     sessionHasBackgroundWork,
     readHandoffItems,

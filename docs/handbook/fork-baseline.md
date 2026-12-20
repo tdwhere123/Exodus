@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Run admission and replay order
+
+Direct, deferred, handoff and queued messages reserve their ordinal, run,
+first attempt and root node in the execution kernel. Admission records the
+run before superseding a fork and records any handoff before the user prompt.
+Only queued messages start with a queue position and revision. The SQLite
+receipt test checks that retrying both direct and queued sends preserves the
+ordered identities and creates no additional runs.
+
 ### Command ownership and runtime acknowledgements
 
 The kernel checks the writer before it replays a successful command receipt,

@@ -1,4 +1,3 @@
-import { nextRunOrdinal } from "../../../kernel/queue/queueOrder.ts";
 import {
   orchestrationV2RunWorkStartedAt,
   type OrchestrationV2AppThread,
@@ -346,7 +345,6 @@ export function makeQueuedRunContext({
 
   return {
     prepareQueuedRunContext,
-    nextRunOrdinal,
     wakeWorkStartedAt,
     goalDriverFor,
     notificationTasks,
