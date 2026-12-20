@@ -33,11 +33,14 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
@@ -1646,6 +1649,21 @@ it.effect("merge-back rejects a second fork's context until the first is consume
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 
+// Unrelated retired history must not block releasing a live reservation.
+const addUnrelatedHandoff = Effect.fn("ThreadForkTest.addUnrelatedHandoff")(function* (
+  parentId: ThreadId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+  yield* sql`INSERT INTO exodus_handoff_evidence
+        (context_handoff_id, thread_id, target_run_id, status, updated_at, payload_json)
+        VALUES ('obsolete-handoff', ${parentId}, 'old-run', 'ready', ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
+});
+const removeUnrelatedHandoff = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`DELETE FROM exodus_handoff_evidence WHERE context_handoff_id = 'obsolete-handoff'`,
+);
+
 const queuedMergeBackCapture = (
   name: string,
   control: { failCapabilities: boolean } = { failCapabilities: false },
@@ -1915,6 +1933,7 @@ it.effect("cancelling a queued parent message releases merge-back for retry", ()
       "pending",
     );
 
+    yield* addUnrelatedHandoff(parentId);
     yield* orchestrator({
       type: "queued-run.cancel",
       commandId: CommandId.make("queued-merge-back-cancel"),
@@ -1922,6 +1941,7 @@ it.effect("cancelling a queued parent message releases merge-back for retry", ()
       runId: queuedRun.id,
       expectedRevision: queuedRun.queueRevision ?? 0,
     });
+    yield* removeUnrelatedHandoff;
     const cancelled = yield* projectionReads.getThreadProjection(parentId);
     const released = cancelled.contextTransfers.find((transfer) => transfer.type === "merge_back");
     assert.equal(released?.status, "pending");
@@ -1953,7 +1973,7 @@ it.effect("cancelling a queued parent message releases merge-back for retry", ()
     assert.isDefined(
       retried.contextHandoffs.find((handoff) => handoff.id === retriedRun.contextHandoffId),
     );
-  }).pipe(Effect.provide(forkCases[0]!.layer)),
+  }).pipe(Effect.provide(Layer.merge(forkCases[0]!.layer, SqlitePersistence.layerMemory))),
 );
 
 const completeBusyRun = (threadId: ThreadId, runId: RunId) =>
@@ -1961,9 +1981,10 @@ const completeBusyRun = (threadId: ThreadId, runId: RunId) =>
     const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const busy = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
-      (run) => run.id === runId,
-    )!;
+    const [busy] = (yield* projectionReads.getThreadRecords(threadId, ["runs"], {
+      runIds: [runId],
+    })).runs;
+    assert.isDefined(busy);
     yield* eventSink.write({
       events: [
         {
@@ -2172,12 +2193,14 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
         },
       ],
     });
+    yield* addUnrelatedHandoff(parentId);
     yield* orchestrator({
       type: "queue.clear",
       commandId: CommandId.make("queued-merge-back-clear"),
       threadId: parentId,
       expectedPauseVersion: 1,
     });
+    yield* removeUnrelatedHandoff;
     const cleared = yield* projectionReads.getThreadProjection(parentId);
     const released = cleared.contextTransfers.find((transfer) => transfer.type === "merge_back");
     assert.equal(released?.status, "pending");
@@ -2230,7 +2253,7 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
     );
     assert.notEqual(startedRun?.contextHandoffId, reservedHandoffId);
     assert.notInclude(turn.message.text, `handoff ${reservedHandoffId}`);
-  }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(Layer.merge(layer, SqlitePersistence.layerMemory)));
 });
 
 it.effect(
@@ -2250,12 +2273,14 @@ it.effect(
       const reservedHandoffId = queuedRun.contextHandoffId;
       assert.isNotNull(reservedHandoffId);
 
+      yield* addUnrelatedHandoff(parentId);
       control.failCapabilities = true;
       yield* finishBusyRunAndWaitForQueueReaction(parentId, parentBusyRunId, queuedRun.id, true);
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
       }
+      yield* removeUnrelatedHandoff;
       const failed = yield* projectionReads.getThreadProjection(parentId);
       assert.equal(failed.runs.find((run) => run.id === queuedRun.id)?.status, "failed");
       const released = failed.contextTransfers.find((transfer) => transfer.type === "merge_back");
@@ -2309,7 +2334,7 @@ it.effect(
       );
       assert.notEqual(startedRun?.contextHandoffId, reservedHandoffId);
       assert.notInclude(turn.message.text, `handoff ${reservedHandoffId}`);
-    }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Layer.merge(layer, SqlitePersistence.layerMemory)));
   },
 );
 

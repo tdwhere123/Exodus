@@ -26,17 +26,18 @@ import * as Option from "effect/Option";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { type CommandPolicyCapabilityUnsupportedError } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
-import { type readQueuedRunClaim, userTurnItemForRun } from "../../../kernel/queue/queueClaim.ts";
+import {
+  mergeBackClaimEvents,
+  type readQueuedRunClaim,
+  userTurnItemForRun,
+} from "../../../kernel/queue/queueClaim.ts";
 import type { ExecutionOutbox, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSwitchPlanV2 } from "../../sessions/ProviderSwitchService.ts";
 import { continuationStartRetryDelayMs } from "../../policy/messages/RestartBackgroundNote.ts";
-import {
-  forkTransferSupersededEvent,
-  mergeBackClaimEvents,
-} from "../thread/contextTransferState.ts";
+import { forkTransferSupersededEvent } from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../../../kernel/writeAuthority.ts";
 import {
   mapProjectionError,

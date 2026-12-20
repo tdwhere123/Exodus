@@ -40,7 +40,7 @@ import {
   type OrchestratorV2Error,
 } from "../../../../kernel/commandErrors.ts";
 import { planThreadDeletion } from "../ThreadDeletion.ts";
-import { mergeBackReleaseEvents } from "../contextTransferState.ts";
+import { mergeBackReleaseEvents } from "../../../../kernel/queue/queueClaim.ts";
 import { hasRunningDelegatedTasks, WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";
 import { emitProviderSessionDetaches } from "../threadMetadata.ts";
 

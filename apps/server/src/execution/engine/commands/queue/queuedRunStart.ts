@@ -2,7 +2,11 @@ import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import { makeBindingQueue } from "../../../kernel/queue/queueProgress.ts";
 import { makeProviderStart } from "../../../kernel/queue/providerStart.ts";
 import { runStartFailureEvents } from "../../../kernel/queue/startFailure.ts";
-import type { readQueuedRunClaim } from "../../../kernel/queue/queueClaim.ts";
+import {
+  type readQueuedRunClaim,
+  mergeBackReleaseEvents,
+  queuedRunCancellationEvents,
+} from "../../../kernel/queue/queueClaim.ts";
 import type { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
@@ -26,7 +30,6 @@ import { followsCurrentConversation } from "../../../kernel/queue/queueOrder.ts"
 import { emitCommandEvent } from "../router/context.ts";
 import {
   dispatchProviderThread,
-  mergeBackReleaseEvents,
   pendingForkTransferForThread,
   providerThreadPredatesBoundary,
   rootProviderThreadsForProvider,
@@ -36,7 +39,6 @@ import {
   mapProjectionError,
   type OrchestratorProjectionError,
 } from "../../../kernel/commandErrors.ts";
-import { queuedRunCancellationEvents } from "./queueMutations.ts";
 import { sessionHasBackgroundWork } from "../thread/threadMetadata.ts";
 import type { makeQueuedRunRecovery, WriteQueueEvents } from "./queuedRunRecovery.ts";
 
@@ -47,18 +49,40 @@ const FAILED_START_RECORD_FIELDS = [
   "attempts",
   "providerThreads",
   "turnItems",
-  "messages",
-  "providerSessions",
   ...MERGE_BACK_RECORD_FIELDS,
 ] as const;
+
+function mergeBackFilter(runs: ReadonlyArray<OrchestrationV2Run>) {
+  return {
+    contextHandoffIds: runs.flatMap((run) =>
+      run.contextHandoffId === null ? [] : [run.contextHandoffId],
+    ),
+    contextTransferStatuses: ["pending"] as const,
+  };
+}
+
+type QueueClaim = NonNullable<ReturnType<typeof readQueuedRunClaim>>;
+
+function failedClaimFilter(run: OrchestrationV2Run, claim: QueueClaim) {
+  return {
+    ...mergeBackFilter([run]),
+    runIds: [run.id],
+    nodeIds: [claim.rootNode.id],
+    attemptIds: [claim.attempt.id],
+    providerThreadIds: [claim.storedProviderThread.id],
+    turnItemRunId: run.id,
+    turnItemTypes: ["user_message"] as const,
+  };
+}
 
 function withMergeBackRecords<P extends object>(
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   threadId: ThreadId,
   projection: P,
+  runs: ReadonlyArray<OrchestrationV2Run>,
 ) {
   return projectionStore
-    .getThreadRecords(threadId, MERGE_BACK_RECORD_FIELDS)
+    .getThreadRecords(threadId, MERGE_BACK_RECORD_FIELDS, mergeBackFilter(runs))
     .pipe(Effect.map((records) => ({ ...projection, ...records })));
 }
 
@@ -78,6 +102,7 @@ function makeEmitQueuedRunCancellation(
       projectionStore,
       input.run.threadId,
       input.projection,
+      [input.run],
     ).pipe(mapDispatchError(input.command));
     for (const event of queuedRunCancellationEvents(projection, input.run, input.now)) {
       yield* emitEvent(event);
@@ -139,23 +164,17 @@ export function makeQueuedRunStart({
   const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
 
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
-    threadId: ThreadId,
+    run: OrchestrationV2Run,
+    claim: QueueClaim,
     cause: unknown,
-    runId: RunId,
   ) {
     const projection = yield* projectionStore.getThreadRecords(
-      threadId,
+      run.threadId,
       FAILED_START_RECORD_FIELDS,
-      { turnItemTypes: ["user_message"], messageRoles: ["user"] },
+      failedClaimFilter(run, claim),
     );
-    const queuedRun = projection.runs.find((run) => run.id === runId && run.status === "queued");
-    if (queuedRun === undefined) return;
-    // A steer that fell back to the queue keeps its user item, hidden while the
-    // run is queued. Republish it before the failure so clients whose bounded
-    // snapshot omitted it can show the prompt beside the error.
-    const retainedUserItems = projection.turnItems.filter(
-      (item) => item.type === "user_message" && item.runId === queuedRun.id,
-    );
+    const [queuedRun] = projection.runs;
+    if (queuedRun?.status !== "queued" || queuedRun.activeAttemptId !== claim.attempt.id) return;
     const now = yield* DateTime.now;
     const rootNode = projection.nodes.find((node) => node.id === queuedRun.rootNodeId);
     const attempt = projection.attempts.find((entry) => entry.id === queuedRun.activeAttemptId);
@@ -187,7 +206,8 @@ export function makeQueuedRunStart({
         rootNode,
         providerThread,
         now,
-        items: retainedUserItems,
+        // Republish retained steers omitted from the bounded queue snapshot.
+        items: projection.turnItems,
         error:
           rootNode === undefined || providerThread === undefined
             ? undefined
@@ -244,14 +264,14 @@ export function makeQueuedRunStart({
     now: DateTime.Utc,
   ) {
     if (staleWakes.size === 0) return;
+    const staleRuns = projection.runs.filter((run) => staleWakes.has(run.id));
     const mergeBack = yield* withMergeBackRecords(
       projectionStore,
       projection.thread.id,
       projection,
+      staleRuns,
     ).pipe(mapProjectionError(projection.thread.id));
-    const events = projection.runs.flatMap((run) =>
-      staleWakes.has(run.id) ? queuedRunCancellationEvents(mergeBack, run, now) : [],
-    );
+    const events = staleRuns.flatMap((run) => queuedRunCancellationEvents(mergeBack, run, now));
     yield* writeSystemEvents(events);
   });
 
@@ -264,7 +284,7 @@ export function makeQueuedRunStart({
   const planQueuedProvider = Effect.fn("Orchestrator.planQueuedProvider")(function* (
     projection: OrchestrationV2ThreadProjection,
     queuedRun: OrchestrationV2Run,
-    claim: NonNullable<ReturnType<typeof readQueuedRunClaim>>,
+    claim: QueueClaim,
     now: DateTime.Utc,
   ) {
     const { commandId, ordinal, storedProviderThread, queuedMessage } = claim;
@@ -346,7 +366,7 @@ export function makeQueuedRunStart({
     function* (
       projection: OrchestrationV2ThreadProjection,
       queuedRun: OrchestrationV2Run,
-      claim: NonNullable<ReturnType<typeof readQueuedRunClaim>>,
+      claim: QueueClaim,
       endedRunId: RunId | undefined,
       replayingReceipt: boolean,
       staleWakes: ReadonlySet<RunId>,
@@ -369,12 +389,10 @@ export function makeQueuedRunStart({
       });
       return "started" as const;
     },
-    (effect, projection, run) =>
+    (effect, _projection, run, claim) =>
       effect.pipe(
         Effect.catch((cause) =>
-          failQueuedRunStart(projection.thread.id, cause, run.id).pipe(
-            Effect.as("failed" as const),
-          ),
+          failQueuedRunStart(run, claim, cause).pipe(Effect.as("failed" as const)),
         ),
       ),
   );
