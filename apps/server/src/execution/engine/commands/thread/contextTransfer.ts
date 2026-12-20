@@ -41,7 +41,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 export interface ContextTransferCommandDeps {
   readonly workspaceIsHeld: (threadId: ThreadId) => Effect.Effect<boolean>;

@@ -475,6 +475,22 @@ describe("derived thread state through a streamed message", () => {
           AsyncResult.success({ ...domain, bindings: {}, currentBindings: {} }),
         ),
       resetIdentity: () => registry.set(domainAtom, AsyncResult.initial(true)),
+      mismatchConversationPointer: () =>
+        registry.set(
+          domainAtom,
+          AsyncResult.success({
+            ...domain,
+            currentBindings: {
+              current: {
+                ...domain.currentBindings.current!,
+                scope: {
+                  kind: "conversation",
+                  conversationId: ConversationId.make("another-conversation"),
+                },
+              },
+            },
+          }),
+        ),
       apply: (event: Parameters<typeof applyOrchestrationV2ProjectionEvent>[1]) => {
         projection = applyOrchestrationV2ProjectionEvent(projection, event)!;
         registry.set(
@@ -555,6 +571,14 @@ describe("derived thread state through a streamed message", () => {
     using switched = setup();
     switched.resetIdentity();
     expect(switched.queue()).toBeNull();
+  });
+
+  it("withholds the thread queue when its current pointer belongs to another conversation", () => {
+    using thread = setup();
+    expect(thread.queue()?.queuedRuns).toHaveLength(1);
+    thread.mismatchConversationPointer();
+    expect(thread.queue()).toBeNull();
+    expect(thread.count()).toBeNull();
   });
 
   it("keeps checkpoint summaries through streamed text and follows new assistant messages and checkpoints", () => {

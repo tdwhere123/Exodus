@@ -1,5 +1,4 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadLinkMetadata } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -263,39 +262,6 @@ export function makeThreadListings(deps: {
     }));
   }, Effect.mapError(shellSnapshotReadError));
 
-  const getThreadLinkMetadata = Effect.fn("ProjectionStore.getThreadLinkMetadata")(function* (
-    threadIds: ReadonlyArray<ThreadId>,
-  ) {
-    if (threadIds.length === 0) return {};
-    const rows = yield* sql<{
-      readonly thread_id: ThreadId;
-      readonly title: string;
-      readonly project_id: ProjectId;
-    }>`
-        SELECT thread_id, title, project_id
-        FROM exodus_threads
-        WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
-      `;
-    return Object.fromEntries(
-      rows.map((row) => [row.thread_id, { title: row.title, projectId: row.project_id }]),
-    ) as Record<ThreadId, OrchestrationV2ThreadLinkMetadata>;
-  }, Effect.mapError(shellSnapshotReadError));
-
-  const getThreadTitles = Effect.fn("ProjectionStore.getThreadTitles")(function* (
-    threadIds: ReadonlyArray<ThreadId>,
-  ) {
-    if (threadIds.length === 0) return {};
-    const rows = yield* sql<{ readonly thread_id: ThreadId; readonly title: string }>`
-        SELECT thread_id, title
-        FROM exodus_threads
-        WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
-      `;
-    return Object.fromEntries(rows.map((row) => [row.thread_id, row.title])) as Record<
-      ThreadId,
-      string
-    >;
-  }, Effect.mapError(shellSnapshotReadError));
-
   const listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
   ) => Effect.Effect<OlderSettledThreadsListing, ProjectionStoreV2Error> = Effect.fn(
@@ -354,8 +320,6 @@ export function makeThreadListings(deps: {
     countThreads,
     listActiveShellIndex,
     listActiveThreads,
-    getThreadLinkMetadata,
-    getThreadTitles,
     listOlderSettledThreads,
   };
 }

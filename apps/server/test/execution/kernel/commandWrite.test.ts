@@ -1,14 +1,29 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
-} from "@exodus/contracts/execution";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { writeCommand } from "../../../src/execution/kernel/commandWrite.ts";
+import * as Stream from "effect/Stream";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as Projections from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as Receipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import type { CommandJournal } from "../../../src/execution/kernel/commandJournal.ts";
+import { OrchestratorDispatchError } from "../../../src/execution/kernel/commandErrors.ts";
+import { executeCommand } from "../../../src/execution/kernel/commandWrite.ts";
 
+const now = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
 const message = {
   type: "message.dispatch",
   commandId: CommandId.make("write"),
@@ -20,79 +35,164 @@ const message = {
   createdBy: "user",
   creationSource: "web",
 } satisfies OrchestrationV2ServerCommand;
-const result = { storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent> };
+const visit = {
+  type: "thread.visit",
+  commandId: message.commandId,
+  threadId: message.threadId,
+  visitedAt: DateTime.formatIso(now),
+} satisfies OrchestrationV2ServerCommand;
+const testStores = Layer.mergeAll(EventStore.layer, Projections.layer, Receipts.layer).pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
+);
+const testLayer = EventSink.layer.pipe(Layer.provideMerge(testStores));
+const noFollowUps = {
+  catchUpBeforeSend: () => Effect.die("no queue catch-up expected"),
+  offerDeliveries: () => Effect.die("no delivery expected"),
+  advanceAfterSteer: () => Effect.die("no advancement expected"),
+  startAcceptedQueue: () => Effect.void,
+};
 
-it.effect("replays a receipt before snapshot preparation or any queue advancement", () =>
-  Effect.gen(function* () {
-    const replayed = yield* writeCommand({
-      receipt: Effect.succeedSome("accepted"),
-      replay: (receipt) =>
-        Effect.sync(() => {
-          assert.equal(receipt, "accepted");
-          return result;
+it.effect(
+  "persists an empty visit receipt and replays it without preparing or accepting another target",
+  () =>
+    Effect.gen(function* () {
+      const receipts = yield* Receipts.CommandReceipts;
+      const journal = yield* EventSink.EventSinkV2;
+      const input = { command: visit, journal, receipts, ...noFollowUps };
+      const first = yield* executeCommand({
+        ...input,
+        prepare: Effect.succeed({
+          command: visit,
+          opening: false,
+          snapshotId: undefined,
+          plan: Effect.succeed({ events: [], effects: [] }),
+          beforeCommit: () => Effect.void,
         }),
-      prepare: Effect.die("must not prepare a new dispatch"),
-      catchUpBeforeSend: () => Effect.die("must not catch up on replay"),
-      offerDeliveries: () => Effect.die("no delegated delivery"),
-      advanceAfterSteer: () => Effect.die("must not advance on replay"),
-    });
-    assert.strictEqual(replayed, result);
-  }),
+      });
+      assert.deepEqual(first.storedEvents, []);
+      const receipt = yield* receipts.getByCommandId(visit.commandId);
+      assert.isTrue(Option.isSome(receipt));
+      const replay = yield* executeCommand({ ...input, prepare: Effect.die("must replay first") });
+      assert.equal(replay.replayed, true);
+      assert.equal(replay.sequence, first.sequence);
+      const conflict = yield* executeCommand({
+        ...input,
+        command: { ...visit, threadId: ThreadId.make("other") },
+        prepare: Effect.die("cannot prepare an id owned by another target"),
+      }).pipe(Effect.flip);
+      assert.equal(conflict._tag, "OrchestratorCommandIdConflictError");
+    }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect.each(["ordinary", "steer", "opening", "continuation", "receipt-only"] as const)(
-  "%s sends advance only at their owned phase",
+it.effect("persists a planning rejection and replays denial without planning again", () =>
+  Effect.gen(function* () {
+    const receipts = yield* Receipts.CommandReceipts;
+    const journal = yield* EventSink.EventSinkV2;
+    const input = { command: visit, journal, receipts, ...noFollowUps };
+    const denied = yield* executeCommand({
+      ...input,
+      prepare: Effect.succeed({
+        command: visit,
+        opening: false,
+        snapshotId: undefined,
+        plan: Effect.fail(
+          new OrchestratorDispatchError({
+            commandId: visit.commandId,
+            commandType: visit.type,
+            cause: "denied",
+          }),
+        ),
+        beforeCommit: () => Effect.die("denied plan cannot commit"),
+      }),
+    }).pipe(Effect.flip);
+    assert.equal(denied._tag, "OrchestratorDispatchError");
+    const stored = yield* receipts.getByCommandId(visit.commandId);
+    assert.isTrue(Option.isSome(stored));
+    if (Option.isSome(stored)) assert.equal(stored.value.status, "rejected");
+    const replay = yield* executeCommand({
+      ...input,
+      prepare: Effect.die("denial owns this id"),
+    }).pipe(Effect.flip);
+    assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"] as const)(
+  "%s sends advance only at the owned transaction phase",
   (kind) =>
     Effect.gen(function* () {
       const phases = yield* Ref.make<string[]>([]);
       const record = (phase: string) => Ref.update(phases, (values) => [...values, phase]);
       const command =
-        kind === "steer" || kind === "receipt-only"
+        kind === "steer" || kind === "failed-commit"
           ? { ...message, steerFollowUpOfRunId: RunId.make("previous") }
           : kind === "continuation"
             ? { ...message, restartContinuationOfRunId: RunId.make("previous") }
             : message;
-      yield* writeCommand({
-        receipt: Effect.succeed(Option.none<string>()),
-        replay: () => Effect.die("no receipt"),
+      const event = {
+        type: "thread.queue-pause-updated" as const,
+        id: EventId.make("pause"),
+        threadId: message.threadId,
+        occurredAt: now,
+        payload: { version: 1, hold: null },
+      };
+      const receipts = yield* Receipts.CommandReceipts;
+      const journal: CommandJournal = {
+        commitCommand: () =>
+          record("commit").pipe(
+            Effect.andThen(
+              kind === "failed-commit"
+                ? Effect.fail(
+                    new EventSink.EventSinkWriteError({
+                      eventCount: 1,
+                      commandId: command.commandId,
+                    }),
+                  )
+                : Effect.succeed({
+                    committed: true,
+                    storedEvents: [{ sequence: 1, commandId: command.commandId, event }],
+                    cancelledEffectCount: 0,
+                    receipt: {
+                      commandId: command.commandId,
+                      threadId: command.threadId,
+                      commandType: command.type,
+                      acceptedAt: now,
+                      resultSequence: 1,
+                      status: "accepted" as const,
+                      error: null,
+                    },
+                  }),
+            ),
+          ),
+        commitRejectedCommand: () => Effect.die("no rejection expected"),
+        latestSequence: () => Effect.die("not an empty plan"),
+        readByCommandId: () => Stream.die("not a replay"),
+      };
+      const result = yield* executeCommand({
+        command,
+        journal,
+        receipts,
+        ...noFollowUps,
+        catchUpBeforeSend: () => record("catch-up"),
+        advanceAfterSteer: () => record("advance"),
         prepare: record("prepare").pipe(
           Effect.as({
             command,
             opening: kind === "opening",
-            commit: record("commit").pipe(
-              Effect.as({ result, runFollowUps: kind !== "receipt-only" }),
-            ),
+            snapshotId: undefined,
+            plan: Effect.succeed({ events: [event], effects: [] }),
+            beforeCommit: () => record("before-commit"),
           }),
         ),
-        catchUpBeforeSend: () => record("catch-up"),
-        offerDeliveries: () => Effect.die("no delegated delivery"),
-        advanceAfterSteer: () => record("advance"),
-      });
+      }).pipe(Effect.exit);
+      assert.equal(Exit.isFailure(result), kind === "failed-commit");
       assert.deepEqual(
         yield* Ref.get(phases),
         kind === "ordinary"
-          ? ["prepare", "catch-up", "commit"]
+          ? ["prepare", "catch-up", "before-commit", "commit"]
           : kind === "steer"
-            ? ["prepare", "commit", "advance"]
-            : ["prepare", "commit"],
+            ? ["prepare", "before-commit", "commit", "advance"]
+            : ["prepare", "before-commit", "commit"],
       );
-    }),
-);
-
-it.effect("a rejected steer commit cannot advance the queue", () =>
-  Effect.gen(function* () {
-    const failure = yield* writeCommand({
-      receipt: Effect.succeed(Option.none<string>()),
-      replay: () => Effect.die("no receipt"),
-      prepare: Effect.succeed({
-        command: { ...message, steerFollowUpOfRunId: RunId.make("previous") },
-        opening: false,
-        commit: Effect.fail("denied"),
-      }),
-      catchUpBeforeSend: () => Effect.die("steer cannot overtake its commit"),
-      offerDeliveries: () => Effect.die("no delegated delivery"),
-      advanceAfterSteer: () => Effect.die("denied commit cannot advance"),
-    }).pipe(Effect.flip);
-    assert.equal(failure, "denied");
-  }),
+    }).pipe(Effect.provide(testLayer)),
 );

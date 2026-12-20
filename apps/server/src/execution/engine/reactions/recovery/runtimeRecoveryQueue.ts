@@ -7,7 +7,7 @@ import { restartContinuationBlocked, restartStopRequested } from "../RestartCont
 import {
   isBufferedProviderNotification,
   queuedRunsInDeliveryOrder,
-} from "../../../kernel/queueOrder.ts";
+} from "../../../kernel/queue/queueOrder.ts";
 import { neverStarted } from "../../policy/messages/RestartBackgroundNote.ts";
 import { ProviderRuntimeRecoveryError } from "./runtimeRecoveryError.ts";
 import { MAX_RESENDS } from "./runtimeRecoveryDecisions.ts";

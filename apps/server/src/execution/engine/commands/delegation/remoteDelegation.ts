@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
 import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import { providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -22,7 +22,7 @@ import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
 import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
 

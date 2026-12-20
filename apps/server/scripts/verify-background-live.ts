@@ -26,6 +26,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -377,6 +378,7 @@ try {
       );
     };
     const result = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
+      Stream.filter((item) => item.kind !== "synchronized"),
       Stream.mapEffect(
         Effect.fn(function* (item) {
           NodeFS.appendFileSync(
@@ -385,12 +387,13 @@ try {
           );
           const projection =
             item.kind === "snapshot"
-              ? item.projection
+              ? boundedSnapshotProjection(item)
               : yield* client["orchestration.getThreadProjection"]({ threadId });
           const childThreadId = projection.subagents[0]?.childThreadId;
           if (values.scenario === "nested" && childThreadId && !watchingChild) {
             watchingChild = true;
             yield* client["orchestration.subscribeThread"]({ threadId: childThreadId }).pipe(
+              Stream.filter((item) => item.kind !== "synchronized"),
               Stream.runForEach(
                 Effect.fn(function* (childItem) {
                   NodeFS.appendFileSync(
@@ -399,7 +402,7 @@ try {
                   );
                   const child =
                     childItem.kind === "snapshot"
-                      ? childItem.projection
+                      ? boundedSnapshotProjection(childItem)
                       : yield* client["orchestration.getThreadProjection"]({
                           threadId: childThreadId,
                         });

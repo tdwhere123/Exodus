@@ -1,3 +1,4 @@
+import type { CommandJournal } from "../../kernel/commandJournal.ts";
 import {
   CommandId,
   RunAttemptId,
@@ -19,17 +20,22 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  EventSinkTransactionParticipants,
-  type CommandExecutionAssociation,
-} from "./EventSinkParticipants.ts";
+import { EventSinkTransactionParticipants } from "./EventSinkParticipants.ts";
 import { makeEventSinkConditionalWrite } from "./EventSinkConditionalWrite.ts";
 import { makeEventSinkLive } from "./EventSinkLive.ts";
 import { makeEventSinkProviderBatch } from "./EventSinkProviderBatch.ts";
-import { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
+import {
+  EventSinkStreamError,
+  EventSinkV2Error,
+  EventSinkWriteError,
+} from "../../kernel/commandJournalErrors.ts";
 import { makeEventSinkWrite } from "./EventSinkWrite.ts";
 
-export { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
+export {
+  EventSinkStreamError,
+  EventSinkV2Error,
+  EventSinkWriteError,
+} from "../../kernel/commandJournalErrors.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { recordRunOutcomes, type RunOutcome } from "../../../platform/observability/Metrics.ts";
 import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
@@ -41,7 +47,7 @@ import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts"
 import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../../kernel/TurnItemPositionStore.ts";
 
-export interface EventSinkV2Shape {
+export interface EventSinkV2Shape extends CommandJournal {
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
   readonly withProviderBatch: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -115,37 +121,6 @@ export interface EventSinkV2Shape {
     },
     EventSinkV2Error
   >;
-  readonly commitCommand: (input: {
-    readonly resultProof?: CommandReceiptStore.ThreadCommandReceipt["resultProof"];
-    readonly commandId: CommandId;
-    readonly threadId: ThreadId;
-    readonly commandType: string;
-    readonly acceptedAt: DateTime.Utc;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
-    readonly execution?: CommandExecutionAssociation;
-    readonly cancelUnsettledEffects?: Omit<
-      Parameters<EffectOutbox.ExecutionOutboxShape["cancelUnsettled"]>[0],
-      "threadId"
-    >;
-    /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
-    readonly updateDelegatedCompletionOnlyRunId?: RunId;
-  }) => Effect.Effect<
-    {
-      readonly receipt: CommandReceiptStore.ThreadCommandReceipt;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
-      readonly committed: boolean;
-      readonly cancelledEffectCount: number;
-    },
-    EventSinkV2Error
-  >;
-  readonly commitRejectedCommand: (input: {
-    readonly commandId: CommandId;
-    readonly threadId: ThreadId;
-    readonly commandType: string;
-    readonly rejectedAt: DateTime.Utc;
-    readonly error: string;
-  }) => Effect.Effect<CommandReceiptStore.ThreadCommandReceipt, EventSinkV2Error>;
   readonly commitProjectCommand: (input: {
     readonly commandId: CommandId;
     readonly projectId: ProjectId;
@@ -169,12 +144,6 @@ export interface EventSinkV2Shape {
     readonly eventType?: OrchestrationV2DomainEvent["type"];
     /** RPC overflow fails; workers omit this and resync from last delivered sequence. */
     readonly bounded?: boolean;
-  }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
-  readonly latestSequence: (input?: {
-    readonly threadId?: ThreadId;
-  }) => Effect.Effect<number, EventSinkV2Error>;
-  readonly readByCommandId: (input: {
-    readonly commandId: CommandId;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
 }
 

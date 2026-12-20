@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
-import type { LiveSessionEntry, ProviderSessionEventSignal } from "../liveSessionEntry.ts";
+import type { RuntimeSessionEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { LiveSessionEntry, ProviderSessionEventQueue } from "../liveSessionEntry.ts";
 import { eventStreamError } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 
@@ -16,18 +17,15 @@ export const makeSessionSubscribers = ({
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   "eventSink" | "idAllocator" | "projectionStore"
 >) => {
-  const subscriberReleaseCleanup = new WeakMap<
-    Queue.Queue<ProviderSessionEventSignal, Cause.Done>,
-    Effect.Effect<void>
-  >();
+  const subscriberReleaseCleanup = new WeakMap<ProviderSessionEventQueue, Effect.Effect<void>>();
 
   const publishToSubscribers = (
-    subscribers: Ref.Ref<ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>>,
-    signal: ProviderSessionEventSignal,
+    subscribers: LiveSessionEntry["eventSubscribers"],
+    event: RuntimeSessionEvent,
   ) =>
     Ref.get(subscribers).pipe(
       Effect.flatMap((current) =>
-        Effect.forEach(current.values(), (queue) => Queue.offer(queue, signal), {
+        Effect.forEach(current.values(), (queue) => Queue.offer(queue, event), {
           discard: true,
         }),
       ),
@@ -35,7 +33,7 @@ export const makeSessionSubscribers = ({
 
   const drainSubscribers = (
     entry: LiveSessionEntry,
-    onQueue: (queue: Queue.Queue<ProviderSessionEventSignal, Cause.Done>) => Effect.Effect<unknown>,
+    onQueue: (queue: ProviderSessionEventQueue) => Effect.Effect<unknown>,
   ) =>
     Ref.getAndSet(entry.eventSubscribers, new Map()).pipe(
       Effect.flatMap((subscribers) =>
@@ -50,13 +48,12 @@ export const makeSessionSubscribers = ({
     cause?: Cause.Cause<ProviderAdapterV2Error>,
     detachedThreadId?: ThreadId,
   ) {
-    const signal: ProviderSessionEventSignal = {
-      type: "failure",
-      cause: cause ?? Cause.fail(eventStreamError(entry.runtime, detail, detachedThreadId)),
-    };
     yield* drainSubscribers(entry, (queue) => {
       subscriberReleaseCleanup.set(queue, afterDrain);
-      return Queue.offer(queue, signal);
+      return Queue.failCause(
+        queue,
+        cause ?? Cause.fail(eventStreamError(entry.runtime, detail, detachedThreadId)),
+      );
     });
   });
 
@@ -64,10 +61,7 @@ export const makeSessionSubscribers = ({
   // cleanly ended stream without a terminal fails its run, while an
   // interrupted one leaves run settlement to restart recovery.
   const interruptSubscribers = Effect.fn("ProviderSessionManager.interruptSubscribers")(
-    (entry: LiveSessionEntry) =>
-      drainSubscribers(entry, (queue) =>
-        Queue.clear(queue).pipe(Effect.andThen(Queue.interrupt(queue))),
-      ),
+    (entry: LiveSessionEntry) => drainSubscribers(entry, (queue) => Queue.shutdown(queue)),
   );
 
   // Server shutdown intentionally clears them; a provider-announced Stop

@@ -41,7 +41,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import type { OrchestratorV2DispatchResult } from "../../src/execution/engine/commands/router/dispatchPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../src/execution/kernel/commandPlan.ts";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";

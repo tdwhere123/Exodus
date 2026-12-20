@@ -4,7 +4,7 @@ import {
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import { canForkBusySourceNatively } from "../../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
 import { deliverContextHandoffs } from "../../continuity/ContextHandoffDelivery.ts";
 import {

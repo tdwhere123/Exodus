@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
-} from "../commands/router/errors.ts";
+} from "../../kernel/commandErrors.ts";
 import {
   type ThreadLaunchWorkspaceStrategy,
   type PreparationInput,

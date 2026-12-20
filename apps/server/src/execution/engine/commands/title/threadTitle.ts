@@ -12,12 +12,15 @@ import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecuto
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
-import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type {
+  CommandDispatchPlan,
+  OrchestratorV2DispatchResult,
+} from "../../../kernel/commandPlan.ts";
 import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 export type CompleteThreadTitleCommand = Extract<
   OrchestrationV2ServerCommand,

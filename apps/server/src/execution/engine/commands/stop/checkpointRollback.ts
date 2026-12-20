@@ -27,7 +27,7 @@ import {
   mapDispatchError,
   OrchestratorDispatchError,
   OrchestratorProviderAdapterError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 export function makeCheckpointRollbackCommands({
   idAllocator,

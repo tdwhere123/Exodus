@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as IssueService from "../../../../../workspace/source-control/issue/IssueService.ts";
-import { mapProjectionError } from "../../../../../execution/engine/commands/router/errors.ts";
+import { mapProjectionError } from "../../../../../execution/kernel/commandErrors.ts";
 import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";

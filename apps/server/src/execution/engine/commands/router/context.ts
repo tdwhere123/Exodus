@@ -22,13 +22,16 @@ import {
   type ProjectionRecordFilter,
   type ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import { type CancelUnsettledEffectsSpec, type CommandDispatchPlan } from "./dispatchPlan.ts";
+import {
+  type CancelUnsettledEffectsSpec,
+  type CommandDispatchPlan,
+} from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
   type OrchestratorProjectionError,
   OrchestratorThreadAboveModeLimitError,
-} from "./errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
   "@exodus/server/execution/engine/commands/router/context/DispatchTargetProject",

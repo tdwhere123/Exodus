@@ -24,7 +24,7 @@ import {
   OrchestratorProjectionError,
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { type ThreadMetadataMutationCommand } from "./threadMetadata.ts";
 import type { ThreadAvailabilityMutationCommand } from "./threadOrganization.ts";
 

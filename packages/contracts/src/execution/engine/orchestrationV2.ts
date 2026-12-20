@@ -40,11 +40,8 @@ import {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadFamily,
   OrchestrationV2ThreadLaunchResult,
-  OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  OrchestrationV2ThreadTitles,
-  OrchestrationV2WorktreeThreadIds,
 } from "./v2/v2Projection.ts";
 import {
   OrchestrationV2ThreadCommandMembers,
@@ -175,15 +172,12 @@ export {
   OrchestrationV2ThreadFamily,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadLaunchResult,
-  OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadProjectionJson,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellJson,
   OrchestrationV2ThreadStreamItem,
-  OrchestrationV2ThreadTitles,
   OrchestrationV2ThreadTranscript,
-  OrchestrationV2WorktreeThreadIds,
 } from "./v2/v2Projection.ts";
 
 export const OrchestrationV2Command = Schema.Union([
@@ -212,9 +206,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   searchThreadStream: "orchestration.searchThreadStream",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
-  getThreadTitles: "orchestration.getThreadTitles",
-  getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
-  getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
   getTurnItem: "orchestration.getTurnItem",
@@ -311,16 +302,6 @@ export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
 });
 export type OrchestrationV2GetThreadFamilyInput = typeof OrchestrationV2GetThreadFamilyInput.Type;
 
-export const OrchestrationV2GetThreadTitlesInput = Schema.Struct({
-  threadIds: Schema.Array(ThreadId),
-});
-
-export const OrchestrationV2GetWorktreeThreadIdsInput = Schema.Struct({
-  worktreePath: TrimmedNonEmptyString,
-});
-export type OrchestrationV2GetWorktreeThreadIdsInput =
-  typeof OrchestrationV2GetWorktreeThreadIdsInput.Type;
-
 /**
  * The client's thread search. With `olderSettledBefore`, the result also carries the rows of the
  * best matching threads settled before it, which shells that omit older settled threads leave out:
@@ -351,13 +332,8 @@ export type OrchestrationV2GetOlderSettledThreadsInput =
 export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   threadId: ThreadId,
   afterSequence: Schema.optionalKey(NonNegativeInt),
-  requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
   acceptBoundedSnapshot: Schema.optionalKey(Schema.Boolean),
   acceptDeferredWork: Schema.optionalKey(Schema.Boolean),
-  acceptCompactTurnItems: Schema.optionalKey(Schema.Boolean),
-  /** The client restores `*Omitted` bodies from records it already holds. */
-  acceptDedupedBodies: Schema.optionalKey(Schema.Boolean),
-  acceptCompactIds: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
 
@@ -477,18 +453,6 @@ export const OrchestrationV2RpcSchemas = {
   getThreadFamily: {
     input: OrchestrationV2GetThreadFamilyInput,
     output: OrchestrationV2ThreadFamily,
-  },
-  getThreadTitles: {
-    input: OrchestrationV2GetThreadTitlesInput,
-    output: OrchestrationV2ThreadTitles,
-  },
-  getThreadLinkMetadata: {
-    input: OrchestrationV2GetThreadTitlesInput,
-    output: Schema.Record(ThreadId, OrchestrationV2ThreadLinkMetadata),
-  },
-  getWorktreeThreadIds: {
-    input: OrchestrationV2GetWorktreeThreadIdsInput,
-    output: OrchestrationV2WorktreeThreadIds,
   },
   getOlderSettledThreads: {
     input: OrchestrationV2GetOlderSettledThreadsInput,

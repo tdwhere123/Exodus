@@ -1701,7 +1701,6 @@ const queuedMergeBackCapture = (
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
-          readThreadSnapshot: () => Effect.die("unused"),
           rollbackThread: () => Effect.die("unused"),
           forkThread: () => Effect.die("unused"),
         } satisfies ProviderAdapterV2SessionRuntime;
@@ -2570,7 +2569,6 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
-          readThreadSnapshot: () => Effect.die("unused"),
           rollbackThread: () => Effect.die("unused"),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             ++forkCalls <= forkFailures

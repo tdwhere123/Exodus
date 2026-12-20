@@ -33,6 +33,19 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Execution commands and thread subscriptions
+
+The kernel now validates command plans and receipts, records rejected commands,
+checks replay conflicts and owns queue advancement after commit. The session
+manager uses the Effect queue termination channel and no longer exposes an
+empty provider snapshot. The Git transport uses workspace commands.
+
+Orchestration protocol 3 makes completion markers, compact thread frames and
+body restoration mandatory. Full history and deferred work still depend on
+the reader. Removed the thread-title, link-metadata and worktree-ID RPCs.
+Main and Room queues validate the current conversation and binding together.
+Worker queues stay private.
+
 ### Pi session tools
 
 Removed the unused adapter wait marker from session credentials, provider

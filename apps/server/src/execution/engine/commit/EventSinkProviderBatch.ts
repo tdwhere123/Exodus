@@ -7,7 +7,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectionStoreModule from "../projection/ProjectionStore.ts";
-import { EventSinkWriteError } from "./EventSinkErrors.ts";
+import { EventSinkWriteError } from "../../kernel/commandJournalErrors.ts";
 
 export interface ProviderBatchPublication {
   readonly publish: Array<Effect.Effect<void>>;

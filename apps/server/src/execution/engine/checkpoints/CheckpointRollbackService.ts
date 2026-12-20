@@ -467,13 +467,11 @@ export const layer: Layer.Layer<
         thread: context.thread,
         modelSelection,
       });
-      const existingSession = context.providerSession;
       const session = yield* sessions.open({
         threadId: input.threadId,
         providerSessionId: providerThread.providerSessionId,
         modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
-        ...(existingSession === undefined ? {} : { resumeFromSession: existingSession }),
         ...(providerThread.nativeThreadRef?.nativeId == null
           ? {}
           : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),

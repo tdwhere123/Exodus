@@ -100,19 +100,6 @@ export class ProviderAdapterEnsureThreadError extends Schema.TaggedError<Provide
   }
 }
 
-export class ProviderAdapterReadThreadSnapshotError extends Schema.TaggedError<ProviderAdapterReadThreadSnapshotError>()(
-  "ProviderAdapterReadThreadSnapshotError",
-  {
-    driver: ProviderDriverKind,
-    providerThreadId: ProviderThreadId,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Failed to read ${this.driver} provider thread snapshot ${this.providerThreadId}.`;
-  }
-}
-
 export class ProviderAdapterRollbackThreadError extends Schema.TaggedError<ProviderAdapterRollbackThreadError>()(
   "ProviderAdapterRollbackThreadError",
   {
@@ -258,7 +245,6 @@ export const ProviderAdapterV2Error = Schema.Union([
   ProviderAdapterResumeThreadError,
   ProviderAdapterThreadInUseError,
   ProviderAdapterEnsureThreadError,
-  ProviderAdapterReadThreadSnapshotError,
   ProviderAdapterRollbackThreadError,
   ProviderAdapterForkThreadError,
   ProviderAdapterTurnStartError,

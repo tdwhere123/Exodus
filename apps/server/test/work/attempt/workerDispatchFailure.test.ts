@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
-import { OrchestratorCommandPreviouslyRejectedError } from "../../../src/execution/engine/commands/router/errors.ts";
+import { OrchestratorCommandPreviouslyRejectedError } from "../../../src/execution/kernel/commandErrors.ts";
 import { RuntimePolicyResolveError } from "../../../src/execution/binding/executionStart.ts";
 import { dispatchFailureAction } from "../../../src/work/attempt/workReconciler.ts";
 import {

@@ -11,7 +11,7 @@ import { ThreadLinkWrites, isThreadLinkMutation } from "../commands/thread/threa
 import { ThreadTitleWrites } from "../commands/title/threadTitle.ts";
 import { isThreadRetentionCommand } from "../commands/thread/retention/ThreadRetention.ts";
 import { isThreadOrganizationWrite } from "../commands/thread/threadOrganization.ts";
-import { isRuntimeRequestCommand } from "../commands/router/dispatchPlan.ts";
+import { isRuntimeRequestCommand } from "../../kernel/commandPlan.ts";
 
 import * as AttachmentClaims from "../../../content/attachment/AttachmentClaims.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";

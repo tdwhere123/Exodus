@@ -12,9 +12,12 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { mapDelegatedCompletionError, type OrchestratorDispatchError } from "../router/errors.ts";
+import {
+  mapDelegatedCompletionError,
+  type OrchestratorDispatchError,
+} from "../../../kernel/commandErrors.ts";
 import { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;

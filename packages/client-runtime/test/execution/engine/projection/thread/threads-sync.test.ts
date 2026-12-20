@@ -157,9 +157,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const subscriptionCount = yield* SubscriptionRef.make(0);
   const loaderCalls = yield* Ref.make(0);
   const lastSubscribeAfterSequence = yield* Ref.make<number | undefined>(undefined);
-  const lastRequestCompletionMarker = yield* Ref.make(false);
   const lastAcceptBoundedSnapshot = yield* Ref.make<true | undefined>(undefined);
-  const lastAcceptCompactTurnItems = yield* Ref.make<true | undefined>(undefined);
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
   const savedThreads = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
   const removedThreads = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
@@ -179,16 +177,12 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: {
       readonly afterSequence?: number;
-      readonly requestCompletionMarker?: true;
       readonly acceptBoundedSnapshot?: true;
-      readonly acceptCompactTurnItems?: true;
     }) =>
       Stream.unwrap(
         Effect.all([
           Ref.set(lastSubscribeAfterSequence, input.afterSequence),
-          Ref.set(lastRequestCompletionMarker, input.requestCompletionMarker === true),
           Ref.set(lastAcceptBoundedSnapshot, input.acceptBoundedSnapshot),
-          Ref.set(lastAcceptCompactTurnItems, input.acceptCompactTurnItems),
         ]).pipe(
           Effect.andThen(SubscriptionRef.updateAndGet(subscriptionCount, (count) => count + 1)),
           Effect.map(
@@ -319,9 +313,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     subscriptionCount,
     loaderCalls,
     lastSubscribeAfterSequence,
-    lastRequestCompletionMarker,
     lastAcceptBoundedSnapshot,
-    lastAcceptCompactTurnItems,
     supervisorState,
     supervisorSession,
     savedThreads,
@@ -2053,7 +2045,6 @@ describe("EnvironmentThreads", () => {
       );
       expect(Option.getOrThrow(seeded.data).turnItems).toEqual([...local, retainedRequest]);
       expect(yield* Ref.get(harness.lastAcceptBoundedSnapshot)).toBe(true);
-      expect(yield* Ref.get(harness.lastAcceptCompactTurnItems)).toBe(true);
 
       const updated = { ...local[1]!, output: "updated", ordinal: 2 };
       yield* Queue.offer(harness.inputs, {
@@ -2568,7 +2559,6 @@ describe("EnvironmentThreads", () => {
       });
       const harness = yield* makeHarness({ cached: BASE_PROJECTION, completionMarker: true });
       yield* awaitSubscriptionCount(harness, 1);
-      expect(yield* Ref.get(harness.lastRequestCompletionMarker)).toBe(true);
       // The observer replays the current state when it starts; take it so clearing drops it.
       yield* Queue.take(harness.observed);
       yield* Queue.clear(harness.observed);
@@ -2677,7 +2667,7 @@ describe("EnvironmentThreads", () => {
       }).pipe(
         // A small budget lets the next attempt start between the consumer's
         // batches, before it takes the queued snapshot.
-        Effect.provideService(Scheduler.MaxOpsBeforeYield, 50),
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, 5),
       ),
   );
 

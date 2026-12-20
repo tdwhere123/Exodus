@@ -46,7 +46,7 @@ import {
   mapDispatchError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import {
   type MessageDispatchCommand,
   resolveInitialMessageDispatchMode,

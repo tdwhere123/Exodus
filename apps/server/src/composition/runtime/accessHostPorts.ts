@@ -18,7 +18,7 @@ import { EventSinkV2, liveDomainEvents } from "../../execution/engine/commit/Eve
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
-} from "../../execution/engine/commands/router/errors.ts";
+} from "../../execution/kernel/commandErrors.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";

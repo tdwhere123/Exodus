@@ -49,16 +49,6 @@ export const ProviderAdapterV2TurnMessage = Schema.Struct({
 });
 export type ProviderAdapterV2TurnMessage = typeof ProviderAdapterV2TurnMessage.Type;
 
-export const ProviderAdapterV2SessionStatus = Schema.Literals([
-  "starting",
-  "ready",
-  "running",
-  "waiting",
-  "stopped",
-  "error",
-]);
-export type ProviderAdapterV2SessionStatus = typeof ProviderAdapterV2SessionStatus.Type;
-
 export interface ProtectedProviderExecution {
   readonly identity: ExecutionRunIdentity;
   readonly projectId: ProjectId | null;
@@ -83,7 +73,6 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly execution?: ProtectedProviderExecution;
   readonly maintenanceOperationId?: string;
   readonly onCommandOutput?: LiveCommandOutputSink;
-  readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
 }
 
@@ -162,10 +151,6 @@ export interface ProviderAdapterV2ThreadSnapshot {
   readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage["id"]>;
   readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly providerPayload?: unknown;
-}
-
-export interface ProviderAdapterV2ReadThreadSnapshotInput {
-  readonly providerThread: OrchestrationV2ProviderThread;
 }
 
 export type ProviderAdapterV2RollbackTarget =
@@ -278,9 +263,6 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly respondToRuntimeRequest: (
     input: ProviderAdapterV2RuntimeRequestResponseInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
-  readonly readThreadSnapshot: (
-    input: ProviderAdapterV2ReadThreadSnapshotInput,
-  ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;

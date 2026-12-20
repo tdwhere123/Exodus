@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { isActiveRun } from "../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../kernel/queue/queueOrder.ts";
 
 export const ForkExecutionPolicyV2 = Schema.Literals(["native_fork", "portable_context"]);
 export type ForkExecutionPolicyV2 = typeof ForkExecutionPolicyV2.Type;

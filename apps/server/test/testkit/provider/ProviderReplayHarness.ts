@@ -63,7 +63,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
-import { mapProjectionError } from "../../../src/execution/engine/commands/router/errors.ts";
+import { mapProjectionError } from "../../../src/execution/kernel/commandErrors.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";

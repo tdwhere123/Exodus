@@ -20,7 +20,10 @@ import {
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import { makeCommandEvent } from "../router/context.ts";
-import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type {
+  CommandDispatchPlan,
+  OrchestratorV2DispatchResult,
+} from "../../../kernel/commandPlan.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import {
@@ -28,7 +31,7 @@ import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { threadPullRequestLinksEqual, withLegacyLinkedPullRequest } from "./pullRequestLinks.ts";
 
 const linkKinds = [

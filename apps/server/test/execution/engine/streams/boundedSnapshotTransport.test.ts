@@ -54,6 +54,7 @@ import * as OrchestrationHttp from "../../../../src/transport/http/routes/orches
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import { projectThreadProjectionForWire } from "../../../../src/execution/engine/history/WireProjection.ts";
 
 const decodeBounded = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
@@ -518,48 +519,49 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
       }),
     );
 
-    it.effect("WS: the ID table is opt-in and decodes to the same snapshot", () =>
+    it.effect("WS: bounded snapshots always use the ID table and restore local turn items", () =>
       Effect.gen(function* () {
-        const input = { threadId, acceptBoundedSnapshot: true, acceptCompactTurnItems: true };
-        const plain = yield* firstSnapshot(input);
-        const table = yield* firstSnapshot({ ...input, acceptCompactIds: true });
+        const table = yield* firstSnapshot({ threadId, acceptBoundedSnapshot: true });
+        const http = yield* withHttp(async (get) =>
+          decodeBounded(
+            await (
+              await get(`/api/orchestration/threads/${encodeURIComponent(threadId)}/bounded`)
+            ).text(),
+          ),
+        );
 
-        assert.notProperty(encodeStreamItem(plain.raw), "ids");
         assert.property(encodeStreamItem(table.raw), "ids");
-        assert.deepStrictEqual(table.decoded, plain.decoded);
+        assert.isTrue(table.decoded.turnItemsOmitLocalVisible);
+        assert.deepStrictEqual(boundedSnapshotProjection(table.decoded), http.projection);
+        assert.strictEqual(table.decoded.historyCursor, http.historyCursor);
+        assert.strictEqual(table.decoded.hasMoreHistory, http.hasMoreHistory);
       }),
     );
 
-    it.effect("WS: bounded snapshots stay unchanged unless the client opts in", () =>
+    it.effect("WS: clients without history loaders retain the full timeline", () =>
       Effect.gen(function* () {
-        const legacy = yield* firstSnapshot({ threadId, acceptBoundedSnapshot: true });
-        const compact = yield* firstSnapshot({
-          threadId,
-          acceptBoundedSnapshot: true,
-          acceptCompactTurnItems: true,
-        });
-        const full = yield* firstSnapshot({ threadId, acceptCompactTurnItems: true });
+        const bounded = yield* firstSnapshot({ threadId, acceptBoundedSnapshot: true });
+        const full = yield* firstSnapshot({ threadId });
 
-        assert.isUndefined(legacy.decoded.turnItemsOmitLocalVisible);
-        assert.isUndefined(full.decoded.turnItemsOmitLocalVisible);
+        assert.property(encodeStreamItem(full.raw), "ids");
         assert.isUndefined(full.decoded.historyCursor);
-        assert.isTrue(compact.decoded.turnItemsOmitLocalVisible);
-        assert.isBelow(
-          compact.decoded.projection.turnItems.length,
-          legacy.decoded.projection.turnItems.length,
-        );
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const stored = yield* projections.getThreadSnapshot(threadId);
         assert.deepStrictEqual(
-          boundedSnapshotProjection(compact.decoded),
-          legacy.decoded.projection,
+          boundedSnapshotProjection(full.decoded),
+          projectThreadProjectionForWire(stored.projection),
         );
-        assert.deepStrictEqual(
-          {
-            ...compact.decoded,
-            projection: legacy.decoded.projection,
-            turnItemsOmitLocalVisible: undefined,
-          },
-          { ...legacy.decoded, turnItemsOmitLocalVisible: undefined },
+        assert.isAtMost(
+          boundedSnapshotProjection(bounded.decoded).visibleTurnItems.length,
+          boundedSnapshotProjection(full.decoded).visibleTurnItems.length,
         );
+        if (threadId === LONG) {
+          assert.isTrue(bounded.decoded.hasMoreHistory);
+          assert.isBelow(
+            boundedSnapshotProjection(bounded.decoded).visibleTurnItems.length,
+            boundedSnapshotProjection(full.decoded).visibleTurnItems.length,
+          );
+        }
       }),
     );
   });
@@ -611,29 +613,28 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
                 ),
               ),
             );
-          const bounded = { acceptBoundedSnapshot: true, acceptCompactTurnItems: true };
+          const bounded = { acceptBoundedSnapshot: true };
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const stored = yield* projections.getThreadSnapshot(BODIES);
           for (const mode of [bounded, {}]) {
-            const [plainSnapshot, ...plainTail] = yield* subscribe(mode);
-            const [dedupedSnapshot, ...dedupedTail] = yield* subscribe({
-              ...mode,
-              acceptDedupedBodies: true,
-            });
-            if (plainSnapshot?.kind !== "snapshot" || dedupedSnapshot?.kind !== "snapshot") {
+            const [dedupedSnapshot, marker, ...dedupedTail] = yield* subscribe(mode);
+            if (dedupedSnapshot?.kind !== "snapshot") {
               throw new Error("No snapshot");
             }
-            assert.deepStrictEqual(
-              boundedSnapshotProjection(dedupedSnapshot),
-              boundedSnapshotProjection(plainSnapshot),
+            assert.deepStrictEqual(marker, { kind: "synchronized" });
+            const restored = boundedSnapshotProjection(dedupedSnapshot);
+            assert.deepStrictEqual(restored, projectThreadProjectionForWire(stored.projection));
+            const payloads = dedupedTail.map((item) =>
+              item.kind === "event" ? item.event.payload : null,
             );
-            const payloads = (tail: typeof plainTail) =>
-              tail.map((item) => (item.kind === "event" ? item.event.payload : null));
-            const [reply, replyItem, progress] = payloads(plainTail);
-            assert.deepStrictEqual(payloads(dedupedTail), [
-              reply,
-              { ...replyItem, text: "", textOmitted: true },
-              // The snapshot delivered this subagent's record, so its unchanged bodies repeat.
-              { ...progress, prompt: "", promptOmitted: true, result: null, resultOmitted: true },
-            ]);
+            assert.deepInclude(payloads[1], { text: "", textOmitted: true });
+            // The snapshot delivered this subagent's record, so its unchanged bodies repeat.
+            assert.deepInclude(payloads[2], {
+              prompt: "",
+              promptOmitted: true,
+              result: null,
+              resultOmitted: true,
+            });
           }
         }),
     );

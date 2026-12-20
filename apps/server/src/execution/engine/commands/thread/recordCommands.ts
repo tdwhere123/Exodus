@@ -12,8 +12,11 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
-import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import type {
+  CommandDispatchPlan,
+  OrchestratorV2DispatchResult,
+} from "../../../kernel/commandPlan.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
@@ -28,7 +31,7 @@ import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 export type AccessRequestRecordCommand = Extract<
   OrchestrationV2InternalCommand,

@@ -26,7 +26,7 @@ import * as Option from "effect/Option";
 
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { type CommandPolicyCapabilityUnsupportedError } from "../../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { ExecutionOutbox, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
@@ -37,17 +37,17 @@ import {
   forkTransferSupersededEvent,
   mergeBackClaimEvents,
 } from "../thread/contextTransferState.ts";
-import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
 import {
   mapProjectionError,
   type OrchestratorProjectionError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import {
   hasUserStopHold,
   pendingUnreadSteer,
   unattendedHoldsToRelease,
-} from "../../../kernel/queuePolicy.ts";
+} from "../../../kernel/queue/queuePolicy.ts";
 
 export type WriteQueueEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,

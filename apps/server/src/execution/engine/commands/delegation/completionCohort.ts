@@ -26,12 +26,12 @@ import type {
   ProjectionStoreV2Error,
 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
-import { isUnobservedAcknowledgement } from "../../../kernel/commandWrite.ts";
+import { isUnobservedAcknowledgement } from "../../../kernel/commandScope.ts";
 import {
   mapDelegatedCompletionError,
   mapDispatchError,
   OrchestratorDispatchError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { DisposeSystemWake } from "../../../binding/systemWakeSnapshot.ts";
 import { completionCohortsForMessage, remainingWakeOwnership } from "./delegatedWakeOwnership.ts";

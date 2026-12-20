@@ -3,7 +3,7 @@ import {
   queueTailModelSelection,
   isActiveRun,
   isBufferedProviderNotification,
-} from "../../../kernel/queueOrder.ts";
+} from "../../../kernel/queue/queueOrder.ts";
 import {
   latestProviderTurnForAttempt,
   type OrchestrationV2Command,
@@ -23,7 +23,7 @@ import {
   limitingProviderRun,
   queuedRunCandidates,
   unresolvedWorktreeRun,
-} from "../../../kernel/queuePolicy.ts";
+} from "../../../kernel/queue/queuePolicy.ts";
 
 export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,

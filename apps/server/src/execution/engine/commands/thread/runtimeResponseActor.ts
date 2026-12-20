@@ -22,7 +22,7 @@ import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 type RuntimeResponse = Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
 

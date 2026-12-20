@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { mapDispatchError, OrchestratorProjectionError } from "../router/errors.ts";
+import { mapDispatchError, OrchestratorProjectionError } from "../../../kernel/commandErrors.ts";
 import type { makeSettleBackgroundWork } from "./settleBackgroundWork.ts";
 import type { makeSettleInterruptedRun } from "./settleInterruptedRun.ts";
 

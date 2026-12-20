@@ -34,7 +34,7 @@ import {
   forkBindingMismatch,
   StrictNativeForkUnavailableError,
 } from "../../policy/CommandPolicy.ts";
-import { mapDispatchError } from "../router/errors.ts";
+import { mapDispatchError } from "../../../kernel/commandErrors.ts";
 
 export class StrictNativeForkRequested extends Context.Reference<boolean>(
   "@exodus/server/execution/engine/commands/thread/contextTransferState/StrictNativeForkRequested",

@@ -1,6 +1,6 @@
 import { pendingProviderThread } from "../../../provider/providerThread.ts";
-import { makeBindingQueue } from "../../../kernel/queueProgress.ts";
-import type { readQueuedRunClaim } from "../../../kernel/queueClaim.ts";
+import { makeBindingQueue } from "../../../kernel/queue/queueProgress.ts";
+import type { readQueuedRunClaim } from "../../../kernel/queue/queueClaim.ts";
 import {
   type CommandId,
   type MessageId,
@@ -28,7 +28,7 @@ import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
-import { followsCurrentConversation } from "../../../kernel/queueOrder.ts";
+import { followsCurrentConversation } from "../../../kernel/queue/queueOrder.ts";
 import { emitCommandEvent } from "../router/context.ts";
 import {
   dispatchProviderThread,
@@ -43,7 +43,7 @@ import {
   mapDispatchError,
   mapProjectionError,
   type OrchestratorProjectionError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { queuedRunCancellationEvents } from "./queueMutations.ts";
 import { sessionHasBackgroundWork } from "../thread/threadMetadata.ts";
 import type { makeQueuedRunRecovery, WriteQueueEvents } from "./queuedRunRecovery.ts";

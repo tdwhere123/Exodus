@@ -18,7 +18,8 @@ import { isUserViewed } from "../../work/item/selectors.ts";
 
 export { selectRoomQueuePointer };
 
-export function selectThreadQueueRuns(state: DomainProjectionState, threadId: ThreadId) {
+/** Resolve the queue's authority before reading either shared or private runs. */
+export function selectThreadQueueBinding(state: DomainProjectionState, threadId: ThreadId) {
   if (
     state.replaying ||
     state.cursor === null ||
@@ -26,20 +27,42 @@ export function selectThreadQueueRuns(state: DomainProjectionState, threadId: Th
     state.pendingSnapshot !== null
   )
     return null;
-  const bound = Object.values(state.currentBindings).some(({ bindingId, scope }) => {
+  for (const { bindingId, scope } of Object.values(state.currentBindings)) {
     const binding = state.bindings[bindingId];
-    if (binding?.threadId !== threadId || binding.status !== "valid") return false;
-    if (scope.kind === "conversation")
-      return binding.kind === "bot_main" || binding.kind === "bot_fork";
-    return (
+    if (binding?.threadId !== threadId || binding.status !== "valid") continue;
+    if (scope.kind === "conversation") {
+      if (
+        (binding.kind === "bot_main" || binding.kind === "bot_fork") &&
+        binding.conversationId === scope.conversationId
+      ) {
+        return binding;
+      }
+      continue;
+    }
+    if (
       binding.kind === "room_member" &&
       binding.botId === scope.botId &&
       binding.projectId === scope.scopeProjectId &&
       binding.conversationId === state.rooms[scope.roomId]?.conversationId &&
       selectRoomQueuePointer(state, scope.roomId, scope.botId)?.bindingId === bindingId
-    );
-  });
-  if (!bound) return null;
+    ) {
+      return binding;
+    }
+  }
+  // Worker queues are private and never appear in the shared run projection.
+  return (
+    Object.values(state.bindings).find(
+      (binding) =>
+        binding.threadId === threadId &&
+        binding.status === "valid" &&
+        binding.kind === "ephemeral_worker",
+    ) ?? null
+  );
+}
+
+export function selectThreadQueueRuns(state: DomainProjectionState, threadId: ThreadId) {
+  const binding = selectThreadQueueBinding(state, threadId);
+  if (binding === null || binding.kind === "ephemeral_worker") return null;
   return Object.values(state.executionRuns)
     .map((item) => item.run)
     .filter((run) => run.threadId === threadId)

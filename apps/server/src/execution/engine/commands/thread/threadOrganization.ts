@@ -21,7 +21,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 
-import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type {
+  CommandDispatchPlan,
+  OrchestratorV2DispatchResult,
+} from "../../../kernel/commandPlan.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -32,7 +35,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "./threadMetadata.ts";
 
 const organizationWriteKinds = [

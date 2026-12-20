@@ -116,12 +116,8 @@ const CLIENT_SHELL_OPT_INS = {
   omitOlderSettled: "1",
 } satisfies Required<Omit<typeof EnvironmentOrchestrationShellSnapshotQuery.Type, "resumeFrom">>;
 const CLIENT_THREAD_SUBSCRIPTION = {
-  requestCompletionMarker: true,
   acceptBoundedSnapshot: true,
   acceptDeferredWork: true,
-  acceptCompactTurnItems: true,
-  acceptCompactIds: true,
-  acceptDedupedBodies: true,
 } satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
 type ShellResumeField = "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities";
 const CLIENT_SHELL_SUBSCRIPTION = {

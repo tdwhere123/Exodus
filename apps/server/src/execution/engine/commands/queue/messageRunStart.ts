@@ -32,7 +32,7 @@ import {
   mapDispatchError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import {
   forkTransferSupersededEvent,

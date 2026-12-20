@@ -120,7 +120,6 @@ import * as GitWorkflowService from "../../../src/workspace/source-control/git/w
 import * as HostResources from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ModelManifest from "../../../src/execution/provider/catalog/ModelManifest.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as OtlpEndpointCheck from "../../../src/host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "../../../src/access/session/store/PairingGrantStore.ts";
@@ -407,7 +406,6 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
         ? yield* subscribeOrchestrationV2Thread({
             threadId,
             afterSequence: before!.sequence,
-            requestCompletionMarker: true,
           }).pipe(Effect.flatMap(consume))
         : yield* subscribeOrchestrationV2Shell({
             afterSequence: before!.sequence,
@@ -503,7 +501,6 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     const items = yield* subscribeOrchestrationV2Thread({
       threadId,
       afterSequence: 0,
-      requestCompletionMarker: true,
     }).pipe(
       Effect.flatMap(Stream.runCollect),
       Effect.provide(
@@ -733,8 +730,9 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       (spy) => Effect.sync(() => spy.mockRestore()),
     );
     // The EventSink hands every subscriber the same projected objects.
-    const subscribe = (acceptDedupedBodies: boolean) =>
-      subscribeOrchestrationV2Thread({ threadId, afterSequence: 0, acceptDedupedBodies }).pipe(
+    const subscribe = () =>
+      subscribeOrchestrationV2Thread({ threadId, afterSequence: 0 }).pipe(
+        Effect.map(Stream.filter((item) => item.kind !== "synchronized")),
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
         Effect.provide(
@@ -746,15 +744,22 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
           ),
         ),
       );
-    const [deduped, first, second] = yield* Effect.forEach([true, false, false], subscribe);
+    const [first, second] = yield* Effect.all([subscribe(), subscribe()]);
 
     assert.lengthOf(first!, live.length);
     first!.forEach((item, index) => {
-      assert.strictEqual(item, second![index]);
-      assert.strictEqual(item.kind === "event" && item.event, live[index]!.event);
+      assert.deepStrictEqual(item, second![index]);
     });
-    assert.strictEqual(deduped![0], first![0]);
-    const reply = deduped![1];
+    const firstMessage = first![0];
+    assert.strictEqual(firstMessage?.kind === "event" && firstMessage.event, live[0]!.event);
+    const originalReply = live[1]!.event;
+    assert.strictEqual(
+      originalReply.type === "turn-item.updated" &&
+        originalReply.payload.type === "assistant_message" &&
+        originalReply.payload.text,
+      "Done",
+    );
+    const reply = first![1];
     assert.deepInclude(reply?.kind === "event" ? reply.event.payload : undefined, {
       text: "",
       textOmitted: true,
@@ -915,7 +920,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PhysicalResourceProjection)({}),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
-  Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),

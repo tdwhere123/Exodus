@@ -34,7 +34,6 @@ import {
   ProviderAdapterOpenSessionError,
   ProviderAdapterEventStreamError,
   ProviderAdapterProtocolError,
-  ProviderAdapterReadThreadSnapshotError,
   ProviderAdapterRollbackThreadError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type { RuntimeSessionEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
@@ -184,24 +183,6 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
 };
 
 const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutableState) => ({
-  readThreadSnapshot: (r: Parameters<ProviderAdapterV2SessionRuntime["readThreadSnapshot"]>[0]) =>
-    state.currentRuntime!.session.readTranscript().pipe(
-      Effect.map((tr) => ({
-        providerThread: r.providerThread,
-        providerTurns: [],
-        messages: [],
-        runtimeRequests: [],
-        providerPayload: tr,
-      })),
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterReadThreadSnapshotError({
-            driver,
-            providerThreadId: r.providerThread.id,
-            cause,
-          }),
-      ),
-    ),
   rollbackThread: Effect.fn("AgentRuntimeBridge.rollbackThread")(function* (
     r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0],
   ) {

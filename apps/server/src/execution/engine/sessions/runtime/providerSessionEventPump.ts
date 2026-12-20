@@ -139,7 +139,7 @@ export const makeProviderSessionEventPump = ({
                 yield* releaseLiveOutput;
                 return;
               }
-              yield* publishToSubscribers(entry.eventSubscribers, { type: "event", event });
+              yield* publishToSubscribers(entry.eventSubscribers, event);
               yield* releaseLiveOutput;
             }),
           ),

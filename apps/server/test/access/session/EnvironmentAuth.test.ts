@@ -5,6 +5,7 @@ import {
   AuthAdministrativeClientScopes,
   connectDeviceVerificationCode,
 } from "@exodus/contracts/access";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1031,7 +1032,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           serverAuth.authenticateWebSocketUpgrade(
             {
               method: "GET",
-              url: `/ws?orchestrationProtocol=2&wsTicket=${ticket}${proof ? `&dpop=${proof}` : ""}`,
+              url: `/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${ticket}${proof ? `&dpop=${proof}` : ""}`,
               cookies: {},
               headers: { host },
             } as never,

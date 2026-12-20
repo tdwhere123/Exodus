@@ -5,16 +5,18 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
-import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { OrchestratorV2DispatchResult } from "./dispatchPlan.ts";
-import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import {
+  mapDispatchError,
+  OrchestratorDispatchError,
+  type OrchestratorV2Error,
+} from "../../../kernel/commandErrors.ts";
 
 export function makeSteerClear({
   projectionStore,
@@ -136,35 +138,3 @@ export function makeSteerClear({
     (effect, command) => effect.pipe(mapDispatchError(command)),
   );
 }
-
-export const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerClearReceipt")(
-  function* (
-    command: OrchestrationV2ServerCommand,
-    receipt: ThreadCommandReceipt,
-    storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
-  ) {
-    if (command.type === "queue.reconcile-steer-clear") {
-      const reconciled = storedEvents.find(
-        ({ sequence, event }) =>
-          sequence <= receipt.resultSequence && event.type === "thread.queue-pause-updated",
-      )?.event;
-      const hold =
-        reconciled?.type === "thread.queue-pause-updated" ? reconciled.payload.hold : null;
-      const { outcome } = command;
-      const clear = hold?.steerClear;
-      const matchesOutcome =
-        outcome.status === "unknown"
-          ? clear?.status === "unknown"
-          : clear?.status === "reconciled" &&
-            clear.messageIds.length === outcome.unreadMessageIds.length &&
-            outcome.unreadMessageIds.every((id, index) => id === clear.messageIds[index]);
-      if (hold?.interruptCommandId !== command.interruptCommandId || !matchesOutcome) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The steer clear result conflicts with the committed reconciliation.",
-        });
-      }
-    }
-  },
-);

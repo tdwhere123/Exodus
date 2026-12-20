@@ -1,7 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { queuedRunsInDeliveryOrder } from "../../../../src/execution/kernel/queueOrder.ts";
+import { queuedRunsInDeliveryOrder } from "../../../../src/execution/kernel/queue/queueOrder.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(`2026-01-01T${time}Z`);
 const delegatedCompletion = {

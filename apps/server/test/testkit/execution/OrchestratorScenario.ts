@@ -7,7 +7,7 @@ import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/
 import {
   mapProjectionError,
   shellProjectionError,
-} from "../../../src/execution/engine/commands/router/errors.ts";
+} from "../../../src/execution/kernel/commandErrors.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
   ThreadOrganizationWrites,

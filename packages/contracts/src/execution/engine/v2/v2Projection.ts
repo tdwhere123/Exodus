@@ -487,15 +487,6 @@ export const OrchestrationV2ThreadFamily = Schema.Struct({
 });
 export type OrchestrationV2ThreadFamily = typeof OrchestrationV2ThreadFamily.Type;
 
-/** Titles of the requested threads that exist, archived ones included. Deleted and unknown ids are absent. */
-export const OrchestrationV2ThreadTitles = Schema.Record(ThreadId, Schema.String);
-
-export const OrchestrationV2ThreadLinkMetadata = Schema.Struct({
-  title: Schema.String,
-  projectId: Schema.NullOr(ProjectId),
-});
-export type OrchestrationV2ThreadLinkMetadata = typeof OrchestrationV2ThreadLinkMetadata.Type;
-
 export const OrchestrationV2SearchThreadsResult = Schema.Struct({
   ...OrchestrationSearchThreadsResult.fields,
   snapshotSequence: Schema.optionalKey(NonNegativeInt),
@@ -522,12 +513,6 @@ export const OrchestrationV2OlderSettledThreadsPage = Schema.Struct({
 });
 export type OrchestrationV2OlderSettledThreadsPage =
   typeof OrchestrationV2OlderSettledThreadsPage.Type;
-
-/** Active threads on a worktree path, including subagent children a shell may leave out. */
-export const OrchestrationV2WorktreeThreadIds = Schema.Struct({
-  threadIds: Schema.Array(ThreadId),
-});
-export type OrchestrationV2WorktreeThreadIds = typeof OrchestrationV2WorktreeThreadIds.Type;
 
 /**
  * Server-side only: set it on a response for a client that opted in, and the

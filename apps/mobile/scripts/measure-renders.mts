@@ -21,6 +21,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
+import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -228,12 +229,13 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     yield* evaluate(
       `__t3RenderCounterOpen(${encodeJson(`${options.scheme}://threads/${environmentId}/${threadId}`)})`,
     );
-  const projectionOf = (item: { kind: string; projection?: OrchestrationV2ThreadProjection }) =>
-    item.kind === "snapshot" && item.projection
-      ? Effect.succeed(item.projection)
-      : client["orchestration.getThreadProjection"]({ threadId });
   const streaming = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
-    Stream.mapEffect(projectionOf),
+    Stream.filter((item) => item.kind !== "synchronized"),
+    Stream.mapEffect((item) =>
+      item.kind === "snapshot"
+        ? Effect.succeed(boundedSnapshotProjection(item))
+        : client["orchestration.getThreadProjection"]({ threadId }),
+    ),
     Stream.filter((projection) => streamingItem(projection) !== undefined),
     Stream.runHead,
     Effect.timeout("90 seconds"),

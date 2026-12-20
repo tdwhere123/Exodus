@@ -147,8 +147,7 @@ const seedCompactionHistory = Effect.fn("GuardedPiFixture.seedCompactionHistory"
           origin: "native",
           outcome: "completed",
         });
-        return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
-          .providerThread;
+        return session.thread;
       }),
     );
   }
@@ -677,8 +676,7 @@ describe("Pinned Pi production driver orchestration", () => {
             origin: "native",
             outcome: "completed",
           });
-          return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
-            .providerThread;
+          return session.thread;
         }),
       );
       const switchedModel = {

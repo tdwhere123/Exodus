@@ -141,6 +141,7 @@ it.effect("relays a linked thread's snapshot and live items, and stops when the 
         snapshotSequence: 7,
         projection: { thread: { id: boxThread, title: "On the box" } },
       });
+      expect(yield* Queue.take(received)).toEqual({ kind: "synchronized" });
       yield* Queue.offer(b.live, archived(8));
       expect(yield* Queue.take(received)).toMatchObject({
         kind: "event",

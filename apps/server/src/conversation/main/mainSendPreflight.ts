@@ -34,7 +34,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 
-import { isActiveRun } from "../../execution/kernel/queueOrder.ts";
+import { isActiveRun } from "../../execution/kernel/queue/queueOrder.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import type { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";

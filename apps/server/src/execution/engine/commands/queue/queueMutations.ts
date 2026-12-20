@@ -22,14 +22,17 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
-import { isActiveRun, queuedRunsInDeliveryOrder } from "../../../kernel/queueOrder.ts";
+import { isActiveRun, queuedRunsInDeliveryOrder } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecords,
   ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import { queueDispositionBlockReason, pendingUnreadSteer } from "../../../kernel/queuePolicy.ts";
+import {
+  queueDispositionBlockReason,
+  pendingUnreadSteer,
+} from "../../../kernel/queue/queuePolicy.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -40,7 +43,7 @@ import {
   mapDispatchError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 type PromoteToSteer = Extract<
   OrchestrationV2Command,

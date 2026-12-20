@@ -13,6 +13,7 @@ import {
   withMetrics,
 } from "../../../../platform/observability/Metrics.ts";
 import {
+  type ProviderAdapterV2Error,
   ProviderAdapterInterruptTimeoutError,
   ProviderAdapterTurnStartError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
@@ -22,7 +23,8 @@ import type {
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../../../provider/providerRuntimePolicy.ts";
 import { observeSessionActivity as observeActivity } from "../IdleCompactionSession.ts";
-import { type ProviderSessionEventSignal, providerThreadLoadKey } from "../liveSessionEntry.ts";
+import { type LiveSessionEntry, providerThreadLoadKey } from "../liveSessionEntry.ts";
+import type { RuntimeSessionEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { PROVIDER_INTERRUPT_TIMEOUT_MS, busyTurnKey } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { makeSessionSubscribers } from "./sessionSubscribers.ts";
@@ -66,11 +68,12 @@ export const makeProviderSessionRuntime = ({
   >) => {
   const makeEventSubscription = Effect.fn("ProviderSessionManager.makeEventSubscription")(
     function* (
-      subscribers: Ref.Ref<
-        ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-      >,
+      subscribers: LiveSessionEntry["eventSubscribers"],
     ): Effect.fn.Return<RuntimeSessionSubscription> {
-      const queue = yield* Queue.unbounded<ProviderSessionEventSignal, Cause.Done>();
+      const queue = yield* Queue.unbounded<
+        RuntimeSessionEvent,
+        ProviderAdapterV2Error | Cause.Done
+      >();
       const subscriberId = yield* Ref.getAndUpdate(nextSubscriberId, (value) => value + 1);
       yield* Ref.update(subscribers, (current) => new Map(current).set(subscriberId, queue));
       const close = Ref.modify(subscribers, (current) => {
@@ -81,7 +84,7 @@ export const makeProviderSessionRuntime = ({
       }).pipe(
         Effect.flatMap((removed) =>
           removed
-            ? Queue.clear(queue).pipe(Effect.andThen(Queue.end(queue)), Effect.asVoid)
+            ? Queue.end(queue).pipe(Effect.andThen(Queue.shutdown(queue)), Effect.asVoid)
             : Effect.void,
         ),
         // Detached so the consumer's run failure is not ordered behind release cleanup.
@@ -93,21 +96,14 @@ export const makeProviderSessionRuntime = ({
           }),
         ),
       );
-      const events = Stream.fromQueue(queue).pipe(
-        Stream.mapEffect((signal) =>
-          signal.type === "event" ? Effect.succeed(signal.event) : Effect.failCause(signal.cause),
-        ),
-        Stream.ensuring(close),
-      );
+      const events = Stream.fromQueue(queue).pipe(Stream.ensuring(close));
       return { events, close } satisfies RuntimeSessionSubscription;
     },
   );
 
   const decorateRuntime = (
     runtime: ProviderAdapterV2SessionRuntime,
-    eventSubscribers: Ref.Ref<
-      ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-    >,
+    eventSubscribers: LiveSessionEntry["eventSubscribers"],
   ): ProviderAdapterV2SessionRuntime => {
     const providerSessionId = runtime.providerSessionId;
     const subscribeEvents = makeEventSubscription(eventSubscribers);

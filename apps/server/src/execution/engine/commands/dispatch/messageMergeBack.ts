@@ -18,7 +18,7 @@ import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import {
   latestContextTransfer,
   mergeBackSourceThreadIds,

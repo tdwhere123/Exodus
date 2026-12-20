@@ -22,7 +22,7 @@ import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
   shellProjectionError,
-} from "../../commands/router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type {

@@ -4,11 +4,11 @@ import {
   metadataUpdateContinuation,
   resolveCommandDispatchLockStrategy,
   shouldSkipForkSourceLock,
-} from "../../../../../src/execution/kernel/commandScope.ts";
+} from "../../../src/execution/kernel/commandScope.ts";
 import {
   planPostCommitFollowUps,
   shouldFlushQueueBeforeMessageDispatch,
-} from "../../../../../src/execution/kernel/commandWrite.ts";
+} from "../../../src/execution/kernel/commandWrite.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -37,13 +37,13 @@ import {
   threadCreateInitialMessage,
   validateDispatchPlan,
   validateThreadCommandReceipt,
-} from "../../../../../src/execution/engine/commands/router/dispatchPlan.ts";
+} from "../../../src/execution/kernel/commandPlan.ts";
 import {
   normalizeRejectedDispatchError,
   OrchestratorDispatchError,
   OrchestratorThreadAboveModeLimitError,
-} from "../../../../../src/execution/engine/commands/router/errors.ts";
-import { RuntimePolicyResolveError } from "../../../../../src/execution/binding/executionStart.ts";
+} from "../../../src/execution/kernel/commandErrors.ts";
+import { RuntimePolicyResolveError } from "../../../src/execution/binding/executionStart.ts";
 
 const commandId = CommandId.make("cmd:plan-test");
 const threadId = ThreadId.make("thread:plan-test");
@@ -68,7 +68,7 @@ const baseMessageCommand: Extract<
   creationSource: "web",
 };
 
-describe("commands/dispatchPlan", () => {
+describe("kernel/commandPlan", () => {
   it("resolves target thread id across thread, delegated parent, and fork commands", () => {
     assert.equal(commandThreadId(baseMessageCommand), threadId);
     assert.equal(

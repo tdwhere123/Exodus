@@ -20,7 +20,7 @@ import {
   type BindingExecution,
 } from "../kernel/BindingExecution.ts";
 import { readNativeControlReceipt } from "../kernel/CommandReceiptStore.ts";
-import { isActiveRun } from "../kernel/queueOrder.ts";
+import { isActiveRun } from "../kernel/queue/queueOrder.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";
 
 type NativeBindingControl = Extract<

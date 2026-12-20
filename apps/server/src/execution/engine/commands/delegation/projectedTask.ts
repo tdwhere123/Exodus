@@ -18,7 +18,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 import { emitCommandEvent } from "../router/context.ts";
-import { mapProjectionError } from "../router/errors.ts";
+import { mapProjectionError } from "../../../kernel/commandErrors.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 
 // Only ordinary and remote delegated threads have a projected task. WorkAttempt owns local Workers.

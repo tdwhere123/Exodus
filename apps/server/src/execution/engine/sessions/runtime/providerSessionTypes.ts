@@ -1,7 +1,6 @@
 import {
   isOrchestrationV2WorkActive,
   type ModelSelection,
-  type OrchestrationV2ProviderSession,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -142,7 +141,6 @@ export interface ProviderSessionManagerV2Shape {
     readonly modelSelection: ModelSelection;
     readonly runtimePolicy: ProviderRuntimePolicy;
     readonly execution?: ProtectedProviderExecution;
-    readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
     readonly sessionIdleClass?: Pool.SessionIdleClass;
   }) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderSessionManagerV2Error>;

@@ -47,7 +47,6 @@ export interface ThreadFollowContext {
   readonly resumeCache: ThreadResumeCache | undefined;
   readonly owner: object;
   readonly forceSnapshot: Ref.Ref<boolean>;
-  readonly acceptsBoundedSocketSnapshots: Ref.Ref<boolean>;
   readonly wakeups: Option.Option<
     Context.Service.Shape<typeof ConnectionWakeups.ConnectionWakeups>
   >;
@@ -85,7 +84,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
     resumeCache,
     owner,
     forceSnapshot,
-    acceptsBoundedSocketSnapshots,
     wakeups,
     resumeLiveInitially,
     startAttempt,
@@ -188,9 +186,6 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
-              if (canLoadHistory && httpResult.history !== undefined) {
-                yield* Ref.set(acceptsBoundedSocketSnapshots, true);
-              }
               // Atomic projection + progressive meta so a settled bounded window
               // never persists as a complete full-timeline cache entry. Socket
               // snapshots still go through applyItem (resetHistory).
@@ -236,21 +231,15 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
         const sequence = (yield* SubscriptionRef.get(state)).sequence;
         const canResume = Option.isSome(current.data) && !(yield* Ref.get(forceSnapshot));
         yield* Ref.set(resuming, canResume);
-        const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
-
         const input = {
           threadId,
           ...(canResume ? { afterSequence: sequence } : {}),
-          requestCompletionMarker: true as const,
-          ...(acceptBoundedSnapshot
+          ...(canLoadHistory
             ? {
                 acceptBoundedSnapshot: true as const,
                 acceptDeferredWork: true as const,
-                acceptCompactTurnItems: true as const,
-                acceptCompactIds: true as const,
               }
             : {}),
-          acceptDedupedBodies: true as const,
         };
         streamAttempt.current = input;
         return input;

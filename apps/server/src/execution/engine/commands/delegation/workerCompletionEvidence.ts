@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { workerRunLineage } from "../../../binding/continuation/workerRunLineage.ts";
-import { mapDelegatedCompletionError } from "../router/errors.ts";
+import { mapDelegatedCompletionError } from "../../../kernel/commandErrors.ts";
 
 export const localWorkerResultPending = Effect.fn("Execution.localWorkerResultPending")(function* (
   sql: SqlClient.SqlClient | undefined,

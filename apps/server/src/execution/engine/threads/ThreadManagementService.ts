@@ -9,7 +9,7 @@ import { EventSinkV2 } from "../commit/EventSink.ts";
 import { ExecutionOutbox } from "../../outbox/EffectOutbox.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
-import { mapProjectionError, shellProjectionError } from "../commands/router/errors.ts";
+import { mapProjectionError, shellProjectionError } from "../../kernel/commandErrors.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type { ThreadManagementServiceShape } from "./management/threadManagementTypes.ts";
 import { makeThreadQueries } from "./management/ThreadQueryService.ts";

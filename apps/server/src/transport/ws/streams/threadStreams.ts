@@ -1,8 +1,9 @@
 import {
   OrchestrationV2GetThreadProjectionError,
+  type OrchestrationV2SubscribeThreadInput,
   type OrchestrationV2ThreadStreamItem,
 } from "@exodus/contracts/execution";
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import { omitLocalVisibleTurnItems } from "@exodus/shared/orchestrationV2BoundedSnapshot";
 import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -20,7 +21,7 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "../../../execution/engine/history/threadHistoryPaging.ts";
 import { EventSinkV2 } from "../../../execution/engine/commit/EventSink.ts";
-import { OrchestratorDomainEventStreamError } from "../../../execution/engine/commands/router/errors.ts";
+import { OrchestratorDomainEventStreamError } from "../../../execution/kernel/commandErrors.ts";
 import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import {
   makeLiveBodyDeduper,
@@ -31,18 +32,7 @@ import {
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 
-export interface SubscribeOrchestrationV2ThreadInput {
-  readonly threadId: ThreadId;
-  readonly afterSequence?: number | undefined;
-  readonly requestCompletionMarker?: boolean | undefined;
-  readonly acceptBoundedSnapshot?: boolean | undefined;
-  readonly acceptDeferredWork?: boolean | undefined;
-  readonly acceptCompactTurnItems?: boolean | undefined;
-  readonly acceptDedupedBodies?: boolean | undefined;
-  readonly acceptCompactIds?: boolean | undefined;
-}
-
-function threadSnapshotWindow(input: SubscribeOrchestrationV2ThreadInput) {
+function threadSnapshotWindow(input: OrchestrationV2SubscribeThreadInput) {
   if (input.acceptBoundedSnapshot !== true) return undefined;
   return {
     rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
@@ -53,7 +43,7 @@ function threadSnapshotWindow(input: SubscribeOrchestrationV2ThreadInput) {
 
 // Replay negotiation runs inside the ws.orchestrationV2.subscribeThread span.
 const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
-  readonly request: SubscribeOrchestrationV2ThreadInput;
+  readonly request: OrchestrationV2SubscribeThreadInput;
   readonly afterSequence: number;
   readonly projections: Pick<ProjectionStoreV2["Service"], "getThreadShell">;
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
@@ -175,13 +165,12 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
 });
 
 export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
-  function* (input: SubscribeOrchestrationV2ThreadInput) {
+  function* (input: OrchestrationV2SubscribeThreadInput) {
     const events = yield* EventSinkV2;
     const projections = yield* ProjectionStoreV2;
-    const dedupeBodies = input.acceptDedupedBodies === true;
     // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) =>
-      dedupeBodies ? Stream.suspend(() => Stream.map(stream, makeLiveBodyDeduper())) : stream;
+      Stream.suspend(() => Stream.map(stream, makeLiveBodyDeduper()));
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
 
     yield* Effect.annotateCurrentSpan({
@@ -235,10 +224,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
-    const completionMarker =
-      input.requestCompletionMarker === true
-        ? Stream.make({ kind: "synchronized" as const })
-        : Stream.empty;
+    const completionMarker = Stream.make({ kind: "synchronized" as const });
 
     const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
       const snapshotWindow = threadSnapshotWindow(input);
@@ -261,16 +247,21 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         snapshotWindow !== undefined
           ? buildBoundedThreadStreamSnapshot({
               ...snapshot,
-              compactTurnItems: input.acceptCompactTurnItems === true,
-              dedupeBodies,
-              compactIds: input.acceptCompactIds === true,
+              compactTurnItems: true,
+              dedupeBodies: true,
+              compactIds: true,
             })
           : (() => {
-              const projection = projectThreadProjectionForWire(snapshot.projection);
+              const projection = dedupeSnapshotBodies(
+                projectThreadProjectionForWire(snapshot.projection),
+              );
+              const compact = omitLocalVisibleTurnItems(projection);
               return {
                 kind: "snapshot" as const,
                 snapshotSequence,
-                projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
+                projection: compact ?? projection,
+                ...(compact === null ? {} : { turnItemsOmitLocalVisible: true as const }),
+                idTable: true as const,
               };
             })();
       return rpcInitialItems([snapshotItem]).pipe(

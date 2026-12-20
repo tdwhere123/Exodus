@@ -399,7 +399,7 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 
 /**
- * Wire-only, for clients that opted in with `acceptDedupedBodies` or `dedupeBodies=1`: the field
+ * Wire-only, on thread subscriptions and HTTP requests with `dedupeBodies=1`: the field
  * was blanked because an earlier record on the same response or stream holds the same value.
  * Restore with `@exodus/shared/orchestrationV2DedupedBodies`; never store or forward a marked
  * value. Clients restore only these fields, so blanking another field needs a new opt-in.

@@ -32,7 +32,7 @@ import {
   readForkBindings,
   StrictNativeForkUnavailableError,
 } from "../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../kernel/queue/queueOrder.ts";
 import { StrictForkCutProvider } from "./StrictForkCutProvider.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import {

@@ -7,7 +7,7 @@ import {
   SourceControlThreadPort,
 } from "../../../workspace/source-control/thread/SourceControlThreadPort.ts";
 import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
-import { mapProjectionError } from "../commands/router/errors.ts";
+import { mapProjectionError } from "../../kernel/commandErrors.ts";
 import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import { awaitStartupRecovery } from "../../recovery/startupBarriers.ts";

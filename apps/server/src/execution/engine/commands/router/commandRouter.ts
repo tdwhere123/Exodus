@@ -67,12 +67,16 @@ import {
   isRunControlCommand,
   commandSpanAttributes,
   threadCreateInitialMessage,
-} from "./dispatchPlan.ts";
-import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";
+} from "../../../kernel/commandPlan.ts";
+import {
+  mapDispatchError,
+  OrchestratorDispatchError,
+  type OrchestratorV2Error,
+} from "../../../kernel/commandErrors.ts";
 import { makeMessageDispatchCommands } from "../dispatch/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "../queue/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
-import { queuedRunModelSelection } from "../../../kernel/queueOrder.ts";
+import { queuedRunModelSelection } from "../../../kernel/queue/queueOrder.ts";
 import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";

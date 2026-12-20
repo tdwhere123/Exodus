@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { prepareRootRunScope } from "../../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
@@ -27,7 +27,7 @@ import {
   loadCommandProjection,
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
-import { mapDispatchError, OrchestratorDispatchError } from "../router/errors.ts";
+import { mapDispatchError, OrchestratorDispatchError } from "../../../kernel/commandErrors.ts";
 import { withoutPreparationResult } from "./queueMutations.ts";
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 

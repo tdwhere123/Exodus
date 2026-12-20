@@ -157,3 +157,15 @@ export function makeCommandWriter<A, E>(
     ) => run(command).pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
   };
 }
+
+export function isUnobservedAcknowledgement(
+  command: OrchestrationV2ServerCommand,
+): command is Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "delegated_task.completion-delivery.acknowledge" }
+> & { readonly observedByRunId: null } {
+  return (
+    command.type === "delegated_task.completion-delivery.acknowledge" &&
+    command.observedByRunId === null
+  );
+}

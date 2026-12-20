@@ -1,4 +1,4 @@
-import { nextRunOrdinal } from "../../../kernel/queueOrder.ts";
+import { nextRunOrdinal } from "../../../kernel/queue/queueOrder.ts";
 import {
   orchestrationV2RunWorkStartedAt,
   type OrchestrationV2AppThread,
@@ -33,7 +33,7 @@ import {
   isHandoffSourceRun,
   lastDeliveredRunForProviderThread,
 } from "../thread/contextTransferState.ts";
-import { mapDispatchError, OrchestratorProjectionError } from "../router/errors.ts";
+import { mapDispatchError, OrchestratorProjectionError } from "../../../kernel/commandErrors.ts";
 import type { QueuedRunClaim } from "./queuedRunRecovery.ts";
 
 export const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";

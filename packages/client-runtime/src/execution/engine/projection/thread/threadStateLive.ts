@@ -114,7 +114,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       };
   const state = yield* SubscriptionRef.make(initialState);
   const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
-  const acceptsBoundedSocketSnapshots = yield* Ref.make(canLoadHistory);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
     persisted: retained?.persisted ?? Option.isSome(cached),
@@ -138,7 +137,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       announceRequests(current.data.value.runtimeRequests);
     committed = {
       state: current,
-      acceptsBoundedSnapshots: yield* Ref.get(acceptsBoundedSocketSnapshots),
+      acceptsBoundedSnapshots: canLoadHistory,
       persisted:
         committed.persisted &&
         matchesThreadSnapshot(committed, Option.getOrNull(current.data), sequence, current.history),
@@ -301,14 +300,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // payloads. Persist once the run settles so cache encoding stays off the
     // streaming path. Progressive meta rides along when the window is incomplete.
     if (shouldPersistThread(thread, next.history)) {
-      yield* queuePersist(
-        snapshotToPersist(
-          next.sequence,
-          thread,
-          next.history,
-          yield* Ref.get(acceptsBoundedSocketSnapshots),
-        ),
-      );
+      yield* queuePersist(snapshotToPersist(next.sequence, thread, next.history, canLoadHistory));
     }
   });
 
@@ -481,12 +473,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
       yield* queuePersist(
-        snapshotToPersist(
-          sequence,
-          result.projection,
-          result.history,
-          yield* Ref.get(acceptsBoundedSocketSnapshots),
-        ),
+        snapshotToPersist(sequence, result.projection, result.history, canLoadHistory),
       );
     }
   });
@@ -657,7 +644,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     resumeCache,
     owner,
     forceSnapshot,
-    acceptsBoundedSocketSnapshots,
     wakeups,
     resumeLiveInitially: initialState.status === "live",
     startAttempt,

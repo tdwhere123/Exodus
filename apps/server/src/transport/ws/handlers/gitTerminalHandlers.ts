@@ -9,7 +9,7 @@ import * as GitWorkflowService from "../../../workspace/source-control/git/workf
 import { linkCreatedPullRequest } from "../../../workspace/source-control/git/workflows/linkCreatedPullRequest.ts";
 import { refreshPushedPullRequests } from "../../../workspace/source-control/git/workflows/refreshPushedPullRequests.ts";
 import { assertCheckoutIdle } from "../../../workspace/source-control/git/admission/sharedCheckoutGuard.ts";
-import * as Orchestrator from "../../../execution/engine/commands/router/Orchestrator.ts";
+import { WorkspaceThreadCommands } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
@@ -84,7 +84,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const projectService = yield* ProjectService.ProjectService;
   const pullRequests = yield* PullRequestService.PullRequestService;
-  const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
+  const workspaceCommands = yield* WorkspaceThreadCommands;
   const random = yield* SecureRandom.SecureRandom;
   // RPC client ids are only unique within one socket; terminals share viewers across sockets.
   const terminalViewerPrefix = yield* random.uuidV4();
@@ -131,7 +131,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
                 result,
                 commandId: serverCommandId("pr-created-link"),
               }).pipe(
-                Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
+                Effect.provideService(WorkspaceThreadCommands, workspaceCommands),
                 Effect.provideService(ProjectService.ProjectService, projectService),
                 Effect.provideService(
                   RepositoryIdentityResolver.RepositoryIdentityResolver,
@@ -141,7 +141,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
           ).pipe(
             Effect.andThen(
               refreshPushedPullRequests(input, result).pipe(
-                Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
+                Effect.provideService(WorkspaceThreadCommands, workspaceCommands),
                 Effect.provideService(ProjectStore.ProjectStoreV2, projectStore),
                 Effect.provideService(PullRequestService.PullRequestService, pullRequests),
               ),

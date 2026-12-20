@@ -13,6 +13,11 @@ import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/provider
 import type { ProviderRuntimePolicy } from "../../provider/providerRuntimePolicy.ts";
 import type * as Pool from "./idleSessionPool.ts";
 
+export type ProviderSessionEventQueue = Queue.Queue<
+  RuntimeSessionEvent,
+  ProviderAdapterV2Error | Cause.Done
+>;
+
 export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
   readonly execution?: ExecutionRunIdentity;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
@@ -25,9 +30,7 @@ export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
   readonly supportsMultipleProviderThreads: boolean;
   readonly runtime: ProviderAdapterV2SessionRuntime;
   readonly exposedRuntime: ProviderAdapterV2SessionRuntime;
-  readonly eventSubscribers: Ref.Ref<
-    ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-  >;
+  readonly eventSubscribers: Ref.Ref<ReadonlyMap<number, ProviderSessionEventQueue>>;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
   readonly idleGeneration: number;
@@ -44,13 +47,6 @@ export interface IdleThreadUnload {
   readonly generation: number;
   readonly fiber: Fiber.Fiber<void, never> | null;
 }
-
-export type ProviderSessionEventSignal =
-  | { readonly type: "event"; readonly event: RuntimeSessionEvent }
-  | {
-      readonly type: "failure";
-      readonly cause: Cause.Cause<ProviderAdapterV2Error>;
-    };
 
 function providerThreadRuntimeKey(
   providerThread: Parameters<ProviderAdapterV2SessionRuntime["resumeThread"]>[0]["providerThread"],

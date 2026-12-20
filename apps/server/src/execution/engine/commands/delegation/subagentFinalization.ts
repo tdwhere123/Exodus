@@ -45,8 +45,8 @@ import {
   ranSince,
   reportRunsRead,
 } from "../thread/contextTransferState.ts";
-import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
-import type { OrchestratorV2Error } from "../router/errors.ts";
+import type { OrchestratorV2DispatchResult } from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
 import {
   delegatedCompletionPlanEvents,
   type makeCompletionCohort,

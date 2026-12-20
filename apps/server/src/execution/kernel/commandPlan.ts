@@ -1,5 +1,4 @@
-import { commandThreadId } from "../../../kernel/commandScope.ts";
-import { isUnobservedAcknowledgement } from "../../../kernel/commandWrite.ts";
+import { commandThreadId, isUnobservedAcknowledgement } from "./commandScope.ts";
 import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -13,13 +12,10 @@ import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { runtimeResponseMessageId } from "../../../binding/executionDispatch.ts";
-import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
-import type {
-  ExecutionEffectRequest,
-  PendingExecutionEffect,
-} from "../../../outbox/EffectOutbox.ts";
-import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
+import { runtimeResponseMessageId, workerOverrideMessageId } from "../binding/executionDispatch.ts";
+import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
+import type { ExecutionEffectRequest, PendingExecutionEffect } from "../outbox/EffectOutbox.ts";
+import type { CommandJournal } from "./commandJournal.ts";
 import {
   formatCommandRejectionError,
   mapDispatchError,
@@ -28,7 +24,7 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "./errors.ts";
+} from "./commandErrors.ts";
 
 const runControlTags = [
   "run.interrupt",
@@ -228,7 +224,7 @@ function isRetryablePolicyLookup(cause: unknown): boolean {
 // A mode the user can change, or a lookup that can recover, must not pin the command id.
 /** Persist only final planning rejections, in the caller's dispatch lock scope. */
 export const recordDispatchPlanRejection = Effect.fnUntraced(function* (
-  eventSink: Pick<EventSinkV2Shape, "commitRejectedCommand">,
+  eventSink: Pick<CommandJournal, "commitRejectedCommand">,
   command: OrchestrationV2ServerCommand,
   cause: OrchestratorV2Error,
 ) {
@@ -305,10 +301,25 @@ export function resolveExecutionRunAttachment(
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
   snapshotId: ExecutionSnapshotId | undefined,
 ): Effect.Effect<
-  Parameters<EventSinkV2Shape["commitCommand"]>[0]["execution"] | undefined,
+  Parameters<CommandJournal["commitCommand"]>[0]["execution"] | undefined,
   OrchestratorDispatchError
 > {
   if (snapshotId === undefined) return Effect.undefined;
+  if (command.type === "runtime-request.respond") {
+    const override = events.find(
+      (event) =>
+        event.type === "run.created" &&
+        event.threadId === command.threadId &&
+        event.payload.userMessageId === workerOverrideMessageId(command.commandId),
+    );
+    if (override?.type === "run.created") {
+      return Effect.succeed({
+        snapshotId,
+        runId: override.payload.id,
+        threadId: override.threadId,
+      });
+    }
+  }
   const target =
     command.type === "message.dispatch"
       ? command
@@ -346,8 +357,8 @@ export function buildCommandCommitInput(input: {
   readonly command: OrchestrationV2ServerCommand;
   readonly plan: CommandDispatchPlan;
   readonly acceptedAt: DateTime.Utc;
-  readonly execution: Parameters<EventSinkV2Shape["commitCommand"]>[0]["execution"] | undefined;
-}): Parameters<EventSinkV2Shape["commitCommand"]>[0] {
+  readonly execution: Parameters<CommandJournal["commitCommand"]>[0]["execution"] | undefined;
+}): Parameters<CommandJournal["commitCommand"]>[0] {
   const { command, plan, acceptedAt, execution } = input;
   return {
     commandId: command.commandId,

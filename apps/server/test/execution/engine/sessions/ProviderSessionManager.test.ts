@@ -566,7 +566,6 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               Effect.andThen(archive === true ? (options.archive ?? Effect.void) : Effect.void),
             ),
           respondToRuntimeRequest: () => Effect.void,
-          readThreadSnapshot: () => unimplemented("readThreadSnapshot unused in test"),
           rollbackThread: () => unimplemented("rollbackThread unused in test"),
           forkThread: () => unimplemented("forkThread unused in test"),
         } satisfies ProviderAdapterV2SessionRuntime;
@@ -1990,6 +1989,69 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
         );
         assert.equal((yield* Ref.get(state)).closeCount, 1);
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 drains buffered events before failing a released subscription",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const threadId = ThreadId.make("thread-session-failure-drain");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const open = { threadId, providerSessionId, modelSelection, runtimePolicy };
+        const runtime = yield* manager.open(open);
+        const buffered = yield* runtime.subscribeEvents!;
+        const observer = yield* runtime.subscribeEvents!;
+        const observed = yield* Queue.unbounded<RuntimeSessionEvent>();
+        yield* observer.events.pipe(
+          Stream.runForEach((event) => Queue.offer(observed, event)),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+        const adapterQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        assert.isDefined(adapterQueue);
+        const event = sessionStatusEvent({ ...runtime.providerSession, status: "waiting" });
+        yield* Queue.offer(adapterQueue!, event);
+        yield* Queue.take(observed);
+        yield* manager.release({
+          providerSessionId,
+          reason: "runtime_error",
+          detail: "native lost",
+        });
+
+        const drained: RuntimeSessionEvent[] = [];
+        const exit = yield* buffered.events.pipe(
+          Stream.runForEach((value) => Effect.sync(() => drained.push(value))),
+          Effect.exit,
+        );
+        assert.deepEqual(drained, [event]);
+        assert.isTrue(Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause));
+        assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
+
+        const replacement = yield* manager.open(open);
+        const subscription = yield* replacement.subscribeEvents!;
+        const replacementQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        assert.isDefined(replacementQueue);
+        const replacementEvent = sessionStatusEvent(replacement.providerSession);
+        yield* Queue.offer(replacementQueue!, replacementEvent);
+        assert.deepEqual(
+          yield* subscription.events.pipe(Stream.runHead),
+          Option.some(replacementEvent),
+        );
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
     }),
 );
 

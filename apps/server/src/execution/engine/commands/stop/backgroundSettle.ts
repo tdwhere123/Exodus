@@ -10,7 +10,7 @@ import * as Ref from "effect/Ref";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { emitCommandEvent } from "../router/context.ts";
-import { mapDispatchError } from "../router/errors.ts";
+import { mapDispatchError } from "../../../kernel/commandErrors.ts";
 import { makeDispatchBackgroundWorkSettle } from "./backgroundWorkSettle.ts";
 import { makeSettleBackgroundWork } from "./settleBackgroundWork.ts";
 import { makeSettleInterruptedRun } from "./settleInterruptedRun.ts";

@@ -2213,35 +2213,6 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
     { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
     { threadId: ThreadId.make("thread:archived"), worktreePath: "/worktrees/archived" },
   ]);
-  assert.deepEqual(
-    yield* store.getThreadLinkMetadata([
-      deleted.id,
-      ThreadId.make("thread:active"),
-      ThreadId.make("thread:archived"),
-      ThreadId.make("unknown"),
-    ]),
-    {
-      [ThreadId.make("thread:active")]: {
-        title: "Title for thread:active",
-        projectId: ProjectId.make("project:worktree-paths"),
-      },
-      [ThreadId.make("thread:archived")]: {
-        title: "Title for thread:archived",
-        projectId: ProjectId.make("project:worktree-paths"),
-      },
-    },
-  );
-  assert.deepEqual(
-    yield* store.getThreadTitles([
-      deleted.id,
-      ThreadId.make("thread:active"),
-      ThreadId.make("thread:archived"),
-    ]),
-    {
-      [ThreadId.make("thread:active")]: "Title for thread:active",
-      [ThreadId.make("thread:archived")]: "Title for thread:archived",
-    },
-  );
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {

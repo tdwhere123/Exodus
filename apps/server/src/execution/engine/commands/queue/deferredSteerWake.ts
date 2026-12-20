@@ -6,8 +6,8 @@ import * as Stream from "effect/Stream";
 import type { EventSinkV2 } from "../../commit/EventSink.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { RunControlCommand } from "../router/dispatchPlan.ts";
-import type { OrchestratorV2Error } from "../router/errors.ts";
+import type { RunControlCommand } from "../../../kernel/commandPlan.ts";
+import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
 
 export type CommitDeferredSteer = (
   command: Extract<RunControlCommand, { readonly type: "queued-message.promote-to-steer" }>,

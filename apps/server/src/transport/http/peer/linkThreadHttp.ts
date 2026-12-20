@@ -93,7 +93,8 @@ const withLinkExpiry = (
         DateTime.formatIso(linkExpiresAt),
       );
 
-// The owner's thread subscription with a bounded snapshot: the same items, in the same order.
+// Use the owner's compact snapshot, completion marker and deduped live tail.
+// Peer views page history but have no deferred-work loader, so keep work bodies in the window.
 const streamRoute = HttpRouter.add(
   "GET",
   PEER_LINK_THREAD_STREAM_ROUTE,

@@ -97,7 +97,6 @@ import {
   rpcInstrumentationLayer,
 } from "../../../../src/host/diagnostics/tracing/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -217,7 +216,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
-  Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(ReviewService.ReviewService)({}),

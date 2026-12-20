@@ -18,7 +18,7 @@ import {
   makeInterruptResultTurnItem,
 } from "../../execution/run/runSettlement.ts";
 import { emitCommandEvent } from "../router/context.ts";
-import { mapDispatchError } from "../router/errors.ts";
+import { mapDispatchError } from "../../../kernel/commandErrors.ts";
 
 type SettleInterruptedCommand = Extract<
   OrchestrationV2ServerCommand,

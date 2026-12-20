@@ -22,7 +22,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { OrchestratorV2Error } from "../../../execution/engine/commands/router/Orchestrator.ts";
+import type { OrchestratorV2Error } from "../../../execution/kernel/commandErrors.ts";
 import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
 import {
   resolveInteractionMode,

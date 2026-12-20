@@ -27,14 +27,14 @@ import {
 import type {
   CommandDispatchPlan,
   OrchestratorV2DispatchResult,
-} from "../../router/dispatchPlan.ts";
+} from "../../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
-} from "../../router/errors.ts";
+} from "../../../../kernel/commandErrors.ts";
 import { planThreadDeletion } from "../ThreadDeletion.ts";
 import { mergeBackReleaseEvents } from "../contextTransferState.ts";
 import { hasRunningDelegatedTasks, WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";

@@ -11,7 +11,7 @@ import {
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../../kernel/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "../router/commandRouter.ts";
-import { OrchestratorProjectionError } from "../router/errors.ts";
+import { OrchestratorProjectionError } from "../../../kernel/commandErrors.ts";
 import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
 import { delegatedTaskTerminalStatus } from "./subagentFinalization.ts";
 import { localWorkerResultPending, readWorkerCompletions } from "./workerCompletionEvidence.ts";

@@ -145,17 +145,22 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   );
 
   // Rows the shell can omit, read with the same snapshot sequence the shell uses.
-  const readOmittableShellRows = Effect.fn("ws.orchestrationV2.readOmittableShellRows")(function* (
-    options: { readonly familyOf: ThreadId } | { readonly worktreePath: string },
-    message: string,
+  const readThreadFamily = Effect.fn("ws.orchestrationV2.readThreadFamily")(function* (
+    familyOf: ThreadId,
   ) {
     const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
       sql,
-      readThreads: projections.readShellSnapshot({ location: "active", ...options }),
+      readThreads: projections.readShellSnapshot({ location: "active", familyOf }),
       listProjects: Effect.succeed([]),
       latestSequence: applicationEvents.latestApplicationSequence,
     }).pipe(
-      Effect.mapError((cause) => new OrchestrationV2GetShellSnapshotError({ message, cause })),
+      Effect.mapError(
+        (cause) =>
+          new OrchestrationV2GetShellSnapshotError({
+            message: "Failed to load the thread family",
+            cause,
+          }),
+      ),
     );
     return { snapshotSequence, threads: threads.threads };
   });
@@ -266,28 +271,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
       ),
     [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (_input) =>
       getOrchestrationV2ArchivedShellSnapshot,
-    [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) =>
-      readOmittableShellRows({ familyOf: input.threadId }, "Failed to load the thread family"),
-    [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input) =>
-      projections.getThreadLinkMetadata(input.threadIds).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetShellSnapshotError({
-              message: "Failed to load thread link metadata",
-              cause,
-            }),
-        ),
-      ),
-    [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: (input) =>
-      projections.getThreadTitles(input.threadIds).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetShellSnapshotError({
-              message: "Failed to load thread titles",
-              cause,
-            }),
-        ),
-      ),
+    [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) => readThreadFamily(input.threadId),
     [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: (input) =>
       loadOlderSettledThreadsPage({
         sql,
@@ -304,11 +288,6 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             }),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
-      readOmittableShellRows(
-        { worktreePath: input.worktreePath },
-        "Failed to load the worktree's threads",
-      ).pipe(Effect.map(({ threads }) => ({ threadIds: threads.map((thread) => thread.id) }))),
     [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(

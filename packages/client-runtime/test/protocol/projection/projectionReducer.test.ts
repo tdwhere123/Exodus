@@ -1,5 +1,6 @@
 import {
   sameDomainRecords,
+  selectThreadQueueBinding,
   selectThreadQueueRuns,
 } from "../../../src/protocol/projection/projection.ts";
 import * as Schema from "effect/Schema";
@@ -125,6 +126,56 @@ const currentBinding = (version: number, bindingId = "binding-1") =>
     version,
     updatedAt: timestamp,
   });
+
+describe("thread queue binding authority", () => {
+  it("rejects a conversation pointer whose binding belongs to a different conversation", () => {
+    const target = binding(1);
+    const state = foldDomainProjectionStream([
+      snapshot(1, {
+        bindings: [target],
+        currentBindings: [
+          decodeCurrent({
+            ...currentBinding(1),
+            scope: { kind: "conversation", conversationId: "another-conversation" },
+          }),
+        ],
+      }),
+    ]);
+    expect(selectThreadQueueBinding(state, target.threadId)).toBeNull();
+    expect(selectThreadQueueRuns(state, target.threadId)).toBeNull();
+  });
+
+  it("keeps a Worker's private queue separate from shared runs and withholds it during replay", () => {
+    const target = decodeBinding({ ...binding(1), kind: "ephemeral_worker" });
+    const state = foldDomainProjectionStream([snapshot(1, { bindings: [target] })]);
+    expect(selectThreadQueueBinding(state, target.threadId)).toEqual(target);
+    expect(selectThreadQueueRuns(state, target.threadId)).toBeNull();
+    for (const paused of [
+      { ...state, replaying: true },
+      { ...state, cursor: null },
+      { ...state, resync: { reason: "gap" as const } },
+      { ...state, bindings: {} },
+      {
+        ...state,
+        bindings: {
+          [target.bindingId]: { ...target, status: "invalidated" as const },
+        },
+      },
+    ]) {
+      expect(selectThreadQueueBinding(paused, target.threadId)).toBeNull();
+    }
+  });
+
+  it("uses only a current Main binding and preserves a synchronized empty queue", () => {
+    const target = binding(1);
+    const state = foldDomainProjectionStream([
+      snapshot(1, { bindings: [target], currentBindings: [currentBinding(1)] }),
+    ]);
+    expect(selectThreadQueueBinding(state, target.threadId)).toEqual(target);
+    expect(selectThreadQueueRuns(state, target.threadId)).toEqual([]);
+    expect(selectThreadQueueBinding({ ...state, currentBindings: {} }, target.threadId)).toBeNull();
+  });
+});
 
 const skillConfig = (version: number, enabled = true) =>
   decodeSkillConfig({

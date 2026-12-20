@@ -6,15 +6,29 @@ import type {
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
-import type { ThreadCommandReceipt } from "../../../kernel/CommandReceiptStore.ts";
-import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { mapDispatchError, OrchestratorDispatchError } from "./errors.ts";
-import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
+import type { ThreadCommandReceipt } from "../CommandReceiptStore.ts";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ThreadId, RunId } from "@exodus/contracts/protocol/identity";
+import { mapDispatchError, OrchestratorDispatchError } from "../commandErrors.ts";
 
-type AcceptedQueueStarts = Pick<
-  ReturnType<typeof makeQueuedRunStart>["queue"],
-  "startSelected" | "startReleased"
->;
+interface AcceptedQueueStarts {
+  readonly startSelected: (
+    threadId: ThreadId,
+    runId: RunId,
+    replay: boolean,
+  ) => Effect.Effect<unknown, Error>;
+  readonly startReleased: (
+    threadId: ThreadId,
+    runIds: ReadonlySet<RunId>,
+    replay: boolean,
+    pauseVersion?: number,
+  ) => Effect.Effect<unknown, Error>;
+}
+interface QueueControlReads {
+  readonly getThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<Pick<OrchestrationV2AppThread, "queuePause">, Error>;
+}
 
 export function queueResultProof(
   command: OrchestrationV2ServerCommand,
@@ -83,7 +97,7 @@ export function queueResultProof(
 }
 
 const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromProof")(function* (
-  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
+  projectionStore: QueueControlReads,
   queue: AcceptedQueueStarts,
   command: OrchestrationV2ServerCommand,
   receipt: ThreadCommandReceipt,
@@ -186,7 +200,7 @@ export function makeAcceptedQueueStart({
   projectionStore,
   queue,
 }: {
-  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">;
+  readonly projectionStore: QueueControlReads;
   readonly queue: AcceptedQueueStarts;
 }) {
   return Effect.fn("orchestrationV2.dispatch.startAcceptedQueue")(function* (

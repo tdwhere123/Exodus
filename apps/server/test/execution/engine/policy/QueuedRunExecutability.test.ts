@@ -11,7 +11,7 @@ import {
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
-import { queuedRunCandidates } from "../../../../src/execution/kernel/queuePolicy.ts";
+import { queuedRunCandidates } from "../../../../src/execution/kernel/queue/queuePolicy.ts";
 
 const now = DateTime.makeUnsafe("2026-11-20T00:00:00.000Z");
 const threadId = ThreadId.make("queue-executability");

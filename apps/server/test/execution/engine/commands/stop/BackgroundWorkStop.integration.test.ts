@@ -135,7 +135,6 @@ const stopEarlierBackgroundWork = ({
                 interrupts.push(interrupt);
               }).pipe(Effect.andThen(Queue.offer(interruptCalls, undefined)), Effect.asVoid),
             respondToRuntimeRequest: () => Effect.die("unused"),
-            readThreadSnapshot: () => Effect.die("unused"),
             rollbackThread: () => Effect.die("unused"),
             forkThread: () => Effect.die("unused"),
           };

@@ -21,7 +21,6 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
-  OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
@@ -310,13 +309,6 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
-  /** Titles of the given threads that exist, archived ones included. */
-  readonly getThreadLinkMetadata: (
-    threadIds: ReadonlyArray<ThreadId>,
-  ) => Effect.Effect<Record<ThreadId, OrchestrationV2ThreadLinkMetadata>, ProjectionStoreV2Error>;
-  readonly getThreadTitles: (
-    threadIds: ReadonlyArray<ThreadId>,
-  ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
   }) => Effect.Effect<
@@ -606,8 +598,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       findThreadLineage: readOnReader(controlQueries.findThreadLineage),
       getSettlementCandidates: readOnReader(recoveryQueries.getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(recoveryQueries.getThreadsWithPullRequests),
-      getThreadTitles: readOnReader(threadListings.getThreadTitles),
-      getThreadLinkMetadata: readOnReader(threadListings.getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(recoveryQueries.getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: recoveryQueries.getOpenRemoteDelegatedTasks.pipe(
         NodeSqliteClient.readOnly,

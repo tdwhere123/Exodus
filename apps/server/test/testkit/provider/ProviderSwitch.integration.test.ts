@@ -414,8 +414,6 @@ function makeTestAdapter(input: {
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
-          readThreadSnapshot: () =>
-            unimplemented(input.driver, "readThreadSnapshot unused in provider switch test"),
           rollbackThread: ({ providerThread }) =>
             input.rollback === undefined
               ? unimplemented(input.driver, "rollbackThread unused in provider switch test")

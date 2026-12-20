@@ -62,7 +62,7 @@ import {
   RuntimePolicyResolveError,
   ExecutionPolicy,
 } from "../../../src/execution/binding/executionStart.ts";
-import { OrchestratorDispatchError } from "../../../src/execution/engine/commands/router/errors.ts";
+import { OrchestratorDispatchError } from "../../../src/execution/kernel/commandErrors.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ThreadManagementProviderInstanceDisabledError } from "../../../src/execution/engine/threads/ThreadManagementService.ts";

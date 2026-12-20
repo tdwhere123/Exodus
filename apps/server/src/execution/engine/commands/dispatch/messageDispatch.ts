@@ -22,12 +22,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
-import { bindingQueueBarrier, hasUserStopHold } from "../../../kernel/queuePolicy.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
+import { bindingQueueBarrier, hasUserStopHold } from "../../../kernel/queue/queuePolicy.ts";
 import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
-import type { CancelUnsettledEffectsSpec } from "../router/dispatchPlan.ts";
-import { mapDispatchError, OrchestratorDispatchError } from "../router/errors.ts";
+import type { CancelUnsettledEffectsSpec } from "../../../kernel/commandPlan.ts";
+import { mapDispatchError, OrchestratorDispatchError } from "../../../kernel/commandErrors.ts";
 import { pendingThreadTitleGenerationEffect } from "../thread/threadMetadata.ts";
 import {
   appendContextHandoffId,

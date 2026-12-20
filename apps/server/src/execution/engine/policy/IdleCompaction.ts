@@ -8,7 +8,7 @@ import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
-import { isActiveRun } from "../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../kernel/queue/queueOrder.ts";
 
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.

@@ -5,7 +5,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import type * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -13,7 +12,7 @@ import { providerSessionsTotal, withMetrics } from "../../../../platform/observa
 import { ProviderWorkspaceMissingError } from "../../../provider/registry/Errors.ts";
 import * as Pool from "../idleSessionPool.ts";
 import { sessionKey } from "../IdleCompactionSession.ts";
-import type { LiveSessionEntry, ProviderSessionEventSignal } from "../liveSessionEntry.ts";
+import type { LiveSessionEntry, ProviderSessionEventQueue } from "../liveSessionEntry.ts";
 import { writeProviderSessionEvents } from "../sessionReleaseReconciliation.ts";
 import { type ProviderSessionManagerV2Shape, openSessionError } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
@@ -70,7 +69,6 @@ function buildSessionOpenInput(
     modelSelection: input.modelSelection,
     runtimePolicy: input.runtimePolicy,
     ...(input.execution ? { execution: input.execution } : {}),
-    ...(input.resumeFromSession ? { resumeFromSession: input.resumeFromSession } : {}),
     ...(input.initialNativeThreadId !== undefined
       ? { initialNativeThreadId: input.initialNativeThreadId }
       : {}),
@@ -328,9 +326,9 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
           input.threadId,
           input.sessionIdleClass,
         );
-        const eventSubscribers = yield* Ref.make<
-          ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-        >(new Map());
+        const eventSubscribers = yield* Ref.make<ReadonlyMap<number, ProviderSessionEventQueue>>(
+          new Map(),
+        );
         const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
         const entry: LiveSessionEntry = {
           ...Pool.createInitialSessionEntryFields({

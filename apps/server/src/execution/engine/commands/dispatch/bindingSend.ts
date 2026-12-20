@@ -19,7 +19,7 @@ import {
   mapDispatchError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 
 type SendMessage = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
 export type OpenThread = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;

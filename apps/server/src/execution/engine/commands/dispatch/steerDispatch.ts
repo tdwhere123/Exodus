@@ -32,7 +32,7 @@ import {
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { type SteeringMessageContent, steeringMessageRecords } from "./steeringEvents.ts";
 
 type SteeringCommand = Extract<

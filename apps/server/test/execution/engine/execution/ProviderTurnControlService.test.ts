@@ -143,8 +143,6 @@ function layerProjectionStore(
       listOlderSettledThreads: () => Effect.die("unused listOlderSettledThreads"),
       readShellSnapshot: () => Effect.die("unused readShellSnapshot"),
       getThreadShell: () => Effect.die("unused getThreadShell"),
-      getThreadTitles: () => Effect.die("unused getThreadTitles"),
-      getThreadLinkMetadata: () => Effect.die("unused getThreadLinkMetadata"),
       getThread: () => Effect.die("unused getThread"),
       findThread: () => Effect.die("unused findThread"),
       findThreadLineage: () => Effect.die("unused findThreadLineage"),
@@ -290,7 +288,6 @@ it.effect("rejects a stale interrupt binding and permits the current binding", (
           { discard: true },
         ),
       respondToRuntimeRequest: () => Effect.die("unused respondToRuntimeRequest"),
-      readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
       rollbackThread: () => Effect.die("unused rollbackThread"),
       forkThread: () => Effect.die("unused forkThread"),
     };

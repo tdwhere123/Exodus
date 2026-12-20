@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
-import { mapDispatchError, mapProjectionError } from "../router/errors.ts";
+import { mapDispatchError, mapProjectionError } from "../../../kernel/commandErrors.ts";
 
 type RuntimeResponse = Extract<
   OrchestrationV2Command,

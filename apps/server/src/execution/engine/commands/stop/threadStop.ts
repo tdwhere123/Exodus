@@ -21,7 +21,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { isActiveRun, isBufferedProviderNotification } from "../../../kernel/queueOrder.ts";
+import { isActiveRun, isBufferedProviderNotification } from "../../../kernel/queue/queueOrder.ts";
 import type { EffectOutboxError, PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
 import { USER_STOP_REASON } from "../../execution/run/runSettlement.ts";
@@ -35,7 +35,7 @@ import {
   mapDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type { makeRecordCommands } from "../thread/recordCommands.ts";
 import { makeBackgroundSettle } from "./backgroundSettle.ts";

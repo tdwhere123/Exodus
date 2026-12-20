@@ -15,7 +15,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { makeBindingQueue } from "../../../src/execution/kernel/queueProgress.ts";
+import { makeBindingQueue } from "../../../src/execution/kernel/queue/queueProgress.ts";
 
 const now = DateTime.makeUnsafe("2026-12-19T00:00:00.000Z");
 const threadId = ThreadId.make("thread:kernel-queue");

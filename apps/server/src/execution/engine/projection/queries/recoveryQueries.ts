@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { hasUserStopHold } from "../../../kernel/queuePolicy.ts";
+import { hasUserStopHold } from "../../../kernel/queue/queuePolicy.ts";
 
 import {
   booleanInt,

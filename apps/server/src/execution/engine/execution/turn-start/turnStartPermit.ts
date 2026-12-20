@@ -297,9 +297,6 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
   if (Option.isNone(skillsOpt)) return;
   const skills = skillsOpt.value;
   if (!(yield* isCurrentAttemptInStatus("starting"))) return;
-  const existingSessionProjection = projection.providerSessions.find(
-    (candidate) => candidate.id === providerSessionId,
-  );
   // A run that ended without completing can leave its provider turn projected as
   // running when the agent ignored Stop or an interrupt timed out. Every attempt
   // of such a run owns a possible abandoned turn, including superseded attempts,
@@ -384,9 +381,6 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
               skills,
             },
           }),
-      ...(existingSessionProjection === undefined
-        ? {}
-        : { resumeFromSession: existingSessionProjection }),
       ...(providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
         ? {}
         : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),

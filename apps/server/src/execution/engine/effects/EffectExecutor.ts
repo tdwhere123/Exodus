@@ -36,7 +36,7 @@ import { EFFECT_RECOVERY_CLASS } from "../../outbox/effectRequests.ts";
 import {
   OrchestratorCommandRejectedError,
   OrchestratorCommandPreviouslyRejectedError,
-} from "../commands/router/errors.ts";
+} from "../../kernel/commandErrors.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 const isRejected = Schema.is(

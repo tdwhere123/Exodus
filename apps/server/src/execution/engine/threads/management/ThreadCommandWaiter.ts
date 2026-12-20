@@ -17,7 +17,7 @@ import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
-} from "../../commands/router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { cancelledBeforeStart, runOutcome } from "../../policy/messages/RestartBackgroundNote.ts";
 import {

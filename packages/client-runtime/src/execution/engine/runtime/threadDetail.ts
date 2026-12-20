@@ -52,7 +52,10 @@ import {
 } from "../../../protocol/identity/entities.ts";
 import { getProjectionArrayReplacementIndex } from "../projection/orchestrationV2Projection.ts";
 import type { DomainProjectionState } from "../../../protocol/projection/projectionReducer.ts";
-import { selectThreadQueueRuns } from "../../../protocol/projection/projection.ts";
+import {
+  selectThreadQueueBinding,
+  selectThreadQueueRuns,
+} from "../../../protocol/projection/projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
   [],
@@ -428,25 +431,20 @@ export function createEnvironmentThreadDetailAtoms<E>(
       const domain = AsyncResult.getOrElse(get(domainProjectionAtom(environmentId)), () => null);
       const threadState = get(threadStateValueAtomFamily(key));
       const projection = threadState.status === "live" ? Option.getOrNull(threadState.data) : null;
+      const binding = domain === null ? null : selectThreadQueueBinding(domain, threadId);
       if (
         domain === null ||
+        binding === null ||
         projection?.thread.id !== threadId ||
-        Option.isSome(threadState.error) ||
-        domain.replaying ||
-        domain.cursor === null ||
-        domain.resync !== null ||
-        domain.pendingSnapshot !== null
+        Option.isSome(threadState.error)
       ) {
         previous = null;
         value = null;
         return null;
       }
       // Worker runs never enter the shared domain projection.
-      const binding = Object.values(domain.bindings).find(
-        (candidate) => candidate.threadId === threadId && candidate.status === "valid",
-      );
       const runs =
-        binding?.kind === "ephemeral_worker"
+        binding.kind === "ephemeral_worker"
           ? projection.runs
           : selectThreadQueueRuns(domain, threadId);
       if (runs === null) {

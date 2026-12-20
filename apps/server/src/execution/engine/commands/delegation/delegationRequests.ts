@@ -22,7 +22,7 @@ import * as Ref from "effect/Ref";
 
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { followUpOwnerRun } from "../../policy/CommandPolicy.ts";
-import { isActiveRun } from "../../../kernel/queueOrder.ts";
+import { isActiveRun } from "../../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../../outbox/EffectOutbox.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -34,7 +34,7 @@ import {
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
 import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
-import { delegationTargetScope } from "../router/dispatchPlan.ts";
+import { delegationTargetScope } from "../../../kernel/commandPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -42,7 +42,7 @@ import {
   OrchestratorProviderAdapterError,
   OrchestratorSubagentThreadReadOnlyError,
   type OrchestratorV2Error,
-} from "../router/errors.ts";
+} from "../../../kernel/commandErrors.ts";
 import {
   delegatedCompletionPlanEvents,
   hasLiveRun,
