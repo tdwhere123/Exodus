@@ -263,15 +263,14 @@ const boxLaunches = (seen: Ref.Ref<Seen>) =>
       Ref.update(seen, (current) => ({ ...current, launches: [...current.launches, input] })).pipe(
         Effect.as({
           threadId: input.threadId,
-          projection: {
-            thread: {
-              id: input.threadId,
-              projectId: input.projectId,
-              modelSelection: input.modelSelection,
-              title: input.title,
-            },
-            runs: [],
+          thread: {
+            id: input.threadId,
+            projectId: input.projectId,
+            modelSelection: input.modelSelection,
+            title: input.title,
           },
+          initialRun: null,
+          initialMessage: null,
           resumed: false,
         } as unknown as ThreadLaunch.ThreadLaunchResult),
       ),

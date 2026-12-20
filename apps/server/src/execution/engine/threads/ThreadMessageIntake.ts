@@ -223,10 +223,7 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
     })
     .pipe(
       Effect.tap((result) =>
-        releaseUnusedClaims(
-          claimed.claimedPaths,
-          result.projection.messages.flatMap((message) => message.attachments),
-        ),
+        releaseUnusedClaims(claimed.claimedPaths, result.initialMessage?.attachments ?? []),
       ),
       Effect.tapError((error) => {
         if (error._tag === "ThreadManagementProviderInstanceDisabledError") {

@@ -102,10 +102,12 @@ const layerLaunches = Layer.effect(
             creationSource: input.creationSource,
           })
           .pipe(
-            Effect.flatMap(() => threads.getThreadProjection(input.threadId!)),
-            Effect.map((projection) => ({
+            Effect.flatMap(() => threads.getThreadRecords(input.threadId!, [])),
+            Effect.map(({ thread }) => ({
               threadId: input.threadId!,
-              projection,
+              thread,
+              initialMessage: null,
+              initialRun: null,
               resumed: false,
             })),
             Effect.orDie,
@@ -301,7 +303,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
 
       // Derived work carries the link's access fence.
       const thread = (yield* ThreadManagement.ThreadManagementService.pipe(
-        Effect.flatMap((threads) => threads.getThreadProjection(launched)),
+        Effect.flatMap((threads) => threads.getThreadRecords(launched, [])),
       )).thread;
       const child = makeSubagentChildThread({
         parentThread: thread,

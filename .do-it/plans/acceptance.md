@@ -103,17 +103,17 @@ S01–S58 描述用户可观察的行为，不绑定实现。[执行内核替换
 
 Linux WSL2，Node 26.13.1，pnpm 12.14.0，串行。采样时修正了首屏配对与测试启动脚本。普通 CLI 配对只读，改用隔离 Host 的一次性启动链接。富内容基准直接运行 Vite+ 自带的 Vitest，避免空 HOME 下启动包管理器。下列结果供定位瓶颈使用，缺同机基线、完整桌面样本和最终候选的构建溯源，R7 保持 `NOT_VERIFIED`。
 
-| 项 | 执行入口与范围 | 观察 |
-| --- | --- | --- |
-| B1 | `pnpm bench:startup --repo . --mode server --runs 2` | Host 描述符就绪 1292、1306 ms。未测 Electron。 |
-| B2 | `pnpm bench:first-load 5` 两轮，正式 Web、隔离 Chromium | 导航至可输入 p95 为 1265、1204 ms，首绘至可输入 p95 为 1241、1180 ms。首屏传输 2,659,726 字节，dist 共 143,436,934 字节。 |
-| B3 | `pnpm bench:rich navigation` 两轮，每轮切换 24 次 | 同步耗时 p95 为 254、300 ms。两轮均有 24 个长任务，门户元素 TreeWalker 为 0。未达长任务目标。 |
-| B4 | `pnpm bench:projection --messages=N`，N 依次为 1000、10000、100000 | 快照 p95 为 5.81、5.76、6.01 ms，增量为 2.53、2.56、2.30 ms。另跑 `VITEST_MAX_WORKERS=2 pnpm test:perf:v2-wire` 通过 14 文件 294 项。 |
-| B5 | `pnpm bench:rich streaming-markdown` | 48 个完成块，重解析与 HAST 重走均为 0。帧间隔 p95 为 33.33 ms，平均 54.54 fps，未达稳定 60 fps。 |
-| B6 | `pnpm bench:rich rich-wire`，固定 Pi | 工具目录 68,119 字节，生成参数 1,307 字节，结果正文 121 字节，节点内容回显 0 字节。未测真实模型 Token 节省。 |
-| B7 | `pnpm bench:sqlite`，本地单轮三段流 | 发送、流式、结算各提交 14、0、11 次，自动提交写入各 6、1、1 次。观察组两条消息各触发一次 FTS 插入。 |
-| B8 | `pnpm bench:idle-memory --repo . --mode server --idle-seconds 60 --runs 2` | 两轮 RSS 为 306544、305688 KiB。未测桌面端和多会话关闭后内存。 |
-| B9 | `EXODUS_BENCH_TMPROOT="$PWD" pnpm bench:observers` 与 `pnpm bench:conversion` | 1、5、20 订阅者全部入账 p95 为 59、87、153 ms，含 50 ms 防抖。隔离目录内的 Pandoc 与 FFmpeg 取消至排空 p95 为 2.36 ms，至下一转换为 14.79 ms。 |
+| 项  | 执行入口与范围                                                                | 观察                                                                                                                                           |
+| --- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | `pnpm bench:startup --repo . --mode server --runs 2`                          | Host 描述符就绪 1292、1306 ms。未测 Electron。                                                                                                 |
+| B2  | `pnpm bench:first-load 5` 两轮，正式 Web、隔离 Chromium                       | 导航至可输入 p95 为 1265、1204 ms，首绘至可输入 p95 为 1241、1180 ms。首屏传输 2,659,726 字节，dist 共 143,436,934 字节。                      |
+| B3  | `pnpm bench:rich navigation` 两轮，每轮切换 24 次                             | 同步耗时 p95 为 254、300 ms。两轮均有 24 个长任务，门户元素 TreeWalker 为 0。未达长任务目标。                                                  |
+| B4  | `pnpm bench:projection --messages=N`，N 依次为 1000、10000、100000            | 快照 p95 为 5.81、5.76、6.01 ms，增量为 2.53、2.56、2.30 ms。另跑 `VITEST_MAX_WORKERS=2 pnpm test:perf:v2-wire` 通过 14 文件 294 项。          |
+| B5  | `pnpm bench:rich streaming-markdown`                                          | 48 个完成块，重解析与 HAST 重走均为 0。帧间隔 p95 为 33.33 ms，平均 54.54 fps，未达稳定 60 fps。                                               |
+| B6  | `pnpm bench:rich rich-wire`，固定 Pi                                          | 工具目录 68,119 字节，生成参数 1,307 字节，结果正文 121 字节，节点内容回显 0 字节。未测真实模型 Token 节省。                                   |
+| B7  | `pnpm bench:sqlite`，本地单轮三段流                                           | 发送、流式、结算各提交 14、0、11 次，自动提交写入各 6、1、1 次。观察组两条消息各触发一次 FTS 插入。                                            |
+| B8  | `pnpm bench:idle-memory --repo . --mode server --idle-seconds 60 --runs 2`    | 两轮 RSS 为 306544、305688 KiB。未测桌面端和多会话关闭后内存。                                                                                 |
+| B9  | `EXODUS_BENCH_TMPROOT="$PWD" pnpm bench:observers` 与 `pnpm bench:conversion` | 1、5、20 订阅者全部入账 p95 为 59、87、153 ms，含 50 ms 防抖。隔离目录内的 Pandoc 与 FFmpeg 取消至排空 p95 为 2.36 ms，至下一转换为 14.79 ms。 |
 
 ### 按场景分组的对账要点
 
@@ -174,6 +174,13 @@ PR #43 [实机回归清单](https://github.com/tdwhere123/Exodus/pull/43#pullreq
 | 跨层门禁             | 同一候选提交构建、类型、代码和路径守卫、CI 回归；不靠放宽门禁消红               | 待验     |
 
 #### 本地正式 Web 复跑
+
+`44c22ed16` 在固定工具链执行 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 通过 6 项。串行调用 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`，下列 25 个入口全部退出 0。使用隔离 Host、Chromium 和本地可编程模型。此记录早于启动回执与写入接管查询收窄。
+
+- Main 与项目：`main`、`main-stop`、`main-reconnect`、`main-retry`、`project-access`、`onboarding`。
+- Worker、审批与 Room：`worker`、`worker-project`、`approval`、`approval-allow`、`room`、`room-handoff`、`room-coordinator`、`room-draft`、`room-reconnect`。
+- 文件、富内容与设置：`rich`、`files`、`daily-files`、`file-listener`、`settings`、`inbox`。
+- 扩展：`extensions`、`extension-local`、`extension-registry`、`extension-author`。
 
 本轮修复后在同一构建上串行复跑下列 17 个入口，均退出 0。双 Worker 旅程发现首个 Run 可能没有显式委派标记，另有两个渲染入口忽略时间线行锚点。修复后同一 Main 的两轮独立派发分别返回 42、56，各仅一次。验证两条收件箱通知的叠放、展开、逐条查看、减少动效、动态筛选及引用插入未发送草稿。本地浏览器不能证明正式安装包通过 S57。
 

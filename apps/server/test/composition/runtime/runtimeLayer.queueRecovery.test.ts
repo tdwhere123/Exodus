@@ -23,7 +23,6 @@ import { limitRecoveryCommand } from "../../../src/execution/engine/reactions/Us
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import {
   alternateInstanceId,
   layerQueueResumeDisabledInstanceTest,
@@ -44,7 +43,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     ([reason, stopped]) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const events = yield* EventSink.EventSinkV2;
         const caseKey = `${reason}:${stopped}`;
         const threadId = ThreadId.make(`manual-resume:${caseKey}`);
@@ -244,7 +243,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   ] as const)("guards a scheduled usage-limit continuation against %s", (scenario) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make(`recovery:${scenario}`);
       const projectId = ProjectId.make(`recovery:project:${scenario}`);
@@ -971,7 +970,7 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
       () =>
         Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ThreadManagementService;
+          const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const events = yield* EventSink.EventSinkV2;
           const threadId = ThreadId.make("queue-resume-disabled-instance-thread");
           const queuedModelSelection = {

@@ -1554,7 +1554,7 @@
       "apps/server/src/execution/engine/projection/queries/recoveryQueries.ts#ProjectionStore.getRecoveryThreadIds": 184,
       "apps/server/src/execution/engine/projection/queries/recoveryQueries.ts#getSettlementCandidates": 123,
       "apps/server/src/execution/engine/projection/queries/recoveryQueries.ts#makeRecoveryQueries": 567,
-      "apps/server/src/execution/engine/projection/queries/threadSnapshot.ts#makeThreadSnapshotQueries": 374,
+      "apps/server/src/execution/engine/projection/queries/threadSnapshot.ts#makeThreadSnapshotQueries": 356,
       "apps/server/src/execution/engine/projection/shell/shellQueries.ts#makeShellQueries": 459,
       "apps/server/src/execution/engine/projection/shell/shellQueries.ts#shellThreadStateFromRow": 146,
       "apps/server/src/execution/engine/projection/shell/shellRowQueries.ts#makeShellRowQueries": 401,

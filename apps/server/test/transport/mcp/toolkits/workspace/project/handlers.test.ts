@@ -145,15 +145,14 @@ const clientLaunchHarness = (input: {
         input.launched.push(launch);
         return Effect.succeed({
           threadId: launch.threadId,
-          projection: {
-            thread: {
-              id: launch.threadId,
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection,
-            },
-            runs: [],
+          thread: {
+            id: launch.threadId,
+            projectId: launch.projectId,
+            title: launch.title,
+            modelSelection: launch.modelSelection,
           },
+          initialRun: null,
+          initialMessage: null,
           resumed: false,
         } as unknown as ThreadLaunch.ThreadLaunchResult);
       },

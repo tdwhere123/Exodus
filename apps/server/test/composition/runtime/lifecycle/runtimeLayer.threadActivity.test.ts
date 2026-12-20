@@ -1,5 +1,5 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
-import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -26,7 +26,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const projectId = ProjectId.make("runtime-layer-visited-project");
       const threadId = ThreadId.make("runtime-layer-visited-thread");
       const visitedAt = "2026-07-24T01:00:00.000Z";
@@ -139,7 +139,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
   it.effect("marks unread before the user's last turn when an automatic compaction followed", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-mark-unread-compacted");
       const turnCompletedAt = DateTime.makeUnsafe("2026-07-24T10:00:00.000Z");
       yield* orchestrator({
@@ -252,7 +252,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make("runtime-layer-opened-thread");
         yield* orchestrator({
           type: "thread.create",

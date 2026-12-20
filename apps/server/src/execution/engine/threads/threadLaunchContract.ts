@@ -16,7 +16,9 @@ import type {
   OrchestrationV2WorkflowOrigin,
   OrchestrationV2LinkOrigin,
   OrchestrationV2ProviderThreadNativeMetadata,
-  OrchestrationV2ThreadProjection,
+  OrchestrationV2Run,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2AppThread,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -101,7 +103,9 @@ export interface ThreadLaunchPreparationInput {
 
 export interface ThreadLaunchResult {
   readonly threadId: ThreadId;
-  readonly projection: OrchestrationV2ThreadProjection;
+  readonly thread: OrchestrationV2AppThread;
+  readonly initialRun: OrchestrationV2Run | null;
+  readonly initialMessage: OrchestrationV2ConversationMessage | null;
   /** The launch's last write (the initial message, else the thread claim) was accepted before this call. */
   readonly resumed: boolean;
   readonly sequence?: number;

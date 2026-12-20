@@ -237,6 +237,7 @@ it.effect.each(storageCases)(
         VALUES ('message:unrelated-obsolete', ${threadId}, ${runId}, ${nodeId}, 'assistant', 0,
           ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}, '{"obsolete":"transcript"}')`;
         assert.equal((yield* Effect.exit(store.getThreadProjection(threadId)))._tag, "Failure");
+        assert.deepEqual(yield* store.getVisibleTurnItems(threadId), []);
         const queryPlan = yield* sql<{ detail: string }>`EXPLAIN QUERY PLAN
           SELECT payload_json FROM exodus_timeline_items
           WHERE thread_id = ${threadId} AND node_id = ${nodeId}

@@ -136,7 +136,7 @@ const send = Effect.fn("ForkControlTest.send")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const { runs } = yield* fullProjectionReads.getThreadProjection(threadId);
+  const { runs } = yield* fullProjectionReads.getThreadRecords(threadId, ["runs"]);
   const run = runs.find((candidate) => candidate.userMessageId === messageId);
   if (run === undefined || run.activeAttemptId === null) {
     return yield* Effect.die("Native dispatch did not create a run with an attempt");

@@ -44,6 +44,19 @@ Removed the unused WebSocket search enrichment and the empty mobile search
 subscription. MCP still searches across threads. Git uses the existing range
 query for both individual turns and the full history.
 
+### Launch receipts and history reads
+
+Protocol 3 launch replies carry the thread ID, replay status and optional
+initial message sequence. Mobile evaluation starts threads through this RPC
+and reads history separately. The server resolves initial attachments and
+the MCP launch result from the committed Run and message IDs. Writer takeover
+checks the lease attempt and its native turns. These callers no longer require
+a full transcript from thread management.
+
+Git pull request context and inherited history use the same visibility rules
+as snapshots. They read only the thread, Runs, attempts and timeline items.
+Full snapshots remain available to history readers through the projection store.
+
 ### Session lifetime and thread search
 
 The session bridge consumes Pi's start acknowledgement once. Admission already

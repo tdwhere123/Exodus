@@ -38,6 +38,11 @@ import type {
   ThreadRecordLookup,
 } from "./delegatedQueries.ts";
 
+const snapshotReadError = (threadId: ThreadId) => (cause: unknown) =>
+  isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
+    ? cause
+    : new ProjectionStoreReadError({ threadId, cause });
+
 export function makeThreadSnapshotQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly schemaVersion: number;
@@ -130,6 +135,7 @@ export function makeThreadSnapshotQueries(deps: {
     threadId: ThreadId,
     seenThreadIds: ReadonlySet<ThreadId>,
     window?: ProjectionWindow,
+    mode?: "full" | "timeline",
   ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error> = Effect.fn(
     "ProjectionStore.readProjection",
   )(
@@ -137,6 +143,7 @@ export function makeThreadSnapshotQueries(deps: {
       threadId: ThreadId,
       seenThreadIds: ReadonlySet<ThreadId>,
       window?: ProjectionWindow,
+      mode: "full" | "timeline" = "full",
     ) {
       const localWindow =
         window?.suppressLocal === true ||
@@ -146,9 +153,7 @@ export function makeThreadSnapshotQueries(deps: {
       const projection = yield* readCanonicalProjection(
         threadId,
         localWindow,
-        window !== undefined && seenThreadIds.size > 0
-          ? ["runs", "attempts", "turnItems"]
-          : undefined,
+        mode === "timeline" ? ["runs", "attempts", "turnItems"] : undefined,
       );
       const forkedFrom = inheritedRunFork(projection.thread);
       if (forkedFrom === null || seenThreadIds.has(forkedFrom.threadId)) {
@@ -214,6 +219,7 @@ export function makeThreadSnapshotQueries(deps: {
         forkedFrom.threadId,
         new Set([...seenThreadIds, threadId]),
         sourceWindow,
+        "timeline",
       );
       return {
         ...projection,
@@ -223,26 +229,18 @@ export function makeThreadSnapshotQueries(deps: {
         }),
       };
     },
-    (effect, threadId, _seenThreadIds, _window?) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
-            ? cause
-            : new ProjectionStoreReadError({ threadId, cause }),
-        ),
-      ),
+    (effect, threadId, _seenThreadIds, _window?, _mode?) =>
+      effect.pipe(Effect.mapError(snapshotReadError(threadId))),
   );
 
-  const getThreadProjection = (threadId: ThreadId) =>
+  const readHistory = (threadId: ThreadId, mode: "full" | "timeline") =>
     sql
-      .withTransaction(readProjection(threadId, new Set()))
-      .pipe(
-        Effect.mapError((cause) =>
-          isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
-            ? cause
-            : new ProjectionStoreReadError({ threadId, cause }),
-        ),
-      );
+      .withTransaction(readProjection(threadId, new Set(), undefined, mode))
+      .pipe(Effect.mapError(snapshotReadError(threadId)));
+
+  const getThreadProjection = (threadId: ThreadId) => readHistory(threadId, "full");
+  const getVisibleTurnItems = (threadId: ThreadId) =>
+    readHistory(threadId, "timeline").pipe(Effect.map(({ visibleTurnItems }) => visibleTurnItems));
 
   const getThreadRecords: ThreadRecordLookup = <K extends ProjectionRecordField>(
     threadId: ThreadId,
@@ -279,13 +277,7 @@ export function makeThreadSnapshotQueries(deps: {
           };
         }),
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
-            ? cause
-            : new ProjectionStoreReadError({ threadId, cause }),
-        ),
-      );
+      .pipe(Effect.mapError(snapshotReadError(threadId)));
 
   const getThreadSnapshotWindow = (
     threadId: ThreadId,
@@ -357,13 +349,7 @@ export function makeThreadSnapshotQueries(deps: {
           };
         }),
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
-            ? cause
-            : new ProjectionStoreReadError({ threadId, cause }),
-        ),
-      );
+      .pipe(Effect.mapError(snapshotReadError(threadId)));
 
   const getPullRequestSnapshot = Effect.fn("ProjectionStore.getPullRequestSnapshot")(function* ({
     threadId,
@@ -406,6 +392,7 @@ export function makeThreadSnapshotQueries(deps: {
 
   return {
     getThreadProjection,
+    getVisibleTurnItems,
     getThreadRecords,
     getThreadSnapshot,
     getThreadSnapshotWindow,

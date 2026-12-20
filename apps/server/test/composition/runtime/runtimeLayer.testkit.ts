@@ -328,6 +328,7 @@ export const layerProjectDeletionTest = Layer.mergeAll(
 
 export const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   layerProjectionReplayTest,
+  ProjectionStore.layer,
   RuntimeLayer.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService)),
   RuntimeLayer.layerProjectService,
   RuntimeLayer.layerEventSink,

@@ -57,13 +57,12 @@ import * as ProviderSessionManager from "../../../src/execution/engine/sessions/
 import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import { driver, layerTest, modelSelection, seedProject } from "./runtimeLayer.testkit.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   const seedFailingRollbackThread = (name: string) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make(name);
@@ -141,7 +140,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
 
   it.effect("projects a rollback that fails every attempt and clears it on the next one", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const { threadId, rollback } = yield* seedFailingRollbackThread("runtime-rollback-failure");
@@ -170,7 +169,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("captures and repeatedly rewinds non-Git conversations without losing run links", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -388,7 +387,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("rejects non-ready rollback targets before persisting events or effects", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.ExecutionOutbox;
       const threadId = ThreadId.make("runtime-rollback-readiness");
@@ -611,7 +610,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     (consumed) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -946,7 +945,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("starts an idle thread's queued run while another thread's lock is busy", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
@@ -1072,7 +1071,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("wakes an idle coordinator for its task's question while another's lock is busy", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
@@ -1302,7 +1301,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     ({ trigger, scope }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`runtime-recovered-question-${trigger}-${scope}`);
@@ -1476,7 +1475,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("answers an async question after its provider exits and commits the answer once", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-async-question");
       yield* orchestrator({
@@ -1624,7 +1623,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("reports an answer that never reaches its provider without reopening it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const outbox = yield* EffectOutbox.ExecutionOutbox;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -1755,7 +1754,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("dismisses message-capable questions directly and while settling", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
 
       const seedQuestion = Effect.fn("runtimeLayerTest.seedQuestion")(function* (name: string) {
@@ -1899,7 +1898,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   it.effect("queued parent message reserves merge-back while a run is in flight", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const projectId = ProjectId.make("runtime-layer-waiting-merge-project");

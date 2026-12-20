@@ -1,5 +1,4 @@
 import { InternalCommandWrites } from "../../../src/execution/engine/commands/router/commandWrites.ts";
-import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -29,7 +28,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`snooze-queued:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
@@ -218,7 +217,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const threadId = ThreadId.make(`snooze-wake:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
         yield* orchestrator({
@@ -277,7 +276,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const projectId = ProjectId.make("runtime-layer-snoozed-project");
       const threadId = ThreadId.make("runtime-layer-snoozed-thread");
       const snoozedUntil = "2099-07-25T09:00:00.000Z";
@@ -386,7 +385,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const scratchProjectId = ProjectId.make("runtime-layer-adopt-scratch");
       const folderProjectId = ProjectId.make("runtime-layer-adopt-folder");
       const otherProjectId = ProjectId.make("runtime-layer-adopt-other");

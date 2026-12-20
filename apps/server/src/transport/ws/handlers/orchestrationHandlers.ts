@@ -325,10 +325,9 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
                 ),
             )
             .pipe(
-              Effect.map((result) => ({
-                ...result,
-                projection: projectThreadProjectionForWire(result.projection),
-              })),
+              Effect.map(({ threadId, resumed, sequence }) =>
+                sequence === undefined ? { threadId, resumed } : { threadId, resumed, sequence },
+              ),
               Effect.catchTags({
                 AttachmentClaimError: (cause) =>
                   new OrchestrationV2ThreadLaunchError({

@@ -383,7 +383,7 @@ describe("ThreadTitleRegenerationService", () => {
           });
           assert.isTrue(yield* outbox.succeed({ effectId: claimed.id, workerId }));
           assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
-          const { thread } = yield* threads.getThreadProjection(threadId);
+          const { thread } = yield* threads.getThreadRecords(threadId, []);
           assert.equal(thread.title, "Seed title");
           assert.deepInclude(thread.lastTitleRegeneration, { requestId, status: "unchanged" });
         }).pipe(Effect.provide(harness.layer));
@@ -457,7 +457,7 @@ describe("ThreadTitleRegenerationService", () => {
             creationSource: "web",
           });
 
-          const settled = yield* threads.getThreadProjection(threadId);
+          const settled = yield* threads.getThreadRecords(threadId, []);
           assert.equal(settled.thread.title, expectedTitle ?? title, key);
           assert.equal(
             (yield* outbox.listByCommandId(requestId)).some(
@@ -536,7 +536,7 @@ describe("ThreadTitleRegenerationService", () => {
             creationSource: "web",
           });
 
-          const settled = yield* threads.getThreadProjection(threadId);
+          const settled = yield* threads.getThreadRecords(threadId, []);
           assert.equal(settled.thread.title, expectedTitle, key);
           assert.equal(
             (yield* outbox.listByCommandId(requestId)).some(
@@ -580,7 +580,7 @@ describe("ThreadTitleRegenerationService", () => {
             const call = harness.generateThreadTitle.mock.calls[0]?.[0];
             assert.equal(call?.message, "");
             assert.deepEqual(call?.attachments, attachments);
-            const projection = yield* threads.getThreadProjection(threadId);
+            const projection = yield* threads.getThreadRecords(threadId, ["messages"]);
             assert.equal(projection.messages[0]?.text, text);
             assert.equal(projection.thread.title, "Generated title");
           }).pipe(Effect.provide(harness.layer));
@@ -600,7 +600,7 @@ describe("ThreadTitleRegenerationService", () => {
         });
 
         const firstRequest = yield* armRegeneration({ command: "command:title:arm:1", threadId });
-        const armed = yield* threads.getThreadProjection(threadId);
+        const armed = yield* threads.getThreadRecords(threadId, []);
         assert.equal(armed.thread.titleRegeneration?.requestId, firstRequest);
         assert.deepEqual(
           (yield* outbox.listByCommandId(firstRequest)).map((effect) => effect.request),
@@ -613,7 +613,7 @@ describe("ThreadTitleRegenerationService", () => {
           threadId,
           regenerateTitle: false,
         });
-        const abandoned = yield* threads.getThreadProjection(threadId);
+        const abandoned = yield* threads.getThreadRecords(threadId, []);
         assert.isNotOk(abandoned.thread.titleRegeneration);
 
         yield* armRegeneration({ command: "command:title:arm:2", threadId });
@@ -623,7 +623,7 @@ describe("ThreadTitleRegenerationService", () => {
           threadId,
           title: "Manual title",
         });
-        const renamed = yield* threads.getThreadProjection(threadId);
+        const renamed = yield* threads.getThreadRecords(threadId, []);
         assert.equal(renamed.thread.title, "Manual title");
         assert.isNotOk(renamed.thread.titleRegeneration);
       }).pipe(Effect.provide(harness.layer));
@@ -653,7 +653,7 @@ describe("ThreadTitleRegenerationService", () => {
         });
 
         assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
-        const projection = yield* threads.getThreadProjection(threadId);
+        const projection = yield* threads.getThreadRecords(threadId, []);
         assert.equal(projection.thread.title, "Seed title");
         assert.equal(projection.thread.titleRegeneration?.requestId, currentRequest);
       }).pipe(Effect.provide(harness.layer));
@@ -696,7 +696,7 @@ describe("ThreadTitleRegenerationService", () => {
           assert.equal(call?.previousTitle, "Seed title");
           assert.equal(call?.cwd, testCase.cwd);
           assert.include(call?.message, "USER:\nInvestigate the flaky login test");
-          const projection = yield* threads.getThreadProjection(threadId);
+          const projection = yield* threads.getThreadRecords(threadId, []);
           assert.equal(projection.thread.title, "Fresh title");
           const completionId = CommandId.make(`${requestId}:title-complete`);
           const titleEffects = yield* (yield* EffectOutbox.ExecutionOutbox).listByCommandId(
@@ -779,7 +779,7 @@ describe("ThreadTitleRegenerationService", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
           const { forkThreadId } = yield* forkSeededSource("thread:title:empty");
-          const { thread } = yield* threads.getThreadProjection(forkThreadId);
+          const { thread } = yield* threads.getThreadRecords(forkThreadId, []);
           const eventSink = yield* EventSink.EventSinkV2;
           yield* eventSink.write({
             events: [
@@ -985,7 +985,7 @@ describe("ThreadTitleRegenerationService", () => {
         yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
 
         assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
-        const projection = yield* threads.getThreadProjection(threadId);
+        const projection = yield* threads.getThreadRecords(threadId, []);
         assert.equal(projection.thread.title, "Seed title");
         assert.isNotOk(projection.thread.titleRegeneration);
         assert.deepInclude(projection.thread.lastTitleRegeneration, {
@@ -1037,7 +1037,7 @@ describe("ThreadTitleRegenerationService", () => {
           threadId,
           title: "Keep my manual title",
         });
-        const manual = (yield* threads.getThreadProjection(threadId)).thread;
+        const manual = (yield* threads.getThreadRecords(threadId, [])).thread;
         yield* Deferred.succeed(allowReturn, undefined);
         yield* Fiber.join(pending);
 
@@ -1056,7 +1056,7 @@ describe("ThreadTitleRegenerationService", () => {
           ["thread.metadata-updated"],
         );
         assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
-        assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread, manual);
+        assert.deepEqual((yield* threads.getThreadRecords(threadId, [])).thread, manual);
       }).pipe(Effect.scoped, Effect.provide(harness.layer));
     }),
   );
@@ -1085,7 +1085,7 @@ describe("ThreadTitleRegenerationService", () => {
 
         yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
 
-        const projection = yield* threads.getThreadProjection(threadId);
+        const projection = yield* threads.getThreadRecords(threadId, []);
         assert.deepInclude(projection.thread.lastTitleRegeneration, {
           requestId,
           status: "unchanged",

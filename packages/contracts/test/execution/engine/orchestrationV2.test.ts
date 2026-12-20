@@ -73,6 +73,18 @@ const decodePhysicalOp = Schema.decodeUnknownSync(PhysicalResourceOperationProje
 const decodePhysicalNotice = Schema.decodeUnknownSync(PhysicalResourceOperationalNotice);
 
 describe("orchestration V2 contracts", () => {
+  it("acknowledges launch and replay without embedding thread history", () => {
+    const codec = Schema.toCodecJson(OrchestrationV2RpcSchemas.launchThread.output);
+    const decode = Schema.decodeUnknownSync(codec);
+    const encode = Schema.encodeSync(codec);
+    for (const receipt of [
+      { threadId: "thread-1", resumed: false },
+      { threadId: "thread-1", resumed: true, sequence: 17 },
+    ]) {
+      expect(encode(decode(receipt))).toEqual(receipt);
+    }
+  });
+
   it("decodes thread event types from a newer server as skippable items", () => {
     const decodeWireItems = Schema.decodeUnknownSync(
       Schema.toCodecJson(Schema.Array(OrchestrationV2RpcSchemas.subscribeThread.output)),

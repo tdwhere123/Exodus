@@ -1875,8 +1875,6 @@ describe("OrchestratorMcpService thread stop", () => {
                 Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
               getThreadRecords: (id) =>
                 Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
-              getThreadProjection: (id) =>
-                Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
               delegatedTaskResultPending: () => Effect.succeed(false),
               hasReceipt: () => Effect.succeed(false),
               getRunCount: () => Effect.succeed(1),

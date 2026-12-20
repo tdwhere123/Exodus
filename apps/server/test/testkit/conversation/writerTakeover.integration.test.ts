@@ -135,7 +135,7 @@ it.live("stops an exact supervised Room writer before reporting handoff success"
           Stream.runCollect,
           Effect.timeout("15 seconds"),
         );
-      const before = yield* threads.getThreadProjection(threadId);
+      const before = yield* threads.getThreadRecords(threadId, ["runs"]);
       const run = before.runs.at(-1);
       if (!run?.activeAttemptId) return yield* Effect.die("No live writer attempt.");
       const target = {
@@ -161,11 +161,15 @@ it.live("stops an exact supervised Room writer before reporting handoff success"
         principal,
       ).pipe(Effect.flip);
       expect(stale._tag).toBe("WriterTakeoverStopError");
-      expect((yield* threads.getThreadProjection(threadId)).thread.queuePause?.hold).toBeFalsy();
+      expect((yield* threads.getThreadRecords(threadId, [])).thread.queuePause?.hold).toBeFalsy();
       expect(yield* fs.readFileString(filePath)).toBe(original);
 
       yield* stopWriter(target, principal);
-      const after = yield* threads.getThreadProjection(threadId);
+      const after = yield* threads.getThreadRecords(threadId, [
+        "runs",
+        "attempts",
+        "providerTurns",
+      ]);
       expect(after.thread.queuePause?.hold).toMatchObject({ reason: "user_stop", runId: run.id });
       expect(after.runs.find(({ id }) => id === run.id)?.status).toBe("interrupted");
       expect(after.attempts.find(({ id }) => id === target.expectedVersion)?.status).toBe(

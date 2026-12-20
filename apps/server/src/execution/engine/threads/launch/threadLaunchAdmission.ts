@@ -1,5 +1,6 @@
 import * as ProjectCloneTracker from "../../../../workspace/project/clone/ProjectCloneTracker.ts";
 import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
@@ -10,6 +11,27 @@ import type {
   ThreadLaunchService,
 } from "../threadLaunchContract.ts";
 import type { captureThreadLaunchDependencies } from "./threadLaunchDependencies.ts";
+
+// On replay the committed IDs own the attachment claims, even if the caller
+// proposed fresh ones or the thread has since accepted other messages.
+const readLaunchRecords = Effect.fn("ThreadLaunchService.readLaunchRecords")(function* (
+  threads: Effect.Success<ReturnType<typeof captureThreadLaunchDependencies>>["threads"],
+  threadId: ThreadId,
+  accepted: OrchestrationV2Run | undefined,
+) {
+  const { thread, runs, messages } = yield* threads.getThreadRecords(
+    threadId,
+    ["runs", "messages"],
+    {
+      runIds: accepted ? [accepted.id] : [],
+      messageIds: accepted ? [accepted.userMessageId] : [],
+    },
+  );
+  if (accepted && (runs[0]?.id !== accepted.id || messages[0]?.id !== accepted.userMessageId)) {
+    return yield* Effect.fail("The committed launch records are unavailable.");
+  }
+  return { thread, initialRun: runs[0] ?? null, initialMessage: messages[0] ?? null };
+});
 
 export const makeThreadLaunchAdmission = ({
   projects,
@@ -211,7 +233,7 @@ export const makeThreadLaunchAdmission = ({
         if (committedThread?.projectId !== input.projectId) {
           return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
         }
-        let runId: RunId | null = null;
+        let acceptedRun: OrchestrationV2Run | undefined;
         let messageSequence: number | undefined;
         let messageWasAlreadyAccepted = false;
         if (initialMessage !== undefined) {
@@ -253,18 +275,19 @@ export const makeThreadLaunchAdmission = ({
           const runCreated = accepted.storedEvents.find(
             (stored) => stored.event.type === "run.created",
           );
-          runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-          if (runId === null) {
+          if (runCreated?.event.type !== "run.created") {
             return yield* mapError(
               input,
               "dispatch-message",
               threadId,
             )("Initial message was accepted without a durable run.");
           }
+          acceptedRun = runCreated.event.payload;
         }
 
-        // Fork preparation before the full projection read; it is only part of the reply.
-        const shouldSchedule = runId === null ? Option.isNone(launchReceipt) : true;
+        // Preparation belongs to the committed launch even if reading the reply fails.
+        const runId = acceptedRun?.id ?? null;
+        const shouldSchedule = runId !== null || Option.isNone(launchReceipt);
         if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
           yield* Effect.gen(function* () {
             const current =
@@ -303,13 +326,12 @@ export const makeThreadLaunchAdmission = ({
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
-        const projection = yield* threads
-          .getThreadProjection(threadId)
-          .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
-
+        const records = yield* readLaunchRecords(threads, threadId, acceptedRun).pipe(
+          Effect.mapError(mapError(input, "create-thread", threadId)),
+        );
         return {
           threadId,
-          projection,
+          ...records,
           // An attempt that failed after claiming the thread recorded nothing, so
           // only a repeat of the final write counts as resumed.
           resumed:

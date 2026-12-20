@@ -748,7 +748,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       yield* send(childThreadId, "child follow-up", "queue_after_active");
 
       const now = yield* DateTime.now;
-      const firstRun = (yield* threads.getThreadProjection(parentThreadId)).runs[0]!;
+      const firstRun = (yield* threads.getThreadRecords(parentThreadId, ["runs"])).runs[0]!;
       yield* projections.apply({
         id: EventId.make("event:stop-parent:first-run-completed"),
         type: "run.updated",
@@ -758,7 +758,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
         payload: { ...firstRun, status: "completed", completedAt: now },
       });
       yield* send(parentThreadId, "second", "start_immediately");
-      const secondRun = (yield* threads.getThreadProjection(parentThreadId)).runs.at(-1)!;
+      const secondRun = (yield* threads.getThreadRecords(parentThreadId, ["runs"])).runs.at(-1)!;
 
       const stopCommandId = CommandId.make("stop-parent");
       yield* orchestrator(
@@ -775,7 +775,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       assert.deepEqual(yield* threadState(parentThreadId), {
         runs: ["completed", "interrupted"],
       });
-      const parent = yield* threads.getThreadProjection(parentThreadId);
+      const parent = yield* threads.getThreadRecords(parentThreadId, ["subagents"]);
       assert.equal(
         parent.subagents[0]?.completionDelivery?.state === "disposed",
         type === "thread.stop",
@@ -918,7 +918,7 @@ it.effect("rejects an agent's auto send while the thread is paused", () =>
     const threadId = ThreadId.make("thread:stop-mcp-send");
     yield* createTestThread(threadId);
     yield* send(threadId, "active", "start_immediately");
-    const initial = yield* threads.getThreadProjection(threadId);
+    const initial = yield* threads.getThreadRecords(threadId, ["runs", "providerThreads"]);
     const run = initial.runs[0]!;
     const providerSessionId = ProviderSessionId.make("session:stop-mcp-send");
     const now = yield* DateTime.now;
@@ -1415,7 +1415,7 @@ it.effect("a delegated task that cannot be stopped fails the walk after its sibl
     yield* createTestThread(parentThreadId);
     yield* send(parentThreadId, "work", "start_immediately");
     const childThreadId = yield* delegate(parentThreadId, "stoppable task");
-    const task = (yield* threads.getThreadProjection(parentThreadId)).subagents[0]!;
+    const task = (yield* threads.getThreadRecords(parentThreadId, ["subagents"])).subagents[0]!;
     yield* projections.apply({
       id: EventId.make("event:stop-partial:missing-task"),
       type: "subagent.updated",

@@ -589,24 +589,17 @@ const boxToolkitLayer = (thread: BoxThread) => {
             Effect.andThen(Effect.flatten(Ref.get(thread.afterLaunch))),
             Effect.as({
               threadId: input.threadId,
-              projection: {
-                thread: {
-                  id: input.threadId,
-                  projectId: input.projectId,
-                  title: input.title,
-                  modelSelection: input.modelSelection,
-                },
-                runs:
-                  input.initialMessage?.messageId && !runless
-                    ? [
-                        {
-                          id: runId,
-                          status: "running",
-                          userMessageId: input.initialMessage.messageId,
-                        },
-                      ]
-                    : [],
+              thread: {
+                id: input.threadId,
+                projectId: input.projectId,
+                title: input.title,
+                modelSelection: input.modelSelection,
               },
+              initialRun:
+                input.initialMessage?.messageId && !runless
+                  ? { id: runId, status: "running", userMessageId: input.initialMessage.messageId }
+                  : null,
+              initialMessage: null,
               resumed: false,
             } as unknown as ThreadLaunch.ThreadLaunchResult),
           ),

@@ -256,7 +256,6 @@ export class JourneyHarness extends Context.Service<
       threadId: ThreadId,
       projection: Record<string, unknown> | undefined,
     ) => void;
-    readonly getThreadProjection: (threadId: ThreadId) => Record<string, unknown> | undefined;
     readonly setDispatchOverride: (handler: ThreadDispatchOverride | undefined) => void;
     readonly onWorkerCompletion: (
       handler: BindingExecution["Service"]["reconcileWorkerCompletion"],
@@ -441,7 +440,6 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           if (projection === undefined) threadProjections.delete(threadId);
           else threadProjections.set(threadId, projection);
         },
-        getThreadProjection: (threadId) => threadProjections.get(threadId),
         setDispatchOverride: (handler) => {
           dispatchOverride = handler;
         },
@@ -505,12 +503,6 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           : dispatchOverride(command, () => runDefault);
       });
       const threadMgmtLayer = Layer.mock(ThreadManagementService)({
-        getThreadProjection: (threadId) => {
-          const found = threadProjections.get(threadId);
-          return found === undefined
-            ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
-            : Effect.succeed(found as never);
-        },
         dispatch: dispatchThread,
       });
       const writeBinding = Effect.fn("JourneyTestkit.writeBinding")(

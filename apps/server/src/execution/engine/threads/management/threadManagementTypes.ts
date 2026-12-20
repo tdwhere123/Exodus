@@ -479,9 +479,6 @@ export interface ThreadManagementServiceShape {
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<ProjectionRecords<K>, CommandErrors.OrchestratorV2Error>;
-  readonly getThreadProjection: (
-    threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, CommandErrors.OrchestratorV2Error>;
   readonly getProjectThreadRecords: <K extends ProjectionRecordField>(
     input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
     fields: ReadonlyArray<K>,

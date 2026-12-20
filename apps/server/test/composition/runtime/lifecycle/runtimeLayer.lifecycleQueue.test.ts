@@ -36,7 +36,6 @@ import {
   modelSelection,
   seedProject,
 } from "../runtimeLayer.testkit.ts";
-import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 // Observe the committed transition; never use fixture code to advance the queue.
 const waitForQueuedRunStart = Effect.fn("QueueLifecycleTest.waitForQueuedRunStart")(function* (
@@ -62,7 +61,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (automatic) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-serialized-queue-thread-${automatic}`);
 
@@ -405,7 +404,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   const queueTestThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       yield* orchestrator({
         type: "thread.create",
@@ -629,7 +628,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const dispatcherId = ThreadId.make("runtime-layer-held-queue-worktree");
       const dispatcher = yield* queueTestThread(dispatcherId);
@@ -680,7 +679,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (next) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make(`runtime-layer-worktree-left-for-checkout:${next}`);
         const checkoutRoot = `${process.cwd()}/src`;
         yield* seedProject({
@@ -748,7 +747,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps queued user selections and pauses only the limited provider", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queue-provider-limit");
       const queuedSelection = {
@@ -873,7 +872,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (release) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-queue-limit-switch-${release}`);
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
@@ -1024,7 +1023,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     ([creationSource, currentSelection]) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
           `runtime-layer-queue-current-conversation-${creationSource}-${currentSelection.instanceId}`,
@@ -1138,7 +1137,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (newerSelection) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
           `runtime-layer-queued-delegated-completion-selection-${newerSelection.instanceId}`,
@@ -1247,7 +1246,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps a model picked ahead of a queued agent message that names none", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queued-agent-message-model-pick");
       const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
@@ -1337,7 +1336,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-queued-agent-message-later-pick");
         const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
@@ -1418,7 +1417,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps a buffered provider wake on its own provider behind a queued pick", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-buffered-wake-behind-queued-pick");
       yield* orchestrator({
         type: "thread.create",
@@ -1487,7 +1486,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (newerSelection) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make(
           `runtime-layer-queued-scheduled-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
         );
@@ -1578,7 +1577,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make("runtime-layer-queued-scheduled-pinned-selection");
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
         const pinnedSelection = { instanceId: modelSelection.instanceId, model: "gpt-5.5" };
@@ -1672,7 +1671,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make("runtime-layer-fresh-scheduled-provider-thread");
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
@@ -1772,7 +1771,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps the queue after a user interrupts the active run", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-interrupted-queue");
       yield* orchestrator({
         type: "thread.create",
@@ -1824,7 +1823,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("requires an explicit disposition and resumes older prompts before a new send", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-continuation-before-queue");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
@@ -1955,7 +1954,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (worktreeFailed) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const threadId = ThreadId.make(`runtime-layer-send-after-run-end-${worktreeFailed}`);
@@ -2086,7 +2085,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("starts a provider wake queued beside a held queue", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake");
@@ -2176,7 +2175,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("starts a provider wake queued behind a run that fails, holding the rest", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake-after-failure");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
@@ -2320,7 +2319,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("edits and removes queued runs", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-queued-edit-thread");
 
       yield* orchestrator({

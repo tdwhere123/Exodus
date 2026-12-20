@@ -162,9 +162,6 @@ const make = Effect.gen(function* () {
     recordAccessRequest,
     getRunCount,
     getThreadRecords,
-    getThreadProjection: Effect.fn("ThreadManagementService.getThreadProjection")((threadId) =>
-      projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
-    ),
     getProjectThreadRecords,
     getShellSnapshot,
     listActiveShellIndex,

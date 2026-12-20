@@ -33,6 +33,12 @@
 
 ## 工作卡
 
+**接续 `44c22ed16`。** ThreadManagementService 不再提供整线程读取。协议 3 的启动回执只返回线程 ID、重放状态和可选初始序号。服务端按已提交的 Run 和消息 ID 取回初始记录，缺记录时报错，不能据此释放待核对附件。写入接管精确读取租约对应的 Attempt、原生回合及提供者线程。Git 摘要和继承历史共用时间线可见性算法。完整快照仍由投影服务提供给历史读取者。
+
+- Pi 会话复用同时校验 Run、绑定代次和实际挂载。重试换路径时，空闲会话重开，忙碌会话拒绝替换。首次回归误从快照读 Run ID，修正后用受审 do-it 包跑 `piSkillFiles.integration ProviderSessionManager.test`，83 项通过。
+- `pnpm --dir packages/contracts exec vp test run --maxWorkers 1 test/execution/engine/orchestrationV2.test.ts` 通过 41 项。服务端 `pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 60000` 分两批执行。启动、接管、Git、投影、远端委派和 MCP 等通过 25 文件 544 项。队列、生命周期、委派完成、Fork 和 Worker 通过 10 文件 170 项。另有跨域联验 33 文件 179 项，未逐项签收 S01–S37。
+- [性能采样](acceptance.md#本地性能采样产品源码-c70f0c6c0)仍有切换长任务与流式帧率缺口。尚未完成 K4–K7 的剩余写入、委派、运行时和订阅读取迁移。K9 不能删除仍在使用的目录。
+
 **主区 `173727fd8`，相对 `a34865b9b`。** 两个引擎源码目录合计 +510/−2516 行，仍有服务端 225 个文件、客户端 43 个。旧目录只能在下列生产依赖逐项替换后删除。
 
 - K4 与 K5。内核在同一写入路径完成计划校验、幂等重放、拒绝记录、日志提交与队列推进。移除通用 OrchestratorV2 服务和单独的运行时回复入口。内部命令、委派请求、远端任务、访问请求、队列恢复和委派恢复分别注入。原装配文件仅导出 Layer。普通及远端委派仍有投影消费者。

@@ -161,6 +161,7 @@ const layerTestProviderInstanceRegistry = Layer.merge(
 );
 
 const layerTest = Layer.mergeAll(
+  projectionStoreLayer,
   RuntimeLayer.layer,
   RuntimeLayer.layerEventInfrastructure,
   RuntimeLayer.layerEventSink,
@@ -703,7 +704,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("stop-wake-parent");
@@ -858,7 +859,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acceptance batches pending siblings without acknowledging their results", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("mailbox-batch");
@@ -952,7 +953,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acceptance batches a settled_only sibling once its spawning run ended", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("mailbox-mixed");
@@ -1044,7 +1045,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("builds completion text and metadata from the same live cohort", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-live-cohort");
       const projectId = ProjectId.make("project:delegated-delivery-live-cohort");
@@ -1096,7 +1097,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("counts already delivered siblings in the completion notice", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-notice-count");
       const runId = RunId.make("run:delegated-delivery-notice-count");
@@ -1152,7 +1153,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   ] as const)("ignores a legacy idle compaction dispatch when $name", ({ delivery }) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make(`thread:idle-compaction-delivery-${delivery}`);
       const runId = RunId.make(`run:idle-compaction-delivery-${delivery}`);
@@ -1223,7 +1224,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   ])("uses task_status for $name beyond the inline budget", (testCase) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make(`thread:inline-budget:${testCase.name}`);
@@ -1302,7 +1303,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("does not re-offer when wake-policy upgrades after delivered ownership settled", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-a1");
       const projectId = ProjectId.make("project:delegated-delivery-a1");
@@ -1368,7 +1369,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:delegated-delivery-a2");
         const projectId = ProjectId.make("project:delegated-delivery-a2");
@@ -1521,7 +1522,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:reserved-wake-multi-task");
         const runId = RunId.make("run:reserved-wake-multi-task");
@@ -1586,7 +1587,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acknowledging a queued wake's results rewrites it, then cancels it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("queued-wake-ack-parent");
       const runId = RunId.make("queued-wake-ack-origin");
@@ -1661,7 +1662,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     ({ command, before, after, capture }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const race = `${command}-settle-race-${after}`;
@@ -1837,7 +1838,7 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
     ({ wake, workerFirst, outcome }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const projects = yield* ProjectService.ProjectService;
         const now = yield* DateTime.now;
@@ -2314,7 +2315,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:non-waking-controls");
@@ -2413,7 +2414,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
 const queueCompletionWakeBesideRunningSibling = (key: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* InternalCommandWrites;
-    const projectionReads = yield* ThreadManagementService;
+    const projectionReads = yield* ProjectionStoreV2;
     const sink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make(`${key}-parent`);
@@ -2561,7 +2562,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
   ])("$name a completion wake's other siblings", ({ stopsThread, siblingFinishesFirst }) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const key = stopsThread
@@ -2737,7 +2738,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
 
   it.effect("cancelling a queued completion wake keeps its other siblings", () =>
     Effect.gen(function* () {
-      const fullProjectionReads = yield* ThreadManagementService;
+      const fullProjectionReads = yield* ProjectionStoreV2;
       const {
         orchestrator,
         sink,
@@ -2796,7 +2797,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
 
   it.effect("settling with a queued completion wake disposes its running siblings", () =>
     Effect.gen(function* () {
-      const fullProjectionReads = yield* ThreadManagementService;
+      const fullProjectionReads = yield* ProjectionStoreV2;
       const { orchestrator, sink, now, threadId, originRunId, sibling, wake, completeSibling } =
         yield* queueCompletionWakeBesideRunningSibling("sibling-settle");
       const busy = (yield* fullProjectionReads.getThreadProjection(threadId)).runs.find(
@@ -2878,7 +2879,7 @@ it.layer(layerObservedCompletions)(
       () =>
         Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ThreadManagementService;
+          const projectionReads = yield* ProjectionStoreV2;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
           const threadId = ThreadId.make("unmaterialized-worker-parent");
@@ -2975,7 +2976,7 @@ it.layer(layerObservedCompletions)(
     it.effect("a late unobserved read wakes a pending result without restarting", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -3110,7 +3111,7 @@ it.layer(layerObservedCompletions)(
     it.effect("keeps a checkpoint completion committed between finalize's read and write", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -3251,7 +3252,7 @@ it.layer(layerObservedCompletions)(
     it.effect("pauses queued follow-up cards and resumes them", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:held-followup-parent");
@@ -3399,7 +3400,7 @@ it.layer(layerObservedCompletions)(
     it.effect("checkpoint retry releases a pending sibling after its wake offer failed", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const outbox = yield* EffectOutbox.ExecutionOutbox;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -3531,7 +3532,7 @@ it.layer(layerObservedCompletions)(
       (delivery) =>
         Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ThreadManagementService;
+          const projectionReads = yield* ProjectionStoreV2;
           const eventSink = yield* EventSink.EventSinkV2;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
@@ -3748,7 +3749,7 @@ it.layer(layerObservedCompletions)(
     const startSelfQueuedFollowup = (name: string) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -3915,7 +3916,7 @@ it.layer(layerObservedCompletions)(
     it.effect("holds a follow-up open while the child's own subagent still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-grandchild-parent");
@@ -4162,7 +4163,7 @@ it.layer(layerObservedCompletions)(
       (ending) =>
         Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ThreadManagementService;
+          const projectionReads = yield* ProjectionStoreV2;
           const eventSink = yield* EventSink.EventSinkV2;
           const now = yield* DateTime.now;
           const parentThreadId = ThreadId.make(`thread:followup-command-parent-${ending}`);
@@ -4413,7 +4414,7 @@ it.layer(layerObservedCompletions)(
     it.effect("settles a follow-up whose own run started no background work", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-earlier-work-parent");
@@ -4552,7 +4553,7 @@ it.layer(layerObservedCompletions)(
     it.effect("tracks a user's follow-up but not the compaction sent ahead of it", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-compact-parent");
         const projectId = ProjectId.make("project:followup-compact");
@@ -4613,7 +4614,7 @@ it.layer(layerObservedCompletions)(
     it.effect("settles a follow-up when its own work ends while another's still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-own-work-parent");
@@ -4884,7 +4885,7 @@ it.layer(layerObservedCompletions)(
       (outcome) =>
         Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
-          const projectionReads = yield* ThreadManagementService;
+          const projectionReads = yield* ProjectionStoreV2;
           const eventSink = yield* EventSink.EventSinkV2;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
@@ -5265,7 +5266,7 @@ it.layer(layerObservedCompletions)(
     it.effect("tracks a child's usage-limit auto-resume as a follow-up", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:limit-resume-parent");
@@ -5371,7 +5372,7 @@ it.layer(layerObservedCompletions)(
     it.effect("serializes a recovered child answer with its parent and tracks the follow-up", () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:question-answer-parent");
@@ -5546,7 +5547,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     ({ key, pendingBackgroundTasks, released }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`thread:result-message${key}-parent`);
@@ -5671,7 +5672,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("holds a restart-cancelled child for its continuation's result", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-parent");
@@ -5840,7 +5841,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("settles a restart-cancelled child whose continuation declines to start", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-declined-parent");
       const projectId = ProjectId.make("project:restart-declined-parent");
@@ -5944,7 +5945,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("reports a child whose monitor the restart cut as interrupted, not completed", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-monitor-parent");
       const projectId = ProjectId.make("project:restart-monitor-parent");
@@ -5993,7 +5994,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   // regression: #34401 a parent's Stop killed a child's background build but its task read completed
   it.effect("reports a child its parent's Stop reached as interrupted", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const stoppedAt = DateTime.add(now, { seconds: 10 });
@@ -6125,7 +6126,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("stopping finished children preserves their completion and interrupt results", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:cancel-finished-parent");
@@ -6273,7 +6274,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("delivers the child's report when a run queued behind it ends without text", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:silent-queued-parent");
@@ -6345,7 +6346,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   // Running does not prove prompt consumption in Claude; re-offer cut deliveries even when resuming the turn.
   it.effect("re-offers a cut delivery even when a continuation resumes its turn", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const seed = (name: string, continuationPending: boolean) =>
@@ -6435,7 +6436,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("settles a cancelled child whose held wakes wait behind it", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:held-wake-parent");
@@ -6506,7 +6507,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("holding a follow-up during runtime recovery makes its parent task idle", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:held-followup-parent");
@@ -6598,7 +6599,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("settles a child whose provider failure holds its queued wakes", () =>
     Effect.gen(function* () {
-      const projectionReads = yield* ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:failed-hold-parent");
@@ -6827,7 +6828,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:unpublished-failure-parent");
@@ -6894,7 +6895,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     (runningContinuation) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const suffix = runningContinuation ? "running" : "idle";
@@ -6974,7 +6975,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     "finalizes a child whose run ended before %s settled",
     (blocker) =>
       Effect.gen(function* () {
-        const projectionReads = yield* ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const key = blocker === "a background command" ? "command" : "nested";

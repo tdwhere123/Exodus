@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { InternalCommandWrites } from "../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -59,7 +60,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         dispatchMode: { type: "start_immediately" },
       });
 
-      const starting = yield* threadManagement.getThreadProjection(threadId);
+      const starting = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
       const run = starting.runs[0];
       assert.isDefined(run);
       assert.equal(run.status, "starting");
@@ -73,7 +74,13 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       });
       assert.equal(interrupt.type, "interrupt_requested");
 
-      const interrupted = yield* threadManagement.getThreadProjection(threadId);
+      const interrupted = yield* threadManagement.getThreadRecords(threadId, [
+        "runs",
+        "attempts",
+        "nodes",
+        "turnItems",
+        "providerTurns",
+      ]);
       assert.equal(interrupted.runs[0]?.status, "interrupted");
       assert.equal(interrupted.attempts[0]?.status, "interrupted");
       assert.equal(
@@ -134,7 +141,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
           dispatchMode,
         });
       }
-      const [active, queued] = (yield* threadManagement.getThreadProjection(threadId)).runs;
+      const [active, queued] = (yield* threadManagement.getThreadRecords(threadId, ["runs"])).runs;
       assert.equal(queued?.status, "queued");
 
       const interrupt = yield* threadManagement.interruptThread({
@@ -145,7 +152,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       });
       assert.equal(interrupt.type, "interrupt_requested");
 
-      const after = yield* threadManagement.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
       assert.deepEqual(
         after.runs.map((run) => run.status),
         [active!.status, "cancelled"],
@@ -203,7 +210,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           dispatchMode: { type: "start_immediately" },
         });
       const runOf = Effect.fn(function* (key: string) {
-        const runs = (yield* threadManagement.getThreadProjection(threadId)).runs;
+        const runs = (yield* threadManagement.getThreadRecords(threadId, ["runs"])).runs;
         return runs.find(
           (run) => run.userMessageId === MessageId.make(`runtime-layer-owed-output-${key}`),
         )!;
@@ -241,7 +248,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
 
       const accepted = yield* submit("asked");
       assert.equal(accepted.runId, asked.id);
-      const after = yield* threadManagement.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
       assert.deepEqual(after.runs.find((run) => run.id === asked.id)?.output?.value, {
         head: "abc",
       });
@@ -275,7 +282,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
         const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
         yield* projects.create({
@@ -408,7 +415,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         outputSchema: { type: "object" },
         dispatchMode: { type: "start_immediately" },
       });
-      const run = (yield* threadManagement.getThreadProjection(threadId)).runs[0]!;
+      const run = (yield* threadManagement.getThreadRecords(threadId, ["runs"])).runs[0]!;
       // The stop is asked for while the provider has not settled it, so the run is still active.
       const at = run.requestedAt;
       yield* eventSink.write({
@@ -449,7 +456,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         })
         .pipe(Effect.flip);
       assert.include(String((rejected as { cause?: unknown }).cause), "was stopped");
-      const after = yield* threadManagement.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
       assert.isUndefined(after.runs[0]?.output);
     }),
   );

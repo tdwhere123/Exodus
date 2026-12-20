@@ -490,7 +490,7 @@ it.effect("retains automation and sender attribution while a message waits in th
       creationSource: "mcp",
     });
     assert.equal(queued.delivery, "queued");
-    const projection = yield* threads.getThreadProjection(launched.threadId);
+    const projection = yield* threads.getThreadRecords(launched.threadId, ["messages"]);
     const message = projection.messages.find((item) => item.id === queued.message.id);
     assert.equal(message?.scheduledTaskId, scheduledTaskId);
     assert.equal(message?.senderThreadId, senderThreadId);
@@ -552,7 +552,7 @@ it.effect("a run asked for a result stores what its agent submits once it fits t
     assert.include(unparsed.message, "not valid JSON");
 
     const accepted = yield* submit("command:output:good", '{"verdict":"merge","note":"kept"}');
-    const stored = (yield* threads.getThreadProjection(launched.threadId)).runs.find(
+    const stored = (yield* threads.getThreadRecords(launched.threadId, ["runs"])).runs.find(
       (run) => run.id === accepted.runId,
     );
     assert.deepStrictEqual(stored?.outputSchema, outputSchema);
@@ -656,7 +656,7 @@ it.effect("provisions independent launches concurrently instead of behind a glob
         { concurrency: "unbounded" },
       );
       assert.deepEqual(
-        results.map((result) => result.projection.runs[0]?.status),
+        results.map((result) => result.initialRun?.status),
         ["preparing", "preparing"],
       );
       yield* Deferred.await(bothEntered);
@@ -684,9 +684,11 @@ it.effect.each([" /COMPACT "])(
           generateTitle: true,
         });
         assert.isUndefined(
-          (yield* threads.getThreadProjection(launched.threadId)).thread.titleRegeneration,
+          (yield* threads.getThreadRecords(launched.threadId, [])).thread.titleRegeneration,
         );
-        assert.isNull((yield* threads.getThreadProjection(launched.threadId)).thread.lastVisitedAt);
+        assert.isNull(
+          (yield* threads.getThreadRecords(launched.threadId, [])).thread.lastVisitedAt,
+        );
         assert.isFalse(
           (yield* outbox.listByCommandId(CommandId.make("compact-title"))).some(
             (effect) => effect.request.type === "thread-title.generate",
@@ -706,7 +708,7 @@ it.effect.each([" /COMPACT "])(
           dispatchMode: { type: "defer_start" },
         });
         assert.equal(
-          (yield* threads.getThreadProjection(launched.threadId)).thread.titleRegeneration
+          (yield* threads.getThreadRecords(launched.threadId, [])).thread.titleRegeneration
             ?.requestId,
           commandId,
         );
@@ -772,7 +774,7 @@ it.effect("keeps native maintenance commands out of steering and restart message
             message: scenario.first,
           }),
         );
-        const before = yield* threads.getThreadProjection(launched.threadId);
+        const before = yield* threads.getThreadRecords(launched.threadId, ["runs", "messages"]);
         const targetRun = before.runs[0];
         if (targetRun === undefined) return yield* Effect.die("Launch must create a run");
         const commandId = CommandId.make(`${scenario.name}:message`);
@@ -789,7 +791,7 @@ it.effect("keeps native maintenance commands out of steering and restart message
         });
         if (scenario.mode === "steer_active") {
           yield* dispatch;
-          const queued = (yield* threads.getThreadProjection(launched.threadId)).runs[1];
+          const queued = (yield* threads.getThreadRecords(launched.threadId, ["runs"])).runs[1];
           assert.equal(queued?.status, "queued");
           assert.equal(queued?.userMessageId, MessageId.make(`${scenario.name}:message`));
           continue;
@@ -799,7 +801,7 @@ it.effect("keeps native maintenance commands out of steering and restart message
           String(failure.cause).toLowerCase(),
           scenario.name.includes("logout") ? "sign" : "context compaction",
         );
-        const after = yield* threads.getThreadProjection(launched.threadId);
+        const after = yield* threads.getThreadRecords(launched.threadId, ["messages"]);
         assert.deepEqual(after.messages, before.messages);
         assert.deepEqual(after.thread.titleRegeneration, before.thread.titleRegeneration);
         assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
@@ -833,7 +835,7 @@ it.effect("arms durable title generation after accepting the first message", () 
       const launched = yield* launches.launch(input);
       const generationCommandId = input.commandId;
 
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, []);
       assert.equal(projection.thread.title, "Generate my title");
       assert.equal(projection.thread.titleRegeneration?.requestId, generationCommandId);
       assert.deepEqual(
@@ -850,7 +852,7 @@ it.effect("arms durable title generation after accepting the first message", () 
         requestId: generationCommandId,
         kind: { type: "initial", messageId: MessageId.make("Generate my title:id") },
       });
-      const generated = yield* threads.getThreadProjection(launched.threadId);
+      const generated = yield* threads.getThreadRecords(launched.threadId, []);
       assert.equal(generated.thread.title, "Generated title");
       assert.deepEqual(
         harness.generateThreadTitle.mock.calls[0]?.[0]?.modelSelection,
@@ -873,7 +875,7 @@ it.effect("arms durable title generation after accepting the first message", () 
         requestId: manualRequestId,
         kind: { type: "regenerate" },
       });
-      const regenerated = yield* threads.getThreadProjection(launched.threadId);
+      const regenerated = yield* threads.getThreadRecords(launched.threadId, []);
       assert.equal(regenerated.thread.title, "Regenerated title");
       assert.equal(
         harness.generateThreadTitle.mock.calls[1]?.[0]?.previousTitle,
@@ -886,7 +888,7 @@ it.effect("arms durable title generation after accepting the first message", () 
         threadId: launched.threadId,
         title: "Keep my title",
       });
-      const renamed = yield* threads.getThreadProjection(launched.threadId);
+      const renamed = yield* threads.getThreadRecords(launched.threadId, []);
       yield* TestClock.adjust(Duration.seconds(1));
       yield* (yield* ThreadTitleWrites)({
         type: "thread.title.regeneration.complete",
@@ -895,7 +897,7 @@ it.effect("arms durable title generation after accepting the first message", () 
         requestId: generationCommandId,
         title: "Stale generated title",
       });
-      const afterStaleCompletion = yield* threads.getThreadProjection(launched.threadId);
+      const afterStaleCompletion = yield* threads.getThreadRecords(launched.threadId, []);
       assert.equal(afterStaleCompletion.thread.title, "Keep my title");
       assert.equal(
         DateTime.toEpochMillis(afterStaleCompletion.thread.updatedAt),
@@ -953,7 +955,7 @@ it.effect("a rejected initial message leaves no title change and no new thread",
         .pipe(Effect.exit);
 
       assert.isTrue(Exit.isFailure(failed));
-      const projection = yield* threads.getThreadProjection(threadId);
+      const projection = yield* threads.getThreadRecords(threadId, ["messages"]);
       assert.equal(projection.thread.title, "Original title");
       assert.isUndefined(projection.thread.titleRegeneration);
       assert.isEmpty(projection.messages);
@@ -1054,7 +1056,7 @@ const preparationSettled = (threadId: ThreadId) =>
       ),
       Stream.runHead,
     );
-    return yield* threads.getThreadProjection(threadId);
+    return yield* threads.getThreadRecords(threadId, ["runs", "turnItems"]);
   });
 
 it.effect.each([
@@ -1151,7 +1153,7 @@ it.effect("renames a temporary branch with a configured prefix when generation s
       Stream.filter((stored) => stored.commandId === "prefix-rename:branch-rename"),
       Stream.runHead,
     );
-    const projection = yield* threads.getThreadProjection(launched.threadId);
+    const projection = yield* threads.getThreadRecords(launched.threadId, []);
     assert.equal(projection.thread.branch, "my-prefix/fix-parser");
     assert.match(
       harness.renameBranch.mock.calls[0]?.[0]?.oldBranch ?? "",
@@ -1170,7 +1172,7 @@ it.effect("records the checkout's branch on a root launch that names none", () =
       launchInput({ command: "command:launch:root-branch", thread: "thread:launch:root-branch" }),
     );
     const threads = yield* ThreadManagement.ThreadManagementService;
-    const { thread } = yield* threads.getThreadProjection(launched.threadId);
+    const { thread } = yield* threads.getThreadRecords(launched.threadId, []);
     assert.equal(thread.branch, "fix/checkout-total");
   }).pipe(Effect.provide(harness.layer));
 });
@@ -1283,7 +1285,7 @@ it.effect.each(["stable", "upstream/release"])(
           }),
         );
         yield* Deferred.await(setupStarted);
-        const projection = yield* threads.getThreadProjection(launched.threadId);
+        const projection = yield* threads.getThreadRecords(launched.threadId, []);
         assert.equal(projection.thread.worktreePath, worktreePath);
         assert.equal(
           (yield* command(worktreePath, ["rev-parse", "HEAD"])).stdout.trim(),
@@ -1497,7 +1499,11 @@ it.effect("shows the fetch diagnosis when preparing a worktree from origin fails
       ),
       Stream.runHead,
     );
-    const projection = yield* threads.getThreadProjection(launched.threadId);
+    const projection = yield* threads.getThreadRecords(launched.threadId, [
+      "messages",
+      "runs",
+      "turnItems",
+    ]);
     assert.equal(projection.messages[0]?.text, "Start from origin");
     assert.equal(projection.runs[0]?.status, "failed");
     assert.equal(projection.thread.worktreePath, null);
@@ -1558,7 +1564,7 @@ it.effect("names the missing base branch when a worktree cannot be created from 
         ),
         Stream.runHead,
       );
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, ["runs", "turnItems"]);
       assert.equal(projection.runs[0]?.status, "failed");
       assert.include(
         projection.turnItems.find((item) => item.type === "error")?.failure.message ?? "",
@@ -1616,12 +1622,15 @@ it.effect("rejects a preparation retry after the project disables its provider",
       .retryPreparation({
         commandId: CommandId.make("command:launch:disabled-preparation-retry:retry"),
         threadId: launched.threadId,
-        runId: launched.projection.runs[0]!.id,
+        runId: launched.initialRun!.id,
       })
       .pipe(Effect.flip);
 
     assert.equal(error._tag, "ThreadManagementProviderInstanceDisabledError");
-    assert.equal((yield* threads.getThreadProjection(launched.threadId)).runs[0]?.status, "failed");
+    assert.equal(
+      (yield* threads.getThreadRecords(launched.threadId, ["runs"])).runs[0]?.status,
+      "failed",
+    );
     assert.equal(fetchAttempts, 1);
   }).pipe(Effect.provide(harness.layer));
 });
@@ -1664,7 +1673,7 @@ it.effect("does not release a prepared run after the project disables its provid
         effects.some(
           (effect) =>
             effect.request.type === "provider-turn.start" &&
-            effect.request.runId === launched.projection.runs[0]?.id,
+            effect.request.runId === launched.initialRun?.id,
         ),
       );
     }).pipe(Effect.provide(harness.layer));
@@ -1754,9 +1763,9 @@ it.effect.each(["fails", "is interrupted"] as const)(
             type: "run.interrupt",
             commandId: CommandId.make("command:launch:queued-setup-interrupt"),
             threadId: launched.threadId,
-            runId: launched.projection.runs[0]!.id,
+            runId: launched.initialRun!.id,
           });
-          const paused = yield* threads.getThreadProjection(launched.threadId);
+          const paused = yield* threads.getThreadRecords(launched.threadId, []);
           assert.equal(paused.thread.queuePause?.hold?.reason, "user_stop");
           yield* threads.dispatch({
             type: "queue.resume",
@@ -1773,7 +1782,7 @@ it.effect.each(["fails", "is interrupted"] as const)(
           ),
           Stream.runHead,
         );
-        const projection = yield* threads.getThreadProjection(launched.threadId);
+        const projection = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
         assert.equal(projection.runs.at(-1)?.status, "queued");
         assert.equal(projection.thread.worktreePath, null);
 
@@ -1781,9 +1790,9 @@ it.effect.each(["fails", "is interrupted"] as const)(
           yield* launches.retryPreparation({
             commandId: CommandId.make("command:launch:queued-setup-retry"),
             threadId: launched.threadId,
-            runId: launched.projection.runs[0]!.id,
+            runId: launched.initialRun!.id,
           });
-          const retried = yield* threads.getThreadProjection(launched.threadId);
+          const retried = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
           assert.equal(retried.runs.at(-1)?.queueHeld, false);
         }
       }).pipe(Effect.provide(harness.layer));
@@ -1921,7 +1930,7 @@ it.effect.each(["failed", "interrupted"] as const)(
           type: "run.interrupt",
           commandId: CommandId.make("command:launch:late-queued-follow-up:interrupt"),
           threadId: launched.threadId,
-          runId: launched.projection.runs[0]!.id,
+          runId: launched.initialRun!.id,
         });
       }
       yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
@@ -1931,7 +1940,7 @@ it.effect.each(["failed", "interrupted"] as const)(
         Stream.runHead,
       );
       if (ending === "interrupted") {
-        const paused = yield* threads.getThreadProjection(launched.threadId);
+        const paused = yield* threads.getThreadRecords(launched.threadId, []);
         yield* threads.dispatch({
           type: "queue.resume",
           commandId: CommandId.make("command:launch:late-queued-follow-up:resume"),
@@ -1952,7 +1961,7 @@ it.effect.each(["failed", "interrupted"] as const)(
         creationSource: "web",
       });
       assert.equal(queued.delivery, "queued");
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
       const held = projection.runs.at(-1)!;
       assert.equal(held.status, "queued");
       assert.equal(held.queueHeld, true);
@@ -1982,7 +1991,7 @@ it.effect.each(["failed", "interrupted"] as const)(
         createdBy: "agent",
         creationSource: "provider",
       });
-      const wake = (yield* threads.getThreadProjection(launched.threadId)).runs.at(-1)!;
+      const wake = (yield* threads.getThreadRecords(launched.threadId, ["runs"])).runs.at(-1)!;
       assert.equal(wake.status, "queued");
       assert.isTrue(wake.queueHeld);
 
@@ -1998,7 +2007,7 @@ it.effect.each(["failed", "interrupted"] as const)(
         creationSource: "web",
       });
       assert.equal(sentAgain.delivery, "queued");
-      const after = yield* threads.getThreadProjection(launched.threadId);
+      const after = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
       assert.isTrue(after.runs.find((run) => run.id === held.id)?.queueHeld);
       assert.deepStrictEqual(
         after.runs.slice(1).map((run) => [run.status, run.queueHeld === true]),
@@ -2058,10 +2067,14 @@ it.effect("replays a server-allocated launch", () =>
       assert.isNumber(first.sequence);
       assert.equal(retry.sequence, first.sequence);
       assert.equal(harness.runSetup.mock.calls.length, 1);
-      assert.equal(retry.projection.messages.length, 1);
-      assert.equal(retry.projection.runs.length, 1);
-      assert.equal(retry.projection.messages[0]?.id, first.projection.messages[0]?.id);
-      assert.equal(retry.projection.runs[0]?.id, first.projection.runs[0]?.id);
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const committed = yield* threads.getThreadRecords(first.threadId, ["messages", "runs"]);
+      assert.equal(committed.messages.length, 1);
+      assert.equal(committed.runs.length, 1);
+      assert.equal(retry.initialMessage?.id, committed.messages[0]!.id);
+      assert.equal(retry.initialRun?.id, committed.runs[0]!.id);
+      assert.equal(retry.initialMessage?.id, first.initialMessage?.id);
+      assert.equal(retry.initialRun?.id, first.initialRun?.id);
       yield* Deferred.succeed(allowSetup, undefined);
       yield* (yield* EventSinkV2).stream({ bounded: true, threadId: first.threadId }).pipe(
         Stream.filter(
@@ -2074,8 +2087,8 @@ it.effect("replays a server-allocated launch", () =>
       const settled = yield* launches.launch(rest);
       assert.equal(settled.threadId, first.threadId);
       assert.isTrue(settled.resumed);
-      assert.equal(settled.projection.messages[0]?.id, first.projection.messages[0]?.id);
-      assert.equal(settled.projection.runs[0]?.id, first.projection.runs[0]?.id);
+      assert.equal(settled.initialMessage?.id, first.initialMessage?.id);
+      assert.equal(settled.initialRun?.id, first.initialRun?.id);
       assert.equal(harness.runSetup.mock.calls.length, 1);
     }).pipe(Effect.provide(harness.layer));
   }),
@@ -2146,7 +2159,7 @@ it.effect("an agent's launch never starts work above the modes it asks for", () 
       assert.fail(`expected ThreadLaunchError, got ${failed._tag}`);
     }
     assert.equal(failed.operation, "dispatch-message");
-    const projection = yield* threads.getThreadProjection(created.threadId);
+    const projection = yield* threads.getThreadRecords(created.threadId, ["runs", "messages"]);
     assert.equal(projection.runs.length, 0);
     assert.equal(projection.messages.length, 0);
   }).pipe(Effect.provide(harness.layer));
@@ -2214,7 +2227,7 @@ it.effect("does not treat an unrelated accepted command receipt as a launch", ()
     }
     assert.equal(failed.operation, "create-thread");
     assert.include(String(failed.cause), "cannot be replayed");
-    const projection = yield* threads.getThreadProjection(threadId);
+    const projection = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
     assert.equal(projection.messages.length, 0);
     assert.equal(projection.runs.length, 0);
   }).pipe(Effect.provide(harness.layer));
@@ -2266,7 +2279,7 @@ it.effect("bounds concurrent first launches to one thread per command", () =>
         includeSubagents: false,
       });
       assert.equal(projectThreads.length, 1);
-      const projection = yield* threads.getThreadProjection(threadId);
+      const projection = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
       assert.equal(projection.messages.length, 1);
       assert.equal(projection.runs.length, 1);
       yield* Deferred.await(setupEntered);
@@ -2315,7 +2328,7 @@ it.effect("does not let a failing same-command caller strand a concurrent durabl
         { concurrency: "unbounded" },
       );
       assert.isTrue(Exit.isFailure(failed));
-      assert.equal(launched.projection.runs[0]?.status, "preparing");
+      assert.equal(launched.initialRun?.status, "preparing");
       const entered = yield* Deferred.await(setupEntered).pipe(
         Effect.timeoutOption(Duration.seconds(2)),
       );
@@ -2453,7 +2466,7 @@ it.effect(
           createdBy: input.createdBy,
           creationSource: input.creationSource,
         });
-        const preparing = yield* threads.getThreadProjection(input.threadId);
+        const preparing = yield* threads.getThreadRecords(input.threadId, ["runs"]);
         assert.equal(preparing.runs[0]?.status, "preparing");
 
         const [first, second] = yield* Effect.all(
@@ -2536,7 +2549,13 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
 
     const launched = yield* launches.launch(input);
 
-    assert.deepInclude(launched.projection.providerThreads[0], {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { providerThreads } = yield* threads.getThreadRecords(launched.threadId, [
+      "providerThreads",
+    ]);
+    assert.isNull(launched.initialRun);
+    assert.isNull(launched.initialMessage);
+    assert.deepInclude(providerThreads[0], {
       id: IdAllocator.deriveProviderThread({
         driver: input.importedNativeThread.ref.driver,
         providerInstanceId: modelSelection.instanceId,
@@ -2549,10 +2568,7 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
       status: "not_loaded",
       nativeMetadata: input.importedNativeThread.metadata,
     });
-    assert.equal(
-      launched.projection.thread.activeProviderThreadId,
-      launched.projection.providerThreads[0]?.id,
-    );
+    assert.equal(launched.thread.activeProviderThreadId, providerThreads[0]?.id);
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -2626,7 +2642,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
       Effect.flip,
     );
     assert.equal(failed._tag, "ThreadLaunchError");
-    const accepted = yield* threads.getThreadProjection(input.threadId);
+    const accepted = yield* threads.getThreadRecords(input.threadId, ["messages", "turnItems"]);
     const stored = accepted.messages.find(
       (message) => message.id === input.initialMessage.messageId,
     );
@@ -2649,8 +2665,8 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     assert.deepEqual(yield* fs.readFile(pendingPath), new Uint8Array([1, 2, 3, 4]));
 
     const replayed = yield* ThreadMessageIntake.launchThread(input);
-    assert.equal(replayed.projection.messages[0]?.id, stored.id);
-    assert.deepEqual(replayed.projection.messages[0]?.attachments, stored.attachments);
+    assert.equal(replayed.initialMessage?.id, stored.id);
+    assert.deepEqual(replayed.initialMessage?.attachments, stored.attachments);
     const claimedFiles = Effect.map(fs.readDirectory(config.attachmentsDir), (files) =>
       files.filter((name) => !name.startsWith("pending-")),
     );
@@ -2703,7 +2719,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     });
     yield* dispatch;
     yield* dispatch;
-    const queuedProjection = yield* threads.getThreadProjection(input.threadId);
+    const queuedProjection = yield* threads.getThreadRecords(input.threadId, ["runs", "messages"]);
     const queuedRun = queuedProjection.runs.find(
       (run) => run.userMessageId === MessageId.make("intake-second"),
     );
@@ -2738,7 +2754,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     yield* send;
     yield* send;
     assert.equal((yield* claimedFiles).length, 3);
-    const final = yield* threads.getThreadProjection(input.threadId);
+    const final = yield* threads.getThreadRecords(input.threadId, ["messages"]);
     assert.equal(final.messages.length, 3);
     for (const message of final.messages) {
       const path = resolveAttachmentPath({
@@ -2780,7 +2796,7 @@ it.effect("cancels tracked setup before provider work is released", () =>
       assert.equal((yield* tracker.get(launched.threadId))?.phase, "running");
       assert.isTrue(yield* tracker.cancel(launched.threadId));
       assert.equal((yield* tracker.get(launched.threadId))?.phase, "cancelled");
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
       assert.equal(projection.runs[0]?.status, "failed");
       assert.isNull(projection.thread.worktreePath);
       assert.deepEqual(harness.deleteLocalBranch.mock.calls[0]?.[0], {
@@ -2860,7 +2876,7 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
       );
       yield* Deferred.await(entered);
 
-      const { thread, runs } = yield* threads.getThreadProjection(launched.threadId);
+      const { thread, runs } = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
       if (concurrent === "side chat without a run") {
         assert.isEmpty(runs);
       } else {
@@ -2903,18 +2919,18 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
             workspace: { type: "existing_worktree", worktreePath: checkoutPath },
           }),
         );
-        assert.equal(shared.projection.thread.worktreePath, checkoutPath);
+        assert.equal(shared.thread.worktreePath, checkoutPath);
         yield* fileSystem.writeFileString(sentinel, "edit");
         assert.isTrue(yield* tracker.cancel(launched.threadId));
         assert.equal(yield* fileSystem.readFileString(sentinel), "edit");
         assert.equal((yield* taskFolders.find(taskFolder!.root))?.root, taskFolder!.root);
         assert.equal(
-          (yield* threads.getThreadProjection(launched.threadId)).thread.worktreePath,
+          (yield* threads.getThreadRecords(launched.threadId, [])).thread.worktreePath,
           taskFolder!.projectPath,
         );
         const sideChatId = yield* forkSideChat(threads, launched.threadId, "after-cancellation");
         assert.equal(
-          (yield* threads.getThreadProjection(sideChatId)).thread.worktreePath,
+          (yield* threads.getThreadRecords(sideChatId, [])).thread.worktreePath,
           taskFolder!.projectPath,
         );
         return;
@@ -2925,7 +2941,7 @@ it.live.each(concurrentTaskFolderUses)("cancels task folder setup with %s", (con
       assert.equal(refused._tag, "OrchestratorDispatchError");
       assert.isTrue(yield* tracker.cancel(launched.threadId));
 
-      assert.isNull((yield* threads.getThreadProjection(launched.threadId)).thread.worktreePath);
+      assert.isNull((yield* threads.getThreadRecords(launched.threadId, [])).thread.worktreePath);
       assert.isNull(yield* taskFolders.find(taskFolder!.root));
       assert.isFalse(yield* fileSystem.exists(taskFolder!.root));
       for (const folder of repositories) {
@@ -3013,7 +3029,7 @@ it.effect("stops an in-flight branch rename when tracked setup is cancelled", ()
         "the cancelled setup's branch rename kept running",
       );
       assert.equal(harness.renameBranch.mock.calls.length, 0);
-      assert.isNull((yield* threads.getThreadProjection(launched.threadId)).thread.worktreePath);
+      assert.isNull((yield* threads.getThreadRecords(launched.threadId, [])).thread.worktreePath);
       assert.equal(
         harness.deleteLocalBranch.mock.calls[0]?.[0].refName,
         harness.createWorktree.mock.calls[0]?.[0].newRefName,
@@ -3100,7 +3116,7 @@ it.effect("tells the thread when its worktree branch could not be renamed", () =
         Stream.filter((snapshot) => snapshot?.phase === "done"),
         Stream.runHead,
       );
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, ["turnItems", "runs"]);
       const notice = projection.turnItems.find((item) => item.type === "system_notice");
       assert.equal(notice?.type === "system_notice" ? notice.runId : null, projection.runs[0]?.id);
       assert.include(
@@ -3138,7 +3154,7 @@ it.effect("starts the agent on the temporary branch when branch naming hangs", (
         Stream.runHead,
       );
       assert.equal(harness.renameBranch.mock.calls.length, 0);
-      const projection = yield* threads.getThreadProjection(launched.threadId);
+      const projection = yield* threads.getThreadRecords(launched.threadId, ["turnItems"]);
       const notice = projection.turnItems.find((item) => item.type === "system_notice");
       assert.include(
         notice?.type === "system_notice" ? notice.message : "",
@@ -3257,12 +3273,12 @@ it.effect.each([0, 1])("releases an async setup before its completion with exit 
         ),
         Stream.runHead,
       );
-      const running = yield* threads.getThreadProjection(launched.threadId);
+      const running = yield* threads.getThreadRecords(launched.threadId, ["runs"]);
       assert.equal(running.runs[0]?.status, "starting");
       assert.equal((yield* tracker.get(launched.threadId))?.phase, "running");
       const sideChatId = yield* forkSideChat(threads, launched.threadId, "released-async-setup");
       assert.equal(
-        (yield* threads.getThreadProjection(sideChatId)).thread.worktreePath,
+        (yield* threads.getThreadRecords(sideChatId, [])).thread.worktreePath,
         running.thread.worktreePath,
       );
       yield* Deferred.succeed(completion, { exitCode, durationMs: 1 });
@@ -3280,7 +3296,7 @@ it.effect.each([0, 1])("releases an async setup before its completion with exit 
         { status: "skipped", detail: "none" },
       );
       assert.equal(
-        (yield* threads.getThreadProjection(launched.threadId)).runs[0]?.status,
+        (yield* threads.getThreadRecords(launched.threadId, ["runs"])).runs[0]?.status,
         "starting",
       );
     }).pipe(Effect.provide(harness.layer));

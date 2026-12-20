@@ -425,7 +425,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-restart-continuation");
         yield* orchestrator({
@@ -548,7 +548,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ([status, kind, admitted]) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-restart-${status}-${kind}-source`);
         yield* orchestrator({
@@ -640,7 +640,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("rejects settling a thread while a run is active", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-active-settle-thread");
 
       yield* orchestrator({
@@ -703,7 +703,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("keeps a linked environment's sender on started and queued messages", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const threadId = ThreadId.make("runtime-layer-linked-sender-thread");
       const linkedSender = {
         environmentId: EnvironmentId.make("environment-linked"),
@@ -796,7 +796,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      const run = (yield* threadManagement.getThreadProjection(threadId)).runs[0];
+      const run = (yield* threadManagement.getThreadRecords(threadId, ["runs"])).runs[0];
       if (run === undefined) return yield* Effect.die(new Error("Run missing."));
 
       const settled = yield* (yield* EventSink.EventSinkV2)
@@ -808,7 +808,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         byOwnAgent: true,
       });
       assert.deepEqual(result, { settlesWhenTurnEnds: true });
-      assert.isNull((yield* threadManagement.getThreadProjection(threadId)).thread.settledOverride);
+      assert.isNull(
+        (yield* threadManagement.getThreadRecords(threadId, [])).thread.settledOverride,
+      );
       const now = yield* DateTime.now;
       yield* eventSink.write({
         commandId: CommandId.make("runtime-layer-settle-after-run-completed"),
@@ -825,7 +827,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       });
       yield* Fiber.join(settled);
 
-      const projection = yield* threadManagement.getThreadProjection(threadId);
+      const projection = yield* threadManagement.getThreadRecords(threadId, []);
       assert.equal(projection.thread.settledOverride, "settled");
     }),
   );
@@ -833,7 +835,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("settles past held automatic messages but preserves a held user queue", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-settle-automatic-queued");
 
@@ -997,7 +999,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("rejects archiving an idle parent until its delegated child completes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("archive-delegated-parent");
       const projectId = ProjectId.make("archive-delegated-project");
@@ -1226,7 +1228,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("starts a wake's work clock from the run that ran before it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
-      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-wake-work-start-thread");
       const messageId = (key: string) => MessageId.make(`runtime-layer-wake-work-start-${key}`);
@@ -1352,7 +1354,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ({ origin, delivery }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`work-clock-${origin}-${delivery}`);
         const originalMessageId = MessageId.make(`${threadId}-original`);
@@ -1559,7 +1561,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     (stopped) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make(`runtime-layer-continuation-start-retry-${stopped}`);
@@ -1752,7 +1754,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ({ trigger, started }) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const threadId = ThreadId.make(`queue-hold-${trigger}-${started}`);
         yield* orchestrator({
@@ -1941,7 +1943,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     (trigger) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
+        const projectionReads = yield* ProjectionStoreV2;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const outbox = yield* EffectOutbox.ExecutionOutbox;
         const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);

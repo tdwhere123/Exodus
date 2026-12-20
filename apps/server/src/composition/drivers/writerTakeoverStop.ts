@@ -92,6 +92,7 @@ export const makeStopWriterRun = Effect.gen(function* () {
       if (
         settled.timedOut ||
         settled.run?.id !== target.runId ||
+        settled.run.providerThreadId === null ||
         settled.run.activeAttemptId !== target.expectedVersion ||
         !isTerminalRunStatus(settled.run.status)
       )
@@ -100,7 +101,11 @@ export const makeStopWriterRun = Effect.gen(function* () {
       // Check native provider acknowledgement, not merely a stop receipt or
       // a recovered/restarted run's terminal status. The queue remains held.
       const projection = yield* threads
-        .getThreadProjection(target.threadId)
+        .getThreadRecords(target.threadId, ["attempts", "providerTurns", "providerThreads"], {
+          attemptIds: [target.expectedVersion],
+          providerTurnAttemptIds: [target.expectedVersion],
+          providerThreadIds: [settled.run.providerThreadId],
+        })
         .pipe(Effect.mapError(() => unconfirmed));
       const attempt = projection.attempts.find(({ id }) => id === target.expectedVersion);
       const turns = projection.providerTurns.filter(

@@ -720,8 +720,6 @@ export function layerWithRegistry<Error>(
         dispatch: orchestrator,
         getThreadRecords: (threadId, fields, filter) =>
           projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
-        getThreadProjection: (threadId) =>
-          projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
       });
     }),
   ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));

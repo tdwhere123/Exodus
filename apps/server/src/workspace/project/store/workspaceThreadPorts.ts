@@ -25,9 +25,9 @@ export class WorkspaceThreadRecords extends Context.Service<
     readonly getThreadShell: (
       threadId: ThreadId,
     ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
-    readonly getThreadProjection: (
+    readonly getVisibleTurnItems: (
       threadId: ThreadId,
-    ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "visibleTurnItems">, ThreadReadError>;
+    ) => Effect.Effect<OrchestrationV2ThreadProjection["visibleTurnItems"], ThreadReadError>;
     readonly getShellSnapshot: (
       filter: ThreadFilter,
     ) => Effect.Effect<WorkspaceThreadSnapshot, ThreadReadError>;
